@@ -6,8 +6,9 @@
 #          (Vorgabe für ZIELORDNER: /usr/share/ice2k-logon/msgina)
 #
 # Die DLL selbst gehört nicht ins Repository; dieses Skript zieht nur die
-# Bitmaps heraus. Danach zeigt es alle Bitmaps mit ihrer Größe an und
-# schlägt passende Zeilen für /etc/lightdm/ice2k-logon.conf vor.
+# Bitmaps (Banner aller Ausgaben, Farbband) und die Tastatur-Animation für
+# "Hilfe bei der Anmeldung" heraus. ice2k-logon wählt die Banner danach
+# selbst über "edition=" in /etc/lightdm/ice2k-logon.conf aus.
 #
 # Braucht: wrestool (Paket icoutils), python3 und ImageMagick (convert,
 # identify). Abgelegt wird als PNG: FOX 1.6 kann RLE-komprimierte BMPs
@@ -64,7 +65,8 @@ for name in sorted(os.listdir(src)):
 				hsize += 12
 		off = 14 + hsize + colors * entry
 		bmp = b'BM' + struct.pack('<IHHI', 14 + len(data), 0, 0, off) + data
-	m = re.search(r'_(\d+)\.[^.]*$', name)
+	# wrestool benennt "<datei>_<typ>_<name>[_<sprache>].bmp"
+	m = re.search(r'_2_(\d+)(?:_\d+)?\.[^.]*$', name)
 	out = 'msgina_%s.bmp' % (m.group(1) if m else os.path.splitext(name)[0])
 	open(os.path.join(dst, out), 'wb').write(bmp)
 PYEOF
@@ -74,22 +76,25 @@ for f in "$TMP"/bmp/*.bmp; do
 	convert "$f" "$DEST/$b.png"
 done
 
+# Tastatur-Animation (Ressource "AVI" 2413) als Filmstreifen
+mkdir -p "$TMP/avi"
+if wrestool -x --raw --type=AVI -n 2413 -o "$TMP/avi" "$DLL" 2>/dev/null; then
+	AVI=$(ls "$TMP"/avi/* 2>/dev/null | head -n 1)
+	HERE=$(dirname -- "$(readlink -f -- "$0")")
+	for py in "$HERE/avi2strip.py" /usr/local/lib/ice2k-logon/avi2strip.py /usr/lib/ice2k-logon/avi2strip.py; do
+		[ -r "$py" ] && break
+	done
+	if [ -n "$AVI" ] && [ -r "$py" ]; then
+		python3 "$py" "$AVI" "$DEST/msgina_avi_2413.png" "$DEST/msgina_avi_2413.ini" \
+			&& echo "Animation für \"Hilfe bei der Anmeldung\" abgelegt"
+	fi
+fi
+
 echo "Bitmaps in $DEST:"
-for f in "$DEST"/msgina_*.png; do
+for f in "$DEST"/msgina_[0-9]*.png; do
 	printf '  %-40s %s\n' "$(basename "$f")" "$(identify -format '%wx%h' "$f" 2>/dev/null)"
 done
-
-# Vorschlag: Bitmaps mit mindestens 400 Pixel Breite sind Banner; die
-# höheren sind die Anmeldebanner mit Unterzeile, niedrigere die kurzen
-# für "Windows herunterfahren", ganz flache (unter 10 Pixel) das Farbband.
 echo
-echo "Vorschlag für /etc/lightdm/ice2k-logon.conf (Abschnitt [greeter]),"
-echo "bei mehreren Ausgaben (Professional, Server, ...) die passende wählen:"
-for f in "$DEST"/msgina_*.png; do
-	wh=$(identify -format '%w %h' "$f" 2>/dev/null) || continue
-	w=${wh% *}; h=${wh#* }
-	if [ "$w" -ge 400 ] && [ "$h" -lt 10 ]; then echo "  band=$f"
-	elif [ "$w" -ge 400 ] && [ "$h" -ge 80 ]; then echo "  banner=$f        (${w}x${h})"
-	elif [ "$w" -ge 400 ]; then echo "  banner-short=$f  (${w}x${h})"
-	fi
-done
+echo "ice2k-logon nimmt die Banner der Ausgabe aus \"edition=\" in"
+echo "/etc/lightdm/ice2k-logon.conf (Professional, Server, Advanced Server,"
+echo "Datacenter Server; Vorgabe: Server)."

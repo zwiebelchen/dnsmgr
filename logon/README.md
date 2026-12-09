@@ -14,14 +14,13 @@ Herunterfahren).
 ![Anmeldung mit Optionen](../docs/logon/screenshots/anmeldung-optionen.png)
 ![Herunterfahren](../docs/logon/screenshots/herunterfahren.png)
 
-Auf den Bildern ist der eigene Platzhalter-Banner zu sehen. Die
-Original-Banner lassen sich aus einer `msgina.dll` einrichten (siehe
-unten).
+Auf den Bildern ist der eigene Platzhalter-Banner zu sehen. Mit einer
+`msgina.dll` erscheinen die Original-Banner (siehe unten).
 
 ## Umfang
 
 - **Willkommen bei Windows**: wartet auf Strg+Alt+Entf (abschaltbar);
-  "Hilfe" öffnet einen kurzen Hinweis.
+  "Hilfe" öffnet "Hilfe bei der Anmeldung" samt Tastatur-Animation.
 - **Windows-Anmeldung**: Benutzername, Kennwort, "Optionen >>" klappt
   "Anmelden an:", "Über das DFÜ-Netzwerk anmelden" (nur zur Optik,
   immer deaktiviert), die Sprachkennung ("DE", aus LightDMs
@@ -158,49 +157,62 @@ Einstellungen. Die wichtigsten:
 | `local-logon-on-dc` | `true` | auf einem DC auch "dieser Computer" anbieten |
 | `computer-name` | Hostname | Name in "… (dieser Computer)", ungekürzt |
 | `domains` | -- | weitere Domänen für "Anmelden an:" |
-| `banner`, `banner-short`, `band` | Platzhalter | Banner aus `msgina.dll` |
-| `edition` | `Server` | Zeile neben "ice2k" im Platzhalter |
+| `edition` | `Server` | Ausgabe der Banner aus `msgina.dll` bzw. Zeile im Platzhalter |
+| `banner`, `banner-short`, `band` | -- | einzelne Bilder statt der Auswahl über `edition` |
 | `font` | `Tahoma,80` | Schrift (FOX-Format) |
 | `cursor-theme` | `standard-with-shadow` | Mauszeiger-Thema aus `/usr/share/icons` |
 | `session` | LightDM-Vorgabe | zu startende Sitzung |
 
 ## Original-Banner aus msgina.dll
 
-Die Banner ("Windows 2000 Server", "Auf NT-Technologie basierend") und
-das Farbband darunter sind Bitmaps in `msgina.dll`. Sie liegen nicht im
-Repository; `extract-msgina.sh` (installiert als
-`ice2k-logon-extract-msgina`) holt sie aus einer vorhandenen DLL:
+Banner, Farbband und die Tastatur-Animation aus "Hilfe bei der
+Anmeldung" stammen aus der `msgina.dll` eines (deutschen) Windows 2000.
+Die DLL liegt nicht im Repository; sie wird bei der Installation
+ausgelesen:
 
 ```sh
-sudo apt install icoutils imagemagick
-sudo ice2k-logon-extract-msgina /pfad/zu/msgina.dll
+sudo make install-msgina MSGINA=/pfad/zu/msgina.dll
 ```
 
-Das Skript legt alle Bitmaps als PNG unter
-`/usr/share/ice2k-logon/msgina/` ab, zeigt ihre Größen an und schlägt
-die Zeilen `banner=`, `banner-short=` und `band=` vor. Weil die DLL je
-Ausgabe (Professional, Server, Advanced Server) eigene Banner enthält,
-ist die passende von Hand zu wählen. PNG statt BMP, weil FOX 1.6 beim
-Lesen RLE-komprimierter BMPs abstürzt; solche BMP-Dateien lehnt der
-Greeter ab und zeigt den Platzhalter.
+(`sudo make deps` hat die nötigen `icoutils`, `imagemagick` und
+`python3` schon installiert.) Das legt unter
+`/usr/share/ice2k-logon/msgina/` ab:
+- alle Bitmaps als PNG (`msgina_<Nummer>.png`) -- FOX 1.6 kann
+  RLE-komprimierte BMPs nicht sicher lesen,
+- die Animation (AVI 2413, Microsoft-RLE8) als Filmstreifen
+  `msgina_avi_2413.png` samt `.ini`; entpackt von `avi2strip.py` ohne
+  ffmpeg.
 
-Das Skript ist mit nachgebauten Bitmap-Ressourcen getestet, noch nicht
-mit einer echten `msgina.dll`.
+Die `msgina.dll` enthält die Banner aller Ausgaben; der Greeter wählt
+sie über `edition=` in `/etc/lightdm/ice2k-logon.conf`:
+
+| `edition` | Anmeldebanner | kurz (Herunterfahren) |
+|---|---|---|
+| `Professional` | 107 | 101 |
+| `Server` (Vorgabe) | 112 | 114 |
+| `Advanced Server` | 119 | 118 |
+| `Datacenter Server` | 122 | 121 |
+
+Farbband: 103. Die übrigen Bitmaps sind 16-Farben-Varianten (111, 113,
+117), größere Fassungen für große Schriftarten (102, 120, 123, 126) und
+"Windows Powered" (124-126). Unter das 88 Pixel hohe Anmeldebanner
+schreibt der Greeter wie Windows selbst "Auf **NT**-Technologie
+basierend" (String 8100, Tahoma). Ohne `install-msgina` erscheint der
+eigene Platzhalter.
 
 ## Texte und Symbole
 
-- Texte der Dialogfelder: deutsches Windows 2000 (`msgina.dll`).
-  Wortgleich nach Bildschirmfotos des Originals: "Willkommen bei
-  Windows", die Beschriftungen des Anmeldedialogs und "Windows
-  herunterfahren" samt Beschreibung von "Herunterfahren". Aus dem
-  Gedächtnis und noch gegen die DLL zu prüfen: der Text der
-  "Anmeldemeldung" und die Beschreibung von "Neu starten". Eigene
-  Formulierungen: die Beschreibungen von "Standby" und "Ruhezustand"
-  sowie der Hilfetext hinter "Hilfe".
+- Texte: deutsches Windows 2000 SP4, `msgina.dll` (Strings und
+  Dialogvorlagen) -- u.a. "Anmeldemeldung" (1505), die Beschreibungen in
+  "Windows herunterfahren" (8001-8009), "Sie sind nicht berechtigt, den
+  Computer herunterzufahren." (1525), "Hilfe bei der Anmeldung"
+  (Dialog 109, Text 8200), "Kennwort ändern" (1509).
+- Größen der Dialogfelder aus den Dialogvorlagen (Willkommen und
+  Herunterfahren 274 DLU = 411 Pixel, Anmeldung 279 DLU = 419 Pixel),
+  Schriftgrößen und die Lage der Unterzeile aus Bildschirmfotos des
+  Originals nachgemessen.
 - Tastatur- und Computersymbol: aus Bildschirmfotos der Original-
   Dialogfelder ausgeschnitten.
-- Maße (Dialogbreite, Bannerhöhe 88/72 px, Farbband 5 px, Abstände,
-  Knopfbreiten) und Farben aus denselben Bildschirmfotos ausgemessen.
 - Der Platzhalter-Banner (Eiskristall, "ice2k") ist eigenes Material.
 
 ## Bekannte Grenzen

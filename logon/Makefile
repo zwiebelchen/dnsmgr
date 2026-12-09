@@ -1,4 +1,4 @@
-.PHONY: clean deps install install-cursors install-session install-skel install-mkhomedir uninstall enable disable
+.PHONY: clean deps install install-msgina install-cursors install-session install-skel install-mkhomedir uninstall enable disable
 
 CC = g++
 
@@ -31,7 +31,8 @@ all: $(EXECUTABLE)
 # LightDM, polkitd (sonst verweigert logind dem Greeter das Herunterfahren)
 # und die Entwicklungsdateien von liblightdm.
 deps:
-	apt-get install -y --no-install-recommends lightdm polkitd liblightdm-gobject-dev pkgconf
+	apt-get install -y --no-install-recommends lightdm polkitd liblightdm-gobject-dev pkgconf \
+		icoutils imagemagick python3
 
 $(OBJECTS): res/foxres.h Makefile
 
@@ -54,7 +55,19 @@ install: $(EXECUTABLE)
 	test -e $(DESTDIR)$(SYSCONFDIR)/lightdm/ice2k-logon.conf || \
 		install -D -m 644 ice2k-logon.conf $(DESTDIR)$(SYSCONFDIR)/lightdm/ice2k-logon.conf
 	install -D -m 755 extract-msgina.sh $(DESTDIR)$(PREFIX)/sbin/ice2k-logon-extract-msgina
+	install -D -m 755 avi2strip.py $(DESTDIR)$(PREFIX)/lib/ice2k-logon/avi2strip.py
 	$(MAKE) install-cursors install-session install-skel install-mkhomedir
+	@if [ -n "$(MSGINA)" ]; then $(MAKE) install-msgina; fi
+
+# Banner, Farbband und Tastatur-Animation aus einer msgina.dll von
+# Windows 2000 (nicht im Repository):  sudo make install-msgina MSGINA=/pfad/msgina.dll
+MSGINA_DIR = $(DESTDIR)/usr/share/ice2k-logon/msgina
+install-msgina:
+	@if [ -z "$(MSGINA)" ] || [ ! -r "$(MSGINA)" ]; then \
+		echo "Aufruf: sudo make install-msgina MSGINA=/pfad/zu/msgina.dll"; exit 1; \
+	fi
+	rm -rf $(MSGINA_DIR)
+	sh extract-msgina.sh "$(MSGINA)" $(MSGINA_DIR)
 
 # Sitzung "ice2k" für LightDM: startet ~/.Xsession, ergänzt fehlende
 # ice2k-Dateien aus /etc/skel.
@@ -125,5 +138,6 @@ uninstall: disable
 	rm -f $(DESTDIR)$(PREFIX)/sbin/$(EXECUTABLE) $(DESTDIR)$(PREFIX)/sbin/ice2k-logon-extract-msgina
 	rm -f $(DESTDIR)/usr/share/xgreeters/ice2k-logon.desktop
 	rm -f $(DESTDIR)$(PREFIX)/bin/ice2k-session $(DESTDIR)/usr/share/xsessions/ice2k.desktop
+	rm -rf $(DESTDIR)$(PREFIX)/lib/ice2k-logon
 
 -include $(DEPS)

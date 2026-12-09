@@ -67,20 +67,29 @@ static const char* T_SD_TITLE       = "Windows herunterfahren";
 static const char* T_SD_CHOOSE      = "Wählen Sie eine der folgenden Optionen:";
 static const char* T_SD_SHUTDOWN    = "Herunterfahren";
 static const char* T_SD_RESTART     = "Neu starten";
-static const char* T_SD_STANDBY     = "Standby";
+static const char* T_SD_STANDBY     = "Standbymodus";
 static const char* T_SD_HIBERNATE   = "Ruhezustand";
 static const char* T_SD_D_SHUTDOWN  = "Beendet die Sitzung und fährt Windows herunter.";
-static const char* T_SD_D_RESTART   = "Beendet die Sitzung, fährt Windows herunter und startet Windows neu.";
-static const char* T_SD_D_STANDBY   = "Hält den Computer mit geringer Stromzufuhr in Betrieb. Die Daten\nbleiben im Arbeitsspeicher erhalten.";
-static const char* T_SD_D_HIBERNATE = "Speichert den Arbeitsspeicher auf dem Datenträger und schaltet\nden Computer aus.";
+static const char* T_SD_D_RESTART   = "Beendet die Sitzung und startet Windows neu.";
+static const char* T_SD_D_STANDBY   = "Behält die Sitzung bei, speichert die Daten im Arbeitsspeicher\nund schaltet den Computer in den Energiesparmodus.";
+static const char* T_SD_D_HIBERNATE = "Speichert die Sitzung auf dem Datenträger. Beim Neustart von\nWindows wird die Sitzung wiederhergestellt.";
 static const char* T_FAIL_TITLE     = "Anmeldemeldung";
-static const char* T_FAIL_TEXT      = "Das System konnte Sie nicht anmelden. Stellen Sie sicher, dass\nBenutzername und Domäne richtig sind, und geben Sie das Kennwort\nerneut ein. Bei Kennwörtern wird zwischen Groß- und Kleinschreibung\nunterschieden.";
+static const char* T_FAIL_TEXT      = "Das System konnte Sie nicht anmelden. Überprüfen Sie Benutzernamen und\nDomäne, und geben Sie Ihr Kennwort erneut ein. Bei Kennwörtern wird die\nGroß-/Kleinschreibung beachtet. Stellen Sie sicher, dass die FESTSTELLTASTE\nnicht versehentlich aktiviert ist.";
+static const char* T_TAGLINE_1      = "Auf ";
+static const char* T_TAGLINE_NT     = "NT";
+static const char* T_TAGLINE_2      = "-Technologie basierend";
+static const char* T_HELP_TITLE     = "Hilfe bei der Anmeldung";
+static const char* T_HELP_HEAD      = "Strg+Alt+Entf verwenden";
+static const char* T_HELP_TEXT      = "Drücken Sie Strg+Alt+Entf, um sich anzumelden. Diese Tastenkombination wird nur von Windows anerkannt. Wenn Sie diese Tastenkombination verwenden, wird sichergestellt, dass Ihr Kennwort nur von Windows verarbeitet wird.\n\nDies gilt nur für Ihr Windows- bzw. Domänenkennwort. Kennwörter für Webseiten oder andere Anwendungen erfordern die Tastenkombination Strg+Alt+Entf nicht.";
+static const char* T_KEY_CTRL       = "Strg";
+static const char* T_KEY_ALT        = "Alt";
+static const char* T_KEY_DEL        = "Entf";
+static const char* T_PW_CHANGE      = "Kennwort ändern";
+static const char* T_POWER_DENIED   = "Sie sind nicht berechtigt, den Computer herunterzufahren.";
+static const char* T_POWER_TITLE    = "Herunterfahrnachricht";
 // Eigene Texte (nicht aus msgina.dll):
-static const char* T_HELP_TITLE     = "Hilfe zur Anmeldung";
-static const char* T_HELP_TEXT      = "Halten Sie die Tasten Strg und Alt gedrückt, und drücken Sie dann\ndie Taste Entf, um das Anmeldedialogfeld zu öffnen.";
 static const char* T_SESSION_FAIL   = "Die Sitzung konnte nicht gestartet werden.";
 static const char* T_POWER_FAIL     = "Der Vorgang konnte nicht ausgeführt werden.";
-static const char* T_POWER_DENIED   = "Herunterfahren und Neustarten sind für den Anmeldebildschirm\nnicht freigegeben. (systemd-logind erlaubt es nicht -- ist das\nPaket polkitd installiert?)";
 static const char* T_NO_DAEMON      = "Verbindung zu LightDM fehlgeschlagen";
 
 // Farben des klassischen Windows-2000-Schemas ("Windows-Standard").
@@ -98,6 +107,9 @@ static const FXColor C_DESKTOP  = FXRGB(58,110,165);
 static const int BANNER_W = 419, BANNER_H = 88;
 static const int SHORT_W  = 411, SHORT_H  = 72;
 static const int BAND_H   = 5;
+// Rechte Kante und Grundlinie von "Auf NT-Technologie basierend" im
+// 88 Pixel hohen Banner aus msgina.dll.
+static const int TAGLINE_RIGHT = 358, TAGLINE_BASE = 81;
 
 static const char* CONFIG_FILE = "/etc/lightdm/ice2k-logon.conf";
 
@@ -111,7 +123,9 @@ struct Config {
 	bool rememberUser = true;         // letzten Benutzernamen vorbelegen
 	bool detectDomain = true;         // Domäne aus smb.conf ermitteln
 	std::string banner, bannerShort, band;
-	std::string edition = "Server";   // Platzhalterbanner: Zeile unter "ice2k"
+	std::string edition = "Server";   // Ausgabe: Banner aus msgina.dll bzw. Platzhalter-Zeile
+	std::string msginaDir = "/usr/share/ice2k-logon/msgina"; // von extract-msgina.sh
+	bool tagline = true;              // "Auf NT-Technologie basierend" auf das Banner
 	std::string font = "Tahoma,80";
 	FXColor background = C_DESKTOP;
 	std::vector<std::string> domains; // zusätzliche Domänen
@@ -180,6 +194,8 @@ static void loadConfig(const char* path, Config& c) {
 	str("banner-short", c.bannerShort);
 	str("band", c.band);
 	str("edition", c.edition);
+	str("msgina-dir", c.msginaDir);
+	flag("tagline", c.tagline);
 	str("font", c.font);
 	str("default-domain", c.defaultDomain);
 	str("domain-separator", c.separator);
@@ -568,6 +584,77 @@ static FXImage* makePlaceholderBand(FXApp* app, int w) {
 }
 
 // ---------------------------------------------------------------------
+// Ressourcen aus msgina.dll (abgelegt von extract-msgina.sh)
+// ---------------------------------------------------------------------
+
+// Bitmap-Nummern in msgina.dll je Ausgabe: Anmeldebanner (413x88, unten
+// Platz für "Auf NT-Technologie basierend"), kurzes Banner für
+// "Windows herunterfahren" (413x72). 103 ist das Farbband. Daneben gibt es
+// 16-Farben-Varianten (111/113, 117) und größere für große Schriftarten.
+struct MsginaIds { std::string banner, shortBanner; };
+static const int BANNER_MSGINA_H = 88;
+
+static MsginaIds msginaIds(const std::string& edition) {
+	std::string e = lower(edition);
+	if (e.find("professional") != std::string::npos) return { "107", "101" };
+	if (e.find("datacenter") != std::string::npos) return { "122", "121" };
+	if (e.find("advanced") != std::string::npos) return { "119", "118" };
+	return { "112", "114" };   // Server
+}
+
+// "Auf <B>NT</B>-Technologie basierend" (String 8100, Tahoma 13) unten
+// rechts ins Banner -- Lage aus einem Bildschirmfoto des Originals.
+static FXImage* addTagline(FXApp* app, FXImage* src) {
+	const int w = src->getWidth(), h = src->getHeight();
+	FXFont normal(app, "Tahoma,90");
+	FXFont bold(app, "Tahoma,90,bold");
+	normal.create();
+	bold.create();
+	FXImage* img = new FXImage(app, NULL, 0, w, h);
+	img->create();
+	FXDCWindow dc(img);
+	dc.drawImage(src, 0, 0);
+	const int w1 = normal.getTextWidth(T_TAGLINE_1, strlen(T_TAGLINE_1));
+	const int w2 = bold.getTextWidth(T_TAGLINE_NT, strlen(T_TAGLINE_NT));
+	const int w3 = normal.getTextWidth(T_TAGLINE_2, strlen(T_TAGLINE_2));
+	int x = TAGLINE_RIGHT - (w1 + w2 + w3);
+	dc.setForeground(FXRGB(0,0,0));
+	dc.setFont(&normal);
+	dc.drawText(x, TAGLINE_BASE, T_TAGLINE_1, strlen(T_TAGLINE_1));
+	dc.setFont(&bold);
+	dc.drawText(x + w1, TAGLINE_BASE, T_TAGLINE_NT, strlen(T_TAGLINE_NT));
+	dc.setFont(&normal);
+	dc.drawText(x + w1 + w2, TAGLINE_BASE, T_TAGLINE_2, strlen(T_TAGLINE_2));
+	return img;
+}
+
+// Tastatur-Animation (AVI 2413) als Filmstreifen samt INI.
+struct Animation {
+	FXImage* strip = NULL;
+	int width = 0, height = 0, frames = 0, interval = 70;
+};
+
+static Animation* loadAnimation(FXApp* app, const std::string& base) {
+	GKeyFile* kf = g_key_file_new();
+	Animation* a = NULL;
+	if (g_key_file_load_from_file(kf, (base + ".ini").c_str(), G_KEY_FILE_NONE, NULL)) {
+		FXImage* strip = loadImageFile(app, base + ".png");
+		if (strip) {
+			a = new Animation;
+			a->strip = strip;
+			a->width = g_key_file_get_integer(kf, "animation", "width", NULL);
+			a->height = g_key_file_get_integer(kf, "animation", "height", NULL);
+			a->frames = g_key_file_get_integer(kf, "animation", "frames", NULL);
+			int iv = g_key_file_get_integer(kf, "animation", "interval", NULL);
+			if (iv > 0) a->interval = iv;
+			if (a->width <= 0 || a->frames <= 0) { delete a; a = NULL; }
+		}
+	}
+	g_key_file_free(kf);
+	return a;
+}
+
+// ---------------------------------------------------------------------
 // Fensterbausteine
 // ---------------------------------------------------------------------
 
@@ -740,22 +827,25 @@ FXDEFMAP(TitleBar) TitleBarMap[] = {
 FXIMPLEMENT(TitleBar, FXFrame, TitleBarMap, ARRAYNUMBER(TitleBarMap))
 
 // Banner samt Farbband darunter.
+// Breite = Breite des Dialogfelds im Original (Vorlage in msgina.dll,
+// 274 bzw. 279 DLU); das Bild steht links, der Rest bleibt weiß.
 class Banner : public FXFrame {
 	FXImage* image;
 	FXImage* band;
+	int minWidth;
 
 public:
-	Banner(FXComposite* p, FXImage* img, FXImage* b)
-		: FXFrame(p, FRAME_NONE | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0), image(img), band(b) {
-		setBackColor(C_BANNERBG);
+	Banner(FXComposite* p, FXImage* img, FXImage* b, int w)
+		: FXFrame(p, FRAME_NONE | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0), image(img), band(b), minWidth(w) {
+		setBackColor(FXRGB(255,255,255));
 	}
-	virtual FXint getDefaultWidth() { return image->getWidth(); }
+	virtual FXint getDefaultWidth() { return minWidth; }
 	virtual FXint getDefaultHeight() { return image->getHeight() + (band ? band->getHeight() : 0); }
 	long onPaint(FXObject*, FXSelector, void* ptr) {
 		FXDCWindow dc(this, (FXEvent*)ptr);
-		dc.setForeground(C_BANNERBG);
+		dc.setForeground(FXRGB(255,255,255));
 		dc.fillRectangle(0, 0, width, height);
-		dc.drawImage(image, (width - image->getWidth()) / 2, 0);
+		dc.drawImage(image, 0, 0);
 		if (band) {
 			// Band über die ganze Breite kacheln
 			for (int x = 0; x < width; x += band->getWidth())
@@ -768,6 +858,70 @@ public:
 		return FXFrame::handle(s, sel, ptr);
 	}
 };
+
+// Tastatur-Animation aus "Hilfe bei der Anmeldung" (SysAnimate32 im
+// Original), darunter die Beschriftungen "Strg", "Alt", "Entf" an den
+// Stellen der Dialogvorlage (DLU-Abstände in Pixel umgerechnet).
+class AnimView : public FXFrame {
+	FXDECLARE(AnimView)
+	Animation* anim = NULL;
+	FXFont* font = NULL;
+	int frame = 0;
+	bool running = false;
+protected:
+	AnimView() {}
+public:
+	enum { ID_TICK = FXFrame::ID_LAST, ID_LAST };
+	static const int LABEL_H = 16;
+	AnimView(FXComposite* p, Animation* a, FXFont* f)
+		: FXFrame(p, FRAME_NONE | LAYOUT_CENTER_X, 0,0,0,0, 0,0,0,0), anim(a), font(f) {
+		setBackColor(getApp()->getBaseColor());
+	}
+	virtual ~AnimView() { getApp()->removeTimeout(this, ID_TICK); }
+	virtual FXint getDefaultWidth() { return anim->width; }
+	virtual FXint getDefaultHeight() { return anim->height + LABEL_H; }
+	void start() {
+		frame = 0;
+		running = true;
+		update();
+		getApp()->addTimeout(this, ID_TICK, anim->interval);
+	}
+	void stop() {
+		running = false;
+		getApp()->removeTimeout(this, ID_TICK);
+	}
+	long onTick(FXObject*, FXSelector, void*) {
+		if (!running) return 1;
+		// bis zum letzten Bild, dort kurz stehen bleiben, dann von vorn
+		int delay = anim->interval;
+		if (++frame >= anim->frames) frame = 0;
+		if (frame == anim->frames - 1) delay = 1500;
+		update();
+		getApp()->addTimeout(this, ID_TICK, delay);
+		return 1;
+	}
+	long onPaint(FXObject*, FXSelector, void* ptr) {
+		FXDCWindow dc(this, (FXEvent*)ptr);
+		dc.setForeground(backColor);
+		dc.fillRectangle(0, 0, width, height);
+		dc.setClipRectangle(0, 0, anim->width, anim->height);
+		dc.drawImage(anim->strip, -frame * anim->width, 0);
+		dc.clearClipRectangle();
+		dc.setFont(font);
+		dc.setForeground(FXRGB(0,0,0));
+		const int ty = anim->height + font->getFontAscent() + 2;
+		dc.drawText(19, ty, T_KEY_CTRL, strlen(T_KEY_CTRL));
+		dc.drawText(63, ty, T_KEY_ALT, strlen(T_KEY_ALT));
+		dc.drawText(142, ty, T_KEY_DEL, strlen(T_KEY_DEL));
+		return 1;
+	}
+};
+
+FXDEFMAP(AnimView) AnimViewMap[] = {
+	FXMAPFUNC(SEL_PAINT, 0, AnimView::onPaint),
+	FXMAPFUNC(SEL_TIMEOUT, AnimView::ID_TICK, AnimView::onTick),
+};
+FXIMPLEMENT(AnimView, FXFrame, AnimViewMap, ARRAYNUMBER(AnimViewMap))
 
 // Verweis "Hilfe": blau, unterstrichen, klickbar.
 class LinkLabel : public FXLabel {
@@ -886,6 +1040,11 @@ class LogonWindow : public FXMainWindow {
 
 	FXLabel* promptText = NULL;
 	FXTextField* promptField = NULL;
+	TitleBar* promptTitle = NULL;
+
+	Animation* helpAnim = NULL;
+	DlgFrame* helpDlg = NULL;
+	AnimView* helpView = NULL;
 
 	std::vector<DlgFrame*> stack;     // sichtbare Dialoge, oberster zuletzt
 	bool optionsOpen = false;
@@ -914,6 +1073,7 @@ public:
 		ID_MSG_OK,
 		ID_PROMPT_OK,
 		ID_PROMPT_CANCEL,
+		ID_HELP_OK,
 		ID_LAST
 	};
 
@@ -940,21 +1100,28 @@ public:
 		desk = new Desktop(this, cfg.background);
 		setBackColor(cfg.background);
 
+		// Banner: ausdrücklich angegebene Datei, sonst die der Ausgabe aus
+		// msgina.dll (extract-msgina.sh), sonst der eigene Platzhalter.
+		MsginaIds ids = msginaIds(cfg.edition);
+		std::string dir = cfg.msginaDir + "/msgina_";
 		FXImage* banner = loadImageFile(a, cfg.banner);
+		if (!banner) banner = loadImageFile(a, dir + ids.banner + ".png");
+		if (banner && cfg.tagline && banner->getHeight() == BANNER_MSGINA_H) banner = addTagline(a, banner);
 		if (!banner) banner = makePlaceholderBanner(a, BANNER_W, BANNER_H, cfg.edition, true);
-		// Ohne eigenes kurzes Banner: das große, falls eingerichtet,
-		// sonst der kurze Platzhalter.
 		FXImage* shortBanner = loadImageFile(a, cfg.bannerShort);
-		if (!shortBanner) shortBanner = !cfg.banner.empty() && access(cfg.banner.c_str(), R_OK) == 0
-			? banner : makePlaceholderBanner(a, SHORT_W, SHORT_H, cfg.edition, false);
+		if (!shortBanner) shortBanner = loadImageFile(a, dir + ids.shortBanner + ".png");
+		if (!shortBanner) shortBanner = makePlaceholderBanner(a, SHORT_W, SHORT_H, cfg.edition, false);
 		FXImage* band = loadImageFile(a, cfg.band);
+		if (!band) band = loadImageFile(a, dir + "103.png");
 		if (!band) band = makePlaceholderBand(a, BANNER_W);
+		helpAnim = loadAnimation(a, cfg.msginaDir + "/msgina_avi_2413");
 
 		buildWelcome(banner, band);
 		buildLogon(banner, band);
 		buildShutdown(shortBanner, band);
 		buildMsgBox();
 		buildPrompt();
+		buildHelp();
 
 		backend->onPrompt = [this](const std::string& t, bool secret) { authPrompt(t, secret); };
 		backend->onMessage = [this](const std::string& t, bool) {
@@ -981,7 +1148,7 @@ public:
 
 	void buildWelcome(FXImage* banner, FXImage* band) {
 		welcome = newDialog(T_WELCOME_TITLE);
-		new Banner(welcome, banner, band);
+		new Banner(welcome, banner, band, 411);
 		FXVerticalFrame* body = new FXVerticalFrame(welcome, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 7,9,14,4, 0,0);
 		body->setBackColor(FXRGB(255,255,255));
 		FXHorizontalFrame* row = new FXHorizontalFrame(body, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 13,0);
@@ -991,6 +1158,8 @@ public:
 		icon->setBackColor(FXRGB(255,255,255));
 		FXLabel* press = new FXLabel(row, T_WELCOME_PRESS, NULL, LAYOUT_CENTER_Y | JUSTIFY_LEFT, 0,0,0,0, 0,0,0,0);
 		press->setBackColor(FXRGB(255,255,255));
+		// größere Schrift wie im Original (msgina.dll: Tahoma 12)
+		press->setFont(new FXFont(getApp(), "Tahoma,85"));
 		FXLabel* info = new FXLabel(body, T_WELCOME_INFO, NULL, JUSTIFY_LEFT, 0,0,0,0, 2,0,16,0);
 		info->setBackColor(FXRGB(255,255,255));
 		LinkLabel* help = new LinkLabel(body, T_HELP_LINK, this, ID_HELP, LAYOUT_RIGHT);
@@ -999,7 +1168,7 @@ public:
 
 	void buildLogon(FXImage* banner, FXImage* band) {
 		logon = newDialog(T_LOGON_TITLE);
-		new Banner(logon, banner, band);
+		new Banner(logon, banner, band, 419);
 		FXVerticalFrame* body = new FXVerticalFrame(logon, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,7,15,7, 0,8);
 
 		auto row = [&](const char* label) {
@@ -1049,7 +1218,7 @@ public:
 		TitleBar* tb;
 		shutdown = newDialog(T_SD_TITLE, &tb);
 		tb->setCloseTarget(this, ID_SD_CANCEL);
-		new Banner(shutdown, banner, band);
+		new Banner(shutdown, banner, band, 411);
 		FXHorizontalFrame* body = new FXHorizontalFrame(shutdown, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 18,10,12,10, 30,0);
 		FXIcon* pc = new FXPNGIcon(getApp(), resico_logon_computer);
 		new FXLabel(body, "", pc, LAYOUT_TOP, 0,0,0,0, 0,0,0,0);
@@ -1073,13 +1242,30 @@ public:
 	}
 
 	void buildPrompt() {
-		prompt = newDialog(T_LOGON_TITLE);
+		prompt = newDialog(T_LOGON_TITLE, &promptTitle);
 		FXVerticalFrame* body = new FXVerticalFrame(prompt, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,10, 0,8);
 		promptText = new FXLabel(body, "", NULL, JUSTIFY_LEFT, 0,0,0,0, 0,0,0,0);
 		promptField = new FXTextField(body, 30, this, ID_PROMPT_OK, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,280,0, 2,2,2,2);
 		FXHorizontalFrame* btns = new FXHorizontalFrame(body, LAYOUT_RIGHT, 0,0,0,0, 0,0,4,0, 6,0);
 		mkButton(btns, T_OK, this, ID_PROMPT_OK, 75, BUTTON_DEFAULT | BUTTON_INITIAL);
 		mkButton(btns, T_CANCEL, this, ID_PROMPT_CANCEL, 75);
+	}
+
+	// "Hilfe bei der Anmeldung" (Dialogvorlage 109): Überschrift, Animation,
+	// Erklärung in einem schreibgeschützten Textfeld, OK.
+	void buildHelp() {
+		TitleBar* tb;
+		helpDlg = newDialog(T_HELP_TITLE, &tb);
+		tb->setCloseTarget(this, ID_HELP_OK);
+		FXVerticalFrame* body = new FXVerticalFrame(helpDlg, LAYOUT_FILL_X | LAYOUT_FILL_Y | LAYOUT_FIX_WIDTH, 0,0,378,0, 10,10,10,10, 0,8);
+		FXLabel* head = new FXLabel(body, T_HELP_HEAD, NULL, JUSTIFY_LEFT | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
+		head->setFont(new FXFont(getApp(), "Tahoma,110,bold"));
+		if (helpAnim) helpView = new AnimView(body, helpAnim, getApp()->getNormalFont());
+		FXText* text = new FXText(body, NULL, 0, TEXT_READONLY | TEXT_WORDWRAP | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,122, 3,3,2,2);
+		text->setText(T_HELP_TEXT);
+		text->setVisibleColumns(40);
+		text->setBackColor(getApp()->getBaseColor());
+		mkButton(body, T_OK, this, ID_HELP_OK, 75, BUTTON_DEFAULT | BUTTON_INITIAL | LAYOUT_RIGHT);
 	}
 
 	virtual void create() {
@@ -1257,6 +1443,7 @@ public:
 		std::string t = messages.empty() ? text : messages + "\n\n" + text;
 		messages.clear();
 		promptText->setText(t.c_str());
+		promptTitle->setTitle(secret ? T_PW_CHANGE : T_LOGON_TITLE);
 		promptField->setText("");
 		promptField->setTextStyle((promptField->getTextStyle() & ~TEXTFIELD_PASSWD) | (secret ? TEXTFIELD_PASSWD : 0));
 		prompt->placed = false;
@@ -1325,7 +1512,7 @@ public:
 			// liblightdm fragt logind (CanPowerOff/CanReboot); ohne polkit
 			// lautet die Antwort für den Greeter-Benutzer "no"/"challenge".
 			fprintf(stderr, "ice2k-logon: logind erlaubt weder Herunterfahren noch Neustart (polkitd installiert?)\n");
-			message(T_SD_TITLE, T_POWER_DENIED, 2);
+			message(T_POWER_TITLE, T_POWER_DENIED, 2);
 			return;
 		}
 		sdBox->setNumVisible(sdActions.size());
@@ -1376,6 +1563,7 @@ public:
 		DlgFrame* t = top();
 		if (ev->code == KEY_Escape && t) {
 			if (t == msgBox) handle(this, FXSEL(SEL_COMMAND, ID_MSG_OK), NULL);
+			else if (t == helpDlg) handle(this, FXSEL(SEL_COMMAND, ID_HELP_OK), NULL);
 			else if (t == prompt) handle(this, FXSEL(SEL_COMMAND, ID_PROMPT_CANCEL), NULL);
 			else if (t == shutdown) handle(this, FXSEL(SEL_COMMAND, ID_SD_CANCEL), NULL);
 			else if (t == logon) handle(this, FXSEL(SEL_COMMAND, ID_LOGON_CANCEL), NULL);
@@ -1386,6 +1574,7 @@ public:
 			bool onButton = f && f->isMemberOf(FXMETACLASS(FXButton)) && isInside(f, t);
 			if (!onButton) {
 				if (t == msgBox) return handle(this, FXSEL(SEL_COMMAND, ID_MSG_OK), NULL);
+				if (t == helpDlg) return handle(this, FXSEL(SEL_COMMAND, ID_HELP_OK), NULL);
 				if (t == shutdown) return handle(this, FXSEL(SEL_COMMAND, ID_SD_OK), NULL);
 				if (t == logon && !f->isMemberOf(FXMETACLASS(FXTextField)))
 					return handle(this, FXSEL(SEL_COMMAND, ID_LOGON_OK), NULL);
@@ -1404,7 +1593,9 @@ public:
 
 	long onHelp(FXObject*, FXSelector, void*) {
 		if (blocked(welcome)) return 1;
-		message(T_HELP_TITLE, T_HELP_TEXT, 3);
+		helpDlg->placed = false;
+		showDialog(helpDlg);
+		if (helpView) helpView->start();
 		return 1;
 	}
 
@@ -1475,6 +1666,13 @@ public:
 		return 1;
 	}
 
+	long onHelpOk(FXObject*, FXSelector, void*) {
+		if (blocked(helpDlg)) return 1;
+		if (helpView) helpView->stop();
+		hideDialog(helpDlg);
+		return 1;
+	}
+
 	long onPromptCancel(FXObject*, FXSelector, void*) {
 		if (blocked(prompt)) return 1;
 		promptField->setText("");
@@ -1502,6 +1700,7 @@ FXDEFMAP(LogonWindow) LogonWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, LogonWindow::ID_MSG_OK, LogonWindow::onMsgOk),
 	FXMAPFUNC(SEL_COMMAND, LogonWindow::ID_PROMPT_OK, LogonWindow::onPromptOk),
 	FXMAPFUNC(SEL_COMMAND, LogonWindow::ID_PROMPT_CANCEL, LogonWindow::onPromptCancel),
+	FXMAPFUNC(SEL_COMMAND, LogonWindow::ID_HELP_OK, LogonWindow::onHelpOk),
 };
 FXIMPLEMENT(LogonWindow, FXMainWindow, LogonWindowMap, ARRAYNUMBER(LogonWindowMap))
 
