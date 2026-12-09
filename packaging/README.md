@@ -1,0 +1,101 @@
+# Debian-Pakete bauen
+
+`build-debs.sh` baut aus diesem Repository `.deb`-Pakete und auf Wunsch
+gleich den Index für ein eigenes APT-Repository.
+
+## Pakete
+
+| Paket | Inhalt |
+|---|---|
+| `ice2k-certsrv`, `ice2k-compmgmt`, `ice2k-dcpromo`, `ice2k-dfs`, `ice2k-dhcpmgr`, `ice2k-diskmgmt`, `ice2k-dnsmgr`, `ice2k-domadmin`, `ice2k-dsadmin`, `ice2k-dssite`, `ice2k-eventvwr`, `ice2k-rras`, `ice2k-secpol`, `ice2k-services`, `ice2k-srvcfg`, `ice2k-termsvc` | je ein Programm nach `/usr/bin` |
+| `ice2k-logon` | Anmeldebildschirm: Greeter, LightDM-Einträge, Sitzung `ice2k`, Banner aus `msgina.dll`, Mauszeiger, Symbolthemen und die `/etc/skel`-Vorlage aus ice2k |
+| `ice2k-server-tools` | Metapaket, zieht alle anderen |
+
+- **Depends**: die Bibliotheken (ermittelt von `dpkg-shlibdeps`), bei
+  `ice2k-logon` zusätzlich `lightdm` und `polkitd`.
+- **Recommends**: das jeweilige Backend (`samba`, `bind9`,
+  `kea-dhcp4-server`, `xrdp` ...) -- wie in der Tabelle der Haupt-README.
+- **i2ksudo** kommt aus ice2k selbst (`installer.sh`, nach `/usr/local`)
+  und ist deshalb keine Paketabhängigkeit. ice2k muss also wie bisher
+  installiert sein.
+
+`ice2k-logon` beim Installieren:
+- trägt Greeter und Sitzung über
+  `/etc/lightdm/lightdm.conf.d/50-ice2k-logon.conf` ein,
+- kopiert die ice2k-Vorlage nach `/etc/skel` (vorhandene Dateien bleiben),
+- aktiviert `pam_mkhomedir`,
+- bei der Erstinstallation: LightDM beim Start, `graphical.target`,
+  `ctrl-alt-del.target` maskiert (beim Entfernen wieder freigegeben).
+
+Die großen Symbolthemen (LinXP, SE98) liegen einmal in
+`/usr/share/icons`; `~/.icons` neuer Benutzer enthält nur Verweise.
+
+## Bauen
+
+Einmalig die Build-Pakete (auf einem System mit ice2k):
+
+```sh
+sudo apt install build-essential dpkg-dev apt-utils libboost-json-dev \
+                 liblightdm-gobject-dev pkgconf
+```
+
+Dann im Repository:
+
+```sh
+packaging/build-debs.sh -r              # alle Pakete + Repository-Index nach ./debs
+packaging/build-debs.sh logon dnsmgr    # nur einzelne Programme
+```
+
+Optionen:
+
+| Option | Bedeutung |
+|---|---|
+| `-o DIR` | Ausgabeordner (Vorgabe `./debs`) |
+| `-v VER` | Version (Vorgabe aus dem letzten Commit, z.B. `0.20261209.1857+git36f54d9`) |
+| `-i DIR` | ice2k-Quellbaum für Mauszeiger, Symbolthemen und `/etc/skel` (Vorgabe `~/ice2k`) |
+| `-r` | zusätzlich `Packages`, `Packages.gz` und `Release` erzeugen |
+
+Ohne ice2k-Quellbaum baut `ice2k-logon` trotzdem, nur ohne Mauszeiger
+und Vorlage (mit Hinweis).
+
+## Eigenes APT-Repository
+
+Mit `-r` ist der Ausgabeordner ein einfaches ("flat") Repository. Auf
+einen Webserver kopieren (z.B. `https://repo.example.org/ice2k/`) und auf
+den Clients eintragen:
+
+```sh
+echo "deb [trusted=yes] https://repo.example.org/ice2k/ ./" | \
+    sudo tee /etc/apt/sources.list.d/ice2k.list
+sudo apt update
+sudo apt install ice2k-server-tools
+```
+
+`[trusted=yes]` schaltet die Signaturprüfung für dieses Repository ab.
+Signiert wird `Release` mit einem eigenen GPG-Schlüssel:
+
+```sh
+cd debs
+gpg --default-key ice2k --clearsign -o InRelease Release
+gpg --default-key ice2k -abs -o Release.gpg Release
+```
+
+Den öffentlichen Schlüssel (`gpg --export ice2k > ice2k.gpg`) auf den
+Clients nach `/etc/apt/keyrings/ice2k.gpg` legen und statt
+`[trusted=yes]` `[signed-by=/etc/apt/keyrings/ice2k.gpg]` eintragen.
+Für mehrere Distributionen/Versionen nebeneinander ist `reprepro` die
+bequemere Wahl; die `.deb` lassen sich dort mit
+`reprepro includedeb trixie debs/*.deb` aufnehmen.
+
+## Umstieg von "make install"
+
+Wer den Greeter vorher mit `make install` nach `/usr/local` installiert
+hat, entfernt das vor dem Paket, damit nichts doppelt liegt:
+
+```sh
+cd logon && sudo make uninstall
+```
+
+(Die Programme im Repository installieren nach `/usr/local/bin`; die
+Pakete nach `/usr/bin`. Alte Kopien in `/usr/local/bin` gehen im
+`PATH` vor -- ggf. löschen.)

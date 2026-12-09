@@ -174,5 +174,9 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | termsvc | `xrdp` |
 | logon | `lightdm`, `polkitd`, `liblightdm-gobject-dev` (zum Bauen); für die Original-Banner `icoutils`, `imagemagick` |
 
+Debian-Pakete (je Programm ein `ice2k-<programm>`, dazu das Metapaket
+`ice2k-server-tools`) und den Index für ein eigenes APT-Repository baut
+`packaging/build-debs.sh -r` -- siehe [`packaging/README.md`](packaging/README.md).
+
 Die Unit-Tests der GUI-freien Kerne laufen ohne Oberfläche, z.B.
 `cd common/disk && g++ -std=c++17 test_diskcore.cpp diskcore.cpp diskops.cpp -o test_diskcore && ./test_diskcore`.

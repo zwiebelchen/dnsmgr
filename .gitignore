@@ -33,3 +33,6 @@ dsadmin/test_aas
 services/test_svccore
 common/svc/test_svccore
 dsadmin/test_aas_struct
+
+# Ausgabe von packaging/build-debs.sh
+debs/

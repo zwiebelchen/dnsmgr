@@ -1,0 +1,211 @@
+#!/bin/sh
+# build-debs.sh -- baut aus diesem Repository Debian-Pakete (.deb) für ein
+# eigenes APT-Repository.
+#
+# Aufruf (im Wurzelverzeichnis des Repos oder von überall):
+#   packaging/build-debs.sh [Optionen] [Programm ...]
+#
+# Optionen:
+#   -o, --out DIR       Ausgabeordner (Vorgabe: ./debs)
+#   -v, --version VER   Paketversion (Vorgabe: aus dem letzten Commit,
+#                       z.B. 0.20261209.1856+git36f54d9)
+#   -i, --ice2k DIR     ice2k-Quellbaum für Mauszeiger und /etc/skel-Vorlage
+#                       in ice2k-logon (Vorgabe: ~/ice2k)
+#   -r, --repo          zusätzlich Packages, Packages.gz und Release im
+#                       Ausgabeordner erzeugen (einfaches "flat" Repository)
+#   -h, --help
+#
+# Ohne Programmnamen werden alle gebaut, dazu das Metapaket
+# ice2k-server-tools, das alle anderen zieht.
+#
+# Pakete: ice2k-<programm> (Programm nach /usr/bin, ice2k-logon nach
+# /usr/sbin samt LightDM-Einträgen). Die Abhängigkeiten von Bibliotheken
+# ermittelt dpkg-shlibdeps, die Backends (samba, bind9 ...) stehen als
+# "Recommends" drin. i2ksudo kommt aus ice2k selbst (/usr/local) und ist
+# deshalb keine Paketabhängigkeit.
+#
+# Zum Bauen nötig: build-essential (bringt dpkg-dev), FOX (libfox-1.6-dev,
+# von ice2k), libboost-json-dev (dhcpmgr), liblightdm-gobject-dev und
+# pkgconf (ice2k-logon). Siehe packaging/README.md.
+
+set -eu
+
+ROOT=$(cd "$(dirname -- "$0")/.." && pwd)
+OUT="$ROOT/debs"
+VERSION=""
+ICE2K="${HOME}/ice2k"
+MAKE_REPO=0
+SELECTED=""
+
+usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-o|--out) OUT=$2; shift 2 ;;
+		-v|--version) VERSION=$2; shift 2 ;;
+		-i|--ice2k) ICE2K=$2; shift 2 ;;
+		-r|--repo) MAKE_REPO=1; shift ;;
+		-h|--help) usage 0 ;;
+		-*) echo "Unbekannte Option: $1" >&2; usage 1 ;;
+		*) SELECTED="$SELECTED $1"; shift ;;
+	esac
+done
+
+for tool in dpkg-deb dpkg-shlibdeps make g++; do
+	command -v "$tool" >/dev/null || { echo "$tool fehlt (apt install build-essential dpkg-dev)" >&2; exit 1; }
+done
+
+if [ -z "$VERSION" ]; then
+	if git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1; then
+		VERSION="0.$(git -C "$ROOT" log -1 --format=%cd --date=format:%Y%m%d.%H%M)+git$(git -C "$ROOT" rev-parse --short HEAD)"
+	else
+		VERSION="0.$(date +%Y%m%d.%H%M)"
+	fi
+fi
+ARCH=$(dpkg --print-architecture)
+MAINTAINER=$(git -C "$ROOT" config user.name 2>/dev/null || echo zwiebelchen)
+MAINTAINER="$MAINTAINER <$(git -C "$ROOT" config user.email 2>/dev/null || echo zwiebelchen@users.noreply.github.com)>"
+case "$MAINTAINER" in *Claude*|*anthropic*) MAINTAINER="zwiebelchen <zwiebelchen@users.noreply.github.com>" ;; esac
+
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+# Programm | Paketbeschreibung | Recommends
+PROGRAMS='
+certsrv|Zertifizierungsstelle (openssl-CA)|openssl
+compmgmt|Computerverwaltung|samba, parted, util-linux, lvm2, e2fsprogs, dosfstools
+dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec
+dfs|Verteiltes Dateisystem (Samba msdfs)|samba
+dhcpmgr|DHCP-Verwaltung (Kea)|kea-dhcp4-server
+diskmgmt|Datenträgerverwaltung (Partitionen, LVM)|parted, util-linux, lvm2, e2fsprogs, dosfstools
+dnsmgr|DNS-Verwaltung (BIND9, AD-integrierte Zonen)|bind9, bind9-utils, samba-common-bin
+domadmin|Active Directory-Domänen und -Vertrauensstellungen|samba, ldb-tools, ldap-utils
+dsadmin|Active Directory-Benutzer und -Computer mit Gruppenrichtlinienobjekt-Editor|samba, ldb-tools, ldap-utils
+dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils
+eventvwr|Ereignisanzeige (systemd-Journal)|
+rras|Routing und RAS (nftables, WireGuard/OpenVPN/strongSwan)|iproute2, nftables, wireguard-tools, openssl
+secpol|Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller)|samba, ldb-tools, ldap-utils
+services|Dienste (systemd)|
+srvcfg|Konfiguration des Servers|
+termsvc|Terminaldienstekonfiguration (xrdp)|xrdp, xorgxrdp, libpam-winbind, libnss-winbind
+logon|Windows-2000-Anmeldung als LightDM-Greeter|icoutils, imagemagick, python3
+'
+
+wanted() {
+	[ -z "$SELECTED" ] && return 0
+	for s in $SELECTED; do [ "$s" = "$1" ] && return 0; done
+	return 1
+}
+
+# Bibliotheksabhängigkeiten eines Pakets über dpkg-shlibdeps (braucht ein
+# debian/control im Arbeitsverzeichnis).
+shlibdeps() {
+	stage=$1
+	d="$WORK/shlibs"
+	rm -rf "$d"; mkdir -p "$d/debian"
+	printf 'Source: ice2k\n\nPackage: ice2k\nArchitecture: any\n' > "$d/debian/control"
+	bins=$(find "$stage" -type f -perm -u+x -exec sh -c '[ "$(head -c 4 "$1" | tail -c 3)" = ELF ]' _ {} \; -print)
+	[ -n "$bins" ] || return 0
+	(cd "$d" && dpkg-shlibdeps -O $bins 2>/dev/null) | sed -n 's/^shlibs:Depends=//p'
+}
+
+write_control() {
+	stage=$1 pkg=$2 desc=$3 depends=$4 recommends=$5 arch=${6:-$ARCH}
+	mkdir -p "$stage/DEBIAN"
+	size=$(du -sk "$stage" | cut -f1)
+	{
+		echo "Package: $pkg"
+		echo "Version: $VERSION"
+		echo "Architecture: $arch"
+		echo "Maintainer: $MAINTAINER"
+		echo "Installed-Size: $size"
+		[ -n "$depends" ] && echo "Depends: $depends"
+		[ -n "$recommends" ] && echo "Recommends: $recommends"
+		echo "Section: admin"
+		echo "Priority: optional"
+		echo "Homepage: https://github.com/zwiebelchen/dnsmgr"
+		echo "Description: ice2k: $desc"
+		echo " Nachbau des gleichnamigen Windows-2000-Server-Werkzeugs für ice2k"
+		echo " (FOX-Toolkit). Root-Rechte holt sich das Programm über i2ksudo aus"
+		echo " ice2k."
+	} > "$stage/DEBIAN/control"
+}
+
+build_deb() {
+	stage=$1 pkg=$2 arch=${3:-$ARCH}
+	deb="$OUT/${pkg}_${VERSION}_${arch}.deb"
+	dpkg-deb --root-owner-group -Zxz --build "$stage" "$deb" >/dev/null
+	echo "  -> $(basename "$deb")"
+}
+
+BUILT=""
+
+echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
+	[ -n "$prog" ] || continue
+	wanted "$prog" || continue
+	echo "== $prog"
+	make -C "$ROOT/$prog" -s >/dev/null
+	stage="$WORK/stage-$prog"
+	rm -rf "$stage"
+
+	if [ "$prog" = logon ]; then
+		pkg=ice2k-logon
+		# Installation über das Makefile, umgeleitet ins Paketverzeichnis.
+		# Die /etc/skel-Vorlage kommt nach /usr/share/ice2k-logon/skel und
+		# wird erst vom postinst nach /etc/skel kopiert (vorhandene Dateien
+		# bleiben dort unangetastet).
+		make -C "$ROOT/logon" -s install DESTDIR="$stage" PREFIX=/usr \
+			ICE2K="$ICE2K" SKEL="$stage/usr/share/ice2k-logon/skel" >/dev/null
+		install -D -m 644 "$ROOT/logon/50-ice2k-logon.conf" "$stage/etc/lightdm/lightdm.conf.d/50-ice2k-logon.conf"
+		[ -d "$stage/usr/share/icons/standard-with-shadow" ] || \
+			echo "  Hinweis: kein ice2k-Quellbaum unter $ICE2K -- ohne Mauszeiger und /etc/skel-Vorlage (--ice2k DIR)"
+		deps=$(shlibdeps "$stage")
+		write_control "$stage" "$pkg" "$desc" "${deps:+$deps, }lightdm, polkitd" "$recommends"
+		# Konfigurationsdateien
+		(cd "$stage" && find etc -type f | sed 's|^|/|') > "$stage/DEBIAN/conffiles"
+		cp "$ROOT/packaging/ice2k-logon.postinst" "$stage/DEBIAN/postinst"
+		cp "$ROOT/packaging/ice2k-logon.postrm" "$stage/DEBIAN/postrm"
+		chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
+	else
+		pkg=ice2k-$prog
+		install -D -m 755 "$ROOT/$prog/$prog" "$stage/usr/bin/$prog"
+		strip --strip-unneeded "$stage/usr/bin/$prog" 2>/dev/null || true
+		install -D -m 644 "$ROOT/$prog/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		deps=$(shlibdeps "$stage")
+		write_control "$stage" "$pkg" "$desc" "$deps" "$recommends"
+	fi
+	build_deb "$stage" "$pkg"
+	echo "$pkg" >> "$WORK/built"
+done
+
+# Metapaket mit allen gebauten Programmen
+if [ -z "$SELECTED" ] && [ -s "$WORK/built" ]; then
+	echo "== ice2k-server-tools (Metapaket)"
+	stage="$WORK/stage-meta"
+	mkdir -p "$stage/usr/share/doc/ice2k-server-tools"
+	cp "$ROOT/README.md" "$stage/usr/share/doc/ice2k-server-tools/README.md"
+	deps=$(sed "s/\$/ (= $VERSION)/" "$WORK/built" | paste -sd, - | sed 's/,/, /g')
+	write_control "$stage" ice2k-server-tools "alle Windows-2000-Server-Werkzeuge" "$deps" "" all
+	sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+	echo " Metapaket: installiert alle Verwaltungsprogramme aus zwiebelchen/dnsmgr" >> "$stage/DEBIAN/control"
+	echo " samt Anmeldebildschirm." >> "$stage/DEBIAN/control"
+	build_deb "$stage" ice2k-server-tools all
+fi
+
+if [ "$MAKE_REPO" = 1 ]; then
+	command -v dpkg-scanpackages >/dev/null || { echo "dpkg-scanpackages fehlt (dpkg-dev)" >&2; exit 1; }
+	echo "== Repository-Index in $OUT"
+	(cd "$OUT" && dpkg-scanpackages --multiversion . /dev/null 2>/dev/null > Packages && gzip -9kf Packages)
+	if command -v apt-ftparchive >/dev/null; then
+		(cd "$OUT" && apt-ftparchive -o APT::FTPArchive::Release::Origin=ice2k \
+			-o APT::FTPArchive::Release::Label=ice2k release . > Release.tmp && mv Release.tmp Release)
+		echo "  Packages, Packages.gz und Release erzeugt"
+	else
+		echo "  Packages und Packages.gz erzeugt (für Release: apt install apt-utils)"
+	fi
+fi
+
+echo
+echo "Fertig: $(ls "$OUT"/*.deb 2>/dev/null | wc -l) Paket(e) in $OUT (Version $VERSION)"

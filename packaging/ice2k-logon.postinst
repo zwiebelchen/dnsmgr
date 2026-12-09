@@ -1,0 +1,32 @@
+#!/bin/sh
+# postinst von ice2k-logon
+set -e
+
+if [ "$1" = configure ]; then
+	# ice2k-Vorlage für neue Homes; vorhandene Dateien in /etc/skel bleiben.
+	if [ -d /usr/share/ice2k-logon/skel ]; then
+		# Symbolthemen liegen in /usr/share/icons; frühere Kopien aus
+		# "make install-skel" durch die Verweise ersetzen.
+		for l in /usr/share/ice2k-logon/skel/.icons/*; do
+			[ -L "$l" ] || continue
+			t=/etc/skel/.icons/$(basename "$l")
+			if [ -d "$t" ] && [ ! -L "$t" ]; then rm -rf "$t"; fi
+		done
+		cp -an /usr/share/ice2k-logon/skel/. /etc/skel/
+	fi
+
+	# Home bei der ersten Anmeldung anlegen (Domänenkonten)
+	if [ -f /usr/share/pam-configs/mkhomedir ]; then
+		DEBIAN_FRONTEND=noninteractive pam-auth-update --enable mkhomedir || true
+	fi
+
+	# Nur bei der Erstinstallation: LightDM beim Start, grafisches Ziel,
+	# Strg+Alt+Entf auf der Textkonsole kein Neustart mehr.
+	if [ -z "${2:-}" ] && [ -d /run/systemd/system ]; then
+		systemctl enable lightdm >/dev/null 2>&1 || true
+		systemctl set-default graphical.target >/dev/null 2>&1 || true
+		systemctl mask ctrl-alt-del.target >/dev/null 2>&1 || true
+	fi
+fi
+
+exit 0

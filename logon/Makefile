@@ -82,22 +82,33 @@ install-session:
 	sed -i 's|^Exec=.*|Exec=$(PREFIX)/bin/ice2k-session|' $(DESTDIR)/usr/share/xsessions/ice2k.desktop
 
 # ice2k-Vorlage für neue Homes (weitere lokale Benutzer, Domänenkonten):
-# dieselben Dateien, die installer.sh ins eigene Home kopiert.
+# dieselben Dateien, die installer.sh ins eigene Home kopiert. Die großen
+# Symbolthemen (LinXP, SE98, je ~45 MB) liegen einmal in /usr/share/icons;
+# ~/.icons enthält nur Verweise darauf (ice2k greift über
+# ~/.icons/LinXP/... auf sie zu). ~/.themes bleibt eine Kopie, weil
+# ice2k das Farbschema dort je Benutzer umschreibt.
 SKEL = $(DESTDIR)/etc/skel
+ICONDIR = $(DESTDIR)/usr/share/icons
 install-skel:
 	@if [ -e "$(ICE2K)/.Xsession" ] && [ -d "$(ICE2K)/icewm-dir" ]; then \
 		set -e; \
 		rm -rf $(SKEL)/.icewm $(SKEL)/.icons $(SKEL)/.themes $(SKEL)/.idesktop $(SKEL)/.config/dunst; \
-		mkdir -p $(SKEL)/.config; \
+		mkdir -p $(SKEL)/.config $(SKEL)/.icons $(ICONDIR); \
 		cp -a "$(ICE2K)/icewm-dir" $(SKEL)/.icewm; \
 		cp -a "$(ICE2K)/.config/." $(SKEL)/.config/; \
 		cp -a "$(ICE2K)/dunstcfg" $(SKEL)/.config/dunst; \
-		for f in .foxrc .idesktop .icons .themes .ideskrc .Xresources .gtkrc-2.0 .Xsession; do \
+		for f in .foxrc .idesktop .themes .ideskrc .Xresources .gtkrc-2.0 .Xsession; do \
 			cp -a "$(ICE2K)/$$f" $(SKEL)/; \
+		done; \
+		for t in "$(ICE2K)"/.icons/*; do \
+			n=$$(basename "$$t"); \
+			if [ "$$n" = default ]; then cp -a "$$t" $(SKEL)/.icons/; continue; fi; \
+			rm -rf $(ICONDIR)/$$n; cp -a "$$t" $(ICONDIR)/; \
+			ln -sfn /usr/share/icons/$$n $(SKEL)/.icons/$$n; \
 		done; \
 		chmod 755 $(SKEL)/.Xsession; \
 		ln -sfn .Xsession $(SKEL)/.xinitrc; \
-		echo "ice2k-Vorlage nach /etc/skel kopiert"; \
+		echo "ice2k-Vorlage nach $(SKEL) kopiert, Symbolthemen nach $(ICONDIR)"; \
 	else \
 		echo "WARNUNG: kein ice2k-Quellbaum unter $(ICE2K) -- /etc/skel nicht befüllt;"; \
 		echo "         mit 'sudo make install-skel ICE2K=/pfad/zu/ice2k' nachholen"; \
