@@ -119,6 +119,7 @@ struct Config {
 	std::string separator = "\\";
 	std::string session;              // leer = LightDMs Vorgabe
 	std::string smbConf = "/etc/samba/smb.conf";
+	bool localOnDC = true;            // auf einem DC auch lokal anmelden
 	std::string cursorTheme = "standard-with-shadow"; // Mauszeiger von ice2k
 	int cursorSize = 0;               // 0 = Größe des Themas
 };
@@ -173,6 +174,7 @@ static void loadConfig(const char* path, Config& c) {
 	flag("allow-sleep", c.allowSleep);
 	flag("remember-last-user", c.rememberUser);
 	flag("detect-domain", c.detectDomain);
+	flag("local-logon-on-dc", c.localOnDC);
 	str("banner", c.banner);
 	str("banner-short", c.bannerShort);
 	str("band", c.band);
@@ -208,7 +210,8 @@ static void loadConfig(const char* path, Config& c) {
 struct DomainInfo {
 	std::string computer;            // NetBIOS-Name dieses Rechners
 	std::vector<std::string> domains;
-	bool isDC = false;               // Domänencontroller: keine lokalen Konten
+	bool isDC = false;               // Domänencontroller
+	bool hasLocal = true;            // "RECHNER (dieser Computer)" in der Liste
 };
 
 static DomainInfo detectDomains(const Config& cfg) {
@@ -244,6 +247,10 @@ static DomainInfo detectDomains(const Config& cfg) {
 	bool member = security == "ads" || security == "domain" || role.find("member") != std::string::npos;
 	info.isDC = role.find("domain controller") != std::string::npos;
 	if ((member || info.isDC) && !workgroup.empty()) info.domains.push_back(workgroup);
+	// Windows 2000 kennt auf einem DC keine lokalen Konten. Unter Linux gibt
+	// es sie dort weiterhin (/etc/passwd, z.B. der Benutzer aus der
+	// Debian-Installation) -- deshalb standardmäßig trotzdem anbieten.
+	info.hasLocal = !info.isDC || cfg.localOnDC || info.domains.empty();
 	for (auto& d : cfg.domains)
 		if (std::find(info.domains.begin(), info.domains.end(), d) == info.domains.end()) info.domains.push_back(d);
 	return info;
@@ -1016,14 +1023,15 @@ public:
 		shutdownBtn = mkButton(btns, T_SHUTDOWN_BTN, this, ID_SHUTDOWN, 101);
 		optionsBtn = mkButton(btns, T_OPTIONS_MORE, this, ID_OPTIONS, 74);
 
-		// "Anmelden an:" -- auf einem Domänencontroller gibt es keine
-		// lokalen Konten, dort steht nur die Domäne zur Wahl.
-		if (!dom.isDC) domainBox->appendItem((dom.computer + T_THIS_COMPUTER).c_str());
+		// "Anmelden an:" -- dieser Computer (lokale Linux-Konten), dann die
+		// Domänen. Auf einem DC fehlt der Computer nur mit
+		// local-logon-on-dc=false, wie bei Windows 2000.
+		if (dom.hasLocal) domainBox->appendItem((dom.computer + T_THIS_COMPUTER).c_str());
 		for (auto& d : dom.domains) domainBox->appendItem(d.c_str());
 		domainBox->setNumVisible(std::min(8, std::max(1, domainBox->getNumItems())));
 		int sel = 0;
 		std::string want = !state.domain.empty() ? state.domain : cfg.defaultDomain;
-		if (want.empty() && !dom.domains.empty() && !dom.isDC) want = dom.domains[0];
+		if (want.empty() && !dom.domains.empty()) want = dom.domains[0];
 		for (int i = 0; i < domainBox->getNumItems(); i++)
 			if (domainValue(i) == upper(want)) sel = i;
 		if (domainBox->getNumItems() > 0) domainBox->setCurrentItem(sel);
@@ -1166,7 +1174,7 @@ public:
 
 	bool localSelected() {
 		int i = domainBox->getCurrentItem();
-		return !dom.isDC && i == 0;
+		return dom.hasLocal && i == 0;
 	}
 
 	std::string fullUserName(const std::string& user) {
@@ -1202,7 +1210,16 @@ public:
 			dialupCheck->disable();
 			if (dom.domains.empty()) domainBox->disable();
 		}
-		if (b) getApp()->beginWaitCursor(); else getApp()->endWaitCursor();
+		setWaitCursor(b);
+	}
+
+	// Sanduhr nur, solange wirklich gewartet wird -- nicht mehr, sobald
+	// die Meldung über eine fehlgeschlagene Anmeldung dasteht.
+	bool waiting = false;
+	void setWaitCursor(bool w) {
+		if (w == waiting) return;
+		waiting = w;
+		if (w) getApp()->beginWaitCursor(); else getApp()->endWaitCursor();
 	}
 
 	// --- Anmeldung -------------------------------------------------------
@@ -1267,6 +1284,7 @@ public:
 
 	void finishFailure(const FXString& text) {
 		messages.clear();
+		setWaitCursor(false);
 		message(T_FAIL_TITLE, text, 1, [this] {
 			setBusy(false);
 			passField->setText("");

@@ -32,8 +32,10 @@ unten).
   - Mitgliedsserver/Arbeitsstation (`security = ads` oder `domain` in
     `smb.conf`): "RECHNER (dieser Computer)" und die Domäne.
   - Domänencontroller (`server role = active directory domain
-    controller`): nur die Domäne -- ein DC hat keine lokalen Konten,
-    genau wie bei Windows 2000.
+    controller`): ebenfalls Rechner und Domäne. Windows 2000 hat auf
+    einem DC keine lokalen Konten, Linux schon (z.B. der Benutzer aus
+    der Debian-Installation, der ice2k installiert hat). Mit
+    `local-logon-on-dc=false` steht wie im Original nur die Domäne da.
   - ohne Domäne (Arbeitsgruppe): nur der Rechner, das Feld ist dann
     ausgegraut. Mit Domäne bleibt es bedienbar, auch wenn auf einem DC
     nur ein Eintrag darin steht.
@@ -132,6 +134,7 @@ Einstellungen. Die wichtigsten:
 | `require-ctrl-alt-del` | `true` | "Willkommen" mit Strg+Alt+Entf vorschalten |
 | `allow-shutdown` | `true` | "Herunterfahren..." im Anmeldedialog (Windows 2000 Server: aus) |
 | `remember-last-user` | `true` | letzten Benutzer und Domäne vorbelegen |
+| `local-logon-on-dc` | `true` | auf einem DC auch "dieser Computer" anbieten |
 | `domains` | -- | weitere Domänen für "Anmelden an:" |
 | `banner`, `banner-short`, `band` | Platzhalter | Banner aus `msgina.dll` |
 | `edition` | `Server` | Zeile neben "ice2k" im Platzhalter |
