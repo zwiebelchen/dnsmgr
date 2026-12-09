@@ -1292,6 +1292,29 @@ long DcPromoWizard::onNext(FXObject*, FXSelector, void*) {
 	int cur = switcher->getCurrent();
 
 	if (cur == PAGE_WELCOME) {
+		// Ein Domaenencontroller braucht einen Computernamen, der als
+		// NetBIOS-Name taugt (hoechstens 15 Zeichen). Laenger kuerzt Samba
+		// ihn stillschweigend -- aus "debian13-win2k-lightdm" wird
+		// "DEBIAN13-WIN2K-", und unter genau diesem Namen (samt ungueltigem
+		// Bindestrich am Ende) traegt sich der DC dann im DNS und in AD ein.
+		// Einmal provisioniert, laesst sich das nicht mehr sauber aendern.
+		char host[256] = "";
+		gethostname(host, sizeof(host) - 1);
+		std::string h = host;
+		size_t dot = h.find('.');
+		if (dot != std::string::npos) h = h.substr(0, dot);
+		if (h.length() > 15 || h.empty() || h.back() == '-') {
+			ice2kui::error(this, MBOX_OK, "Computername ungeeignet",
+				"Der Computername \"%s\" ist für einen Domänencontroller zu lang\n"
+				"(höchstens 15 Zeichen, NetBIOS). Samba würde ihn auf \"%s\" kürzen\n"
+				"und den Domänencontroller unter diesem Namen im DNS eintragen.\n\n"
+				"Bitte zuerst den Computernamen ändern, z.B.:\n"
+				"    sudo hostnamectl set-hostname dc01\n"
+				"und den Namen in /etc/hosts (Zeile 127.0.1.1) anpassen,\n"
+				"dann neu starten und den Assistenten erneut ausführen.",
+				h.c_str(), h.substr(0, 15).c_str());
+			return 1;
+		}
 		gotoPage(PAGE_DOMAINDATA);
 
 	} else if (cur == PAGE_DOMAINDATA) {
