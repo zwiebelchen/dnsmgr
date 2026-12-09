@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=ice2k-logon
+Comment=Windows-2000-Anmeldung für ice2k
+Exec=ice2k-logon
+Type=Application
+X-LightDM-DesktopName=ice2k

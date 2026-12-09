@@ -24,6 +24,7 @@ jeweiligen Unterordner.
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt vollständigem Gruppenrichtlinienobjekt-Editor |
 | [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie |
 | [`eventvwr/`](eventvwr/README.md) | Ereignisanzeige | systemd-Journal, ersatzweise `/var/log` | drei Protokolle, Eigenschaften, Filter |
+| [`logon/`](logon/README.md) | Windows-Anmeldung (LightDM-Greeter) | LightDM (`liblightdm-gobject`), PAM/winbind | Strg+Alt+Entf, Anmeldedialog mit "Anmelden an:", Herunterfahren |
 | [`rras/`](rras/README.md) | Routing und RAS | Kernel-Routing, nftables, WireGuard/OpenVPN/strongSwan | Routingschnittstellen, statische Routen, Paketfilter, VPN-Server mit Clientverwaltung |
 | [`secpol/`](secpol/README.md) | Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) | wie `dsadmin` (GPO-Sicherheitseinstellungen) | drei Konsolen über `--local`, `--domain`, `--dc` |
 | [`services/`](services/README.md) | Dienste | systemd | auflisten, starten/beenden, Starttyp, Konto, Wiederherstellung, Abhängigkeiten |
@@ -87,6 +88,7 @@ Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 |---|---|---|
 | Active Directory installieren (`dcpromo`) | [`dcpromo/`](dcpromo/README.md) | **umgesetzt**: neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden |
 | Datenträgerverwaltung (`diskmgmt.msc`, sonst in der Computerverwaltung) | [`diskmgmt/`](diskmgmt/README.md) | **umgesetzt**: Basisdatenträger (Signatur, Partitionsassistent, löschen, formatieren, Mountpunkt, aktiv), dynamische Datenträger über LVM (umwandeln, einfach/übergreifend/Stripeset/gespiegelt/RAID-5, erweitern, Spiegelungen, reparieren), Eigenschaften; Texte aus `dmdskres.dll`. Jede Änderung mit Befehlsvorschau. LVM-Volumes sind wegen fehlenden Device-Mappers in der Testumgebung nur bis zur Befehlsvorschau getestet |
+| Windows-Anmeldung (`msgina.dll`, als LightDM-Greeter) | [`logon/`](logon/README.md) | **umgesetzt**: "Willkommen bei Windows" mit Strg+Alt+Entf, Anmeldedialog mit "Optionen", "Anmelden an:" (lokal/Domäne aus smb.conf, auf einem DC nur die Domäne), Sprachkennung, "Windows herunterfahren" (Herunterfahren, Neu starten, Standby, Ruhezustand), PAM-Meldungen und Folgeabfragen; Original-Banner per `extract-msgina.sh` aus `msgina.dll`, sonst eigener Platzhalter. Offen: eigener "Kennwort ändern"-Dialog, vertraute Domänen automatisch |
 | Gruppenrichtlinienobjekt-Editor (aus AD-Benutzer und -Computer heraus) | [`dsadmin/`](dsadmin/README.md) | **umgesetzt**: Softwareinstallation, Skripts, Sicherheitseinstellungen (Kennwort-, Kontosperrungs-, Kerberos-, Überwachungs- und Ereignisprotokoll-Richtlinien, Benutzerrechte, Sicherheitsoptionen, eingeschränkte Gruppen, Systemdienste, Registrierung, Dateisystem), Administrative Vorlagen, Ordnerumleitung. Offen: Richtlinien öffentlicher Schlüssel, IP-Sicherheitsrichtlinien, Internet Explorer-Wartung, Remoteinstallationsdienste |
 
 Geräte-Manager, Systemeigenschaften und ähnliche Systemsteuerungs-
@@ -153,6 +155,7 @@ cd dssite && make && ./dssite
 cd certsrv && make && ./certsrv
 cd domadmin && make && ./domadmin
 cd diskmgmt && make && ./diskmgmt
+cd logon && make && ./ice2k-logon --demo
 ```
 
 Voraussetzung: ein ice2k-Debian-13-System (stellt `fox-config`,
@@ -169,6 +172,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | certsrv | `openssl` |
 | dfs | `samba` |
 | termsvc | `xrdp` |
+| logon | `lightdm`, `liblightdm-gobject-dev` (zum Bauen); für die Original-Banner `icoutils`, `imagemagick` |
 
 Die Unit-Tests der GUI-freien Kerne laufen ohne Oberfläche, z.B.
 `cd common/disk && g++ -std=c++17 test_diskcore.cpp diskcore.cpp diskops.cpp -o test_diskcore && ./test_diskcore`.

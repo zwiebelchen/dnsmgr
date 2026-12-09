@@ -23,6 +23,7 @@ eventvwr/eventvwr
 dfs/dfs
 dssite/dssite
 certsrv/certsrv
+logon/ice2k-logon
 dsadmin/test_admenc
 
 # Testprogramme aus dsadmin/Makefile
