@@ -583,6 +583,20 @@ static FXImage* makePlaceholderBand(FXApp* app, int w) {
 	return img;
 }
 
+// Schrift in Zehntelpunkt, auf Wunsch fett. (Der Beschreibungstext
+// "Tahoma,90,bold" ergibt in FOX 1.6 keine fette Schrift.)
+static FXFont* makeFont(FXApp* app, const char* face, int decipoints, bool bold) {
+	// Von der Normalschrift ausgehen (wie die fette Titelleiste) und nur
+	// Name, Größe und Gewicht ändern.
+	FXFontDesc d;
+	app->getNormalFont()->getFontDesc(d);
+	strncpy(d.face, face, sizeof(d.face) - 1);
+	d.face[sizeof(d.face) - 1] = 0;
+	d.size = decipoints;
+	d.weight = bold ? FXFont::Bold : FXFont::Normal;
+	return new FXFont(app, d);
+}
+
 // ---------------------------------------------------------------------
 // Ressourcen aus msgina.dll (abgelegt von extract-msgina.sh)
 // ---------------------------------------------------------------------
@@ -604,28 +618,27 @@ static MsginaIds msginaIds(const std::string& edition) {
 
 // "Auf <B>NT</B>-Technologie basierend" (String 8100, Tahoma 13) unten
 // rechts ins Banner -- Lage aus einem Bildschirmfoto des Originals.
-static FXImage* addTagline(FXApp* app, FXImage* src) {
-	const int w = src->getWidth(), h = src->getHeight();
-	FXFont normal(app, "Tahoma,90");
-	FXFont bold(app, "Tahoma,90,bold");
-	normal.create();
-	bold.create();
-	FXImage* img = new FXImage(app, NULL, 0, w, h);
-	img->create();
-	FXDCWindow dc(img);
-	dc.drawImage(src, 0, 0);
+// "NT" wird doppelt mit einem Pixel Versatz gezeichnet: die Tahoma aus
+// Wine (auch die von ice2k) enthält für 12-15 Pixel eingebettete
+// Bitmaps, deren fette Fassung nicht fett ist.
+static FXFont* g_tagNormal = NULL;
+
+static void drawBoldText(FXDCWindow& dc, int x, int y, const char* t) {
+	dc.drawText(x, y, t, strlen(t));
+	dc.drawText(x + 1, y, t, strlen(t));
+}
+
+static void drawTagline(FXDCWindow& dc) {
+	FXFont& normal = *g_tagNormal;
 	const int w1 = normal.getTextWidth(T_TAGLINE_1, strlen(T_TAGLINE_1));
-	const int w2 = bold.getTextWidth(T_TAGLINE_NT, strlen(T_TAGLINE_NT));
+	const int w2 = normal.getTextWidth(T_TAGLINE_NT, strlen(T_TAGLINE_NT)) + 1;
 	const int w3 = normal.getTextWidth(T_TAGLINE_2, strlen(T_TAGLINE_2));
 	int x = TAGLINE_RIGHT - (w1 + w2 + w3);
 	dc.setForeground(FXRGB(0,0,0));
 	dc.setFont(&normal);
 	dc.drawText(x, TAGLINE_BASE, T_TAGLINE_1, strlen(T_TAGLINE_1));
-	dc.setFont(&bold);
-	dc.drawText(x + w1, TAGLINE_BASE, T_TAGLINE_NT, strlen(T_TAGLINE_NT));
-	dc.setFont(&normal);
+	drawBoldText(dc, x + w1, TAGLINE_BASE, T_TAGLINE_NT);
 	dc.drawText(x + w1 + w2, TAGLINE_BASE, T_TAGLINE_2, strlen(T_TAGLINE_2));
-	return img;
 }
 
 // Tastatur-Animation (AVI 2413) als Filmstreifen samt INI.
@@ -833,10 +846,11 @@ class Banner : public FXFrame {
 	FXImage* image;
 	FXImage* band;
 	int minWidth;
+	bool tagline;
 
 public:
-	Banner(FXComposite* p, FXImage* img, FXImage* b, int w)
-		: FXFrame(p, FRAME_NONE | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0), image(img), band(b), minWidth(w) {
+	Banner(FXComposite* p, FXImage* img, FXImage* b, int w, bool tag = false)
+		: FXFrame(p, FRAME_NONE | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0), image(img), band(b), minWidth(w), tagline(tag) {
 		setBackColor(FXRGB(255,255,255));
 	}
 	virtual FXint getDefaultWidth() { return minWidth; }
@@ -846,6 +860,7 @@ public:
 		dc.setForeground(FXRGB(255,255,255));
 		dc.fillRectangle(0, 0, width, height);
 		dc.drawImage(image, 0, 0);
+		if (tagline && g_tagNormal) drawTagline(dc);
 		if (band) {
 			// Band über die ganze Breite kacheln
 			for (int x = 0; x < width; x += band->getWidth())
@@ -922,6 +937,27 @@ FXDEFMAP(AnimView) AnimViewMap[] = {
 	FXMAPFUNC(SEL_TIMEOUT, AnimView::ID_TICK, AnimView::onTick),
 };
 FXIMPLEMENT(AnimView, FXFrame, AnimViewMap, ARRAYNUMBER(AnimViewMap))
+
+// Fette Überschrift, doppelt gezeichnet (siehe drawBoldText).
+class BoldLabel : public FXLabel {
+public:
+	BoldLabel(FXComposite* p, const FXString& t, FXFont* f)
+		: FXLabel(p, t, NULL, JUSTIFY_LEFT | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0) { setFont(f); }
+	virtual FXint getDefaultWidth() { return FXLabel::getDefaultWidth() + 1; }
+	long onPaint(FXObject*, FXSelector, void* ptr) {
+		FXDCWindow dc(this, (FXEvent*)ptr);
+		dc.setForeground(backColor);
+		dc.fillRectangle(0, 0, width, height);
+		dc.setFont(font);
+		dc.setForeground(textColor);
+		drawBoldText(dc, padleft, padtop + font->getFontAscent(), label.text());
+		return 1;
+	}
+	virtual long handle(FXObject* s, FXSelector sel, void* ptr) {
+		if (FXSELTYPE(sel) == SEL_PAINT) return onPaint(s, sel, ptr);
+		return FXLabel::handle(s, sel, ptr);
+	}
+};
 
 // Verweis "Hilfe": blau, unterstrichen, klickbar.
 class LinkLabel : public FXLabel {
@@ -1043,6 +1079,7 @@ class LogonWindow : public FXMainWindow {
 	TitleBar* promptTitle = NULL;
 
 	Animation* helpAnim = NULL;
+	bool withTagline = false;
 	DlgFrame* helpDlg = NULL;
 	AnimView* helpView = NULL;
 
@@ -1106,7 +1143,10 @@ public:
 		std::string dir = cfg.msginaDir + "/msgina_";
 		FXImage* banner = loadImageFile(a, cfg.banner);
 		if (!banner) banner = loadImageFile(a, dir + ids.banner + ".png");
-		if (banner && cfg.tagline && banner->getHeight() == BANNER_MSGINA_H) banner = addTagline(a, banner);
+		withTagline = banner && cfg.tagline && banner->getHeight() == BANNER_MSGINA_H;
+		if (withTagline) {
+			g_tagNormal = makeFont(a, "Tahoma", 90, false);
+		}
 		if (!banner) banner = makePlaceholderBanner(a, BANNER_W, BANNER_H, cfg.edition, true);
 		FXImage* shortBanner = loadImageFile(a, cfg.bannerShort);
 		if (!shortBanner) shortBanner = loadImageFile(a, dir + ids.shortBanner + ".png");
@@ -1148,7 +1188,7 @@ public:
 
 	void buildWelcome(FXImage* banner, FXImage* band) {
 		welcome = newDialog(T_WELCOME_TITLE);
-		new Banner(welcome, banner, band, 411);
+		new Banner(welcome, banner, band, 411, withTagline);
 		FXVerticalFrame* body = new FXVerticalFrame(welcome, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 7,9,14,4, 0,0);
 		body->setBackColor(FXRGB(255,255,255));
 		FXHorizontalFrame* row = new FXHorizontalFrame(body, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 13,0);
@@ -1159,7 +1199,7 @@ public:
 		FXLabel* press = new FXLabel(row, T_WELCOME_PRESS, NULL, LAYOUT_CENTER_Y | JUSTIFY_LEFT, 0,0,0,0, 0,0,0,0);
 		press->setBackColor(FXRGB(255,255,255));
 		// größere Schrift wie im Original (msgina.dll: Tahoma 12)
-		press->setFont(new FXFont(getApp(), "Tahoma,85"));
+		press->setFont(makeFont(getApp(), "Tahoma", 85, false));
 		FXLabel* info = new FXLabel(body, T_WELCOME_INFO, NULL, JUSTIFY_LEFT, 0,0,0,0, 2,0,16,0);
 		info->setBackColor(FXRGB(255,255,255));
 		LinkLabel* help = new LinkLabel(body, T_HELP_LINK, this, ID_HELP, LAYOUT_RIGHT);
@@ -1168,7 +1208,7 @@ public:
 
 	void buildLogon(FXImage* banner, FXImage* band) {
 		logon = newDialog(T_LOGON_TITLE);
-		new Banner(logon, banner, band, 419);
+		new Banner(logon, banner, band, 419, withTagline);
 		FXVerticalFrame* body = new FXVerticalFrame(logon, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,7,15,7, 0,8);
 
 		auto row = [&](const char* label) {
@@ -1258,8 +1298,7 @@ public:
 		helpDlg = newDialog(T_HELP_TITLE, &tb);
 		tb->setCloseTarget(this, ID_HELP_OK);
 		FXVerticalFrame* body = new FXVerticalFrame(helpDlg, LAYOUT_FILL_X | LAYOUT_FILL_Y | LAYOUT_FIX_WIDTH, 0,0,378,0, 10,10,10,10, 0,8);
-		FXLabel* head = new FXLabel(body, T_HELP_HEAD, NULL, JUSTIFY_LEFT | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
-		head->setFont(new FXFont(getApp(), "Tahoma,110,bold"));
+		new BoldLabel(body, T_HELP_HEAD, makeFont(getApp(), "Tahoma", 110, false));
 		if (helpAnim) helpView = new AnimView(body, helpAnim, getApp()->getNormalFont());
 		FXText* text = new FXText(body, NULL, 0, TEXT_READONLY | TEXT_WORDWRAP | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,122, 3,3,2,2);
 		text->setText(T_HELP_TEXT);
@@ -1271,6 +1310,7 @@ public:
 	virtual void create() {
 		FXMainWindow::create();
 		boldFont->create();
+		if (g_tagNormal) g_tagNormal->create();
 		for (auto i : icons) i->create();
 		show(PLACEMENT_DEFAULT);
 		move(0, 0);
