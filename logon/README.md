@@ -77,6 +77,15 @@ sudo ln -s /usr/share/wine/fonts/tahoma*.ttf /usr/local/share/fonts/wine/
 sudo fc-cache -f
 ```
 
+Mauszeiger: der Greeter setzt das Zeigerthema von ice2k
+(`standard-with-shadow`, der weiße Windows-Pfeil samt Sanduhr).
+ice2k selbst legt es nur in `~/.icons` des installierenden Benutzers
+ab; `sudo make install` kopiert es aus `~/ice2k/.icons` nach
+`/usr/share/icons`, damit auch der LightDM-Benutzer es findet. Liegt
+der ice2k-Quellbaum woanders:
+`sudo make install-cursors ICE2K=/pfad/zu/ice2k`. Auch der Hintergrund
+des X-Servers bekommt den Pfeil statt des "X".
+
 Strg+Alt+Entf ist hier eine Nachbildung, keine echte "Secure Attention
 Sequence" wie unter Windows: der Greeter fängt die Tastenkombination
 auf seinem eigenen X-Server ab. Auf der Textkonsole löst sie weiterhin
@@ -95,7 +104,8 @@ cd logon
 make
 ./ice2k-logon --demo                 # ausprobieren, ohne LightDM (Kennwort: ice2k)
 sudo make install                    # Programm, /usr/share/xgreeters/ice2k-logon.desktop,
-                                     # /etc/lightdm/ice2k-logon.conf (falls noch nicht da)
+                                     # /etc/lightdm/ice2k-logon.conf (falls noch nicht da),
+                                     # Mauszeiger aus ~/ice2k nach /usr/share/icons
 sudo make enable                     # greeter-session=ice2k-logon in lightdm.conf.d
 sudo systemctl restart lightdm
 ```
@@ -121,6 +131,7 @@ Einstellungen. Die wichtigsten:
 | `banner`, `banner-short`, `band` | Platzhalter | Banner aus `msgina.dll` |
 | `edition` | `Server` | Zeile neben "ice2k" im Platzhalter |
 | `font` | `Tahoma,80` | Schrift (FOX-Format) |
+| `cursor-theme` | `standard-with-shadow` | Mauszeiger-Thema aus `/usr/share/icons` |
 | `session` | LightDM-Vorgabe | zu startende Sitzung |
 
 ## Original-Banner aus msgina.dll

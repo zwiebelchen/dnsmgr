@@ -27,6 +27,7 @@
 #include "../common/ui/msgicons.h"
 
 #include <X11/Xlib.h>
+#include <X11/cursorfont.h>
 
 #include <glib.h>
 #include <lightdm.h>
@@ -118,6 +119,8 @@ struct Config {
 	std::string separator = "\\";
 	std::string session;              // leer = LightDMs Vorgabe
 	std::string smbConf = "/etc/samba/smb.conf";
+	std::string cursorTheme = "standard-with-shadow"; // Mauszeiger von ice2k
+	int cursorSize = 0;               // 0 = Größe des Themas
 };
 
 static std::string trim(const std::string& s) {
@@ -179,6 +182,10 @@ static void loadConfig(const char* path, Config& c) {
 	str("domain-separator", c.separator);
 	str("session", c.session);
 	str("smb-conf", c.smbConf);
+	str("cursor-theme", c.cursorTheme);
+	GError* ce = NULL;
+	int cs = g_key_file_get_integer(kf, "greeter", "cursor-size", &ce);
+	if (!ce) c.cursorSize = cs; else g_error_free(ce);
 	std::string bg;
 	str("background", bg);
 	if (!bg.empty()) parseColor(bg, c.background);
@@ -1477,10 +1484,22 @@ int main(int argc, char* argv[]) {
 		return 1;
 	}
 
+	// Mauszeiger: FOX nimmt die Standardzeiger des X-Servers (left_ptr,
+	// watch ...), libXcursor ersetzt sie durch das Thema aus
+	// XCURSOR_THEME -- gesucht in ~/.icons, /usr/share/icons usw.
+	if (!cfg.cursorTheme.empty()) setenv("XCURSOR_THEME", cfg.cursorTheme.c_str(), 1);
+	if (cfg.cursorSize > 0) setenv("XCURSOR_SIZE", std::to_string(cfg.cursorSize).c_str(), 1);
+
 	// Der Greeter-Benutzer hat keine ice2k-Einstellungen: klassisches
 	// Farbschema und Schrift fest setzen.
 	FXApp app("ice2k-logon", "ice2k");
 	app.init(argc, argv);
+
+	// Auch der Hintergrund des X-Servers bekommt den Pfeil statt des
+	// "X" -- sichtbar, bis das Vollbildfenster steht.
+	Display* dpy = (Display*)app.getDisplay();
+	XDefineCursor(dpy, DefaultRootWindow(dpy), XCreateFontCursor(dpy, XC_left_ptr));
+	XFlush(dpy);
 	app.setBaseColor(C_FACE);
 	app.setHiliteColor(C_HILITE);
 	app.setShadowColor(C_SHADOW);
