@@ -1188,7 +1188,9 @@ public:
 			langHolder->hide();
 			shutdownBtn->hide();
 		}
-		if (domainBox->getNumItems() <= 1) domainBox->disable();
+		// Ausgegraut nur ohne Domäne (Arbeitsgruppe) -- auf einem DC
+		// steht nur die Domäne darin, das Feld bleibt aber bedienbar.
+		if (dom.domains.empty()) domainBox->disable();
 		logon->recalc();
 		desk->recalc();
 	}
@@ -1198,7 +1200,7 @@ public:
 		setBranchEnabled(logon, !b);
 		if (!b) {
 			dialupCheck->disable();
-			if (domainBox->getNumItems() <= 1) domainBox->disable();
+			if (dom.domains.empty()) domainBox->disable();
 		}
 		if (b) getApp()->beginWaitCursor(); else getApp()->endWaitCursor();
 	}

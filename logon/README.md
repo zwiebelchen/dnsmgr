@@ -34,7 +34,9 @@ unten).
   - Domänencontroller (`server role = active directory domain
     controller`): nur die Domäne -- ein DC hat keine lokalen Konten,
     genau wie bei Windows 2000.
-  - ohne Domäne: nur der Rechner, das Feld ist dann ausgegraut.
+  - ohne Domäne (Arbeitsgruppe): nur der Rechner, das Feld ist dann
+    ausgegraut. Mit Domäne bleibt es bedienbar, auch wenn auf einem DC
+    nur ein Eintrag darin steht.
   - weitere Domänen (z.B. vertraute) über `domains=` in der Konfiguration.
 
   Bei gewählter Domäne geht der Name als `DOMÄNE\benutzer` an PAM
