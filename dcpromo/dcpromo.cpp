@@ -28,6 +28,7 @@
 #include <unistd.h>
 #include <time.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
 #include <atomic>
 #include <vector>
 #include <string>
@@ -622,16 +623,31 @@ static bool isServiceActive(const FXString& name) {
 // Systemstart. samba-ad-dc ist unter Debian nach der Paketinstallation
 // maskiert, und "Active Directory entfernen" schaltet ihn aus -- ohne
 // unmask/enable liefe der Domänencontroller nur bis zum nächsten Neustart.
+// Name der BIND-Unit: Debian 13 (BIND 9.20) nennt sie named.service,
+// bind9.service ist dort nur noch ein Alias -- und "systemctl enable" auf
+// einen Alias scheitert mit "Refusing to operate on linked unit file".
+static FXString bindUnit() {
+	const char* dirs[] = { "/usr/lib/systemd/system/", "/lib/systemd/system/", "/etc/systemd/system/" };
+	for (const char* d : dirs) {
+		std::string path = std::string(d) + "named.service";
+		struct stat st;
+		// echte Datei, kein Alias-Symlink
+		if (lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode)) return "named";
+	}
+	return "bind9";
+}
+
 static void restartAndEnableAdServices(std::string& log) {
 	runAsRoot({ FXString("systemctl"), FXString("unmask"), FXString("samba-ad-dc") });
 	runAsRoot({ FXString("systemctl"), FXString("enable"), FXString("samba-ad-dc") });
-	runAsRoot({ FXString("systemctl"), FXString("enable"), FXString("bind9") });
-	runAsRoot({ FXString("systemctl"), FXString("restart"), FXString("bind9") });
+	const FXString bind = bindUnit();
+	runAsRoot({ FXString("systemctl"), FXString("enable"), bind });
+	runAsRoot({ FXString("systemctl"), FXString("restart"), bind });
 	runAsRoot({ FXString("systemctl"), FXString("restart"), FXString("samba-ad-dc") });
 	sleep(2); // kurz warten, damit ein Absturz kurz nach dem Start erkannt wird
-	bool bindOk = isServiceActive("bind9");
+	bool bindOk = isServiceActive(bind);
 	bool sambaOk = isServiceActive("samba-ad-dc");
-	bool bindEn = runAsRoot({ FXString("systemctl"), FXString("is-enabled"), FXString("--quiet"), FXString("bind9") }) == 0;
+	bool bindEn = runAsRoot({ FXString("systemctl"), FXString("is-enabled"), FXString("--quiet"), bind }) == 0;
 	bool sambaEn = runAsRoot({ FXString("systemctl"), FXString("is-enabled"), FXString("--quiet"), FXString("samba-ad-dc") }) == 0;
 	g_servicesRunning = bindOk && sambaOk;
 	g_servicesEnabled = bindEn && sambaEn;
@@ -910,7 +926,7 @@ static bool migrateToModernAd(const FXString& dnsName, std::string& log, FXStrin
 static bool removeActiveDirectory(std::string& log, FXString& errorMsg) {
 	log += "Stoppe Samba (AD) und BIND9...\n";
 	runAsRoot({ FXString("systemctl"), FXString("stop"), FXString("samba-ad-dc") });
-	runAsRoot({ FXString("systemctl"), FXString("stop"), FXString("bind9") });
+	runAsRoot({ FXString("systemctl"), FXString("stop"), bindUnit() });
 
 	log += "Entferne Active-Directory-Datenbank (sysvol, private Daten)...\n";
 	int rc = runAsRoot({ FXString("bash"), FXString("-c"),
@@ -931,7 +947,7 @@ static bool removeActiveDirectory(std::string& log, FXString& errorMsg) {
 
 	log += "Starte bind9 und smbd/nmbd/winbind neu, deaktiviere samba-ad-dc...\n";
 	bool r1 = runAsRoot({ FXString("systemctl"), FXString("disable"), FXString("--now"), FXString("samba-ad-dc") }) == 0;
-	bool r2 = runAsRoot({ FXString("systemctl"), FXString("restart"), FXString("bind9") }) == 0;
+	bool r2 = runAsRoot({ FXString("systemctl"), FXString("restart"), bindUnit() }) == 0;
 	bool r3 = runAsRoot({ FXString("systemctl"), FXString("enable"), FXString("--now"), FXString("smbd") }) == 0;
 	runAsRoot({ FXString("systemctl"), FXString("enable"), FXString("--now"), FXString("nmbd") });
 	runAsRoot({ FXString("systemctl"), FXString("enable"), FXString("--now"), FXString("winbind") });
