@@ -119,6 +119,7 @@ struct Config {
 	std::string separator = "\\";
 	std::string session;              // leer = LightDMs Vorgabe
 	std::string smbConf = "/etc/samba/smb.conf";
+	std::string computerName;         // Anzeige "… (dieser Computer)"; leer = Hostname
 	bool localOnDC = true;            // auf einem DC auch lokal anmelden
 	std::string cursorTheme = "standard-with-shadow"; // Mauszeiger von ice2k
 	int cursorSize = 0;               // 0 = Größe des Themas
@@ -184,6 +185,7 @@ static void loadConfig(const char* path, Config& c) {
 	str("domain-separator", c.separator);
 	str("session", c.session);
 	str("smb-conf", c.smbConf);
+	str("computer-name", c.computerName);
 	str("cursor-theme", c.cursorTheme);
 	GError* ce = NULL;
 	int cs = g_key_file_get_integer(kf, "greeter", "cursor-size", &ce);
@@ -221,9 +223,12 @@ static DomainInfo detectDomains(const Config& cfg) {
 	std::string h = host;
 	size_t dot = h.find('.');
 	if (dot != std::string::npos) h = h.substr(0, dot);
-	info.computer = upper(h.substr(0, 15));
+	// Voller Hostname (ohne Domänenteil) -- nicht auf die 15 Zeichen eines
+	// NetBIOS-Namens gekürzt; anders wäre "debian13-win2k-lightdm" nicht
+	// wiederzuerkennen. computer-name= in der Konfiguration geht vor.
+	info.computer = upper(h);
 
-	std::string workgroup, security, role, netbios;
+	std::string workgroup, security, role;
 	if (cfg.detectDomain) {
 		std::ifstream f(cfg.smbConf);
 		std::string line, section;
@@ -240,10 +245,10 @@ static DomainInfo detectDomains(const Config& cfg) {
 			if (key == "workgroup") workgroup = upper(val);
 			else if (key == "security") security = lower(val);
 			else if (key == "serverrole") role = lower(val);
-			else if (key == "netbiosname") netbios = upper(val);
+
 		}
 	}
-	if (!netbios.empty()) info.computer = netbios;
+	if (!cfg.computerName.empty()) info.computer = upper(cfg.computerName);
 	bool member = security == "ads" || security == "domain" || role.find("member") != std::string::npos;
 	info.isDC = role.find("domain controller") != std::string::npos;
 	if ((member || info.isDC) && !workgroup.empty()) info.domains.push_back(workgroup);

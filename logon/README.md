@@ -135,6 +135,7 @@ Einstellungen. Die wichtigsten:
 | `allow-shutdown` | `true` | "Herunterfahren..." im Anmeldedialog (Windows 2000 Server: aus) |
 | `remember-last-user` | `true` | letzten Benutzer und Domäne vorbelegen |
 | `local-logon-on-dc` | `true` | auf einem DC auch "dieser Computer" anbieten |
+| `computer-name` | Hostname | Name in "… (dieser Computer)", ungekürzt |
 | `domains` | -- | weitere Domänen für "Anmelden an:" |
 | `banner`, `banner-short`, `band` | Platzhalter | Banner aus `msgina.dll` |
 | `edition` | `Server` | Zeile neben "ice2k" im Platzhalter |
