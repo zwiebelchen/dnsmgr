@@ -692,6 +692,71 @@ static void pointDnsAtSelf(std::string& log) {
 	writeFileAsRoot(RESOLV_CONF_HEAD, "nameserver 127.0.0.1\n");
 }
 
+// Der eigene Name eines Domaenencontrollers muss auf seine echte
+// Netzwerkadresse zeigen. Debian traegt den Hostnamen bei der Installation
+// als "127.0.1.1 name.domaene name" in /etc/hosts ein; dann findet winbind
+// den DC (sich selbst) nicht -- jede Anmeldung mit einem Domaenenkonto
+// endet mit "No logon servers". Genau so aufgetreten.
+static std::string primaryIPv4() {
+	FILE* p = popen("ip -4 -o route get 1.1.1.1 2>/dev/null", "r");
+	if (!p) return "";
+	char buf[512] = "";
+	size_t n = fread(buf, 1, sizeof(buf) - 1, p);
+	pclose(p);
+	buf[n] = 0;
+	std::string out = buf;
+	size_t pos = out.find(" src ");
+	if (pos == std::string::npos) return "";
+	pos += 5;
+	size_t end = out.find_first_of(" \n", pos);
+	return out.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+}
+
+static void fixHostsForDC(const FXString& dnsName, std::string& log) {
+	char host[256] = "";
+	gethostname(host, sizeof(host) - 1);
+	std::string shortName = host;
+	size_t dot = shortName.find('.');
+	if (dot != std::string::npos) shortName = shortName.substr(0, dot);
+	FXString realm = dnsName;
+	realm.lower();
+	std::string fqdn = shortName + "." + realm.text();
+	std::string ip = primaryIPv4();
+	if (ip.empty()) {
+		log += "Achtung: keine Netzwerkadresse ermittelt -- /etc/hosts bleibt unverändert.\n";
+		return;
+	}
+	log += "Trage " + fqdn + " mit " + ip + " in /etc/hosts ein (statt 127.0.1.1)...\n";
+
+	std::istringstream iss(readFile("/etc/hosts"));
+	std::string line, out;
+	while (std::getline(iss, line)) {
+		// Zeilen, die den eigenen Namen einer Loopback- oder der eigenen
+		// Adresse zuordnen, ersetzen; alles andere bleibt.
+		std::istringstream ls(line);
+		std::string addr, name;
+		ls >> addr;
+		bool own = false;
+		if (!addr.empty() && addr[0] != '#' && (addr.compare(0, 4, "127.") == 0 || addr == ip) && addr != "127.0.0.1") {
+			while (ls >> name)
+				if (name == shortName || name == fqdn) own = true;
+		}
+		if (!own) out += line + "\n";
+	}
+	out += ip + "\t" + fqdn + "\t" + shortName + "\n";
+	backupFileOnce("/etc/hosts");
+	writeFileAsRoot("/etc/hosts", out);
+}
+
+// Kerberos-Konfiguration, die Samba bei der Provisionierung erzeugt.
+static void installKrb5Conf(std::string& log) {
+	const char* src = "/var/lib/samba/private/krb5.conf";
+	if (!fileExistsAsRoot(src)) return;
+	log += "Übernehme Sambas krb5.conf nach /etc/krb5.conf...\n";
+	backupFileOnce("/etc/krb5.conf");
+	runAsRoot({ FXString("cp"), FXString(src), FXString("/etc/krb5.conf") });
+}
+
 static void restoreDnsResolver() {
 	restoreBackupOrLeaveAlone(RESOLV_CONF);
 	restoreBackupOrLeaveAlone(RESOLV_CONF_HEAD);
@@ -733,6 +798,8 @@ static void enableDomainLogon(const FXString& netbios, std::string& log) {
 
 static bool provisionDomain(const FXString& dnsName, const FXString& netbios, const FXString& adminPass,
                              bool win2kCompatible, std::string& log, FXString& errorMsg) {
+	fixHostsForDC(dnsName, log);
+
 	log += "Bestehende smb.conf sichern (falls vorhanden)...\n";
 	backupFileOnce(SMB_CONF);
 	runAsRoot({ FXString("rm"), FXString("-f"), FXString(SMB_CONF) }); // samba-tool provision verlangt eine nicht existierende smb.conf
@@ -759,6 +826,7 @@ static bool provisionDomain(const FXString& dnsName, const FXString& netbios, co
 	log += out + "\n";
 	if (rc != 0) { errorMsg = "samba-tool domain provision ist fehlgeschlagen (siehe Protokoll)."; return false; }
 	log += "Provisionierung abgeschlossen.\n";
+	installKrb5Conf(log);
 
 	// Windows 2000 kann nur SMB1 (NT LM 0.12) -- moderne Samba-Versionen
 	// lehnen SMB1 seit 4.11 standardmaessig komplett ab. Ohne dies
@@ -982,6 +1050,8 @@ static bool removeActiveDirectory(std::string& log, FXString& errorMsg) {
 
 	log += "Stelle ursprüngliche smb.conf wieder her (falls vorhanden)...\n";
 	restoreBackupOrRemove(SMB_CONF);
+	restoreBackupOrLeaveAlone("/etc/hosts");
+	restoreBackupOrLeaveAlone("/etc/krb5.conf");
 
 	log += "Stelle ursprüngliche BIND9-Konfiguration wieder her (falls ein Backup\n"
 	       "existiert -- sonst bleibt die Datei unangetastet, da sie dann vermutlich\n"

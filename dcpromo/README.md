@@ -194,6 +194,12 @@ richtet der Assistent beim Heraufstufen ein:
   `template homedir = /home/%D/%U` -- getrennt von gleichnamigen lokalen
   Konten; `/home/<DOMÄNE>` legt der Assistent an.
 
+Außerdem trägt er den eigenen Namen mit der echten Netzwerkadresse in
+`/etc/hosts` ein (Debian setzt ihn bei der Installation auf
+`127.0.1.1` -- dann meldet jede Domänenanmeldung "No logon servers")
+und übernimmt Sambas `krb5.conf` nach `/etc/krb5.conf`. "Active
+Directory entfernen" stellt beide Dateien wieder her.
+
 Der Computername darf höchstens 15 Zeichen haben (NetBIOS); längere
 lehnt der Assistent auf der ersten Seite ab, weil Samba sie sonst kürzt
 und der DC unter dem gekürzten Namen im DNS steht.
