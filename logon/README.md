@@ -101,27 +101,48 @@ maskiert ist.
 
 ## Bauen und einrichten
 
-Pakete: `lightdm`, `polkitd`, zum Bauen `liblightdm-gobject-dev`, dazu
-wie immer FOX über ice2k. Ohne `polkitd` verweigert systemd-logind dem
-Greeter-Benutzer Herunterfahren und Neustart (auf einem minimalen
-Debian ohne Desktop fehlt es).
+Voraussetzung: ice2k ist mit seinem `installer.sh` installiert, der
+Quellbaum liegt unter `~/ice2k` (sonst überall `ICE2K=/pfad/zu/ice2k`
+anhängen).
 
 ```sh
 cd logon
+sudo make deps        # lightdm, polkitd, liblightdm-gobject-dev, pkgconf
 make
-./ice2k-logon --demo                 # ausprobieren, ohne LightDM (Kennwort: ice2k)
-sudo make install                    # Programm, /usr/share/xgreeters/ice2k-logon.desktop,
-                                     # /etc/lightdm/ice2k-logon.conf (falls noch nicht da),
-                                     # Mauszeiger aus ~/ice2k nach /usr/share/icons
-sudo make enable                     # greeter-session=ice2k-logon in lightdm.conf.d
-sudo systemctl restart lightdm
+sudo make install
+sudo make enable
+sudo reboot
 ```
 
-`make disable` nimmt den Eintrag in `lightdm.conf.d` wieder heraus.
-Mit `--demo` lässt sich das Programm in einem Xephyr-Fenster testen
-(`Xephyr :1 -screen 1024x768 & DISPLAY=:1 ./ice2k-logon --demo`); der
-Benutzer `ablauf` bekommt dort nach dem Kennwort die Abfrage eines
-neuen Kennworts.
+`make install` richtet ein:
+- den Greeter (`/usr/local/sbin/ice2k-logon`, Eintrag in
+  `/usr/share/xgreeters`, `/etc/lightdm/ice2k-logon.conf`, falls noch
+  nicht vorhanden),
+- die Sitzung **ice2k** (`/usr/local/bin/ice2k-session`,
+  `/usr/share/xsessions/ice2k.desktop`). Sie startet `~/.Xsession`; fehlen
+  einem Konto die ice2k-Dateien, ergänzt sie sie aus `/etc/skel`,
+- die **ice2k-Vorlage in `/etc/skel`**: dieselben Dateien, die
+  `installer.sh` ins eigene Home kopiert (`.icewm`, `.Xsession`,
+  `.foxrc`, Themen, Symbole ...). Jedes neue Home -- weiterer lokaler
+  Benutzer oder Domänenkonto -- bekommt damit ice2k,
+- **pam_mkhomedir**: das Home eines Domänenkontos entsteht bei der
+  ersten Anmeldung,
+- die Windows-Mauszeiger in `/usr/share/icons`.
+
+`make enable` trägt Greeter und Sitzung in
+`/etc/lightdm/lightdm.conf.d/50-ice2k-logon.conf` ein, aktiviert
+LightDM, stellt auf `graphical.target` um und maskiert
+`ctrl-alt-del.target` (sonst startet Strg+Alt+Entf auf der Textkonsole
+neu). `make disable` nimmt Eintrag und Maskierung zurück.
+
+Ausprobieren ohne LightDM, z.B. in Xephyr:
+`Xephyr :1 -screen 1024x768 & DISPLAY=:1 ./ice2k-logon --demo` (Kennwort
+`ice2k`; der Benutzer `ablauf` bekommt nach dem Kennwort die Abfrage
+eines neuen Kennworts).
+
+Damit sich Domänenkonten anmelden können, richtet `dcpromo` beim
+Heraufstufen winbind in `nsswitch.conf` und PAM ein und setzt
+`template shell = /bin/bash` und `template homedir = /home/%D/%U`.
 
 ## Konfiguration
 

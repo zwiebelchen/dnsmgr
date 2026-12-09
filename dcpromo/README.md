@@ -87,8 +87,8 @@ diesem Migrations-Knopf statt erneut zu provisionieren.
 
 Bevor provisioniert oder migriert wird, prüft der Assistent, ob
 `samba`, `samba-common-bin`, `samba-ad-provision`,
-`samba-dsdb-modules`, `samba-vfs-modules`, `winbind` und `bind9`
-installiert sind. Fehlt etwas, fragt ein Dialog nach, ob es per
+`samba-dsdb-modules`, `samba-vfs-modules`, `winbind`,
+`libpam-winbind`, `libnss-winbind` und `bind9` installiert sind. Fehlt etwas, fragt ein Dialog nach, ob es per
 `apt-get` nachinstalliert werden soll -- nicht-interaktiv und mit
 `--force-confold`, damit ein Konfigurationsdatei-Konflikt (z.B. bei
 `named.conf.local`, das `dnsmgr` ja schon verwaltet) nicht hängen
@@ -179,7 +179,24 @@ make
 ./dcpromo
 ```
 Voraussetzung: `samba`, `samba-ad-provision`, `samba-dsdb-modules`,
-`samba-vfs-modules`, `winbind` und `bind9` installiert.
+`samba-vfs-modules`, `winbind`, `libpam-winbind`, `libnss-winbind` und
+`bind9` installiert (fehlende installiert der Assistent nach).
+
+## Anmeldung mit Domänenkonten am Server
+
+Wie unter Windows 2000 können sich Domänenkonten am Domänencontroller
+selbst anmelden (Anmeldebildschirm aus `logon/`, Konsole, SSH). Dafür
+richtet der Assistent beim Heraufstufen ein:
+- `winbind` in den Zeilen `passwd:` und `group:` von `/etc/nsswitch.conf`,
+- die PAM-Profile `winbind` und `mkhomedir` (`pam-auth-update`),
+- in `smb.conf`: `template shell = /bin/bash` (Sambas Vorgabe
+  `/bin/false` beendet jede Sitzung sofort) und
+  `template homedir = /home/%D/%U` -- getrennt von gleichnamigen lokalen
+  Konten; `/home/<DOMÄNE>` legt der Assistent an.
+
+Der Computername darf höchstens 15 Zeichen haben (NetBIOS); längere
+lehnt der Assistent auf der ersten Seite ab, weil Samba sie sonst kürzt
+und der DC unter dem gekürzten Namen im DNS steht.
 
 ## Bekannte Grenzen
 - Kein echtes Fortschritts-Streaming während `samba-tool domain

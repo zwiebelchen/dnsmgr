@@ -1,0 +1,20 @@
+#!/bin/sh
+# ice2k-session -- startet die ice2k-Sitzung (Eintrag "ice2k" in
+# /usr/share/xsessions, von LightDM aufgerufen).
+#
+# ice2k selbst richtet seine Dateien (~/.Xsession, ~/.icewm, ~/.foxrc ...)
+# nur im Home des Benutzers ein, der installer.sh ausgeführt hat. Fehlen
+# sie -- etwa bei einem Domänenkonto, dessen Home vor der ice2k-Vorlage
+# angelegt wurde --, werden sie hier aus /etc/skel ergänzt, ohne
+# vorhandene Dateien zu überschreiben.
+
+if [ ! -e "$HOME/.Xsession" ] && [ -e /etc/skel/.Xsession ]; then
+	cp -an /etc/skel/. "$HOME"/ 2>/dev/null
+fi
+
+if [ ! -e "$HOME/.Xsession" ]; then
+	echo "ice2k-session: $HOME/.Xsession fehlt und /etc/skel enthält keine ice2k-Vorlage" >&2
+	exec xmessage -center "ice2k ist für dieses Konto nicht eingerichtet ($HOME/.Xsession fehlt)."
+fi
+
+exec /bin/sh "$HOME/.Xsession"

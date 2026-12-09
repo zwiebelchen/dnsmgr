@@ -1,0 +1,7 @@
+Name: Home-Verzeichnis bei der ersten Anmeldung anlegen (ice2k)
+Default: yes
+Priority: 0
+Session-Type: Additional
+Session-Interactive-Only: yes
+Session:
+	optional			pam_mkhomedir.so

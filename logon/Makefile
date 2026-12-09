@@ -1,4 +1,4 @@
-.PHONY: clean install install-cursors uninstall enable disable
+.PHONY: clean deps install install-cursors install-session install-skel install-mkhomedir uninstall enable disable
 
 CC = g++
 
@@ -27,6 +27,12 @@ CPPFLAGS += $(DEPFLAGS)
 
 all: $(EXECUTABLE)
 
+# Pakete zum Bauen und Betreiben (einmalig, vor "make"):
+# LightDM, polkitd (sonst verweigert logind dem Greeter das Herunterfahren)
+# und die Entwicklungsdateien von liblightdm.
+deps:
+	apt-get install -y --no-install-recommends lightdm polkitd liblightdm-gobject-dev pkgconf
+
 $(OBJECTS): res/foxres.h Makefile
 
 res/foxres.h: $(ICONS)
@@ -38,8 +44,9 @@ $(EXECUTABLE): $(OBJECTS)
 clean:
 	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE)
 
-# Greeter, Eintrag fuer LightDM und Beispielkonfiguration. Als Greeter
-# aktiviert wird er erst mit "make enable" (bzw. von Hand, siehe README).
+# Greeter, Eintrag fuer LightDM, Beispielkonfiguration, Mauszeiger,
+# Sitzung "ice2k", /etc/skel-Vorlage und pam_mkhomedir. Als Greeter
+# aktiviert wird er erst mit "make enable".
 install: $(EXECUTABLE)
 	install -D -m 755 $(EXECUTABLE) $(DESTDIR)$(PREFIX)/sbin/$(EXECUTABLE)
 	install -D -m 644 ice2k-logon.desktop $(DESTDIR)/usr/share/xgreeters/ice2k-logon.desktop
@@ -47,7 +54,48 @@ install: $(EXECUTABLE)
 	test -e $(DESTDIR)$(SYSCONFDIR)/lightdm/ice2k-logon.conf || \
 		install -D -m 644 ice2k-logon.conf $(DESTDIR)$(SYSCONFDIR)/lightdm/ice2k-logon.conf
 	install -D -m 755 extract-msgina.sh $(DESTDIR)$(PREFIX)/sbin/ice2k-logon-extract-msgina
-	$(MAKE) install-cursors
+	$(MAKE) install-cursors install-session install-skel install-mkhomedir
+
+# Sitzung "ice2k" für LightDM: startet ~/.Xsession, ergänzt fehlende
+# ice2k-Dateien aus /etc/skel.
+install-session:
+	install -D -m 755 ice2k-session $(DESTDIR)$(PREFIX)/bin/ice2k-session
+	install -D -m 644 ice2k.desktop $(DESTDIR)/usr/share/xsessions/ice2k.desktop
+	sed -i 's|^Exec=.*|Exec=$(PREFIX)/bin/ice2k-session|' $(DESTDIR)/usr/share/xsessions/ice2k.desktop
+
+# ice2k-Vorlage für neue Homes (weitere lokale Benutzer, Domänenkonten):
+# dieselben Dateien, die installer.sh ins eigene Home kopiert.
+SKEL = $(DESTDIR)/etc/skel
+install-skel:
+	@if [ -e "$(ICE2K)/.Xsession" ] && [ -d "$(ICE2K)/icewm-dir" ]; then \
+		set -e; \
+		rm -rf $(SKEL)/.icewm $(SKEL)/.icons $(SKEL)/.themes $(SKEL)/.idesktop $(SKEL)/.config/dunst; \
+		mkdir -p $(SKEL)/.config; \
+		cp -a "$(ICE2K)/icewm-dir" $(SKEL)/.icewm; \
+		cp -a "$(ICE2K)/.config/." $(SKEL)/.config/; \
+		cp -a "$(ICE2K)/dunstcfg" $(SKEL)/.config/dunst; \
+		for f in .foxrc .idesktop .icons .themes .ideskrc .Xresources .gtkrc-2.0 .Xsession; do \
+			cp -a "$(ICE2K)/$$f" $(SKEL)/; \
+		done; \
+		chmod 755 $(SKEL)/.Xsession; \
+		ln -sfn .Xsession $(SKEL)/.xinitrc; \
+		echo "ice2k-Vorlage nach /etc/skel kopiert"; \
+	else \
+		echo "WARNUNG: kein ice2k-Quellbaum unter $(ICE2K) -- /etc/skel nicht befüllt;"; \
+		echo "         mit 'sudo make install-skel ICE2K=/pfad/zu/ice2k' nachholen"; \
+	fi
+
+# Home-Verzeichnis bei der ersten Anmeldung anlegen (Domänenkonten).
+install-mkhomedir:
+	@if [ -z "$(DESTDIR)" ]; then \
+		if [ ! -f /usr/share/pam-configs/mkhomedir ]; then \
+			install -D -m 644 pam-mkhomedir /usr/share/pam-configs/ice2k-mkhomedir; \
+			DEBIAN_FRONTEND=noninteractive pam-auth-update --package; \
+		else \
+			DEBIAN_FRONTEND=noninteractive pam-auth-update --enable mkhomedir; \
+		fi; \
+		echo "pam_mkhomedir aktiviert"; \
+	fi
 
 # Windows-Mauszeiger systemweit, damit auch der Greeter-Benutzer sie findet.
 install-cursors:
@@ -61,14 +109,21 @@ install-cursors:
 		echo "         mit 'sudo make install-cursors ICE2K=/pfad/zu/ice2k' nachholen"; \
 	fi
 
+# Greeter und Sitzung eintragen, LightDM beim Systemstart starten.
+# Strg+Alt+Entf auf der Textkonsole löst dann keinen Neustart mehr aus.
 enable:
 	install -D -m 644 50-ice2k-logon.conf $(DESTDIR)$(SYSCONFDIR)/lightdm/lightdm.conf.d/50-ice2k-logon.conf
+	systemctl enable lightdm
+	systemctl set-default graphical.target
+	systemctl mask ctrl-alt-del.target
 
 disable:
 	rm -f $(DESTDIR)$(SYSCONFDIR)/lightdm/lightdm.conf.d/50-ice2k-logon.conf
+	-systemctl unmask ctrl-alt-del.target
 
 uninstall: disable
 	rm -f $(DESTDIR)$(PREFIX)/sbin/$(EXECUTABLE) $(DESTDIR)$(PREFIX)/sbin/ice2k-logon-extract-msgina
 	rm -f $(DESTDIR)/usr/share/xgreeters/ice2k-logon.desktop
+	rm -f $(DESTDIR)$(PREFIX)/bin/ice2k-session $(DESTDIR)/usr/share/xsessions/ice2k.desktop
 
 -include $(DEPS)

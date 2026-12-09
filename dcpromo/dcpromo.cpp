@@ -161,6 +161,10 @@ static const PkgCheck REQUIRED_PACKAGES[] = {
 	{ "samba-dsdb-modules", "/usr/lib/x86_64-linux-gnu/samba/ldb/samba_secrets.so" },
 	{ "samba-vfs-modules", "/usr/lib/x86_64-linux-gnu/samba/vfs/acl_xattr.so" },
 	{ "winbind", "/usr/sbin/winbindd" },
+	// Anmeldung mit Domaenenkonten am Server selbst (LightDM/ice2k-logon,
+	// Konsole, SSH): PAM- und NSS-Modul von winbind.
+	{ "libpam-winbind", "/usr/lib/x86_64-linux-gnu/security/pam_winbind.so" },
+	{ "libnss-winbind", "/usr/lib/x86_64-linux-gnu/libnss_winbind.so.2" },
 	{ "bind9", "/usr/sbin/named" },
 	// ldapadd/ldapmodify/ldapsearch braucht dsadmin fuer GPO-Erweiterungen
 	// (Softwareinstallation, Skripte, Ordnerumleitung); smbclient ist zum
@@ -693,6 +697,40 @@ static void restoreDnsResolver() {
 	restoreBackupOrLeaveAlone(RESOLV_CONF_HEAD);
 }
 
+// Anmeldung mit Domaenenkonten am Server selbst: winbind in
+// nsswitch.conf (passwd/group), PAM-Profile winbind und mkhomedir, dazu
+// der Elternordner /home/<DOMAENE> fuer "template homedir".
+static void enableDomainLogon(const FXString& netbios, std::string& log) {
+	log += "Richte die Anmeldung mit Domänenkonten an diesem Server ein\n"
+	       "(winbind in nsswitch.conf, PAM winbind und mkhomedir)...\n";
+
+	const char* NSSWITCH = "/etc/nsswitch.conf";
+	std::string ns = readFile(NSSWITCH);
+	if (!ns.empty()) {
+		std::istringstream iss(ns);
+		std::string line, out;
+		bool changed = false;
+		while (std::getline(iss, line)) {
+			bool db = line.compare(0, 7, "passwd:") == 0 || line.compare(0, 6, "group:") == 0;
+			if (db && line.find("winbind") == std::string::npos) {
+				line += " winbind";
+				changed = true;
+			}
+			out += line + "\n";
+		}
+		if (changed) writeFileAsRoot(NSSWITCH, out);
+	}
+
+	runAsRoot({ FXString("env"), FXString("DEBIAN_FRONTEND=noninteractive"),
+	            FXString("pam-auth-update"), FXString("--enable"), FXString("winbind"), FXString("mkhomedir") });
+
+	FXString dom = netbios;
+	dom.upper();   // %D in "template homedir" ist der Domaenenname in Grossbuchstaben
+	FXString base = FXString("/home/") + dom;
+	runAsRoot({ FXString("mkdir"), FXString("-p"), base });
+	runAsRoot({ FXString("chmod"), FXString("755"), base });
+}
+
 static bool provisionDomain(const FXString& dnsName, const FXString& netbios, const FXString& adminPass,
                              bool win2kCompatible, std::string& log, FXString& errorMsg) {
 	log += "Bestehende smb.conf sichern (falls vorhanden)...\n";
@@ -762,8 +800,17 @@ static bool provisionDomain(const FXString& dnsName, const FXString& netbios, co
 		// auftaucht. In der Praxis genau so aufgetreten.
 		conf = smbConfSetOrRemove(conf, "server schannel require seal", legacy);
 
+		// Domaenenkonten, die sich am Server selbst anmelden (wie unter
+		// Windows 2000 am DC), brauchen eine echte Shell -- Sambas Vorgabe
+		// ist /bin/false -- und ein Home, das nicht mit gleichnamigen
+		// lokalen Konten kollidiert. Angelegt wird es bei der ersten
+		// Anmeldung von pam_mkhomedir (siehe enableDomainLogon()).
+		conf = smbConfSetOrRemove(conf, "template shell", "/bin/bash");
+		conf = smbConfSetOrRemove(conf, "template homedir", "/home/%D/%U");
+
 		writeFileAsRoot(SMB_CONF, conf);
 	}
+	enableDomainLogon(netbios, log);
 
 	// Der klassische smbd/nmbd/winbind-Dienst (z.B. von compmgmt als
 	// Datei-Server genutzt) kollidiert mit samba-ad-dc -- der vereinheit-

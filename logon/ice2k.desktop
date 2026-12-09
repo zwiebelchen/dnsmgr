@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=ice2k
+Comment=Ice2K.sys (Windows-2000-Oberfläche)
+Exec=/usr/local/bin/ice2k-session
+Type=Application
+DesktopNames=ice2k
