@@ -298,15 +298,58 @@ static DomainState detectDomainState() {
 // wir beim manuellen Testen gebraucht haben).
 // ---------------------------------------------------------------------
 
-// Ersetzt/ergaenzt eine einzelne Zeile (z.B. "listen-on port ...") in
-// der options{}-Sektion von named.conf.options, direkt nach der
-// dnssec-validation-Zeile.
+// Steht eine Anweisung aktiv (nicht auskommentiert) in der Datei?
+// Debians named.conf.options enthaelt z.B. "// forwarders {" als
+// Beispiel -- das darf nicht als vorhandene Weiterleitung zaehlen.
+static bool bindConfHasActive(const std::string& conf, const std::string& needle) {
+	std::istringstream iss(conf);
+	std::string line;
+	while (std::getline(iss, line)) {
+		size_t a = line.find_first_not_of(" \t");
+		if (a == std::string::npos) continue;
+		std::string t = line.substr(a);
+		if (t.compare(0, 2, "//") == 0 || t[0] == '#') continue;
+		if (t.find(needle) != std::string::npos) return true;
+	}
+	return false;
+}
+
+// Position direkt hinter der Zeile mit "options {" (nicht auskommentiert),
+// std::string::npos, wenn es keine gibt.
+static size_t bindOptionsBlockStart(const std::string& conf) {
+	size_t pos = 0;
+	while (pos < conf.length()) {
+		size_t end = conf.find('\n', pos);
+		if (end == std::string::npos) end = conf.length();
+		std::string line = conf.substr(pos, end - pos);
+		size_t a = line.find_first_not_of(" \t");
+		if (a != std::string::npos && line.compare(a, 7, "options") == 0 &&
+		    line.find('{', a + 7) != std::string::npos)
+			return end;
+		pos = end + 1;
+	}
+	return std::string::npos;
+}
+
+// Ergaenzt eine einzelne Zeile (z.B. "listen-on port ...") in der
+// options{}-Sektion von named.conf.options, direkt nach der
+// dnssec-validation-Zeile (marker). Fehlt die -- Debian 13 (BIND 9.20)
+// liefert named.conf.options ohne "dnssec-validation auto;", weil das
+// dort ohnehin Vorgabe ist --, kommt die Zeile direkt hinter
+// "options {".
 static bool bindOptionsAddLine(std::string& conf, const std::string& marker, const std::string& line) {
 	if (conf.find(line) != std::string::npos) return true; // schon vorhanden
 	size_t pos = conf.find(marker);
-	if (pos == std::string::npos) return false;
-	pos = conf.find('\n', pos);
-	if (pos == std::string::npos) pos = conf.length();
+	if (pos != std::string::npos) {
+		pos = conf.find('\n', pos);
+	} else {
+		pos = bindOptionsBlockStart(conf);
+		if (pos == std::string::npos) return false;
+	}
+	if (pos == std::string::npos || pos >= conf.length()) {
+		conf += "\n";
+		pos = conf.length() - 1;
+	}
 	conf.insert(pos + 1, "\t" + line + "\n");
 	return true;
 }
@@ -411,7 +454,7 @@ static void bindOptionsSetForwarder(std::string& opts, const FXString& resolver,
 		       "kann später in /etc/bind/named.conf.options nachgetragen werden.\n";
 		return;
 	}
-	if (opts.find("forwarders") != std::string::npos) {
+	if (bindConfHasActive(opts, "forwarders")) {
 		log += "In named.conf.options steht bereits eine Weiterleitung -- bleibt unverändert.\n";
 		return;
 	}
@@ -437,7 +480,7 @@ static bool configureBindForWin2k(FXString& errorMsg) {
 
 	std::string portLine = "listen-on port " + std::to_string(BIND_ALT_PORT) + " { 127.0.0.1; };";
 	if (!bindOptionsAddLine(opts, "dnssec-validation auto;", portLine)) {
-		errorMsg = "Konnte named.conf.options nicht anpassen (Marker fehlt).";
+		errorMsg = "Konnte named.conf.options nicht anpassen (kein options{}-Block gefunden).";
 		return false;
 	}
 	// Ohne diese Zeile lauscht BIND9 per IPv6 unveraendert auf dem
