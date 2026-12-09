@@ -57,10 +57,15 @@ install: $(EXECUTABLE)
 	install -D -m 755 extract-msgina.sh $(DESTDIR)$(PREFIX)/sbin/ice2k-logon-extract-msgina
 	install -D -m 755 avi2strip.py $(DESTDIR)$(PREFIX)/lib/ice2k-logon/avi2strip.py
 	$(MAKE) install-cursors install-session install-skel install-mkhomedir
-	@if [ -n "$(MSGINA)" ]; then $(MAKE) install-msgina; fi
+	@if [ -n "$(MSGINA)" ]; then $(MAKE) install-msgina; else \
+		rm -rf $(MSGINA_DIR) && mkdir -p $(MSGINA_DIR) && \
+		cp res/msgina/* $(MSGINA_DIR)/ && echo "Banner und Animation aus msgina.dll nach $(MSGINA_DIR) kopiert"; \
+	fi
 
-# Banner, Farbband und Tastatur-Animation aus einer msgina.dll von
-# Windows 2000 (nicht im Repository):  sudo make install-msgina MSGINA=/pfad/msgina.dll
+# Banner, Farbband und Tastatur-Animation liegen -- aus der deutschen
+# msgina.dll (Windows 2000 SP4) ausgelesen -- in res/msgina und werden von
+# "make install" kopiert. Aus einer anderen msgina.dll (z.B. anderer
+# Sprache) neu auslesen:  sudo make install-msgina MSGINA=/pfad/msgina.dll
 MSGINA_DIR = $(DESTDIR)/usr/share/ice2k-logon/msgina
 install-msgina:
 	@if [ -z "$(MSGINA)" ] || [ ! -r "$(MSGINA)" ]; then \

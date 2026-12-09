@@ -14,8 +14,8 @@ Herunterfahren).
 ![Anmeldung mit Optionen](../docs/logon/screenshots/anmeldung-optionen.png)
 ![Herunterfahren](../docs/logon/screenshots/herunterfahren.png)
 
-Auf den Bildern ist der eigene Platzhalter-Banner zu sehen. Mit einer
-`msgina.dll` erscheinen die Original-Banner (siehe unten).
+Banner, Farbband und Animation stammen aus der `msgina.dll` (siehe
+unten); ohne sie zeigt der Greeter einen eigenen Platzhalter.
 
 ## Umfang
 
@@ -166,22 +166,23 @@ Einstellungen. Die wichtigsten:
 ## Original-Banner aus msgina.dll
 
 Banner, Farbband und die Tastatur-Animation aus "Hilfe bei der
-Anmeldung" stammen aus der `msgina.dll` eines (deutschen) Windows 2000.
-Die DLL liegt nicht im Repository; sie wird bei der Installation
-ausgelesen:
+Anmeldung" stammen aus der `msgina.dll` eines deutschen Windows 2000
+SP4 und liegen -- wie die Grafiken in ice2k selbst -- ausgelesen unter
+[`res/msgina/`](res/msgina/) im Repository (die DLL selbst nicht).
+`make install` kopiert sie nach `/usr/share/ice2k-logon/msgina/`:
+- alle Bitmaps als PNG (`msgina_<Nummer>.png`) -- FOX 1.6 kann
+  RLE-komprimierte BMPs nicht sicher lesen,
+- die Animation (AVI 2413, Microsoft-RLE8) als Filmstreifen
+  `msgina_avi_2413.png` samt `.ini`.
+
+Aus einer anderen `msgina.dll` (z.B. einer anderen Sprache) lassen sie
+sich neu auslesen; das braucht `icoutils`, `imagemagick` und `python3`
+(alle aus `sudo make deps`), die Animation entpackt `avi2strip.py` ohne
+ffmpeg:
 
 ```sh
 sudo make install-msgina MSGINA=/pfad/zu/msgina.dll
 ```
-
-(`sudo make deps` hat die nötigen `icoutils`, `imagemagick` und
-`python3` schon installiert.) Das legt unter
-`/usr/share/ice2k-logon/msgina/` ab:
-- alle Bitmaps als PNG (`msgina_<Nummer>.png`) -- FOX 1.6 kann
-  RLE-komprimierte BMPs nicht sicher lesen,
-- die Animation (AVI 2413, Microsoft-RLE8) als Filmstreifen
-  `msgina_avi_2413.png` samt `.ini`; entpackt von `avi2strip.py` ohne
-  ffmpeg.
 
 Die `msgina.dll` enthält die Banner aller Ausgaben; der Greeter wählt
 sie über `edition=` in `/etc/lightdm/ice2k-logon.conf`:
@@ -197,7 +198,7 @@ Farbband: 103. Die übrigen Bitmaps sind 16-Farben-Varianten (111, 113,
 117), größere Fassungen für große Schriftarten (102, 120, 123, 126) und
 "Windows Powered" (124-126). Unter das 88 Pixel hohe Anmeldebanner
 schreibt der Greeter wie Windows selbst "Auf **NT**-Technologie
-basierend" (String 8100, Tahoma). Ohne `install-msgina` erscheint der
+basierend" (String 8100, Tahoma). Fehlen die Dateien, erscheint der
 eigene Platzhalter.
 
 ## Texte und Symbole
