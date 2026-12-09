@@ -172,7 +172,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | certsrv | `openssl` |
 | dfs | `samba` |
 | termsvc | `xrdp` |
-| logon | `lightdm`, `liblightdm-gobject-dev` (zum Bauen); für die Original-Banner `icoutils`, `imagemagick` |
+| logon | `lightdm`, `polkitd`, `liblightdm-gobject-dev` (zum Bauen); für die Original-Banner `icoutils`, `imagemagick` |
 
 Die Unit-Tests der GUI-freien Kerne laufen ohne Oberfläche, z.B.
 `cd common/disk && g++ -std=c++17 test_diskcore.cpp diskcore.cpp diskops.cpp -o test_diskcore && ./test_diskcore`.

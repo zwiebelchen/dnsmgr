@@ -79,6 +79,7 @@ static const char* T_HELP_TITLE     = "Hilfe zur Anmeldung";
 static const char* T_HELP_TEXT      = "Halten Sie die Tasten Strg und Alt gedrückt, und drücken Sie dann\ndie Taste Entf, um das Anmeldedialogfeld zu öffnen.";
 static const char* T_SESSION_FAIL   = "Die Sitzung konnte nicht gestartet werden.";
 static const char* T_POWER_FAIL     = "Der Vorgang konnte nicht ausgeführt werden.";
+static const char* T_POWER_DENIED   = "Herunterfahren und Neustarten sind für den Anmeldebildschirm\nnicht freigegeben. (systemd-logind erlaubt es nicht -- ist das\nPaket polkitd installiert?)";
 static const char* T_NO_DAEMON      = "Verbindung zu LightDM fehlgeschlagen";
 
 // Farben des klassischen Windows-2000-Schemas ("Windows-Standard").
@@ -1265,7 +1266,10 @@ public:
 		if (cfg.allowSleep && backend->can("suspend")) add(T_SD_STANDBY, "suspend");
 		if (cfg.allowSleep && backend->can("hibernate")) add(T_SD_HIBERNATE, "hibernate");
 		if (sdActions.empty()) {
-			message(T_SD_TITLE, T_POWER_FAIL, 2);
+			// liblightdm fragt logind (CanPowerOff/CanReboot); ohne polkit
+			// lautet die Antwort für den Greeter-Benutzer "no"/"challenge".
+			fprintf(stderr, "ice2k-logon: logind erlaubt weder Herunterfahren noch Neustart (polkitd installiert?)\n");
+			message(T_SD_TITLE, T_POWER_DENIED, 2);
 			return;
 		}
 		sdBox->setNumVisible(sdActions.size());

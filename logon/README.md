@@ -85,8 +85,10 @@ maskiert ist.
 
 ## Bauen und einrichten
 
-Pakete: `lightdm`, zum Bauen `liblightdm-gobject-dev`, dazu wie immer
-FOX über ice2k.
+Pakete: `lightdm`, `polkitd`, zum Bauen `liblightdm-gobject-dev`, dazu
+wie immer FOX über ice2k. Ohne `polkitd` verweigert systemd-logind dem
+Greeter-Benutzer Herunterfahren und Neustart (auf einem minimalen
+Debian ohne Desktop fehlt es).
 
 ```sh
 cd logon
