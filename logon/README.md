@@ -60,8 +60,11 @@ Vollbildfenster in der Hintergrundfarbe; die Dialogfelder sind
 Kindfenster darin und zeichnen Rahmen und Titelleiste (Farbverlauf,
 Schließen-Knopf) selbst. Modale Unterdialoge ("Herunterfahren",
 Meldungen) laufen ohne verschachtelte Ereignisschleife: Tastatur und
-Fokus gehören immer dem obersten, die Knöpfe darunter tun nichts,
-solange er offen ist. Die GLib-Ereignisse von liblightdm werden per
+Fokus gehören immer dem obersten; Mausereignisse für die Dialogfelder
+darunter filtert das Programm heraus, bevor FOX sie verteilt (kein
+Verschieben, kein Markieren, stattdessen ein Signalton). Wie unter
+Windows ist nur die Titelleiste des obersten Dialogfelds blau, die
+darunter sind grau. Die GLib-Ereignisse von liblightdm werden per
 FOX-Timer abgearbeitet.
 
 Farben (klassisches Windows-Standard-Schema) und Schrift setzt das

@@ -604,6 +604,7 @@ class TitleBar : public FXFrame {
 	FXString title;
 	FXFont* font = NULL;
 	bool closeBox = false, closeDown = false, closeHit = false, dragging = false;
+	bool active = true;
 	int grabX = 0, grabY = 0;
 	FXObject* closeTarget = NULL;
 	FXSelector closeSel = 0;
@@ -621,14 +622,18 @@ public:
 		dc.fillRectangle(0, 0, width, height);
 		const int h = 18;
 		for (int x = 0; x < width; x++) {
-			int r = 10 + (166 - 10) * x / std::max(1, width - 1);
-			int g = 36 + (202 - 36) * x / std::max(1, width - 1);
-			int b = 106 + (240 - 106) * x / std::max(1, width - 1);
+			// aktiv: Dunkelblau -> Hellblau, inaktiv: Grau -> Hellgrau
+			const int c1[3] = { active ? 10 : 128, active ? 36 : 128, active ? 106 : 128 };
+			const int c2[3] = { active ? 166 : 192, active ? 202 : 192, active ? 240 : 192 };
+			const int span = std::max(1, width - 1);
+			int r = c1[0] + (c2[0] - c1[0]) * x / span;
+			int g = c1[1] + (c2[1] - c1[1]) * x / span;
+			int b = c1[2] + (c2[2] - c1[2]) * x / span;
 			dc.setForeground(FXRGB(r, g, b));
 			dc.drawLine(x, 0, x, h - 1);
 		}
 		dc.setFont(font);
-		dc.setForeground(FXRGB(255,255,255));
+		dc.setForeground(active ? FXRGB(255,255,255) : C_FACE);
 		int ty = (h - font->getFontHeight()) / 2 + font->getFontAscent();
 		dc.drawText(3, ty, title.text(), title.length());
 		if (closeBox) {
@@ -709,6 +714,7 @@ public:
 	}
 	void setCloseTarget(FXObject* t, FXSelector s) { closeBox = true; closeTarget = t; closeSel = s; }
 	void setTitle(const FXString& t) { title = t; update(); }
+	void setActive(bool a) { if (a != active) { active = a; update(); } }
 	virtual FXint getDefaultHeight() { return 19; }
 	virtual FXint getDefaultWidth() { return font->getTextWidth(title) + 30; }
 };
@@ -1090,13 +1096,31 @@ public:
 		d->show();
 		d->raise();
 		desk->recalc();
+		updateActive();
 		focusTop();
+	}
+
+	// Nur das oberste Dialogfeld hat eine aktive (blaue) Titelleiste.
+	void updateActive() {
+		for (DlgFrame* d : stack) {
+			TitleBar* tb = dynamic_cast<TitleBar*>(d->getFirst());
+			if (tb) tb->setActive(d == top());
+		}
+	}
+
+	// Darf ein Maus-Ereignis an dieses Fenster? Nur, wenn es im obersten
+	// Dialogfeld liegt -- wie bei einem modalen Windows-Dialog.
+	bool acceptsPointer(FXWindow* w) {
+		if (getApp()->getPopupWindow()) return true;   // offene Auswahlliste
+		DlgFrame* t = top();
+		return !t || isInside(w, t);
 	}
 
 	void hideDialog(DlgFrame* d) {
 		d->hide();
 		stack.erase(std::remove(stack.begin(), stack.end(), d), stack.end());
 		desk->recalc();
+		updateActive();
 		focusTop();
 	}
 
@@ -1458,6 +1482,26 @@ FXIMPLEMENT(LogonWindow, FXMainWindow, LogonWindowMap, ARRAYNUMBER(LogonWindowMa
 
 // ---------------------------------------------------------------------
 
+// Filtert Mausereignisse, bevor FOX sie verteilt: Klicks, Ziehen und
+// Mausrad in verdeckten Dialogfeldern (und auf dem Hintergrund) kommen
+// nicht an; Windows quittiert das mit einem Signalton.
+class LogonApp : public FXApp {
+public:
+	std::function<bool(FXWindow*)> acceptsPointer;
+	LogonApp() : FXApp("ice2k-logon", "ice2k") {}
+protected:
+	virtual bool dispatchEvent(FXRawEvent& ev) {
+		if (acceptsPointer && (ev.xany.type == ButtonPress || ev.xany.type == ButtonRelease || ev.xany.type == MotionNotify)) {
+			FXWindow* w = findWindowWithId(ev.xany.window);
+			if (w && !acceptsPointer(w)) {
+				if (ev.xany.type == ButtonPress && ev.xbutton.button <= 3) XBell((Display*)getDisplay(), 0);
+				return true;
+			}
+		}
+		return FXApp::dispatchEvent(ev);
+	}
+};
+
 static void usage() {
 	fprintf(stderr,
 		"Aufruf: ice2k-logon [--demo] [--config DATEI]\n"
@@ -1492,7 +1536,7 @@ int main(int argc, char* argv[]) {
 
 	// Der Greeter-Benutzer hat keine ice2k-Einstellungen: klassisches
 	// Farbschema und Schrift fest setzen.
-	FXApp app("ice2k-logon", "ice2k");
+	LogonApp app;
 	app.init(argc, argv);
 
 	// Auch der Hintergrund des X-Servers bekommt den Pfeil statt des
@@ -1511,7 +1555,8 @@ int main(int argc, char* argv[]) {
 	app.setTipbackColor(FXRGB(255,255,225));
 	app.setNormalFont(new FXFont(&app, cfg.font.c_str()));
 
-	new LogonWindow(&app, cfg, backend);
+	LogonWindow* win = new LogonWindow(&app, cfg, backend);
+	app.acceptsPointer = [win](FXWindow* w) { return win->acceptsPointer(w); };
 	app.create();
 	int rc = app.run();
 	delete backend;
