@@ -166,8 +166,10 @@ build_deb() {
 	# Ältere Versionen desselben Pakets entfernen ("_" begrenzt den Namen:
 	# ice2k-dns_ trifft nicht ice2k-dnsmgr_).
 	if [ "$KEEP_OLD" = 0 ]; then
+		# (if statt "&&": unter "set -e" bräche eine falsche Bedingung als
+		# letzter Befehl das ganze Skript ab)
 		for old in "$OUT/${pkg}_"*.deb; do
-			[ -e "$old" ] && [ "$old" != "$deb" ] && rm -f "$old"
+			if [ -e "$old" ] && [ "$old" != "$deb" ]; then rm -f "$old"; fi
 		done
 	fi
 }
