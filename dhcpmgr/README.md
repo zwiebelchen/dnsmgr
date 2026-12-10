@@ -44,6 +44,15 @@ FOX-Toolkit-Muster wie `dnsmgr` in diesem Repo. Backend: **Kea DHCPv4**
   wie im Original. Subnetzmaske bleibt Anzeige-only. / **Löschen** je
   Bereich, **Aktualisieren** überall
 - Liest aktive Leases aus `/var/lib/kea/kea-leases4.csv` (reine Anzeige)
+- **Dienstprüfung beim Start** (und bei "Aktualisieren"): Ist Kea nicht
+  installiert, fragt der DHCP-Manager, ob `kea-dhcp4-server` installiert
+  werden soll (`apt-get`, nicht-interaktiv; eine schon vorhandene
+  `kea-dhcp4.conf` bleibt dank `--force-confold` erhalten). Ist Kea
+  installiert, aber gestoppt, fehlgeschlagen oder maskiert, fragt er, ob
+  der Dienst gestartet werden soll (`systemctl enable --now`). Bricht Kea
+  direkt wieder ab (z. B. Konfigurationsfehler), zeigt die Meldung die
+  letzten Zeilen aus dem Journal. Ohne Root-Rechte steht in der Meldung
+  der passende Befehl
 - Nach jedem Speichern wird `systemctl restart kea-dhcp4-server`
   automatisch ausgeführt; schlägt der Neustart fehl, erscheint eine
   Warnung in der Statuszeile statt es stillschweigend zu verschlucken

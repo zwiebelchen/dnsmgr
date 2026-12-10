@@ -105,7 +105,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/evt/`](common/evt/) | Ereignisse: GUI-freier Kern (`evtcore`, Journal bzw. /var/log) plus Ereignisliste mit Eigenschaften und Filter (`evtpanel`) | `eventvwr`, `compmgmt` |
 | [`common/disk/`](common/disk/) | Datenträger: GUI-freier Kern (`diskcore`: lsblk, parted, blkid, LVM), geplante Änderungen mit Sicherheitsprüfungen (`diskops`), Unit-Test (`test_diskcore`) plus Volumeliste, grafische Ansicht, Assistenten und Eigenschaften (`diskpanel`) | `diskmgmt`, `compmgmt` |
 | [`common/ui/`](common/ui/) | Meldungsfenster mit deutscher Beschriftung ("Ja", "Nein", "Abbrechen") samt eigenen Symbolen -- Ersatz für `FXMessageBox`, dessen Knöpfe fest englisch sind | alle |
-| [`common/svcprobe/`](common/svcprobe/) | Prüfung, ob der verwaltete Dienst läuft, samt einheitlichem Meldungstext | `dnsmgr`, `dhcpmgr`, `compmgmt`, `rras` |
+| [`common/svcprobe/`](common/svcprobe/) | Prüfung, ob der verwaltete Dienst läuft, samt einheitlichem Meldungstext (`svcprobe`); Rückfrage "installieren?" bzw. "starten?", wenn er fehlt oder steht (`svcprompt`) | `dnsmgr`, `dhcpmgr`, `compmgmt`, `rras` (`svcprompt`: `dhcpmgr`) |
 
 Alle Programme teilen sich denselben Grundaufbau:
 - **FOX-Toolkit** für die GUI (Fenster/Menü/Toolbar/Baum-/Listenansicht
@@ -121,7 +121,11 @@ Alle Programme teilen sich denselben Grundaufbau:
   stillschweigend einen Zustand zeigt, den der Dienst gar nicht kennt,
   prüfen sie ihn aktiv (BIND über `rndc status`, Kea, Samba und der
   Verzeichnisdienst über ihre Unit bzw. eine LDAP-Abfrage) und melden
-  den Ausfall in der Statuszeile und einmal als Dialog
+  den Ausfall in der Statuszeile und einmal als Dialog. Der
+  DHCP-Manager unterscheidet dabei "nicht installiert" (bietet
+  `apt-get install` an) und "installiert, aber gestoppt" (bietet
+  `systemctl enable --now` an); die übrigen Programme melden den
+  Ausfall bisher nur
 
 ## Texte und Symbole des Originals
 

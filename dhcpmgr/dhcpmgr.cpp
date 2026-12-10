@@ -26,6 +26,7 @@
 #include <sstream>
 #include <algorithm>
 #include "../common/svcprobe/svcprobe.h"
+#include "../common/svcprobe/svcprompt.h"
 #include "../common/ui/msgbox.h"
 
 namespace json = boost::json;
@@ -1316,11 +1317,13 @@ long DhcpManager::onListRightClick(FXObject*, FXSelector, void* ptr) {
 }
 
 long DhcpManager::onRefresh(FXObject*, FXSelector, void*) {
-	checkService();
 	list->clearItems();
 	setListColumns(list, {});
 	loadScopes();
 	statuslbl->setText("Aktualisiert.");
+	// "Aktualisieren" fragt erneut nach, falls Kea fehlt oder steht.
+	serviceErrorShown = false;
+	checkService();
 	return 1;
 }
 
@@ -1937,15 +1940,61 @@ long NewExclusionDialog::onAddExclusion(FXObject*, FXSelector, void*) {
 // Prueft, ob der DHCP-Dienst laeuft. dhcpmgr zeigt sonst nur den Inhalt
 // von kea-dhcp4.conf und die Leases-Datei -- beides sagt nichts darueber,
 // ob gerade Adressen vergeben werden.
+//
+// Fehlt Kea ganz, wird die Installation angeboten; ist es installiert,
+// aber gestoppt (oder fehlgeschlagen/maskiert), der Start. Gefragt wird
+// einmal pro Sitzung -- "Aktualisieren" fragt erneut.
 bool DhcpManager::checkService() {
-	svcprobe::Result r = svcprobe::unitActive(rootRunner(), "kea-dhcp4-server");
-	if (r.ok) { serviceErrorShown = false; return true; }
-	statuslbl->setText("Der DHCP-Dienst ist nicht erreichbar -- Änderungen werden nicht wirksam.");
 	if (!serviceErrorShown && shown()) {
 		serviceErrorShown = true;
+		svcprompt::Service svc;
+		svc.caption = "DHCP-Manager";
+		svc.what = "Der DHCP-Dienst (Kea)";
+		svc.unit = "kea-dhcp4-server";
+		svc.pkgs = { "kea-dhcp4-server" };
+		svc.missingHint = "Ohne ihn werden keine Adressen vergeben; der DHCP-Manager kann nur die\n"
+		                  "Konfigurationsdatei bearbeiten.";
+		svcprompt::Outcome o = svcprompt::ensure(this, svc, rootRunner(), g_haveRoot,
+			[this](const char* t) { statuslbl->setText(t); });
+		switch (o) {
+		case svcprompt::Installed:
+		case svcprompt::InstalledOnly:
+			// Das Paket legt /etc/kea ggf. wieder mit 750 an -- siehe main().
+			runAsRoot({ FXString("chmod"), FXString("755"), FXString("/etc/kea") });
+			list->clearItems();
+			setListColumns(list, {});
+			loadScopes();
+			break;
+		default: break;
+		}
+		if (o == svcprompt::Running || o == svcprompt::Started || o == svcprompt::Installed) {
+			if (o != svcprompt::Running) statuslbl->setText("Der DHCP-Dienst läuft.");
+			serviceErrorShown = false;
+			return true;
+		}
+		if (o != svcprompt::Unknown) {
+			statuslbl->setText(o == svcprompt::NotInstalled
+				? "Der DHCP-Dienst (Kea) ist nicht installiert -- Änderungen werden nicht wirksam."
+				: "Der DHCP-Dienst ist nicht gestartet -- Änderungen werden nicht wirksam.");
+			return false;
+		}
+		// systemctl nicht befragbar (kein systemd) -- wie bisher melden
+		svcprobe::Result r = svcprobe::unitActive(rootRunner(), "kea-dhcp4-server");
+		if (r.ok) { serviceErrorShown = false; return true; }
+		statuslbl->setText("Der DHCP-Dienst ist nicht erreichbar -- Änderungen werden nicht wirksam.");
 		ice2kui::error(this, MBOX_OK, "DHCP-Manager", "%s",
 			svcprobe::message("Der DHCP-Dienst (Kea)", "kea-dhcp4-server", r.detail).c_str());
+		return false;
 	}
+	// schon gefragt: nur die Statuszeile aktuell halten
+	svcprobe::UnitState st = svcprobe::unitState(svcprobe::localRunner(), "kea-dhcp4-server");
+	if (st.known ? st.running() : svcprobe::unitActive(rootRunner(), "kea-dhcp4-server").ok) {
+		serviceErrorShown = false;
+		return true;
+	}
+	statuslbl->setText(st.known && !st.installed()
+		? "Der DHCP-Dienst (Kea) ist nicht installiert -- Änderungen werden nicht wirksam."
+		: "Der DHCP-Dienst ist nicht erreichbar -- Änderungen werden nicht wirksam.");
 	return false;
 }
 
