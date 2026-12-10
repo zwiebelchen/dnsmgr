@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Configure Your Server
+Name[de]=Konfiguration des Servers
+Comment=Configure Your Server (ice2k)
+Comment[de]=Konfiguration des Servers (ice2k)
+Exec=srvcfg
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-srvcfg.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

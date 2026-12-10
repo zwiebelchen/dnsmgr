@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Local Security Policy
+Name[de]=Lokale Sicherheitsrichtlinie
+Comment=Local Security Policy (ice2k)
+Comment[de]=Lokale Sicherheitsrichtlinie (ice2k)
+Exec=secpol --local
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-secpol-local.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

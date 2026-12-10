@@ -193,6 +193,8 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		install -D -m 755 "$ROOT/$prog/$prog" "$stage/usr/bin/$prog"
 		strip --strip-unneeded "$stage/usr/bin/$prog" 2>/dev/null || true
 		install -D -m 644 "$ROOT/$prog/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		# Startmenü: "Programme > Verwaltung" (ice2k) bzw. andere Menüs
+		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY="$prog" >/dev/null
 		deps=$(shlibdeps "$stage")
 		write_control "$stage" "$pkg" "$desc" "$deps" "$recommends"
 	fi

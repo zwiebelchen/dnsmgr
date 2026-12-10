@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Terminal Services Configuration
+Name[de]=Terminaldienstekonfiguration
+Comment=Terminal Services Configuration (ice2k)
+Comment[de]=Terminaldienstekonfiguration (ice2k)
+Exec=termsvc
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-termsvc.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

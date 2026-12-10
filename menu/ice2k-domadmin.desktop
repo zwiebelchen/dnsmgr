@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Active Directory Domains and Trusts
+Name[de]=Active Directory-Domänen und -Vertrauensstellungen
+Comment=Active Directory Domains and Trusts (ice2k)
+Comment[de]=Active Directory-Domänen und -Vertrauensstellungen (ice2k)
+Exec=domadmin
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-domadmin.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

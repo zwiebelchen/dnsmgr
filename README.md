@@ -174,6 +174,12 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | termsvc | `xrdp` |
 | logon | `lightdm`, `polkitd`, `liblightdm-gobject-dev` (zum Bauen); für die Original-Banner `icoutils`, `imagemagick` |
 
+Startmenü: [`menu/`](menu/) enthält für jedes Programm eine
+`.desktop`-Datei samt Symbol des Originals (Kategorie
+`X-Ice2k-AdminTools`); ice2k zeigt sie unter "Programme > Verwaltung"
+(englisch/deutsch nach Sitzungssprache). Bei "make install" der
+Programme: `sudo make -C menu install`; die Pakete bringen sie mit.
+
 Debian-Pakete (je Programm ein `ice2k-<programm>`, dazu das Metapaket
 `ice2k-server-tools`) und den Index für ein eigenes APT-Repository baut
 `packaging/build-debs.sh -r` -- siehe [`packaging/README.md`](packaging/README.md).

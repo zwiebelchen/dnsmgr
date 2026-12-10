@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Active Directory Sites and Services
+Name[de]=Active Directory-Standorte und -Dienste
+Comment=Active Directory Sites and Services (ice2k)
+Comment[de]=Active Directory-Standorte und -Dienste (ice2k)
+Exec=dssite
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-dssite.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

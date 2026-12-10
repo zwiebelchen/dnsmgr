@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Domain Security Policy
+Name[de]=Sicherheitsrichtlinie für Domänen
+Comment=Domain Security Policy (ice2k)
+Comment[de]=Sicherheitsrichtlinie für Domänen (ice2k)
+Exec=secpol --domain
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-secpol-domain.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

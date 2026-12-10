@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=DNS
+Name[de]=DNS
+Comment=DNS (ice2k)
+Comment[de]=DNS (ice2k)
+Exec=dnsmgr
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-dnsmgr.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

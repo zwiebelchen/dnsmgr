@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Computer Management
+Name[de]=Computerverwaltung
+Comment=Computer Management (ice2k)
+Comment[de]=Computerverwaltung (ice2k)
+Exec=compmgmt
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-compmgmt.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

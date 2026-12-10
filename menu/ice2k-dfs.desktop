@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Distributed File System
+Name[de]=Verteiltes Dateisystem (DFS)
+Comment=Distributed File System (ice2k)
+Comment[de]=Verteiltes Dateisystem (DFS) (ice2k)
+Exec=dfs
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-dfs.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

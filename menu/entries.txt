@@ -1,0 +1,17 @@
+# Desktop-Datei|Programm (Paket)
+ice2k-dsadmin|dsadmin
+ice2k-domadmin|domadmin
+ice2k-dssite|dssite
+ice2k-compmgmt|compmgmt
+ice2k-dhcpmgr|dhcpmgr
+ice2k-services|services
+ice2k-dnsmgr|dnsmgr
+ice2k-eventvwr|eventvwr
+ice2k-srvcfg|srvcfg
+ice2k-secpol-local|secpol
+ice2k-rras|rras
+ice2k-termsvc|termsvc
+ice2k-dfs|dfs
+ice2k-certsrv|certsrv
+ice2k-secpol-domain|secpol
+ice2k-secpol-dc|secpol

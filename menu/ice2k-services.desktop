@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Services
+Name[de]=Dienste
+Comment=Services (ice2k)
+Comment[de]=Dienste (ice2k)
+Exec=services
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-services.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

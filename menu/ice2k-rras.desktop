@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Routing and Remote Access
+Name[de]=Routing und RAS
+Comment=Routing and Remote Access (ice2k)
+Comment[de]=Routing und RAS (ice2k)
+Exec=rras
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-rras.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

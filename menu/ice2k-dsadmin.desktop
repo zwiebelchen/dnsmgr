@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Active Directory Users and Computers
+Name[de]=Active Directory-Benutzer und -Computer
+Comment=Active Directory Users and Computers (ice2k)
+Comment[de]=Active Directory-Benutzer und -Computer (ice2k)
+Exec=dsadmin
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-dsadmin.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Event Viewer
+Name[de]=Ereignisanzeige
+Comment=Event Viewer (ice2k)
+Comment[de]=Ereignisanzeige (ice2k)
+Exec=eventvwr
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-eventvwr.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

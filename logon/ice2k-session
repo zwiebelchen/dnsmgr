@@ -12,6 +12,12 @@ if [ ! -e "$HOME/.Xsession" ] && [ -e /etc/skel/.Xsession ]; then
 	cp -an /etc/skel/. "$HOME"/ 2>/dev/null
 fi
 
+# Startmenü und Desktopsymbole in der Sprache der Sitzung (ice2k, auch
+# für ältere ~/.Xsession, die das noch nicht selbst aufrufen).
+if [ -x "$HOME/.icewm/programs/sessionlang/sessionlang" ]; then
+	"$HOME/.icewm/programs/sessionlang/sessionlang"
+fi
+
 if [ ! -e "$HOME/.Xsession" ]; then
 	echo "ice2k-session: $HOME/.Xsession fehlt und /etc/skel enthält keine ice2k-Vorlage" >&2
 	exec xmessage -center "ice2k ist für dieses Konto nicht eingerichtet ($HOME/.Xsession fehlt)."
