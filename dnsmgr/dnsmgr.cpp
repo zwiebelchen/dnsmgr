@@ -25,6 +25,7 @@
 #include <sys/wait.h>
 #include <ctype.h>
 #include "../common/svcprobe/svcprobe.h"
+#include "../common/svcprobe/svcprompt.h"
 #include "../common/ui/msgbox.h"
 
 FXApp* app;
@@ -2554,10 +2555,12 @@ long DnsManager::onDeleteZone(FXObject*, FXSelector, void*) {
 }
 
 long DnsManager::onRefresh(FXObject*, FXSelector, void*) {
-	checkService();
 	list->clearItems();
 	loadZones();
 	statuslbl->setText("Aktualisiert.");
+	// "Aktualisieren" fragt erneut nach, falls BIND/Samba fehlt oder steht.
+	serviceErrorShown = false;
+	checkService();
 	return 1;
 }
 
@@ -2573,6 +2576,11 @@ long DnsManager::onAbout(FXObject*, FXSelector, void*) {
 // Ohne den Dienst zeigt dnsmgr nur den Inhalt der Zonendateien -- das kann
 // vom laufenden Zustand abweichen, und "rndc reload" erreicht niemanden.
 bool DnsManager::checkService() {
+	// Gefragt ("installieren?"/"starten?") wird einmal pro Sitzung;
+	// "Aktualisieren" setzt das zurueck.
+	bool ask = !serviceErrorShown && shown();
+	auto status = [this](const char* t) { statuslbl->setText(t); };
+
 	// Im Windows-2000-kompatiblen Modus beantwortet Sambas eigener
 	// DNS-Server die AD-Zonen; BIND läuft dort nur für die Dateizonen und die
 	// Weiterleitung. Im modernen Modus (DLZ) und ohne Domänencontroller ist
@@ -2582,12 +2590,30 @@ bool DnsManager::checkService() {
 		std::string ncl((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 		bool dlz = ncl.find("bind-dns/named.conf") != std::string::npos;
 		if (!dlz) {
-			std::string out;
-			runAsRootCaptured({ FXString("systemctl"), FXString("is-active"), FXString("samba-ad-dc") }, out);
-			while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
 			// Läuft Samba außerhalb von systemd (von Hand gestartet), zählt
 			// der Prozess.
-			bool sambaOk = out == "active" || runAsRoot({ FXString("pgrep"), FXString("-x"), FXString("samba") }) == 0;
+			auto sambaRunning = []() {
+				svcprobe::UnitState st = svcprobe::unitState(svcprobe::localRunner(), "samba-ad-dc");
+				return (st.known && st.running()) || runAsRoot({ FXString("pgrep"), FXString("-x"), FXString("samba") }) == 0;
+			};
+			bool sambaOk = sambaRunning();
+			if (!sambaOk && ask) {
+				serviceErrorShown = true;
+				svcprompt::Service svc;
+				svc.caption = "DNS-Manager";
+				svc.what = "Der Domänencontroller (samba-ad-dc)";
+				svc.unit = "samba-ad-dc";
+				svc.pkgs = { "samba" };
+				svc.missingHint = "Ohne ihn werden die AD-Zonen nicht beantwortet.";
+				svcprompt::Outcome o = svcprompt::ensure(this, svc, rootRunner(), g_haveRoot, status);
+				if (o == svcprompt::Unknown) {
+					std::string out;
+					runAsRootCaptured({ FXString("systemctl"), FXString("is-active"), FXString("samba-ad-dc") }, out);
+					ice2kui::error(this, MBOX_OK, "DNS-Manager", "%s",
+						svcprobe::message("Der Domänencontroller (Sambas DNS-Server)", "samba-ad-dc", svcprobe::trimmed(out)).c_str());
+				}
+				sambaOk = sambaRunning();
+			}
 			svcprobe::Result b = svcprobe::probe(rootRunner(), { "rndc", "status" }, "server is up");
 			if (sambaOk) {
 				serviceErrorShown = false;
@@ -2595,21 +2621,43 @@ bool DnsManager::checkService() {
 				return true;
 			}
 			statuslbl->setText("Der Domänencontroller (samba-ad-dc) läuft nicht -- die AD-Zonen werden nicht beantwortet.");
-			if (!serviceErrorShown && shown()) {
-				serviceErrorShown = true;
-				ice2kui::error(this, MBOX_OK, "DNS-Manager", "%s",
-					svcprobe::message("Der Domänencontroller (Sambas DNS-Server)", "samba-ad-dc", out).c_str());
-			}
 			return false;
 		}
 	}
-	svcprobe::Result r = svcprobe::probe(rootRunner(), { "rndc", "status" }, "server is up");
-	if (r.ok) { serviceErrorShown = false; return true; }
-	statuslbl->setText("Der DNS-Dienst ist nicht erreichbar -- Änderungen werden nicht wirksam.");
-	if (!serviceErrorShown && shown()) {
+
+	// BIND: erst die Unit (installiert? läuft?), dann "rndc status" --
+	// das spricht mit dem Dienst selbst und deckt auch einen laufenden
+	// named ab, den rndc nicht erreicht (Schlüssel, Port).
+	svcprompt::Outcome o = svcprompt::Unknown;
+	if (ask) {
 		serviceErrorShown = true;
-		ice2kui::error(this, MBOX_OK, "DNS-Manager", "%s", svcprobe::message("Der DNS-Dienst (BIND)", "named", r.detail).c_str());
+		svcprompt::Service svc;
+		svc.caption = "DNS-Manager";
+		svc.what = "Der DNS-Dienst (BIND)";
+		svc.unit = "named";
+		svc.pkgs = { "bind9", "bind9-utils" };
+		svc.missingHint = "Ohne ihn werden keine Namen aufgelöst; der DNS-Manager kann nur die\n"
+		                  "Zonendateien bearbeiten.";
+		o = svcprompt::ensure(this, svc, rootRunner(), g_haveRoot, status);
+		if (o == svcprompt::Installed || o == svcprompt::InstalledOnly) {
+			list->clearItems();
+			loadZones();
+		}
 	}
+	svcprobe::Result r = svcprobe::probe(rootRunner(), { "rndc", "status" }, "server is up");
+	if (r.ok) {
+		serviceErrorShown = false;
+		if (o == svcprompt::Started || o == svcprompt::Installed) statuslbl->setText("Der DNS-Dienst läuft.");
+		return true;
+	}
+	svcprobe::UnitState st = svcprobe::unitState(svcprobe::localRunner(), "named");
+	statuslbl->setText(st.known && !st.installed()
+		? "Der DNS-Dienst (BIND) ist nicht installiert -- Änderungen werden nicht wirksam."
+		: "Der DNS-Dienst ist nicht erreichbar -- Änderungen werden nicht wirksam.");
+	// Die Unit läuft (oder ist nicht befragbar), rndc erreicht sie aber
+	// nicht -- dann die bisherige Meldung mit der Ausgabe von rndc.
+	if (ask && (o == svcprompt::Unknown || o == svcprompt::Running || o == svcprompt::Started || o == svcprompt::Installed))
+		ice2kui::error(this, MBOX_OK, "DNS-Manager", "%s", svcprobe::message("Der DNS-Dienst (BIND)", "named", r.detail).c_str());
 	return false;
 }
 

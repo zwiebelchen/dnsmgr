@@ -140,4 +140,43 @@ inline Outcome ensure(FXWindow* owner, const Service& s, const svcprobe::Runner&
 	return askStart(owner, s, st, root, haveRoot, status) ? Installed : InstalledOnly;
 }
 
+// Nur Pakete prüfen/installieren, ohne Dienst (z. B. Werkzeuge wie
+// wireguard-tools). Liefert true, wenn am Ende alle installiert sind.
+inline bool ensurePackages(FXWindow* owner, const std::string& caption, const std::string& what,
+                           const std::vector<std::string>& pkgs, const svcprobe::Runner& root, bool haveRoot,
+                           const std::function<void(const char*)>& status = nullptr) {
+	std::vector<std::string> missing;
+	for (auto& p : pkgs)
+		if (!svcprobe::packageInstalled(svcprobe::localRunner(), p)) missing.push_back(p);
+	if (missing.empty()) return true;
+	std::string list;
+	for (auto& p : missing) list += (list.empty() ? "" : " ") + p;
+	const char* cap = caption.c_str();
+	if (!haveRoot) {
+		ice2kui::error(owner, MBOX_OK, cap,
+			"Für %s fehlt das Paket \"%s\".\n\n"
+			"Ohne Root-Rechte kann es nicht installiert werden. Installieren Sie es mit\n"
+			"    sudo apt install %s",
+			what.c_str(), list.c_str(), list.c_str());
+		return false;
+	}
+	if (ice2kui::question(owner, MBOX_YES_NO, cap,
+		"Für %s wird das Paket \"%s\" benötigt. Es ist auf diesem Computer\n"
+		"nicht installiert.\n\n"
+		"Soll es jetzt installiert werden?",
+		what.c_str(), list.c_str()) != MBOX_CLICKED_YES) return false;
+	owner->getApp()->beginWaitCursor();
+	busy(owner, status, ("Installiere " + list + "... (dies kann einige Minuten dauern)").c_str());
+	std::string log;
+	bool ok = svcprobe::installPackages(root, missing, log);
+	owner->getApp()->endWaitCursor();
+	for (auto& p : missing) if (!svcprobe::packageInstalled(svcprobe::localRunner(), p)) ok = false;
+	if (!ok) {
+		ice2kui::error(owner, MBOX_OK, cap,
+			"Das Paket \"%s\" konnte nicht installiert werden.\n\n%s",
+			list.c_str(), log.empty() ? "apt-get meldete einen Fehler." : tail(log).c_str());
+	}
+	return ok;
+}
+
 } // namespace svcprompt

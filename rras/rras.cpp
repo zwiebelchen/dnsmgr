@@ -20,6 +20,7 @@
 #include <FXGIFIcon.h>
 #include "res/foxres.h"
 #include "../common/svcprobe/svcprobe.h"
+#include "../common/svcprobe/svcprompt.h"
 
 #include <string>
 #include <vector>
@@ -563,6 +564,18 @@ static const char* vpnUnit(VpnBackend b, const std::string& name) {
 	static std::string unit;
 	unit = b == VPN_WIREGUARD ? "wg-quick@" + name : b == VPN_OPENVPN ? "openvpn-server@" + name : "strongswan";
 	return unit.c_str();
+}
+
+// Pakete je VPN-Art (Debian). strongSwan: swanctl + charon-systemd, das
+// liefert die Unit "strongswan".
+static std::vector<std::string> vpnPackages(VpnBackend b) {
+	if (b == VPN_WIREGUARD) return { "wireguard-tools" };
+	if (b == VPN_OPENVPN) return { "openvpn" };
+	if (b == VPN_STRONGSWAN) return { "strongswan-swanctl", "charon-systemd" };
+	return {};
+}
+static VpnBackend vpnFromKeyword(const std::string& k) {
+	return k == "wireguard" ? VPN_WIREGUARD : k == "openvpn" ? VPN_OPENVPN : k == "strongswan" ? VPN_STRONGSWAN : VPN_NONE;
 }
 
 struct VpnConfig {
@@ -1611,7 +1624,10 @@ protected:
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_CONFIGURE, ID_DEACTIVATE, ID_PROPERTIES, ID_REFRESH, ID_ABOUT,
 	       ID_LIST, ID_NEW_ROUTE, ID_DELETE_ROUTE, ID_IN_FILTER, ID_OUT_FILTER, ID_NEW_CLIENT, ID_DELETE_CLIENT,
-	       ID_EXPORT_CLIENT, ID_EXPORT_CA, ID_EXPORT_SERVER };
+	       ID_EXPORT_CLIENT, ID_EXPORT_CA, ID_EXPORT_SERVER, ID_SERVICECHECK };
+	bool serviceAsked = false;
+	void checkVpnService();
+	long onServiceCheck(FXObject*, FXSelector, void*);
 
 	RrasWindow(FXApp* a);
 	virtual void create();
@@ -1661,6 +1677,7 @@ FXDEFMAP(RrasWindow) RrasWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_EXPORT_CA, RrasWindow::onExportCa),
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_EXPORT_SERVER, RrasWindow::onExportServer),
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_DELETE_ROUTE, RrasWindow::onDeleteRoute),
+	FXMAPFUNC(SEL_TIMEOUT, RrasWindow::ID_SERVICECHECK, RrasWindow::onServiceCheck),
 };
 FXIMPLEMENT(RrasWindow, FXMainWindow, RrasWindowMap, ARRAYNUMBER(RrasWindowMap))
 
@@ -1754,6 +1771,36 @@ void RrasWindow::create() {
 	FXMainWindow::create();
 	reload();
 	show(PLACEMENT_SCREEN);
+	getApp()->addTimeout(this, ID_SERVICECHECK, 300);
+}
+
+// Ist ein VPN-Server eingerichtet, muss dessen Dienst laufen: fehlt das
+// Paket -> installieren?, steht der Dienst -> starten? Einmal pro
+// Sitzung, "Aktualisieren" fragt erneut.
+void RrasWindow::checkVpnService() {
+	if (serviceAsked || !shown()) return;
+	VpnBackend b = vpnFromKeyword(state.vpnBackend);
+	if (!state.configured() || b == VPN_NONE) return;
+	serviceAsked = true;
+	svcprompt::Service svc;
+	svc.caption = "Routing und RAS";
+	svc.what = std::string("Der VPN-Dienst (") + vpnLabel(b).text() + ")";
+	svc.unit = vpnUnit(b, state.vpnName.empty() ? "vpn0" : state.vpnName);
+	svc.pkgs = vpnPackages(b);
+	svc.missingHint = "Ohne ihn können sich keine RAS-Clients verbinden.";
+	svcprompt::Outcome o = svcprompt::ensure(this, svc, rootRunner(), g_haveRoot,
+		[this](const char* t) { if (statusbar) statusbar->setText(t); });
+	if (o == svcprompt::Unknown) {
+		svcprobe::Result r = svcprobe::unitActive(rootRunner(), svc.unit);
+		if (!r.ok) ice2kui::error(this, MBOX_OK, "Routing und RAS", "%s",
+			svcprobe::message(svc.what, svc.unit, r.detail).c_str());
+	}
+	if (o == svcprompt::Started || o == svcprompt::Installed || o == svcprompt::InstalledOnly) reload();
+}
+
+long RrasWindow::onServiceCheck(FXObject*, FXSelector, void*) {
+	checkVpnService();
+	return 1;
 }
 
 // Unterhalb des Servers erscheinen die Knoten des Originals, sobald
@@ -1939,6 +1986,10 @@ long RrasWindow::onConfigure(FXObject*, FXSelector, void*) {
 		VpnSetupDialog vdlg(this);
 		if (!vdlg.execute(PLACEMENT_OWNER)) return 1;
 		VpnConfig c = vdlg.config();
+		if (!svcprompt::ensurePackages(this, "Routing und RAS", std::string("den VPN-Server (") + vpnLabel(c.backend).text() + ")",
+		        vpnPackages(c.backend), rootRunner(), g_haveRoot,
+		        [this](const char* t) { if (statusbar) statusbar->setText(t); }))
+			return 1;
 		if (!setupVpn(c, vdlg.createPki(), vpnNote, errorMsg)) {
 			ice2kui::error(this, MBOX_OK, "VPN-Server", "%s", errorMsg.text());
 			return 1;
@@ -1953,7 +2004,8 @@ long RrasWindow::onConfigure(FXObject*, FXSelector, void*) {
 		if (ice2kui::question(this, MBOX_YES_NO, "Routing und RAS",
 		        "Für %s werden %s benötigt.\n\n"
 		        "Sollen diese Ports in der Firewall geöffnet werden?",
-		        vpnLabel(c.backend).text(), portText.text()) == MBOX_CLICKED_YES) {
+		        vpnLabel(c.backend).text(), portText.text()) == MBOX_CLICKED_YES &&
+		    svcprompt::ensurePackages(this, "Routing und RAS", "die Firewall-Regeln", { "nftables" }, rootRunner(), g_haveRoot)) {
 			FXString e;
 			if (!openVpnPorts(ports, e))
 				ice2kui::error(this, MBOX_OK, "Routing und RAS", "Die Ports konnten nicht geöffnet werden:\n\n%s", e.text());
@@ -2155,6 +2207,7 @@ long RrasWindow::onFilter(FXObject* , FXSelector sel, void*) {
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Routing und RAS", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
 	std::vector<PacketFilter> result = others;
 	for (auto& f : dlg.result()) result.push_back(f);
+	if (!svcprompt::ensurePackages(this, "Routing und RAS", "die IP-Filter", { "nftables" }, rootRunner(), g_haveRoot)) return 1;
 	FXString errorMsg;
 	if (!saveFilters(result, errorMsg))
 		ice2kui::error(this, MBOX_OK, input ? "Eingabefilter" : "Ausgabefilter", "%s", errorMsg.text());
@@ -2264,6 +2317,8 @@ long RrasWindow::onExportServer(FXObject*, FXSelector, void*) {
 
 long RrasWindow::onRefresh(FXObject*, FXSelector, void*) {
 	reload();
+	serviceAsked = false;
+	checkVpnService();
 	return 1;
 }
 

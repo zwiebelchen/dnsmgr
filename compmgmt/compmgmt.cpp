@@ -29,6 +29,7 @@
 #include <sstream>
 #include <algorithm>
 #include "../common/svcprobe/svcprobe.h"
+#include "../common/svcprobe/svcprompt.h"
 #include "../common/evt/evtpanel.h"
 #include "../common/disk/diskpanel.h"
 #include "../common/ui/msgbox.h"
@@ -1057,14 +1058,34 @@ bool CompMgmt::checkSamba() {
 		return runAsRootCaptured(a, out);
 	};
 	const char* unit = isDC ? "samba-ad-dc" : "smbd";
-	svcprobe::Result r = svcprobe::unitActive(run, unit);
-	if (r.ok) { sambaErrorShown = false; return true; }
-	statuslbl->setText(FXString("Der Dateiserverdienst (") + unit + ") läuft nicht -- Sitzungen und geöffnete Dateien fehlen.");
+	// Einmal pro Sitzung nachfragen: fehlt Samba -> installieren?,
+	// steht es -> starten?
 	if (!sambaErrorShown && shown()) {
 		sambaErrorShown = true;
-		ice2kui::error(this, MBOX_OK, "Computerverwaltung", "%s",
-			svcprobe::message("Der Dateiserverdienst (Samba)", unit, r.detail).c_str());
+		svcprompt::Service svc;
+		svc.caption = "Computerverwaltung";
+		svc.what = isDC ? "Der Domänencontroller (samba-ad-dc)" : "Der Dateiserverdienst (Samba)";
+		svc.unit = unit;
+		svc.pkgs = { "samba" };
+		svc.missingHint = "Ohne ihn gibt es keine Freigaben, Sitzungen und geöffneten Dateien.";
+		svcprompt::Outcome o = svcprompt::ensure(this, svc, run, g_haveRoot,
+			[this](const char* t) { statuslbl->setText(t); });
+		if (o == svcprompt::Running || o == svcprompt::Started || o == svcprompt::Installed) {
+			sambaErrorShown = false;
+			if (o != svcprompt::Running) { loadAll(); statuslbl->setText("Der Dateiserverdienst läuft."); }
+			return true;
+		}
+		if (o == svcprompt::Unknown) {
+			svcprobe::Result r = svcprobe::unitActive(run, unit);
+			if (r.ok) { sambaErrorShown = false; return true; }
+			ice2kui::error(this, MBOX_OK, "Computerverwaltung", "%s",
+				svcprobe::message("Der Dateiserverdienst (Samba)", unit, r.detail).c_str());
+		}
+	} else {
+		svcprobe::UnitState st = svcprobe::unitState(svcprobe::localRunner(), unit);
+		if (st.known ? st.running() : svcprobe::unitActive(run, unit).ok) { sambaErrorShown = false; return true; }
 	}
+	statuslbl->setText(FXString("Der Dateiserverdienst (") + unit + ") läuft nicht -- Sitzungen und geöffnete Dateien fehlen.");
 	return false;
 }
 
@@ -1183,8 +1204,13 @@ long CompMgmt::onListRightClick(FXObject*, FXSelector, void* ptr) {
 
 long CompMgmt::onRefresh(FXObject*, FXSelector, void*) {
 	loadAll();
-	showListFor(currentNodeKind);
 	statuslbl->setText("Aktualisiert.");
+	// Bei den Samba-Ansichten fragt "Aktualisieren" erneut nach.
+	if (currentNodeKind == NK_SHARES || currentNodeKind == NK_SESSIONS || currentNodeKind == NK_OPENFILES) {
+		sambaErrorShown = false;
+		checkSamba();
+	}
+	showListFor(currentNodeKind);
 	return 1;
 }
 
