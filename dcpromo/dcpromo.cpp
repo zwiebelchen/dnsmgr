@@ -824,7 +824,17 @@ static bool provisionDomain(const FXString& dnsName, const FXString& netbios, co
 	std::string out;
 	int rc = runAsRootCaptured(args, out);
 	log += out + "\n";
-	if (rc != 0) { errorMsg = "samba-tool domain provision ist fehlgeschlagen (siehe Protokoll)."; return false; }
+	if (rc != 0) {
+		// Nichts halb Eingerichtetes zurücklassen: Die smb.conf wurde oben
+		// für samba-tool gelöscht -- ohne Rücksicherung stünde der
+		// bisherige Dateiserver ohne Konfiguration da. /etc/hosts ebenso.
+		log += "Stelle die bisherige smb.conf und /etc/hosts wieder her...\n";
+		restoreBackupOrLeaveAlone(SMB_CONF);
+		restoreBackupOrLeaveAlone("/etc/hosts");
+		errorMsg = "samba-tool domain provision ist fehlgeschlagen (siehe Protokoll).\n"
+		           "Die bisherige smb.conf und /etc/hosts wurden wiederhergestellt.";
+		return false;
+	}
 	log += "Provisionierung abgeschlossen.\n";
 	installKrb5Conf(log);
 
@@ -1438,6 +1448,78 @@ long DcPromoWizard::onNext(FXObject*, FXSelector, void*) {
 		if (dnsNameField->getText().trim().empty() || netbiosField->getText().trim().empty()) {
 			ice2kui::error(this, MBOX_OK, "Angaben fehlen", "Bitte DNS-Namen und NetBIOS-Namen der Domäne angeben.");
 			return 1;
+		}
+		{
+			// Vor dem Provisionieren pruefen, was samba-tool sonst erst nach
+			// Paketinstallation ablehnt -- z.B. "guess_names: Realm
+			// 'ZWIEBELCHEN' must not be equal to short domain name": Ein
+			// einteiliger DNS-Name ergibt als Realm denselben Namen wie die
+			// NetBIOS-Domaene.
+			std::string dns = dnsNameField->getText().trim().lower().text();
+			std::string nb = netbiosField->getText().trim().upper().text();
+			while (!dns.empty() && dns.back() == '.') dns.pop_back();
+			if (dns.find('.') == std::string::npos) {
+				ice2kui::error(this, MBOX_OK, "Ungültiger DNS-Name",
+					"\"%s\" ist ein einteiliger Name. Active Directory braucht einen\n"
+					"vollständigen DNS-Namen aus mindestens zwei Teilen, z.B.\n"
+					"    ad.%s.de  oder  %s.lan\n\n"
+					"Am besten eignet sich eine Unterdomäne einer Domäne, die Ihnen\n"
+					"gehört (z.B. ad.beispiel.de). Vermeiden Sie \".local\" -- das ist\n"
+					"für Multicast-DNS (Avahi/Bonjour) reserviert.",
+					dns.c_str(), dns.c_str(), dns.c_str());
+				return 1;
+			}
+			// Teile: 1-63 Zeichen, nur a-z, 0-9 und "-", nicht am Rand
+			size_t start = 0;
+			while (start <= dns.size()) {
+				size_t end = dns.find('.', start);
+				if (end == std::string::npos) end = dns.size();
+				std::string label = dns.substr(start, end - start);
+				bool ok = !label.empty() && label.size() <= 63 && label.front() != '-' && label.back() != '-';
+				for (char c : label) if (!(isalnum((unsigned char)c) || c == '-')) ok = false;
+				if (!ok) {
+					ice2kui::error(this, MBOX_OK, "Ungültiger DNS-Name",
+						"Der DNS-Name \"%s\" ist ungültig.\n\n"
+						"Jeder Teil darf nur Buchstaben (a-z), Ziffern und Bindestriche\n"
+						"enthalten, höchstens 63 Zeichen lang sein und nicht mit einem\n"
+						"Bindestrich beginnen oder enden.", dns.c_str());
+					return 1;
+				}
+				start = end + 1;
+			}
+			bool nbOk = nb.size() <= 15 && nb.find('.') == std::string::npos;
+			for (char c : nb) if (!(isalnum((unsigned char)c) || c == '-' || c == '_')) nbOk = false;
+			if (!nbOk) {
+				ice2kui::error(this, MBOX_OK, "Ungültiger NetBIOS-Name",
+					"Der NetBIOS-Domänenname \"%s\" ist ungültig.\n\n"
+					"Er darf höchstens 15 Zeichen lang sein und nur Buchstaben,\n"
+					"Ziffern, \"-\" und \"_\" enthalten (keine Punkte).", nb.c_str());
+				return 1;
+			}
+			std::string realmUp = dns;
+			for (auto& c : realmUp) c = toupper((unsigned char)c);
+			if (realmUp == nb) {
+				ice2kui::error(this, MBOX_OK, "Ungültiger NetBIOS-Name",
+					"Der NetBIOS-Domänenname darf nicht dem gesamten DNS-Namen entsprechen.");
+				return 1;
+			}
+			// samba-tool: "Domain ... must not be equal to short host name"
+			char host[256] = "";
+			gethostname(host, sizeof(host) - 1);
+			std::string h = host;
+			if (h.find('.') != std::string::npos) h = h.substr(0, h.find('.'));
+			for (auto& c : h) c = toupper((unsigned char)c);
+			if (h == nb) {
+				ice2kui::error(this, MBOX_OK, "Ungültiger NetBIOS-Name",
+					"Der NetBIOS-Domänenname \"%s\" ist gleich dem Namen dieses Computers.\n\n"
+					"Domäne und Computer brauchen unterschiedliche Namen. Wählen Sie\n"
+					"einen anderen Domänennamen oder benennen Sie den Computer um\n"
+					"(z.B. sudo hostnamectl set-hostname dc01).", nb.c_str());
+				return 1;
+			}
+			// Bereinigt zurückschreiben (Kleinschreibung, ohne Schlusspunkt)
+			dnsNameField->setText(dns.c_str());
+			netbiosField->setText(nb.c_str());
 		}
 		if (adminPwField->getText().empty()) {
 			ice2kui::error(this, MBOX_OK, "Kennwort fehlt", "Bitte ein Administrator-Kennwort angeben.");

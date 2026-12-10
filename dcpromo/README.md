@@ -204,6 +204,16 @@ Der Computername darf höchstens 15 Zeichen haben (NetBIOS); längere
 lehnt der Assistent auf der ersten Seite ab, weil Samba sie sonst kürzt
 und der DC unter dem gekürzten Namen im DNS steht.
 
+Die Seite mit den Domänennamen prüft vor dem Provisionieren, was
+`samba-tool` sonst erst danach ablehnt: Der DNS-Name muss aus mindestens
+zwei Teilen bestehen (z.B. `ad.beispiel.de`; ein einteiliger Name wie
+`zwiebelchen` ergäbe als Realm denselben Namen wie die NetBIOS-Domäne --
+"Realm must not be equal to short domain name"), die Teile nur
+a-z/0-9/"-" enthalten; der NetBIOS-Name höchstens 15 Zeichen ohne
+Punkte haben und sich vom Computernamen unterscheiden. Scheitert
+`samba-tool domain provision` trotzdem, legt der Assistent die zuvor
+gesicherte `smb.conf` und `/etc/hosts` zurück.
+
 ## Bekannte Grenzen
 - Kein echtes Fortschritts-Streaming während `samba-tool domain
   provision` läuft (kann je nach System spürbar dauern) -- das
