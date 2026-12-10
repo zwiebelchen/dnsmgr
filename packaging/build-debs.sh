@@ -207,8 +207,20 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		install -D -m 644 "$ROOT/$prog/README.md" "$stage/usr/share/doc/$pkg/README.md"
 		# Startmenü: "Programme > Verwaltung" (ice2k) bzw. andere Menüs
 		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY="$prog" >/dev/null
+		if [ "$prog" = dcpromo ]; then
+			# Startreihenfolge auf einem Domänencontroller (dcpromo/boot):
+			# Skripte nach /usr/lib/ice2k, Drop-ins nach /usr/lib/systemd.
+			make -C "$ROOT/dcpromo" -s install-boot DESTDIR="$stage" PREFIX=/usr \
+				SYSTEMDDIR=/usr/lib/systemd/system >/dev/null
+		fi
 		deps=$(shlibdeps "$stage")
 		write_control "$stage" "$pkg" "$desc" "$deps" "$recommends"
+		for s in postinst postrm; do
+			if [ -f "$ROOT/packaging/$pkg.$s" ]; then
+				cp "$ROOT/packaging/$pkg.$s" "$stage/DEBIAN/$s"
+				chmod 755 "$stage/DEBIAN/$s"
+			fi
+		done
 	fi
 	build_deb "$stage" "$pkg"
 	echo "$pkg" >> "$WORK/built"

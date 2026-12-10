@@ -208,19 +208,26 @@ Samba bindet als DC Kerberos, LDAP und DNS an die IP-Adressen, die beim
 Start auf den Netzwerkkarten liegen. Mit DHCP und `allow-hotplug` (so
 richtet der Debian-Installer die Karte ein) gilt das Netz für systemd
 schon vor der ersten Adresse als "online" -- Samba lauschte dann nur auf
-127.0.0.1, und jede Domänenanmeldung scheiterte bis zu einem Neustart von
-Samba mit "No logon servers". dcpromo legt deshalb an:
+127.0.0.1, und nach jedem Neustart scheiterte jede Domänenanmeldung mit
+"No logon servers", bis Samba von Hand neu gestartet wurde. Das Paket
+`ice2k-dcpromo` (bzw. `make install`) bringt dafür mit (`boot/`):
 
-- `/usr/local/sbin/ice2k-wait-own-ip` und
-  `/etc/systemd/system/samba-ad-dc.service.d/ice2k-wait-ip.conf`:
-  samba-ad-dc startet erst, wenn die Adresse, die `/etc/hosts` für den
-  eigenen Namen nennt, eingerichtet ist (höchstens 90 s),
-- `/etc/systemd/system/lightdm.service.d/ice2k-wait-dc.conf`: der
-  Anmeldebildschirm wartet auf `wbinfo --ping-dc`.
+- `ice2k-wait-own-ip` vor samba-ad-dc (Drop-in
+  `samba-ad-dc.service.d/ice2k-wait-ip.conf`): wartet höchstens 90 s,
+  bis die Adresse, die `/etc/hosts` für den eigenen Namen nennt,
+  eingerichtet ist;
+- `ice2k-wait-dc` vor LightDM (Drop-in
+  `lightdm.service.d/ice2k-wait-dc.conf`): der Anmeldebildschirm
+  erscheint erst, wenn winbind die Domäne erreicht und der KDC auf der
+  eigenen Adresse lauscht. Lauscht Samba dort nicht, obwohl die Adresse
+  da ist, wird samba-ad-dc einmal neu gestartet.
 
-"Active Directory entfernen" löscht alle drei wieder. Ein DC sollte
-trotzdem eine feste Adresse haben (statisch oder DHCP-Reservierung) --
-`/etc/hosts` nennt die Adresse vom Zeitpunkt der Heraufstufung.
+Beide prüfen zuerst, ob der Rechner ein DC ist
+(`/var/lib/samba/private/sam.ldb`), und tun sonst nichts -- sie wirken
+also auch auf schon heraufgestuften DCs, sobald das Paket installiert
+ist. Eine feste Adresse (statisch oder DHCP-Reservierung) ist für einen
+DC trotzdem ratsam: `/etc/hosts` nennt die Adresse vom Zeitpunkt der
+Heraufstufung.
 
 Die Seite mit den Domänennamen prüft vor dem Provisionieren, was
 `samba-tool` sonst erst danach ablehnt: Der DNS-Name muss aus mindestens

@@ -1,4 +1,4 @@
-.PHONY: clean install uninstall
+.PHONY: clean install install-boot uninstall
 
 CC = g++
 
@@ -38,10 +38,26 @@ $(EXECUTABLE): $(OBJECTS)
 clean:
 	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE)
 
-install:
+install: install-boot
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)
 
+# Startreihenfolge auf einem Domaenencontroller (siehe README): samba-ad-dc
+# wartet auf die eigene IP-Adresse, der Anmeldebildschirm darauf, dass
+# Samba Anmeldungen annimmt. Auf Rechnern ohne DC wirkungslos. Das Paket
+# legt die Drop-ins nach /usr/lib/systemd/system (SYSTEMDDIR).
+LIBDIR = $(PREFIX)/lib/ice2k
+SYSTEMDDIR = /etc/systemd/system
+install-boot:
+	install -D -m 755 boot/ice2k-wait-own-ip $(DESTDIR)$(LIBDIR)/ice2k-wait-own-ip
+	install -D -m 755 boot/ice2k-wait-dc $(DESTDIR)$(LIBDIR)/ice2k-wait-dc
+	install -D -m 644 boot/samba-ad-dc-ice2k-wait-ip.conf $(DESTDIR)$(SYSTEMDDIR)/samba-ad-dc.service.d/ice2k-wait-ip.conf
+	install -D -m 644 boot/lightdm-ice2k-wait-dc.conf $(DESTDIR)$(SYSTEMDDIR)/lightdm.service.d/ice2k-wait-dc.conf
+	sed -i 's|@LIBDIR@|$(LIBDIR)|' $(DESTDIR)$(SYSTEMDDIR)/samba-ad-dc.service.d/ice2k-wait-ip.conf \
+		$(DESTDIR)$(SYSTEMDDIR)/lightdm.service.d/ice2k-wait-dc.conf
+	@if [ -z "$(DESTDIR)" ]; then systemctl daemon-reload 2>/dev/null || true; fi
+
 uninstall:
-	rm -f $(PREFIX)/bin/$(EXECUTABLE)
+	rm -f $(PREFIX)/bin/$(EXECUTABLE) $(LIBDIR)/ice2k-wait-own-ip $(LIBDIR)/ice2k-wait-dc
+	rm -f $(SYSTEMDDIR)/samba-ad-dc.service.d/ice2k-wait-ip.conf $(SYSTEMDDIR)/lightdm.service.d/ice2k-wait-dc.conf
 
 -include $(DEPS)

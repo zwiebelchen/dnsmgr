@@ -1,0 +1,29 @@
+#!/bin/sh
+# ice2k-wait-own-ip -- läuft vor samba-ad-dc (ExecStartPre, Drop-in
+# samba-ad-dc.service.d/ice2k-wait-ip.conf aus ice2k-dcpromo).
+#
+# Samba bindet als Domänencontroller KDC, LDAP und DNS an die Adressen,
+# die beim Start auf den Netzwerkkarten liegen. Mit DHCP und
+# "allow-hotplug" (Debian-Installer) gilt network-online.target schon vor
+# der ersten Adresse; Samba lauschte dann nur auf 127.0.0.1 und jede
+# Domänenanmeldung scheiterte mit "No logon servers". Darum hier warten
+# (höchstens 90 s), bis die Adresse des eigenen Namens (/etc/hosts)
+# eingerichtet ist.
+
+# Kein Domänencontroller -> nichts zu tun
+[ -e /var/lib/samba/private/sam.ldb ] || exit 0
+
+name=$(hostname -f 2>/dev/null)
+[ -n "$name" ] || exit 0
+i=0
+while [ $i -lt 90 ]; do
+	addr=$(getent ahostsv4 "$name" | head -n 1 | cut -d' ' -f1)
+	case "$addr" in ''|127.*) exit 0 ;; esac
+	case " $(hostname -I 2>/dev/null) " in
+		*" $addr "*) exit 0 ;;
+	esac
+	i=$((i+1))
+	sleep 1
+done
+echo "ice2k-wait-own-ip: $addr ($name) nach 90 s nicht eingerichtet -- Samba startet trotzdem" >&2
+exit 0

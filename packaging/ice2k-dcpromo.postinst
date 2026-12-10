@@ -1,0 +1,19 @@
+#!/bin/sh
+# postinst von ice2k-dcpromo
+set -e
+
+if [ "$1" = configure ]; then
+	# Frühere dcpromo-Stände legten die Warte-Drop-ins selbst unter /etc an;
+	# gleichnamige Dateien dort überdecken die mitgelieferten in
+	# /usr/lib/systemd/system -- entfernen (nur die von dcpromo angelegten).
+	for f in /etc/systemd/system/lightdm.service.d/ice2k-wait-dc.conf \
+	         /etc/systemd/system/samba-ad-dc.service.d/ice2k-wait-ip.conf \
+	         /usr/local/sbin/ice2k-wait-own-ip; do
+		if grep -qs 'Von dcpromo (ice2k) angelegt' "$f"; then rm -f "$f"; fi
+	done
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload >/dev/null 2>&1 || true
+	fi
+fi
+
+exit 0

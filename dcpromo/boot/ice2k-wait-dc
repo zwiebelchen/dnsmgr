@@ -1,0 +1,42 @@
+#!/bin/sh
+# ice2k-wait-dc -- läuft vor dem Anmeldebildschirm (ExecStartPre, Drop-in
+# lightdm.service.d/ice2k-wait-dc.conf aus ice2k-dcpromo).
+#
+# Auf einem Domänencontroller: erst anmelden lassen, wenn Samba
+# Anmeldungen annimmt -- winbind erreicht die Domäne und der KDC lauscht
+# auf der Adresse des eigenen Namens. Lauscht Samba dort nicht, obwohl die
+# Adresse inzwischen eingerichtet ist (Samba war vor der Adresse
+# gestartet), wird samba-ad-dc einmal neu gestartet; sonst schlüge jede
+# Domänenanmeldung mit "No logon servers" fehl.
+
+[ -e /var/lib/samba/private/sam.ldb ] || exit 0
+systemctl is-enabled --quiet samba-ad-dc 2>/dev/null || exit 0
+
+name=$(hostname -f 2>/dev/null)
+restarted=0
+i=0
+while [ $i -lt 90 ]; do
+	addr=$(getent ahostsv4 "$name" | head -n 1 | cut -d' ' -f1)
+	case "$addr" in 127.*) addr= ;; esac
+	ipok=1
+	listening=1
+	if [ -n "$addr" ]; then
+		case " $(hostname -I 2>/dev/null) " in *" $addr "*) ;; *) ipok=0 ;; esac
+		ss -ltnH "sport = :88" 2>/dev/null | grep -q -e " $addr:88 " -e " 0.0.0.0:88 " -e " \*:88 " || listening=0
+	fi
+	if [ $ipok = 1 ] && [ $listening = 1 ] && wbinfo --ping-dc >/dev/null 2>&1; then
+		exit 0
+	fi
+	# Adresse da, Samba läuft seit ein paar Sekunden, lauscht aber nicht
+	# darauf -> einmal neu starten.
+	if [ $ipok = 1 ] && [ $listening = 0 ] && [ $restarted = 0 ] && [ $i -ge 10 ] && \
+	   systemctl is-active --quiet samba-ad-dc; then
+		echo "ice2k-wait-dc: Samba lauscht nicht auf $addr -- starte samba-ad-dc neu" >&2
+		systemctl restart --no-block samba-ad-dc
+		restarted=1
+	fi
+	i=$((i+1))
+	sleep 1
+done
+echo "ice2k-wait-dc: Domänencontroller nach 90 s nicht bereit -- Anmeldebildschirm startet trotzdem" >&2
+exit 0
