@@ -13,6 +13,9 @@
 #                       in ice2k-logon (Vorgabe: ~/ice2k)
 #   -r, --repo          zusätzlich Packages, Packages.gz und Release im
 #                       Ausgabeordner erzeugen (einfaches "flat" Repository)
+#   -k, --keep-old      ältere Versionen der gebauten Pakete im
+#                       Ausgabeordner behalten (Vorgabe: löschen, damit
+#                       "dpkg -i debs/*.deb" nur die neue Version findet)
 #   -h, --help
 #
 # Ohne Programmnamen werden alle gebaut, dazu das Metapaket
@@ -35,6 +38,7 @@ OUT="$ROOT/debs"
 VERSION=""
 ICE2K="${HOME}/ice2k"
 MAKE_REPO=0
+KEEP_OLD=0
 SELECTED=""
 
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
@@ -45,6 +49,7 @@ while [ $# -gt 0 ]; do
 		-v|--version) VERSION=$2; shift 2 ;;
 		-i|--ice2k) ICE2K=$2; shift 2 ;;
 		-r|--repo) MAKE_REPO=1; shift ;;
+		-k|--keep-old) KEEP_OLD=1; shift ;;
 		-h|--help) usage 0 ;;
 		-*) echo "Unbekannte Option: $1" >&2; usage 1 ;;
 		*) SELECTED="$SELECTED $1"; shift ;;
@@ -158,6 +163,13 @@ build_deb() {
 	deb="$OUT/${pkg}_${VERSION}_${arch}.deb"
 	dpkg-deb --root-owner-group -Zxz --build "$stage" "$deb" >/dev/null
 	echo "  -> $(basename "$deb")"
+	# Ältere Versionen desselben Pakets entfernen ("_" begrenzt den Namen:
+	# ice2k-dns_ trifft nicht ice2k-dnsmgr_).
+	if [ "$KEEP_OLD" = 0 ]; then
+		for old in "$OUT/${pkg}_"*.deb; do
+			[ -e "$old" ] && [ "$old" != "$deb" ] && rm -f "$old"
+		done
+	fi
 }
 
 BUILT=""

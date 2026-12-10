@@ -54,6 +54,17 @@ Optionen:
 | `-v VER` | Version (Vorgabe aus dem letzten Commit, z.B. `0.20261209.1857+git36f54d9`) |
 | `-i DIR` | ice2k-Quellbaum für Mauszeiger, Symbolthemen und `/etc/skel` (Vorgabe `~/ice2k`) |
 | `-r` | zusätzlich `Packages`, `Packages.gz` und `Release` erzeugen |
+| `-k` | ältere Versionen im Ausgabeordner behalten (Vorgabe: werden gelöscht) |
+
+Lokal installieren:
+
+```sh
+sudo apt install ./debs/*.deb
+```
+
+`apt` löst dabei auch die Abhängigkeiten (Recommends wie samba, bind9)
+auf; `dpkg -i debs/*.deb` geht ebenfalls, weil im Ordner nur noch die
+jeweils neueste Version liegt.
 
 Ohne ice2k-Quellbaum baut `ice2k-logon` trotzdem, nur ohne Mauszeiger
 und Vorlage (mit Hinweis).
