@@ -51,9 +51,29 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-for tool in dpkg-deb dpkg-shlibdeps make g++; do
-	command -v "$tool" >/dev/null || { echo "$tool fehlt (apt install build-essential dpkg-dev)" >&2; exit 1; }
-done
+# Vorab prüfen, ob alles zum Bauen da ist, und fehlende Pakete gesammelt
+# nennen -- statt mitten im Bau abzubrechen.
+selected_has() { [ -z "$SELECTED" ] && return 0; for s in $SELECTED; do [ "$s" = "$1" ] && return 0; done; return 1; }
+MISSING=""
+need() { MISSING="$MISSING $1"; }
+command -v make >/dev/null && command -v g++ >/dev/null || need build-essential
+command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
+command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
+if selected_has dhcpmgr; then
+	[ -e /usr/include/boost/json.hpp ] || need libboost-json-dev
+fi
+if selected_has logon; then
+	command -v pkg-config >/dev/null || need pkgconf
+	pkg-config --exists liblightdm-gobject-1 2>/dev/null || need liblightdm-gobject-dev
+fi
+if [ "$MAKE_REPO" = 1 ]; then
+	command -v apt-ftparchive >/dev/null || need apt-utils
+fi
+if [ -n "$MISSING" ]; then
+	echo "Zum Bauen fehlen Pakete. Bitte zuerst installieren:" >&2
+	echo "  sudo apt install$MISSING" >&2
+	exit 1
+fi
 
 if [ -z "$VERSION" ]; then
 	if git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1; then
