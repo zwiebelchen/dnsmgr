@@ -204,12 +204,23 @@ Der Computername darf höchstens 15 Zeichen haben (NetBIOS); längere
 lehnt der Assistent auf der ersten Seite ab, weil Samba sie sonst kürzt
 und der DC unter dem gekürzten Namen im DNS steht.
 
-Nach dem Hochfahren meldet sich samba-ad-dc bei systemd als gestartet,
-bevor sein winbind die Domäne erreicht; eine sofortige Anmeldung scheitert
-dann mit "No logon servers". dcpromo legt deshalb
-`/etc/systemd/system/lightdm.service.d/ice2k-wait-dc.conf` an: LightDM
-wartet (höchstens 90 s), bis `wbinfo --ping-dc` gelingt. "Active
-Directory entfernen" löscht die Datei wieder.
+Samba bindet als DC Kerberos, LDAP und DNS an die IP-Adressen, die beim
+Start auf den Netzwerkkarten liegen. Mit DHCP und `allow-hotplug` (so
+richtet der Debian-Installer die Karte ein) gilt das Netz für systemd
+schon vor der ersten Adresse als "online" -- Samba lauschte dann nur auf
+127.0.0.1, und jede Domänenanmeldung scheiterte bis zu einem Neustart von
+Samba mit "No logon servers". dcpromo legt deshalb an:
+
+- `/usr/local/sbin/ice2k-wait-own-ip` und
+  `/etc/systemd/system/samba-ad-dc.service.d/ice2k-wait-ip.conf`:
+  samba-ad-dc startet erst, wenn die Adresse, die `/etc/hosts` für den
+  eigenen Namen nennt, eingerichtet ist (höchstens 90 s),
+- `/etc/systemd/system/lightdm.service.d/ice2k-wait-dc.conf`: der
+  Anmeldebildschirm wartet auf `wbinfo --ping-dc`.
+
+"Active Directory entfernen" löscht alle drei wieder. Ein DC sollte
+trotzdem eine feste Adresse haben (statisch oder DHCP-Reservierung) --
+`/etc/hosts` nennt die Adresse vom Zeitpunkt der Heraufstufung.
 
 Die Seite mit den Domänennamen prüft vor dem Provisionieren, was
 `samba-tool` sonst erst danach ablehnt: Der DNS-Name muss aus mindestens

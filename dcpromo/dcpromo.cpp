@@ -786,8 +786,56 @@ static void installLogonWait(std::string& log) {
 	runAsRoot({ FXString("systemctl"), FXString("daemon-reload") });
 }
 
+// samba-ad-dc bindet KDC, LDAP und DNS an die Adressen, die beim Start auf
+// den Netzwerkkarten liegen. Mit DHCP und "allow-hotplug" (Debian-
+// Installer) gilt network-online.target schon vor der ersten Adresse --
+// Samba startet dann nur auf 127.0.0.1, der DC ist unter seinem Namen
+// nicht erreichbar, und jede Domaenenanmeldung scheitert mit "No logon
+// servers", bis Samba neu gestartet wird. Deshalb: warten (hoechstens
+// 90 s), bis die Adresse, die /etc/hosts fuer den eigenen FQDN nennt,
+// wirklich konfiguriert ist.
+static const char* SAMBA_WAIT_DROPIN = "/etc/systemd/system/samba-ad-dc.service.d/ice2k-wait-ip.conf";
+static const char* SAMBA_WAIT_SCRIPT = "/usr/local/sbin/ice2k-wait-own-ip";
+
+static void installSambaWaitForIp(std::string& log) {
+	log += "samba-ad-dc wartet beim Start, bis die eigene IP-Adresse eingerichtet ist...\n";
+	writeFileAsRoot(SAMBA_WAIT_SCRIPT,
+		"#!/bin/sh\n"
+		"# Von dcpromo (ice2k) angelegt, aufgerufen vor samba-ad-dc: wartet\n"
+		"# (hoechstens 90 s), bis die Adresse, die /etc/hosts fuer den eigenen\n"
+		"# Namen nennt, auf einer Netzwerkkarte liegt. Samba bindet KDC, LDAP\n"
+		"# und DNS an die beim Start vorhandenen Adressen; mit DHCP startete es\n"
+		"# sonst nur auf 127.0.0.1 (\"No logon servers\").\n"
+		"name=$(hostname -f 2>/dev/null)\n"
+		"i=0\n"
+		"while [ $i -lt 90 ]; do\n"
+		"\taddr=$(getent ahostsv4 \"$name\" | head -n 1 | cut -d' ' -f1)\n"
+		"\tcase \" $(hostname -I 2>/dev/null) \" in\n"
+		"\t\t*\" $addr \"*) [ -n \"$addr\" ] && [ \"${addr#127.}\" = \"$addr\" ] && exit 0 ;;\n"
+		"\tesac\n"
+		"\ti=$((i+1))\n"
+		"\tsleep 1\n"
+		"done\n"
+		"echo \"ice2k-wait-own-ip: Adresse von $name nach 90 s nicht vorhanden -- starte trotzdem\" >&2\n"
+		"exit 0\n");
+	runAsRoot({ FXString("chmod"), FXString("755"), FXString(SAMBA_WAIT_SCRIPT) });
+	runAsRoot({ FXString("mkdir"), FXString("-p"), FXString("/etc/systemd/system/samba-ad-dc.service.d") });
+	writeFileAsRoot(SAMBA_WAIT_DROPIN,
+		"# Von dcpromo (ice2k) angelegt: erst starten, wenn die eigene\n"
+		"# IP-Adresse eingerichtet ist (DHCP, allow-hotplug).\n"
+		"[Unit]\n"
+		"Wants=network-online.target\n"
+		"After=network-online.target\n"
+		"\n"
+		"[Service]\n"
+		"ExecStartPre=-/usr/local/sbin/ice2k-wait-own-ip\n"
+		"TimeoutStartSec=180\n");
+	runAsRoot({ FXString("systemctl"), FXString("daemon-reload") });
+}
+
 static void removeLogonWait() {
 	runAsRoot({ FXString("rm"), FXString("-f"), FXString(LIGHTDM_WAIT_DROPIN) });
+	runAsRoot({ FXString("rm"), FXString("-f"), FXString(SAMBA_WAIT_DROPIN), FXString(SAMBA_WAIT_SCRIPT) });
 	runAsRoot({ FXString("systemctl"), FXString("daemon-reload") });
 }
 
@@ -918,6 +966,7 @@ static bool provisionDomain(const FXString& dnsName, const FXString& netbios, co
 		writeFileAsRoot(SMB_CONF, conf);
 	}
 	enableDomainLogon(netbios, log);
+	installSambaWaitForIp(log);
 	installLogonWait(log);
 
 	// Der klassische smbd/nmbd/winbind-Dienst (z.B. von compmgmt als
