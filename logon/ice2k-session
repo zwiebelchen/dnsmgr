@@ -6,10 +6,26 @@
 # nur im Home des Benutzers ein, der installer.sh ausgeführt hat. Fehlen
 # sie -- etwa bei einem Domänenkonto, dessen Home vor der ice2k-Vorlage
 # angelegt wurde --, werden sie hier aus /etc/skel ergänzt, ohne
-# vorhandene Dateien zu überschreiben.
+# vorhandene Dateien zu überschreiben. Ist die Vorlage neuer als das Home,
+# zieht sessionupdate die ice2k-Dateien nach.
 
 if [ ! -e "$HOME/.Xsession" ] && [ -e /etc/skel/.Xsession ]; then
 	cp -an /etc/skel/. "$HOME"/ 2>/dev/null
+fi
+
+# Home aus einer älteren ice2k-Vorlage (z.B. Domänenkonto, angelegt bevor
+# ice2k aktualisiert wurde): Startmenü, Desktop (i2kdesk), Skripte usw.
+# aus /etc/skel nachziehen. ice2k-stamp = "<Commit-Zeit> <Commit>" der
+# Vorlage; eigene Einstellungen (preferences, toolbar, keys ...) bleiben.
+skel=/etc/skel/.icewm
+if [ -f "$skel/ice2k-stamp" ] && [ -d "$HOME/.icewm" ] && [ -f "$skel/programs/sessionupdate/sessionupdate" ]; then
+	new=$(cut -d' ' -f1 "$skel/ice2k-stamp" 2>/dev/null)
+	mine=$(cut -d' ' -f1 "$HOME/.icewm/ice2k-stamp" 2>/dev/null)
+	case "$new" in ''|*[!0-9]*) new= ;; esac
+	case "$mine" in ''|*[!0-9]*) mine=0 ;; esac
+	if [ -n "$new" ] && [ "$mine" -lt "$new" ]; then
+		sh "$skel/programs/sessionupdate/sessionupdate" "$skel" /etc/skel/.Xsession
+	fi
 fi
 
 # Startmenü und Desktopsymbole in der Sprache der Sitzung (ice2k, auch

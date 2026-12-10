@@ -108,6 +108,7 @@ install-skel:
 		done; \
 		chmod 755 $(SKEL)/.Xsession; \
 		ln -sfn .Xsession $(SKEL)/.xinitrc; \
+		{ git -C "$(ICE2K)" log -1 --format='%ct %h' 2>/dev/null || date +%s; } > $(SKEL)/.icewm/ice2k-stamp; \
 		echo "ice2k-Vorlage nach $(SKEL) kopiert, Symbolthemen nach $(ICONDIR)"; \
 	else \
 		echo "WARNUNG: kein ice2k-Quellbaum unter $(ICE2K) -- /etc/skel nicht befüllt;"; \

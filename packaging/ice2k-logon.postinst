@@ -13,6 +13,20 @@ if [ "$1" = configure ]; then
 			if [ -d "$t" ] && [ ! -L "$t" ]; then rm -rf "$t"; fi
 		done
 		cp -an /usr/share/ice2k-logon/skel/. /etc/skel/
+		# Ist die Vorlage im Paket neuer (ice2k-stamp: "<Commit-Zeit>
+		# <Commit>"), die ice2k-Dateien ersetzen -- "cp -n" allein liesse
+		# /etc/skel für immer auf dem Stand der Erstinstallation.
+		# Bestehende Homes ziehen bei der Anmeldung nach (ice2k-session).
+		pkgstamp=$(cut -d' ' -f1 /usr/share/ice2k-logon/skel/.icewm/ice2k-stamp 2>/dev/null || true)
+		curstamp=$(cut -d' ' -f1 /etc/skel/.icewm/ice2k-stamp 2>/dev/null || true)
+		case "$pkgstamp" in ''|*[!0-9]*) pkgstamp=0 ;; esac
+		case "$curstamp" in ''|*[!0-9]*) curstamp=0 ;; esac
+		if [ "$pkgstamp" -gt "$curstamp" ]; then
+			rm -rf /etc/skel/.icewm /etc/skel/.idesktop
+			for f in .icewm .idesktop .ideskrc .foxrc .Xsession; do
+				[ -e "/usr/share/ice2k-logon/skel/$f" ] && cp -a "/usr/share/ice2k-logon/skel/$f" /etc/skel/
+			done
+		fi
 	fi
 
 	# Home bei der ersten Anmeldung anlegen (Domänenkonten)
