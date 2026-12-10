@@ -213,9 +213,12 @@ schon vor der ersten Adresse als "online" -- Samba lauschte dann nur auf
 `ice2k-dcpromo` (bzw. `make install`) bringt dafür mit (`boot/`):
 
 - `ice2k-wait-own-ip` vor samba-ad-dc (Drop-in
-  `samba-ad-dc.service.d/ice2k-wait-ip.conf`): wartet höchstens 90 s,
-  bis die Adresse, die `/etc/hosts` für den eigenen Namen nennt,
-  eingerichtet ist;
+  `samba-ad-dc.service.d/ice2k-wait-ip.conf`): wartet höchstens 90 s auf
+  eine Netzwerkadresse und zieht den eigenen Eintrag in `/etc/hosts` auf
+  die aktuelle Adresse nach -- bekommt der DC per DHCP eine andere
+  Adresse als beim Heraufstufen, suchte winbind ihn sonst unter der
+  alten. Die DNS-Einträge des DC aktualisiert Samba danach selbst
+  (`samba_dnsupdate`);
 - `ice2k-wait-dc` vor LightDM (Drop-in
   `lightdm.service.d/ice2k-wait-dc.conf`): der Anmeldebildschirm
   erscheint erst, wenn winbind die Domäne erreicht und der KDC auf der
@@ -226,8 +229,8 @@ Beide prüfen zuerst, ob der Rechner ein DC ist
 (`/var/lib/samba/private/sam.ldb`), und tun sonst nichts -- sie wirken
 also auch auf schon heraufgestuften DCs, sobald das Paket installiert
 ist. Eine feste Adresse (statisch oder DHCP-Reservierung) ist für einen
-DC trotzdem ratsam: `/etc/hosts` nennt die Adresse vom Zeitpunkt der
-Heraufstufung.
+DC trotzdem ratsam: Clients, die den DC per DNS suchen, sehen eine neue
+Adresse erst nach Sambas DNS-Aktualisierung.
 
 Die Seite mit den Domänennamen prüft vor dem Provisionieren, was
 `samba-tool` sonst erst danach ablehnt: Der DNS-Name muss aus mindestens

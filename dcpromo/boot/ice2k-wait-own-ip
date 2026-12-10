@@ -2,28 +2,79 @@
 # ice2k-wait-own-ip -- läuft vor samba-ad-dc (ExecStartPre, Drop-in
 # samba-ad-dc.service.d/ice2k-wait-ip.conf aus ice2k-dcpromo).
 #
-# Samba bindet als Domänencontroller KDC, LDAP und DNS an die Adressen,
-# die beim Start auf den Netzwerkkarten liegen. Mit DHCP und
-# "allow-hotplug" (Debian-Installer) gilt network-online.target schon vor
-# der ersten Adresse; Samba lauschte dann nur auf 127.0.0.1 und jede
-# Domänenanmeldung scheiterte mit "No logon servers". Darum hier warten
-# (höchstens 90 s), bis die Adresse des eigenen Namens (/etc/hosts)
-# eingerichtet ist.
+# 1. Warten (höchstens 90 s), bis der Rechner eine Netzwerkadresse hat.
+#    Samba bindet als DC KDC, LDAP und DNS an die beim Start vorhandenen
+#    Adressen; mit DHCP und "allow-hotplug" (Debian-Installer) gilt
+#    network-online.target schon vor der ersten Adresse, Samba lauschte
+#    dann nur auf 127.0.0.1.
+# 2. Den eigenen Eintrag in /etc/hosts auf diese Adresse nachziehen.
+#    dcpromo trägt dort die Adresse vom Zeitpunkt der Heraufstufung ein;
+#    bekommt der DC per DHCP später eine andere, suchte winbind ihn unter
+#    der alten -- jede Domänenanmeldung scheiterte mit "No logon servers".
+#    Die DNS-Einträge des DC aktualisiert Samba danach selbst
+#    (samba_dnsupdate), wie ein Windows-DC.
+
+HOSTS=${ICE2K_HOSTS:-/etc/hosts}
+SAMLDB=${ICE2K_SAMLDB:-/var/lib/samba/private/sam.ldb}
 
 # Kein Domänencontroller -> nichts zu tun
-[ -e /var/lib/samba/private/sam.ldb ] || exit 0
+[ -e "$SAMLDB" ] || exit 0
 
-name=$(hostname -f 2>/dev/null)
-[ -n "$name" ] || exit 0
+current_ip() {
+	a=$(ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+	[ -n "$a" ] || a=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -v '^127\.' | grep '^[0-9.]*$' | head -n 1)
+	echo "$a"
+}
+
 i=0
-while [ $i -lt 90 ]; do
-	addr=$(getent ahostsv4 "$name" | head -n 1 | cut -d' ' -f1)
-	case "$addr" in ''|127.*) exit 0 ;; esac
-	case " $(hostname -I 2>/dev/null) " in
-		*" $addr "*) exit 0 ;;
-	esac
-	i=$((i+1))
+ip=$(current_ip)
+while [ -z "$ip" ] && [ $i -lt 90 ]; do
 	sleep 1
+	i=$((i+1))
+	ip=$(current_ip)
 done
-echo "ice2k-wait-own-ip: $addr ($name) nach 90 s nicht eingerichtet -- Samba startet trotzdem" >&2
+if [ -z "$ip" ]; then
+	echo "ice2k-wait-own-ip: nach 90 s keine Netzwerkadresse -- Samba startet trotzdem" >&2
+	exit 0
+fi
+
+short=$(hostname -s 2>/dev/null)
+[ -n "$short" ] || short=$(hostname 2>/dev/null | cut -d. -f1)
+[ -n "$short" ] || exit 0
+
+# Adresse, die /etc/hosts bisher für den eigenen Namen nennt (IPv4, ohne
+# Loopback)
+old=$(awk -v s="$short" '
+	$1 ~ /^[0-9.]+$/ && $1 !~ /^127\./ {
+		for (i = 2; i <= NF; i++) if ($i == s || index($i, s ".") == 1) { print $1; exit }
+	}' "$HOSTS")
+
+if [ -z "$old" ]; then
+	fqdn=$(hostname -f 2>/dev/null)
+	case "$fqdn" in
+		*.*) # Debians "127.0.1.1 <hostname>" entfernen (wie dcpromo), sonst
+		     # löst der eigene Name weiter auf Loopback auf
+		     tmp="$HOSTS.ice2k-tmp"
+		     awk -v s="$short" '
+		     	$1 ~ /^127\./ && $1 != "127.0.0.1" {
+		     		for (i = 2; i <= NF; i++) if ($i == s || index($i, s ".") == 1) next
+		     	}
+		     	{ print }' "$HOSTS" > "$tmp" && cat "$tmp" > "$HOSTS"
+		     rm -f "$tmp"
+		     printf '%s\t%s\t%s\n' "$ip" "$fqdn" "$short" >> "$HOSTS"
+		     echo "ice2k-wait-own-ip: $fqdn mit $ip in $HOSTS eingetragen" >&2 ;;
+	esac
+	exit 0
+fi
+
+if [ "$old" != "$ip" ]; then
+	tmp="$HOSTS.ice2k-tmp"
+	awk -v old="$old" -v new="$ip" -v s="$short" '
+		$1 == old {
+			for (i = 2; i <= NF; i++) if ($i == s || index($i, s ".") == 1) { $1 = new; break }
+		}
+		{ print }' "$HOSTS" > "$tmp" && cat "$tmp" > "$HOSTS"
+	rm -f "$tmp"
+	echo "ice2k-wait-own-ip: Adresse geändert ($old -> $ip), $HOSTS angepasst" >&2
+fi
 exit 0
