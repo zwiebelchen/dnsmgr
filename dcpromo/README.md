@@ -204,6 +204,13 @@ Der Computername darf höchstens 15 Zeichen haben (NetBIOS); längere
 lehnt der Assistent auf der ersten Seite ab, weil Samba sie sonst kürzt
 und der DC unter dem gekürzten Namen im DNS steht.
 
+Nach dem Hochfahren meldet sich samba-ad-dc bei systemd als gestartet,
+bevor sein winbind die Domäne erreicht; eine sofortige Anmeldung scheitert
+dann mit "No logon servers". dcpromo legt deshalb
+`/etc/systemd/system/lightdm.service.d/ice2k-wait-dc.conf` an: LightDM
+wartet (höchstens 90 s), bis `wbinfo --ping-dc` gelingt. "Active
+Directory entfernen" löscht die Datei wieder.
+
 Die Seite mit den Domänennamen prüft vor dem Provisionieren, was
 `samba-tool` sonst erst danach ablehnt: Der DNS-Name muss aus mindestens
 zwei Teilen bestehen (z.B. `ad.beispiel.de`; ein einteiliger Name wie

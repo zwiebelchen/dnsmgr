@@ -762,6 +762,35 @@ static void restoreDnsResolver() {
 	restoreBackupOrLeaveAlone(RESOLV_CONF_HEAD);
 }
 
+// Anmeldung erst anbieten, wenn der DC Anmeldungen annimmt: samba-ad-dc
+// meldet sich bei systemd als gestartet, bevor sein winbind die Domäne
+// erreicht -- wer sich direkt nach dem Hochfahren anmeldet, bekommt sonst
+// "No logon servers". LightDM wartet deshalb (höchstens 90 s), bis
+// "wbinfo --ping-dc" gelingt. Windows zeigt an dieser Stelle "Netzwerk
+// wird vorbereitet".
+static const char* LIGHTDM_WAIT_DROPIN = "/etc/systemd/system/lightdm.service.d/ice2k-wait-dc.conf";
+
+static void installLogonWait(std::string& log) {
+	log += "Anmeldebildschirm wartet beim Start auf den Domänencontroller (winbind)...\n";
+	runAsRoot({ FXString("mkdir"), FXString("-p"), FXString("/etc/systemd/system/lightdm.service.d") });
+	writeFileAsRoot(LIGHTDM_WAIT_DROPIN,
+		"# Von dcpromo (ice2k) angelegt: erst anmelden lassen, wenn der\n"
+		"# Domaenencontroller Anmeldungen annimmt (sonst \"No logon servers\").\n"
+		"[Unit]\n"
+		"After=samba-ad-dc.service\n"
+		"Wants=samba-ad-dc.service\n"
+		"\n"
+		"[Service]\n"
+		"ExecStartPre=-/bin/sh -c 'i=0; while [ $$i -lt 90 ]; do wbinfo --ping-dc >/dev/null 2>&1 && exit 0; i=$$((i+1)); sleep 1; done; exit 0'\n"
+		"TimeoutStartSec=120\n");
+	runAsRoot({ FXString("systemctl"), FXString("daemon-reload") });
+}
+
+static void removeLogonWait() {
+	runAsRoot({ FXString("rm"), FXString("-f"), FXString(LIGHTDM_WAIT_DROPIN) });
+	runAsRoot({ FXString("systemctl"), FXString("daemon-reload") });
+}
+
 // Anmeldung mit Domaenenkonten am Server selbst: winbind in
 // nsswitch.conf (passwd/group), PAM-Profile winbind und mkhomedir, dazu
 // der Elternordner /home/<DOMAENE> fuer "template homedir".
@@ -889,6 +918,7 @@ static bool provisionDomain(const FXString& dnsName, const FXString& netbios, co
 		writeFileAsRoot(SMB_CONF, conf);
 	}
 	enableDomainLogon(netbios, log);
+	installLogonWait(log);
 
 	// Der klassische smbd/nmbd/winbind-Dienst (z.B. von compmgmt als
 	// Datei-Server genutzt) kollidiert mit samba-ad-dc -- der vereinheit-
@@ -1071,6 +1101,7 @@ static bool removeActiveDirectory(std::string& log, FXString& errorMsg) {
 
 	log += "Stelle ursprünglichen DNS-Resolver wieder her (falls verändert)...\n";
 	restoreDnsResolver();
+	removeLogonWait();
 
 	log += "Starte bind9 und smbd/nmbd/winbind neu, deaktiviere samba-ad-dc...\n";
 	bool r1 = runAsRoot({ FXString("systemctl"), FXString("disable"), FXString("--now"), FXString("samba-ad-dc") }) == 0;
