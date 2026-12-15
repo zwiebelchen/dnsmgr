@@ -1,0 +1,10 @@
+#!/bin/sh
+# prerm von ice2k-plymouth: beim Entfernen auf das Standard-Theme zurück
+# (im postrm wäre theme-setup.sh schon weg).
+set -e
+
+if [ "$1" = remove ] && [ -x /usr/lib/ice2k-plymouth/theme-setup.sh ]; then
+	/usr/lib/ice2k-plymouth/theme-setup.sh disable || true
+fi
+
+exit 0

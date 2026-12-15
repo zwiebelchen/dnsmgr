@@ -1,0 +1,177 @@
+# ice2k.script -- Plymouth-Theme im Stil des Windows-2000-Startbildschirms
+#
+# Erzeugt von mkassets.py aus ice2k.script.in; die Maße stammen aus dem
+# Startbildschirm der ntoskrnl.exe (640x480).
+#
+# Ablauf wie beim Original: Startbildschirm, darunter das Farbband, das
+# sich dreht, und der Fortschrittsbalken "Startvorgang...", der sich von
+# links füllt. Beim Herunterfahren zeigte Windows 2000 keinen
+# Startbildschirm; dann bleibt der Bildschirm schwarz.
+
+BAND_Y = @BAND_Y@;
+BAND_H = @BAND_H@;
+BOX_X = @BOX_X@;
+BOX_Y = @BOX_Y@;
+BOX_W = @BOX_W@;
+BOX_H = @BOX_H@;
+MAX_SCALE = @MAX_SCALE@;
+DLG_W = @DLG_W@;
+DLG_H = @DLG_H@;
+
+# Farbband: Pixel (in 640er-Koordinaten) je Bildaufbau. Plymouth ruft die
+# Refresh-Funktion etwa 50-mal pro Sekunde auf; 2 ergibt eine Umdrehung in
+# rund 6,5 Sekunden. Richtung: 1 = nach rechts, -1 = nach links.
+BAND_STEP = 2;
+BAND_DIR = 1;
+
+FONT = "Sans";
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+win_x = Window.GetX();
+win_y = Window.GetY();
+win_w = Window.GetWidth();
+win_h = Window.GetHeight();
+
+# größte ganzzahlige Vergrößerung, die ganz auf den Bildschirm passt
+scale = Math.Int(Math.Min(win_w / 640, win_h / 480));
+if (scale < 1) scale = 1;
+if (scale > MAX_SCALE) scale = MAX_SCALE;
+
+img_w = 640 * scale;
+img_h = 480 * scale;
+ox = win_x + Math.Int((win_w - img_w) / 2);
+oy = win_y + Math.Int((win_h - img_h) / 2);
+
+mode = Plymouth.GetMode();
+show_screen = (mode != "shutdown" && mode != "reboot");
+
+if (show_screen) {
+	screen_sprite = Sprite(Image("bootscreen-" + scale + ".png"));
+	screen_sprite.SetPosition(ox, oy, 0);
+
+	# Das Band liegt doppelt nebeneinander im Bild und wird verschoben;
+	# was über den Startbildschirm hinausragt, decken zwei schwarze
+	# Flächen links und rechts ab.
+	band_sprite = Sprite(Image("band-" + scale + ".png"));
+	band_sprite.SetPosition(ox - img_w, oy + BAND_Y * scale, 1);
+	black = Image("black.png").Scale(img_w, BAND_H * scale);
+	mask_left = Sprite(black);
+	mask_left.SetPosition(ox - img_w, oy + BAND_Y * scale, 3);
+	mask_right = Sprite(black);
+	mask_right.SetPosition(ox + img_w, oy + BAND_Y * scale, 3);
+
+	fill_image = Image("fill.png");
+	fill_sprite = Sprite();
+	fill_sprite.SetPosition(ox + BOX_X * scale, oy + BOX_Y * scale, 2);
+}
+
+band_pos = 0;
+filled = 0;
+
+fun refresh_callback() {
+	if (!global.show_screen) return;
+	global.band_pos = global.band_pos + BAND_STEP;
+	if (global.band_pos >= 640) global.band_pos = global.band_pos - 640;
+	if (BAND_DIR > 0)
+		x = global.ox - global.img_w + global.band_pos * global.scale;
+	else
+		x = global.ox - global.band_pos * global.scale;
+	global.band_sprite.SetX(x);
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun set_progress(fraction) {
+	if (!global.show_screen) return;
+	if (fraction > 1) fraction = 1;
+	w = Math.Int(fraction * BOX_W);
+	# wie beim Original nur vorwärts
+	if (w <= global.filled) return;
+	global.filled = w;
+	global.fill_sprite.SetImage(global.fill_image.Scale(w * global.scale, BOX_H * global.scale));
+}
+
+fun progress_callback(duration, progress) {
+	set_progress(progress);
+}
+Plymouth.SetBootProgressFunction(progress_callback);
+
+fun quit_callback() {
+	set_progress(1);
+}
+Plymouth.SetQuitFunction(quit_callback);
+
+# --- Kennwortabfrage (z.B. LUKS) und Fragen ---------------------------
+#
+# Ein Fenster im Stil von Windows 2000 mitten im weißen Bereich: Titel,
+# Text von Plymouth (z.B. "Please unlock disk ..."), darunter das
+# Eingabefeld mit "*" je Zeichen.
+
+dlg_x = ox + Math.Int((640 - DLG_W) / 2) * scale;
+dlg_y = oy + Math.Int((BAND_Y - DLG_H) / 2) * scale;
+dialog_shown = 0;
+
+fun text_image(str, r, g, b, bold) {
+	font = global.FONT;
+	if (bold) font = font + " Bold";
+	return Image.Text(str, r, g, b, 1, font + " " + 8 * global.scale);
+}
+
+fun show_dialog(title, prompt, entry) {
+	s = global.scale;
+	if (!global.dialog_shown) {
+		global.dlg_sprite = Sprite(Image("dialog-" + s + ".png"));
+		global.dlg_sprite.SetPosition(global.dlg_x, global.dlg_y, 10);
+		global.dlg_title = Sprite();
+		global.dlg_prompt = Sprite();
+		global.dlg_entry = Sprite();
+		global.dialog_shown = 1;
+	}
+	global.dlg_sprite.SetOpacity(1);
+
+	t = text_image(title, 1, 1, 1, 1);
+	global.dlg_title.SetImage(t);
+	global.dlg_title.SetPosition(global.dlg_x + 6 * s, global.dlg_y + 3 * s + Math.Int((18 * s - t.GetHeight()) / 2), 11);
+
+	p = text_image(prompt, 0, 0, 0, 0);
+	global.dlg_prompt.SetImage(p);
+	global.dlg_prompt.SetPosition(global.dlg_x + 12 * s, global.dlg_y + 32 * s, 11);
+
+	e = text_image(entry, 0, 0, 0, 0);
+	global.dlg_entry.SetImage(e);
+	global.dlg_entry.SetPosition(global.dlg_x + 16 * s, global.dlg_y + 62 * s + Math.Int((21 * s - e.GetHeight()) / 2), 11);
+	global.dlg_title.SetOpacity(1);
+	global.dlg_prompt.SetOpacity(1);
+	global.dlg_entry.SetOpacity(1);
+}
+
+fun hide_dialog() {
+	if (!global.dialog_shown) return;
+	global.dlg_sprite.SetOpacity(0);
+	global.dlg_title.SetOpacity(0);
+	global.dlg_prompt.SetOpacity(0);
+	global.dlg_entry.SetOpacity(0);
+}
+
+fun password_callback(prompt, bullets) {
+	stars = "";
+	i = 0;
+	while (i < bullets) {
+		stars = stars + "*";
+		i++;
+	}
+	if (!prompt) prompt = "Kennwort:";
+	show_dialog("Kennwort eingeben", prompt, stars);
+}
+Plymouth.SetDisplayPasswordFunction(password_callback);
+
+fun question_callback(prompt, entry) {
+	show_dialog("Eingabe", prompt, entry);
+}
+Plymouth.SetDisplayQuestionFunction(question_callback);
+
+fun normal_callback() {
+	hide_dialog();
+}
+Plymouth.SetDisplayNormalFunction(normal_callback);

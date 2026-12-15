@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=ice2k
+Description=Startbildschirm von Windows 2000 (aus ntoskrnl.exe) mit drehendem Farbband und Fortschrittsbalken
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/ice2k
+ScriptFile=/usr/share/plymouth/themes/ice2k/ice2k.script

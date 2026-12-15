@@ -22,7 +22,7 @@
 # ice2k-server-tools, das alle anderen zieht.
 #
 # Pakete: ice2k-<programm> (Programm nach /usr/bin, ice2k-logon nach
-# /usr/sbin samt LightDM-Einträgen). Die Abhängigkeiten von Bibliotheken
+# /usr/sbin samt LightDM-Einträgen, ice2k-plymouth als Plymouth-Theme). Die Abhängigkeiten von Bibliotheken
 # ermittelt dpkg-shlibdeps, die Backends (samba, bind9 ...) stehen als
 # "Recommends" drin. i2ksudo kommt aus ice2k selbst (/usr/local) und ist
 # deshalb keine Paketabhängigkeit.
@@ -63,13 +63,23 @@ MISSING=""
 need() { MISSING="$MISSING $1"; }
 command -v make >/dev/null && command -v g++ >/dev/null || need build-essential
 command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
-command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
+# FOX braucht alles außer dem Plymouth-Theme
+needs_fox=0
+if [ -z "$SELECTED" ]; then needs_fox=1; else
+	for s in $SELECTED; do [ "$s" = plymouth ] || needs_fox=1; done
+fi
+if [ "$needs_fox" = 1 ]; then
+	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
+fi
 if selected_has dhcpmgr; then
 	[ -e /usr/include/boost/json.hpp ] || need libboost-json-dev
 fi
 if selected_has logon; then
 	command -v pkg-config >/dev/null || need pkgconf
 	pkg-config --exists liblightdm-gobject-1 2>/dev/null || need liblightdm-gobject-dev
+fi
+if selected_has plymouth; then
+	python3 -c 'import PIL' 2>/dev/null || need python3-pil
 fi
 if [ "$MAKE_REPO" = 1 ]; then
 	command -v apt-ftparchive >/dev/null || need apt-utils
@@ -116,6 +126,7 @@ services|Dienste (systemd)|
 srvcfg|Konfiguration des Servers|
 termsvc|Terminaldienstekonfiguration (xrdp)|xrdp, xorgxrdp, libpam-winbind, libnss-winbind
 logon|Windows-2000-Anmeldung als LightDM-Greeter|icoutils, imagemagick, python3
+plymouth|Windows-2000-Startbildschirm als Plymouth-Theme|plymouth-label
 '
 
 wanted() {
@@ -183,6 +194,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 	make -C "$ROOT/$prog" -s >/dev/null
 	stage="$WORK/stage-$prog"
 	rm -rf "$stage"
+	debarch=$ARCH
 
 	if [ "$prog" = logon ]; then
 		pkg=ice2k-logon
@@ -202,6 +214,22 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		cp "$ROOT/packaging/ice2k-logon.postinst" "$stage/DEBIAN/postinst"
 		cp "$ROOT/packaging/ice2k-logon.postrm" "$stage/DEBIAN/postrm"
 		chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
+	elif [ "$prog" = plymouth ]; then
+		pkg=ice2k-plymouth
+		debarch=all
+		# Theme nach /usr/share/plymouth/themes/ice2k, theme-setup.sh nach
+		# /usr/lib/ice2k-plymouth
+		make -C "$ROOT/plymouth" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
+		install -D -m 644 "$ROOT/plymouth/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		write_control "$stage" "$pkg" "$desc" "plymouth" "$recommends" all
+		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+		echo " Startbildschirm von Windows 2000 (aus ntoskrnl.exe) mit drehendem" >> "$stage/DEBIAN/control"
+		echo " Farbband und Fortschrittsbalken; setzt bei der Erstinstallation das" >> "$stage/DEBIAN/control"
+		echo " Theme, ergänzt \"splash\" in GRUB und baut das initramfs neu." >> "$stage/DEBIAN/control"
+		for s in postinst prerm; do
+			cp "$ROOT/packaging/$pkg.$s" "$stage/DEBIAN/$s"
+			chmod 755 "$stage/DEBIAN/$s"
+		done
 	else
 		pkg=ice2k-$prog
 		install -D -m 755 "$ROOT/$prog/$prog" "$stage/usr/bin/$prog"
@@ -224,7 +252,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 			fi
 		done
 	fi
-	build_deb "$stage" "$pkg"
+	build_deb "$stage" "$pkg" "$debarch"
 	echo "$pkg" >> "$WORK/built"
 done
 

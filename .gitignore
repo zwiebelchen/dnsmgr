@@ -36,3 +36,6 @@ dsadmin/test_aas_struct
 
 # Ausgabe von packaging/build-debs.sh
 debs/
+
+# Erzeugte Theme-Dateien (plymouth/Makefile)
+plymouth/build/

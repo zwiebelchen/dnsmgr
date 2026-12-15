@@ -9,6 +9,7 @@ gleich den Index für ein eigenes APT-Repository.
 |---|---|
 | `ice2k-certsrv`, `ice2k-compmgmt`, `ice2k-dcpromo`, `ice2k-dfs`, `ice2k-dhcpmgr`, `ice2k-diskmgmt`, `ice2k-dnsmgr`, `ice2k-domadmin`, `ice2k-dsadmin`, `ice2k-dssite`, `ice2k-eventvwr`, `ice2k-rras`, `ice2k-secpol`, `ice2k-services`, `ice2k-srvcfg`, `ice2k-termsvc` | je ein Programm nach `/usr/bin` |
 | `ice2k-logon` | Anmeldebildschirm: Greeter, LightDM-Einträge, Sitzung `ice2k`, Banner aus `msgina.dll`, Mauszeiger, Symbolthemen und die `/etc/skel`-Vorlage aus ice2k |
+| `ice2k-plymouth` | Startbildschirm als Plymouth-Theme (`Architecture: all`); setzt bei der Erstinstallation das Theme, ergänzt `splash` in GRUB und baut das initramfs neu |
 | `ice2k-server-tools` | Metapaket, zieht alle anderen |
 
 - **Depends**: die Bibliotheken (ermittelt von `dpkg-shlibdeps`), bei
@@ -32,11 +33,12 @@ Die großen Symbolthemen (LinXP, SE98) liegen einmal in
 
 ## Bauen
 
-Einmalig die Build-Pakete (auf einem System mit ice2k):
+Einmalig die Build-Pakete (auf einem System mit ice2k; `python3-pil` nur für
+`ice2k-plymouth`):
 
 ```sh
 sudo apt install build-essential dpkg-dev apt-utils libboost-json-dev \
-                 liblightdm-gobject-dev pkgconf
+                 liblightdm-gobject-dev pkgconf python3-pil
 ```
 
 Dann im Repository:
