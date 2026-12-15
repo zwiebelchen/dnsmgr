@@ -6,7 +6,10 @@ Aufruf:  mkassets.py BITMAP.png SCRIPT.in AUSGABEORDNER
 
 Plymouth skaliert Bilder nur mit Interpolation (verwaschen). Deshalb legt
 dieses Skript den Bildschirm in ganzzahligen Vergrößerungen 1x bis 4x
-pixelgenau an; das Theme nimmt zur Laufzeit die größte, die passt.
+pixelgenau an. Das Theme füllt die Bildschirmhöhe (bzw. -breite): bei
+ganzzahligem Faktor nimmt es das passende Bild unverändert, sonst das
+nächstgrößere und verkleinert es -- das bleibt deutlich schärfer als
+Vergrößern.
 
 Die Lage von Farbband und Fortschrittsbalken liest das Skript aus dem
 Bild selbst (sie unterscheiden sich zwischen den Ausgaben um einzelne
@@ -15,9 +18,11 @@ Palette.
 
 Erzeugt:
   bootscreen-N.png   Startbildschirm, N-fach
-  band-N.png         Farbband, zweimal nebeneinander (zum Drehen), N-fach
+  band-N.png         Farbband (eine Umdrehung, 640 breit), N-fach
   dialog-N.png       Kennwortabfrage (Fenster im Windows-2000-Stil), N-fach
-  fill.png, black.png  je ein Pixel in Balkenfarbe bzw. Schwarz
+  fill.png           ein Pixel in Balkenfarbe
+  bg-top.png, bg-bottom.png  ein Pixel in der Farbe über bzw. unter dem
+                     Farbband (zum Verlängern bis an den Bildschirmrand)
   ice2k.script       SCRIPT.in mit eingesetzten Maßen
 """
 
@@ -140,16 +145,14 @@ def main():
 
     rgb = im.convert('RGB')
     band = rgb.crop((0, band_y, 640, band_y + band_h))
-    band2 = Image.new('RGB', (1280, band_h))
-    band2.paste(band, (0, 0))
-    band2.paste(band, (640, 0))
     dialog = make_dialog()
     for s in SCALES:
         scaled(rgb, s).save(os.path.join(out, 'bootscreen-%d.png' % s))
-        scaled(band2, s).save(os.path.join(out, 'band-%d.png' % s))
+        scaled(band, s).save(os.path.join(out, 'band-%d.png' % s))
         scaled(dialog, s).save(os.path.join(out, 'dialog-%d.png' % s))
     Image.new('RGB', (1, 1), fill).save(os.path.join(out, 'fill.png'))
-    Image.new('RGB', (1, 1), (0, 0, 0)).save(os.path.join(out, 'black.png'))
+    Image.new('RGB', (1, 1), rgb.getpixel((0, 0))).save(os.path.join(out, 'bg-top.png'))
+    Image.new('RGB', (1, 1), rgb.getpixel((0, 479))).save(os.path.join(out, 'bg-bottom.png'))
 
     values = {
         'BAND_Y': band_y, 'BAND_H': band_h,

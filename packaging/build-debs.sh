@@ -217,15 +217,16 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 	elif [ "$prog" = plymouth ]; then
 		pkg=ice2k-plymouth
 		debarch=all
-		# Theme nach /usr/share/plymouth/themes/ice2k, theme-setup.sh nach
-		# /usr/lib/ice2k-plymouth
+		# Theme nach /usr/share/plymouth/themes/ice2k, theme-setup.sh samt
+		# GRUB-Dateien nach /usr/lib/ice2k-plymouth
 		make -C "$ROOT/plymouth" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
 		install -D -m 644 "$ROOT/plymouth/README.md" "$stage/usr/share/doc/$pkg/README.md"
 		write_control "$stage" "$pkg" "$desc" "plymouth" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
 		echo " Startbildschirm von Windows 2000 (aus ntoskrnl.exe) mit drehendem" >> "$stage/DEBIAN/control"
-		echo " Farbband und Fortschrittsbalken; setzt bei der Erstinstallation das" >> "$stage/DEBIAN/control"
-		echo " Theme, ergänzt \"splash\" in GRUB und baut das initramfs neu." >> "$stage/DEBIAN/control"
+		echo " Farbband und Fortschrittsbalken; richtet bei der Erstinstallation" >> "$stage/DEBIAN/control"
+		echo " einen stillen Start ein (GRUB ohne Menü und Meldungen), setzt das" >> "$stage/DEBIAN/control"
+		echo " Theme und baut das initramfs neu." >> "$stage/DEBIAN/control"
 		for s in postinst prerm; do
 			cp "$ROOT/packaging/$pkg.$s" "$stage/DEBIAN/$s"
 			chmod 755 "$stage/DEBIAN/$s"

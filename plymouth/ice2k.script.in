@@ -7,6 +7,10 @@
 # sich dreht, und der Fortschrittsbalken "Startvorgang...", der sich von
 # links füllt. Beim Herunterfahren zeigte Windows 2000 keinen
 # Startbildschirm; dann bleibt der Bildschirm schwarz.
+#
+# Bildschirmfüllend ohne schwarzen Rand: Der Startbildschirm wird so groß
+# wie möglich (4:3) mittig gezeigt, darüber/daneben geht es weiß weiter,
+# darunter grau, und das Farbband läuft über die ganze Breite.
 
 BAND_Y = @BAND_Y@;
 BAND_H = @BAND_H@;
@@ -34,37 +38,66 @@ win_y = Window.GetY();
 win_w = Window.GetWidth();
 win_h = Window.GetHeight();
 
-# größte ganzzahlige Vergrößerung, die ganz auf den Bildschirm passt
-scale = Math.Int(Math.Min(win_w / 640, win_h / 480));
-if (scale < 1) scale = 1;
-if (scale > MAX_SCALE) scale = MAX_SCALE;
+# Vergrößerung: so groß wie möglich, ganzzahlig wenn es genau aufgeht
+f = Math.Min(win_w / 640, win_h / 480);
+if (f < 1) f = 1;
+src = Math.Int(f);
+if (src < f) src = src + 1;
+if (src > MAX_SCALE) src = MAX_SCALE;
+if (src < 1) src = 1;
 
-img_w = 640 * scale;
-img_h = 480 * scale;
+# auf ganze Pixel gerundete Lage einer 640er-Koordinate
+fun px(v) {
+	return Math.Int(v * global.f + 0.5);
+}
+
+img_w = px(640);
+img_h = px(480);
 ox = win_x + Math.Int((win_w - img_w) / 2);
 oy = win_y + Math.Int((win_h - img_h) / 2);
+
+fun load_scaled(name, w, h) {
+	img = Image(name + "-" + global.src + ".png");
+	if (img.GetWidth() != w || img.GetHeight() != h)
+		img = img.Scale(w, h);
+	return img;
+}
 
 mode = Plymouth.GetMode();
 show_screen = (mode != "shutdown" && mode != "reboot");
 
+band_top = oy + px(BAND_Y);
+band_h = oy + px(BAND_Y + BAND_H) - band_top;
+period = px(640);
+
 if (show_screen) {
-	screen_sprite = Sprite(Image("bootscreen-" + scale + ".png"));
+	# Flächen bis an den Rand: oben die Farbe über dem Band, unten die
+	# darunter
+	top_sprite = Sprite(Image("bg-top.png").Scale(win_w, band_top - win_y));
+	top_sprite.SetPosition(win_x, win_y, -2);
+	bottom_h = win_y + win_h - (band_top + band_h);
+	bottom_sprite = Sprite(Image("bg-bottom.png").Scale(win_w, bottom_h));
+	bottom_sprite.SetPosition(win_x, band_top + band_h, -2);
+
+	screen_sprite = Sprite(load_scaled("bootscreen", img_w, img_h));
 	screen_sprite.SetPosition(ox, oy, 0);
 
-	# Das Band liegt doppelt nebeneinander im Bild und wird verschoben;
-	# was über den Startbildschirm hinausragt, decken zwei schwarze
-	# Flächen links und rechts ab.
-	band_sprite = Sprite(Image("band-" + scale + ".png"));
-	band_sprite.SetPosition(ox - img_w, oy + BAND_Y * scale, 1);
-	black = Image("black.png").Scale(img_w, BAND_H * scale);
-	mask_left = Sprite(black);
-	mask_left.SetPosition(ox - img_w, oy + BAND_Y * scale, 3);
-	mask_right = Sprite(black);
-	mask_right.SetPosition(ox + img_w, oy + BAND_Y * scale, 3);
+	# Farbband über die ganze Breite: so viele Kopien nebeneinander, dass
+	# auch beim Verschieben um eine Umdrehung nichts frei bleibt
+	band_image = load_scaled("band", period, band_h);
+	band_count = Math.Int(win_w / period) + 4;
+	# Ausrichtung am Startbildschirm, damit das Band dort nahtlos liegt
+	band_origin = ox - period * (Math.Int((ox - win_x) / period) + 2);
+	i = 0;
+	while (i < band_count) {
+		band_sprites[i] = Sprite(band_image);
+		band_sprites[i].SetPosition(band_origin + i * period, band_top, 1);
+		i++;
+	}
 
 	fill_image = Image("fill.png");
 	fill_sprite = Sprite();
-	fill_sprite.SetPosition(ox + BOX_X * scale, oy + BOX_Y * scale, 2);
+	fill_sprite.SetPosition(ox + px(BOX_X), oy + px(BOX_Y), 2);
 }
 
 band_pos = 0;
@@ -74,11 +107,13 @@ fun refresh_callback() {
 	if (!global.show_screen) return;
 	global.band_pos = global.band_pos + BAND_STEP;
 	if (global.band_pos >= 640) global.band_pos = global.band_pos - 640;
-	if (BAND_DIR > 0)
-		x = global.ox - global.img_w + global.band_pos * global.scale;
-	else
-		x = global.ox - global.band_pos * global.scale;
-	global.band_sprite.SetX(x);
+	shift = px(global.band_pos);
+	if (BAND_DIR < 0) shift = global.period - shift;
+	i = 0;
+	while (i < global.band_count) {
+		global.band_sprites[i].SetX(global.band_origin + i * global.period + shift);
+		i++;
+	}
 }
 Plymouth.SetRefreshFunction(refresh_callback);
 
@@ -89,7 +124,7 @@ fun set_progress(fraction) {
 	# wie beim Original nur vorwärts
 	if (w <= global.filled) return;
 	global.filled = w;
-	global.fill_sprite.SetImage(global.fill_image.Scale(w * global.scale, BOX_H * global.scale));
+	global.fill_sprite.SetImage(global.fill_image.Scale(px(BOX_X + w) - px(BOX_X), px(BOX_Y + BOX_H) - px(BOX_Y)));
 }
 
 fun progress_callback(duration, progress) {
@@ -106,20 +141,23 @@ Plymouth.SetQuitFunction(quit_callback);
 #
 # Ein Fenster im Stil von Windows 2000 mitten im weißen Bereich: Titel,
 # Text von Plymouth (z.B. "Please unlock disk ..."), darunter das
-# Eingabefeld mit "*" je Zeichen.
+# Eingabefeld mit "*" je Zeichen. Pixelgenau in ganzzahliger Größe.
 
-dlg_x = ox + Math.Int((640 - DLG_W) / 2) * scale;
-dlg_y = oy + Math.Int((BAND_Y - DLG_H) / 2) * scale;
+ds = Math.Int(f);
+if (ds < 1) ds = 1;
+if (ds > MAX_SCALE) ds = MAX_SCALE;
+dlg_x = ox + Math.Int((img_w - DLG_W * ds) / 2);
+dlg_y = oy + Math.Int((px(BAND_Y) - DLG_H * ds) / 2);
 dialog_shown = 0;
 
 fun text_image(str, r, g, b, bold) {
 	font = global.FONT;
 	if (bold) font = font + " Bold";
-	return Image.Text(str, r, g, b, 1, font + " " + 8 * global.scale);
+	return Image.Text(str, r, g, b, 1, font + " " + 8 * global.ds);
 }
 
 fun show_dialog(title, prompt, entry) {
-	s = global.scale;
+	s = global.ds;
 	if (!global.dialog_shown) {
 		global.dlg_sprite = Sprite(Image("dialog-" + s + ".png"));
 		global.dlg_sprite.SetPosition(global.dlg_x, global.dlg_y, 10);

@@ -4,11 +4,11 @@ set -e
 
 if [ "$1" = configure ]; then
 	if [ -z "${2:-}" ]; then
-		# Erstinstallation: "splash" in GRUB, Theme setzen, initramfs neu
+		# Erstinstallation: stiller Start in GRUB, Theme setzen, initramfs neu
 		/usr/lib/ice2k-plymouth/theme-setup.sh enable || \
 			echo "ice2k-plymouth: Theme nicht gesetzt -- von Hand: /usr/lib/ice2k-plymouth/theme-setup.sh enable" >&2
 	else
-		# Aktualisierung: neue Bilder auch ins initramfs
+		# Aktualisierung: GRUB-Dateien und neue Bilder (initramfs) nachziehen
 		/usr/lib/ice2k-plymouth/theme-setup.sh refresh || true
 	fi
 fi

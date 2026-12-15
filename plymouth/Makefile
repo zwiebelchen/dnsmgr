@@ -37,8 +37,10 @@ install: all
 	install -m 644 ice2k.plymouth $(THEMEDIR)/ice2k.plymouth
 	install -m 644 $(BUILD)/*.png $(BUILD)/ice2k.script $(THEMEDIR)/
 	install -D -m 755 theme-setup.sh $(DESTDIR)$(PREFIX)/lib/ice2k-plymouth/theme-setup.sh
+	install -m 644 grub-quiet.cfg $(DESTDIR)$(PREFIX)/lib/ice2k-plymouth/grub-quiet.cfg
+	install -m 755 06_ice2k_quiet $(DESTDIR)$(PREFIX)/lib/ice2k-plymouth/06_ice2k_quiet
 
-# Theme setzen, "splash" in GRUB ergänzen, initramfs neu bauen (als root)
+# Stillen Start in GRUB einrichten, Theme setzen, initramfs neu bauen (als root)
 enable:
 	sh theme-setup.sh enable
 

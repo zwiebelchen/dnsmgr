@@ -1,0 +1,18 @@
+#!/bin/sh
+# /etc/grub.d/06_ice2k_quiet -- angelegt von ice2k-plymouth
+# (theme-setup.sh enable), beim Abschalten wieder entfernt.
+#
+# Debians GRUB ist ohne "quiet boot" gebaut und schreibt beim Start
+# "Booting `Debian GNU/Linux'", "Loading Linux ..." und "Loading initial
+# ramdisk ...". Läuft nach 05_debian_theme: Text schwarz auf schwarz, kein
+# Hintergrundbild. Das Menü (Esc) bleibt lesbar, hell auf schwarz wie das
+# Startmenü von NTLDR.
+set -e
+cat <<'GRUBEOF'
+# ice2k-plymouth: Meldungen von GRUB unsichtbar
+background_image
+set color_normal=black/black
+set color_highlight=black/black
+set menu_color_normal=light-gray/black
+set menu_color_highlight=black/light-gray
+GRUBEOF
