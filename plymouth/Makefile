@@ -2,12 +2,13 @@
 
 # Plymouth-Theme "ice2k": Startbildschirm von Windows 2000.
 #
-# Welcher Startbildschirm aus der ntoskrnl.exe (siehe README.md):
+# Welcher Startbildschirm aus der ntoskrnl.exe (siehe README.md), als
+# Make- oder Umgebungsvariable (auch für packaging/build-debs.sh):
 #   server       Serverfamilie, Copyright 1985-2000 (SP4)   -- Vorgabe
 #   server1999   Serverfamilie, Copyright 1985-1999
 #   professional Professional
 #   powered      Windows Powered
-EDITION = server
+EDITION ?= server
 
 BITMAP_server = 12
 BITMAP_server1999 = 4
@@ -20,12 +21,16 @@ PREFIX = /usr/local
 THEMEDIR = $(DESTDIR)/usr/share/plymouth/themes/ice2k
 BUILD = build
 
-all: $(BUILD)/ice2k.script
+# Wechselt EDITION, wird neu gebaut (build/edition merkt sich die letzte)
+all:
+	@[ -n "$(BITMAP_$(EDITION))" ] || { echo "Unbekannte EDITION=$(EDITION) (server, server1999, professional, powered)"; exit 1; }
+	@if [ "$$(cat $(BUILD)/edition 2>/dev/null)" != "$(EDITION)" ]; then rm -rf $(BUILD); fi
+	@$(MAKE) --no-print-directory $(BUILD)/ice2k.script
 
 $(BUILD)/ice2k.script: mkassets.py ice2k.script.in $(BITMAP) Makefile
-	@[ -n "$(BITMAP_$(EDITION))" ] || { echo "Unbekannte EDITION=$(EDITION)"; exit 1; }
 	rm -rf $(BUILD)
 	python3 mkassets.py $(BITMAP) ice2k.script.in $(BUILD)
+	echo "$(EDITION)" > $(BUILD)/edition
 
 install: all
 	install -d $(THEMEDIR)

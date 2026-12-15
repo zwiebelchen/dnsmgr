@@ -31,7 +31,8 @@ mit dem Fortschritt des Systemstarts füllt.
 ## Ausgaben
 
 Die `ntoskrnl.exe` von Windows 2000 enthält mehrere Startbildschirme.
-Welcher genommen wird, bestimmt `EDITION` beim Bauen:
+Welcher genommen wird, bestimmt `EDITION` beim Bauen (als Make- oder
+Umgebungsvariable):
 
 | `EDITION=` | Bitmap | Startbildschirm |
 |---|---|---|
@@ -40,9 +41,29 @@ Welcher genommen wird, bestimmt `EDITION` beim Bauen:
 | `professional` | 1 | Professional |
 | `powered` | 9 | Windows Powered |
 
+Ohne Paket -- `EDITION` auch beim `install` angeben, sonst baut es mit
+der Vorgabe neu:
+
 ```sh
-make EDITION=professional && sudo make install
+sudo make install EDITION=professional PREFIX=/usr
+sudo make enable                     # nur beim ersten Mal nötig
 ```
+
+Als Paket:
+
+```sh
+EDITION=professional packaging/build-debs.sh plymouth
+sudo apt install ./debs/ice2k-plymouth_*.deb
+```
+
+Hat das Paket dieselbe Version wie das schon installierte (gleicher
+Commit, nur andere Ausgabe), installiert `apt install` nichts -- dann
+`sudo apt reinstall ./debs/ice2k-plymouth_*.deb`.
+
+Beim Wechsel der Ausgabe baut `make` selbst neu (`build/edition` merkt
+sich die zuletzt gebaute). Ist das Theme schon gesetzt, braucht ein
+installiertes Paket kein `enable` mehr -- es baut das initramfs bei der
+Aktualisierung neu; ohne Paket danach `sudo update-initramfs -u`.
 
 ## Bilder aus der ntoskrnl.exe
 
