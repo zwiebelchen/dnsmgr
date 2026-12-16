@@ -46,6 +46,7 @@ static const char* const ENTERPRISE_SERVERS = "Exchange Enterprise Servers";
 
 // Zustand in Active Directory
 struct OrgState {
+	bool reachable = false;         // Active Directory per LDAP lesbar
 	bool forestPrepped = false;     // Organisation vorhanden
 	std::string orgName;
 	std::string orgDN;
@@ -59,6 +60,11 @@ std::string exchangeDN(const exch::AdInfo& ad);            // CN=Microsoft Excha
 std::string serversDN(const std::string& orgDN);           // CN=Servers,CN=Erste administrative Gruppe,...
 
 OrgState readState(const Runner& root, const exch::AdInfo& ad, const std::string& host);
+
+// Name, den der System-Manager einer Installation ohne Organisation im AD
+// zeigt (ältere ice2k-Fassungen ohne exsetup): "organisation=" aus
+// /etc/ice2k/exchange.conf, sonst der erste Teil der DNS-Domäne.
+std::string legacyOrgName(const Runner& root);
 
 // Gültiger Organisationsname (wie im Original: 1-64 Zeichen, keine
 // Zeichen, die in einem DN oder X.400-Namen stören)

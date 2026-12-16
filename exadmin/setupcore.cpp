@@ -96,6 +96,8 @@ std::string serversDN(const std::string& orgDN) {
 OrgState readState(const Runner& root, const exch::AdInfo& ad, const std::string& host) {
 	OrgState st;
 	if (!ad.isDC) return st;
+	st.reachable = !exch::ldapiSearch(root, ad.baseDN, "(objectClass=*)", { "dn" }, "base").empty();
+	if (!st.reachable) return st;
 	auto orgs = exch::ldapiSearch(root, exchangeDN(ad), "(objectClass=container)", { "cn", "description" }, "one");
 	if (!orgs.empty()) {
 		st.forestPrepped = true;
@@ -111,6 +113,25 @@ OrgState readState(const Runner& root, const exch::AdInfo& ad, const std::string
 	if (st.forestPrepped && !host.empty())
 		st.serverRegistered = !exch::ldapiSearch(root, serversDN(st.orgDN), "(cn=" + host + ")", { "cn" }, "one").empty();
 	return st;
+}
+
+std::string legacyOrgName(const Runner& root) {
+	std::string text, out;
+	if (root({ "cat", exch::confFile() }, text) != 0) text.clear();
+	for (auto& l : exch::lines(text)) {
+		std::string t = trim(l);
+		if (t.compare(0, 13, "organisation=") == 0 && t.size() > 13) return trim(t.substr(13));
+	}
+	// wie organisationName() in exadmin.cpp
+	root({ "hostname", "-f" }, out);
+	std::string f = lower(trim(out));
+	size_t dot = f.find('.');
+	if (dot != std::string::npos) {
+		std::string rest = f.substr(dot + 1);
+		size_t d2 = rest.find('.');
+		return d2 == std::string::npos ? rest : rest.substr(0, d2);
+	}
+	return "Erste Organisation";
 }
 
 bool validOrgName(const std::string& name, std::string& why) {

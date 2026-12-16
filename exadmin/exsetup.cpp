@@ -116,6 +116,7 @@ private:
 	exch::AdInfo ad;
 	std::string host;
 	exsetup::OrgState state;
+	std::string legacyName;
 	bool installed[exsetup::C_COUNT] = { false, false, false, false };
 	bool install[exsetup::C_COUNT] = { false, false, false, false };
 	RootAction rootAction = RA_NONE;
@@ -164,6 +165,7 @@ public:
 		host = shortHostUpper();
 		a->beginWaitCursor();
 		state = exsetup::readState(rootRunner, ad, host);
+		legacyName = exsetup::legacyOrgName(rootRunner);
 		for (int i = 0; i < exsetup::C_COUNT; i++)
 			installed[i] = exsetup::componentInstalled(rootRunner, (exsetup::Component)i);
 		a->endWaitCursor();
@@ -516,7 +518,11 @@ public:
 	// -----------------------------------------------------------------
 	// Ablauf der Seiten
 	// -----------------------------------------------------------------
-	bool needOrg() const { return !state.forestPrepped && mode != MODE_DOMAINPREP; }
+	// Ältere Installation (Dienste schon eingerichtet, aber ohne Organisation
+	// im AD): ForestPrep übernimmt den Namen, den der System-Manager schon
+	// zeigt, ohne nachzufragen.
+	bool adopt() const { return mode == MODE_SERVER && !state.forestPrepped && anyInstalled(); }
+	bool needOrg() const { return !state.forestPrepped && mode != MODE_DOMAINPREP && !adopt(); }
 	bool pageUsed(int p) const {
 		switch (p) {
 		case P_INSTTYPE:
@@ -529,11 +535,11 @@ public:
 	}
 	exsetup::Plan plan() const {
 		exsetup::Plan pl;
-		pl.forestPrep = needOrg();
+		pl.forestPrep = !state.forestPrepped && mode != MODE_DOMAINPREP;
 		pl.domainPrep = mode == MODE_DOMAINPREP ? true : (mode == MODE_SERVER && !state.domainPrepped);
 		pl.server = mode == MODE_SERVER;
 		for (int i = 0; i < exsetup::C_COUNT; i++) pl.install[i] = mode == MODE_SERVER && install[i];
-		pl.orgName = exch::trim(orgField->getText().text());
+		pl.orgName = adopt() ? legacyName : exch::trim(orgField->getText().text());
 		pl.adminAccount = mode == MODE_FORESTPREP ? exch::trim(adminField->getText().text()) : ad.netbios + "\\Administrator";
 		pl.mail.mailDomain = exch::lower(exch::trim(mailField->getText().text()));
 		pl.mail.pop3 = pop3Check->getCheck();
@@ -550,13 +556,17 @@ public:
 		auto line = [&](const std::string& act, const std::string& what) {
 			summaryList->appendItem((act + "\t" + what).c_str());
 		};
-		if (pl.forestPrep) line("ForestPrep", "Microsoft Exchange 2000 (Organisation \"" + pl.orgName + "\")");
+		if (pl.forestPrep && adopt())
+			line("ForestPrep", "Bestehende Installation übernehmen (Organisation \"" + pl.orgName + "\")");
+		else if (pl.forestPrep) line("ForestPrep", "Microsoft Exchange 2000 (Organisation \"" + pl.orgName + "\")");
 		if (pl.domainPrep) line("DomainPrep", "Microsoft Exchange 2000 (Domäne " + ad.dnsDomain + ")");
 		if (pl.server && !state.serverRegistered) line("Installieren", "Microsoft Exchange 2000 (Server " + host + ")");
 		for (int i = 0; i < exsetup::C_COUNT; i++)
 			if (pl.install[i]) line("Installieren", std::string("      ") + exsetup::componentName((exsetup::Component)i));
 		std::string s;
 		if (!pl.forestPrep && mode != MODE_DOMAINPREP) s += "Organisation: " + state.orgName + "\n";
+		if (pl.forestPrep && adopt())
+			s += "Organisation: " + pl.orgName + " (wie im Exchange System-Manager angezeigt)\n";
 		if (mode == MODE_FORESTPREP && pl.forestPrep) s += "Administratorkonto: " + pl.adminAccount + "\n";
 		if (pl.install[exsetup::C_OWA])
 			s += std::string("Weboberfläche: ") + owacore::frontendTitle(pl.frontend) + "\n";
@@ -803,7 +813,14 @@ int main(int argc, char* argv[]) {
 			"zuerst mit \"Active Directory installieren\" (dcpromo) zum Domänencontroller herauf.");
 		return 1;
 	}
-	SetupWizard* wiz = new SetupWizard(&application, mode, ad);
+	if (!exsetup::readState(rootRunner, ad, "").reachable) {
+		startError(&application,
+			"Das Active Directory konnte nicht gelesen werden.\n\n"
+			"Prüfen Sie, ob Samba läuft (systemctl status samba-ad-dc) und ob\n"
+			"ldapsearch installiert ist (Paket ldap-utils).");
+		return 1;
+	}
+		SetupWizard* wiz = new SetupWizard(&application, mode, ad);
 	wiz->create();
 	wiz->execute(PLACEMENT_SCREEN);
 	int rc = wiz->succeeded() ? 0 : 2;

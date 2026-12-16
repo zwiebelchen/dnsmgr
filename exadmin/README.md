@@ -136,6 +136,14 @@ Fehlt ForestPrep oder DomainPrep, holt die Serverinstallation sie nach
 (wie das Original mit ausreichenden Rechten). Wiederholte Läufe
 überspringen Erledigtes.
 
+Installationen aus der Zeit vor `exsetup` (eingerichtet über den früheren
+Dialog im System-Manager, ohne Organisation im AD) übernimmt der Assistent
+ohne Rückfrage: ForestPrep legt die Organisation mit dem Namen an, den der
+System-Manager schon anzeigt (`organisation=` in `/etc/ice2k/exchange.conf`,
+sonst der erste Teil der DNS-Domäne). Ist das Active Directory nicht lesbar,
+bricht der Assistent gleich zu Beginn ab, statt eine neue Organisation
+anzubieten.
+
 | Komponente | Pakete | Einrichtung |
 |---|---|---|
 | Microsoft Exchange Messaging and Collaboration Services | `postfix`, `dovecot-*`, `ldap-utils`, `ldb-tools` | SMTP, POP3, IMAP4, Empfängeraktualisierungsdienst (siehe unten) |
