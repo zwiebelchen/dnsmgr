@@ -8,7 +8,7 @@ nutzen den Baustein `common/disk`.
 
 Wie im Original: oben die Volumeliste mit den Spalten Datenträger,
 Layout, Typ, Dateisystem, Status, Kapazität, Freier Speicher, % frei,
-Fehlertoleranz und Overhead; unten die grafische Ansicht mit einem Block
+Fehlertoleranz und Restkapazität; unten die grafische Ansicht mit einem Block
 je Datenträger ("Datenträger 0 / Basis / 256 MB / Online") und farbigen
 Balken je Abschnitt, darunter die Legende. Eine Auswahl in der Liste
 markiert den Abschnitt in der Grafik und umgekehrt.
@@ -61,7 +61,7 @@ Rechtsklick in der grafischen Ansicht, Menütexte wortgleich aus
 | Plattenblock einer leeren Platte | Signatur schreiben (MBR oder GPT) |
 | Nicht zugeordneter Bereich | Partition erstellen... |
 | Freier Speicherplatz einer erweiterten Partition | Logisches Laufwerk erstellen..., Erweiterte Partition löschen... (wenn leer) |
-| Partition bzw. logisches Laufwerk | Laufwerkbuchstaben und -pfad ändern..., Formatieren..., Partition als aktiv markieren (MBR), Partition löschen... |
+| Partition bzw. logisches Laufwerk | Laufwerkbuchstaben und -pfad ändern..., Formatieren..., Partition als aktiv markieren (MBR), Partition erweitern..., Partition verkleinern..., Partition löschen... |
 | überall | Festplatten neu einlesen |
 
 Der **Assistent zum Erstellen von Partitionen** hat die Seiten des
@@ -75,9 +75,20 @@ primäre bei MBR).
 Datenträgerverwaltung"), der Ordner wird angelegt und das Dateisystem
 eingehängt. Laufwerkbuchstaben gibt es nicht.
 
-**Formatieren** bietet die Dateisysteme an, für die ein `mkfs.*`
-vorhanden ist (ext4, xfs, btrfs, FAT32, NTFS ...); QuickFormat wirkt bei
-NTFS, bei den übrigen ist ohnehin schnell.
+**Formatieren** (und die Seite "Formatieren" der Assistenten) bietet
+dieselben Dateisysteme wie gparted an: ext4, ext3, ext2, xfs, btrfs,
+f2fs, jfs, nilfs2, reiserfs, FAT32, FAT16, exFAT, NTFS, hfs+, hfs, udf,
+minix und linux-swap. Fehlt das Werkzeug, steht in der Auswahl
+"(Paket … wird installiert)"; die Befehlsvorschau enthält dann vorab
+`apt-get install` für das Paket (`f2fs-tools`, `exfatprogs`, `jfsutils`,
+`nilfs-tools`, `reiserfsprogs`, `hfsprogs`, `udftools`, `xfsprogs`,
+`btrfs-progs`, `dosfstools`, `ntfs-3g`). Beim Anlegen einer Partition
+setzt `parted` den passenden Partitionstyp (82 für Swap, 07 für
+NTFS/exFAT, 0c für FAT32 …). Ein neuer **linux-swap**-Bereich wird in
+die fstab eingetragen und gleich aktiviert; ein Pfad ist dafür nicht
+nötig. QuickFormat wirkt bei NTFS, bei den übrigen ist ohnehin schnell.
+Bis auf nilfs2 (braucht mindestens 128 MB) sind alle mit Loop-Geräten
+getestet.
 
 ### Sicherheit
 
@@ -99,8 +110,50 @@ sind mit Image-Dateien als Loop-Geräte getestet: logisches Laufwerk
 anlegen, formatieren, einhängen, aushängen, löschen; Signatur auf eine
 leere Platte; Ablehnen bei eingehängter und bei Systempartition.
 
-Bewusst **nicht** vorgesehen: Verkleinern und Verschieben von
-Partitionen.
+### Partition erweitern / verkleinern
+
+Windows 2000 kann Basisdatenträger nicht in der Größe ändern; Menütexte
+und Dialoge folgen deshalb späteren Windows-Versionen ("Gesamtgröße vor
+dem Verkleinern in MB", "Zu verkleinernder Speicherplatz in MB" …).
+Erweitert wird in den nicht zugeordneten Speicherplatz **direkt hinter**
+der Partition, verkleinert wird am Ende; Verschieben (Platz davor nutzen)
+gibt es bewusst nicht. Liegt ein logisches Laufwerk am Ende der
+erweiterten Partition und folgt dahinter freier Platz, wächst die
+erweiterte Partition mit. Typischer Fall: die VM-Platte wurde in Proxmox
+vergrößert, die Systempartition soll den Platz bekommen.
+
+| Dateisystem | Erweitern | Verkleinern |
+|---|---|---|
+| ext2/3/4 | auch eingehängt (online, `resize2fs`) | nur ausgehängt (`e2fsck`, `resize2fs`) |
+| xfs | ja, ggf. vorübergehend eingehängt (`xfs_growfs`) | nicht möglich (xfs kann das nicht) |
+| btrfs | ja, ggf. vorübergehend eingehängt | nur eingehängt (`btrfs filesystem resize`) |
+| NTFS | nur ausgehängt (`ntfsresize`) | nur ausgehängt |
+| f2fs | nur ausgehängt (`resize.f2fs`) | nein |
+| linux-swap | ja (`mkswap` mit derselben UUID, fstab bleibt gültig; ein aktiver Bereich wird kurz abgeschaltet) | ja |
+| LVM-PV | ja (`pvresize`) | nein |
+| ohne erkanntes Dateisystem | ja (nur die Partition) | nein -- blkid könnte das Gerät auch nur nicht gelesen haben |
+
+Ablauf beim Verkleinern: Dateisystem prüfen, Dateisystem auf die neue
+Größe **minus 16 MB** verkleinern, Partition verkleinern
+(`sfdisk -N`), danach das Dateisystem wieder bis ans Partitionsende
+vergrößern -- so bleibt es auch dann innerhalb der Partition, wenn
+`sfdisk` deren Ende beim Ausrichten etwas nach vorn legt. Die
+Mindestgröße im Dialog stammt aus `resize2fs -P`, `ntfsresize -i` bzw.
+`btrfs inspect-internal min-dev-size` (plus Reserve). Bei GPT wird die
+Sicherungskopie der Tabelle vorher ans Plattenende gelegt
+(`sfdisk --relocate gpt-bak-std`) -- nötig, wenn die Platte vergrößert
+wurde. Der Kernel erfährt die neue Größe über `partx -u`; das klappt
+auch bei eingehängten Partitionen (wie bei `growpart`).
+
+Getestet mit Loop-Geräten (MBR und GPT, Daten per Prüfsumme
+kontrolliert): ext4 erweitern und verkleinern (primär und logisch, mit
+Mitwachsen der erweiterten Partition), NTFS erweitern und verkleinern,
+xfs erweitern über vorübergehendes Einhängen, Swap erweitern mit
+gleicher UUID, Ablehnen zu großer Werte und nicht unterstützter
+Dateisysteme. In der Testumgebung (Container) **nicht** prüfbar waren
+Online-Vergrößerung von ext4 und alle btrfs-Größenänderungen -- dem
+Container fehlen dafür die Rechte; das sollte einmal auf einer echten VM
+ausprobiert werden.
 
 ## Dynamische Datenträger (LVM)
 
@@ -180,7 +233,7 @@ der Oberfläche bis zur Befehlsvorschau geprüft (die Anzeige mit
 gespiegelten und RAID-5-Datenträgern über eingespielte `lvs`/`pvs`-
 Ausgaben); ausgeführt werden können sie nur mit Device-Mapper.
 
-Benötigt: `parted`, `util-linux` (`partx`, `wipefs`) und `lvm2`.
+Benötigt: `parted`, `fdisk` (`sfdisk`), `util-linux` (`partx`, `wipefs`) und `lvm2`.
 
 ## Eigenschaften
 

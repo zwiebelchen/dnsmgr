@@ -110,11 +110,11 @@ trap 'rm -rf "$WORK"' EXIT
 # Programm | Paketbeschreibung | Recommends
 PROGRAMS='
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
-compmgmt|Computerverwaltung|samba, parted, util-linux, lvm2, e2fsprogs, dosfstools
+compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools
 dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec
 dfs|Verteiltes Dateisystem (Samba msdfs)|samba
 dhcpmgr|DHCP-Verwaltung (Kea)|kea-dhcp4-server
-diskmgmt|Datenträgerverwaltung (Partitionen, LVM)|parted, util-linux, lvm2, e2fsprogs, dosfstools
+diskmgmt|Datenträgerverwaltung (Partitionen, LVM)|parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools
 dnsmgr|DNS-Verwaltung (BIND9, AD-integrierte Zonen)|bind9, bind9-utils, samba-common-bin
 domadmin|Active Directory-Domänen und -Vertrauensstellungen|samba, ldb-tools, ldap-utils
 dsadmin|Active Directory-Benutzer und -Computer mit Gruppenrichtlinienobjekt-Editor|samba, ldb-tools, ldap-utils

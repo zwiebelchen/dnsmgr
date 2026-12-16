@@ -301,9 +301,9 @@ DiskPanel::DiskPanel(FXComposite* p, FXuint opts)
 	FXSplitter* split = new FXSplitter(this, SPLITTER_VERTICAL | SPLITTER_TRACKING | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	FXPacker* top = new FXPacker(split, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,160, 0,0,0,0);
 	volumes = new FXIconList(top, this, ID_VOLUMES, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
-	// Spalten wortgleich aus dmdskres.dll (Text 5002).
+	// Spalten wie im deutschen Original (dmdskres.dll, Text 5002).
 	const char* cols[] = { "Datenträger", "Layout", "Typ", "Dateisystem", "Status", "Kapazität",
-	                       "Freier Speicher", "% frei", "Fehlertoleranz", "Overhead" };
+	                       "Freier Speicher", "% frei", "Fehlertoleranz", "Restkapazität" };
 	const int widths[] = { 170, 90, 80, 90, 150, 80, 100, 60, 100, 70 };
 	for (int i = 0; i < 10; i++) volumes->appendHeader(cols[i], NULL, widths[i]);
 
@@ -430,10 +430,24 @@ static bool runPlan(FXWindow* owner, const FXString& title, const disk::Plan& pl
 	return ok;
 }
 
-// Auswahllisten für das Dateisystem.
-static void fillFs(FXListBox* box, const std::vector<std::string>& fs, const std::string& pick) {
-	for (auto& f : fs) box->appendItem(f == "vfat" ? "FAT32 (vfat)" : f == "ntfs" ? "NTFS" : f.c_str());
-	box->setNumVisible(std::min<int>(7, box->getNumItems()));
+// Auswahllisten für das Dateisystem -- alle Dateisysteme wie bei gparted.
+// Fehlt das Werkzeug, steht das Paket dahinter; es wird beim Ausführen
+// installiert (Schritt in der Befehlsvorschau).
+static std::vector<std::string> g_installedFs;
+static std::vector<std::string> fsChoices() {
+	g_installedFs = disk::installedFilesystems(runAsRoot);
+	return disk::availableFilesystems(runAsRoot);
+}
+static void fillFs(FXListBox* box, const std::vector<std::string>& fs, const std::string& pickIn) {
+	std::string pick = disk::filesystemIdFor(pickIn).empty() ? pickIn : disk::filesystemIdFor(pickIn);
+	for (auto& f : fs) {
+		const disk::FsType* t = disk::filesystemType(f);
+		FXString text = t ? t->name : f.c_str();
+		if (t && std::find(g_installedFs.begin(), g_installedFs.end(), f) == g_installedFs.end())
+			text += FXString(" (Paket ") + t->package + " wird installiert)";
+		box->appendItem(text);
+	}
+	box->setNumVisible(std::min<int>(12, box->getNumItems()));
 	for (int i = 0; i < box->getNumItems(); i++) if (fs[i] == pick) box->setCurrentItem(i);
 }
 
@@ -502,6 +516,85 @@ static bool signatureDialog(FXWindow* owner, const std::string& diskName, std::s
 	new FXButton(btns, "Abbrechen", NULL, &dlg, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
 	if (!dlg.execute(PLACEMENT_OWNER)) return false;
 	table = choice == 0 ? "msdos" : "gpt";
+	return true;
+}
+
+// ---------------------------------------------------------------------
+// "Partition erweitern" / "Partition verkleinern"
+// Windows 2000 kennt das für Basisdatenträger nicht; Aufbau und Texte wie
+// die gleichnamigen Dialoge späterer Windows-Versionen. Angaben in MB.
+// ---------------------------------------------------------------------
+class ResizeDialog : public FXDialogBox {
+	FXDECLARE(ResizeDialog)
+private:
+	FXSpinner* spin = nullptr;
+	FXLabel* result = nullptr;
+	FXint currentMb = 0;
+	bool grow = true;
+protected:
+	ResizeDialog() {}
+public:
+	enum { ID_SPIN = FXDialogBox::ID_LAST };
+	ResizeDialog(FXWindow* owner, const char* title, bool g, const disk::Segment& sg, const disk::ResizeInfo& ri)
+		: FXDialogBox(owner, title, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,0,0, 14,14,12,12, 0,8), grow(g) {
+		currentMb = (FXint)(ri.current >> 20);
+		FXint maxMb = (FXint)(ri.maxSize >> 20), minMb = (FXint)(ri.minSize >> 20);
+		std::string name = sg.label.empty() ? sg.device : sg.label + " (" + sg.device + ")";
+		new FXLabel(this, FXString(grow ? "Erweitern: " : "Verkleinern: ") + name.c_str() +
+		            (sg.fstype.empty() ? FXString("") : FXString(", Dateisystem ") + sg.fstype.c_str()), NULL, JUSTIFY_LEFT);
+		FXMatrix* m = new FXMatrix(this, 2, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,4,4, 16,6);
+		auto row = [&](const char* label, FXint mb) {
+			new FXLabel(m, label, NULL, JUSTIFY_LEFT);
+			new FXLabel(m, FXStringVal(mb), NULL, JUSTIFY_RIGHT | LAYOUT_FILL_X);
+		};
+		if (grow) {
+			row("Gesamtgröße der Partition in MB:", currentMb);
+			row("Maximal verfügbarer Speicherplatz in MB:", maxMb - currentMb);
+			new FXLabel(m, "&Wählen Sie den Speicherplatz in MB:", NULL, JUSTIFY_LEFT);
+			spin = new FXSpinner(m, 9, this, ID_SPIN, FRAME_SUNKEN | FRAME_THICK | SPIN_NORMAL | LAYOUT_RIGHT);
+			spin->setRange(1, std::max(1, maxMb - currentMb));
+			spin->setValue(maxMb - currentMb);
+			new FXLabel(m, "Gesamtgröße nach dem Erweitern in MB:", NULL, JUSTIFY_LEFT);
+		} else {
+			row("Gesamtgröße vor dem Verkleinern in MB:", currentMb);
+			row("Für Verkleinerung verfügbarer Speicherplatz in MB:", currentMb - minMb);
+			new FXLabel(m, "&Zu verkleinernder Speicherplatz in MB:", NULL, JUSTIFY_LEFT);
+			spin = new FXSpinner(m, 9, this, ID_SPIN, FRAME_SUNKEN | FRAME_THICK | SPIN_NORMAL | LAYOUT_RIGHT);
+			spin->setRange(1, std::max(1, currentMb - minMb));
+			spin->setValue(std::max(1, (currentMb - minMb) / 2));
+			new FXLabel(m, "Gesamtgröße nach dem Verkleinern in MB:", NULL, JUSTIFY_LEFT);
+		}
+		result = new FXLabel(m, "", NULL, JUSTIFY_RIGHT | LAYOUT_FILL_X);
+		new FXLabel(this, grow
+			? "Erweitert wird in den nicht zugeordneten Speicherplatz\n"
+			  "direkt hinter der Partition. Das Dateisystem wächst mit."
+			: "Erst wird das Dateisystem verkleinert, dann die Partition.\n"
+			  "Der frei werdende Speicherplatz liegt danach hinter der\n"
+			  "Partition und ist nicht zugeordnet.", NULL, JUSTIFY_LEFT);
+		new FXHorizontalSeparator(this, SEPARATOR_GROOVE | LAYOUT_FILL_X);
+		FXHorizontalFrame* btns = new FXHorizontalFrame(this, LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 6,0);
+		new FXButton(btns, grow ? "&Erweitern" : "&Verkleinern", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
+		new FXButton(btns, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
+		onSpin(NULL, 0, NULL);
+	}
+	long onSpin(FXObject*, FXSelector, void*) {
+		result->setText(FXStringVal(newSizeMb()));
+		return 1;
+	}
+	FXint newSizeMb() const { return grow ? currentMb + spin->getValue() : currentMb - spin->getValue(); }
+	virtual ~ResizeDialog() {}
+};
+FXDEFMAP(ResizeDialog) ResizeDialogMap[] = {
+	FXMAPFUNC(SEL_COMMAND, ResizeDialog::ID_SPIN, ResizeDialog::onSpin),
+	FXMAPFUNC(SEL_CHANGED, ResizeDialog::ID_SPIN, ResizeDialog::onSpin),
+};
+FXIMPLEMENT(ResizeDialog, FXDialogBox, ResizeDialogMap, ARRAYNUMBER(ResizeDialogMap))
+
+static bool resizeDialog(FXWindow* owner, const char* title, bool grow, const disk::Segment& sg,
+                         const disk::ResizeInfo& ri, uint64_t& newSize) {
+	ResizeDialog dlg(owner, title, grow, sg, ri);
+	if (!dlg.execute(PLACEMENT_OWNER)) return false;
+	newSize = (uint64_t)dlg.newSizeMb() << 20;
 	return true;
 }
 
@@ -770,6 +863,11 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 			new FXMenuCommand(&menu, "&Formatieren...", NULL, this, ID_FORMAT);
 			if (sg.kind == disk::SEG_PRIMARY && dk.table == "msdos" && !sg.bootFlag)
 				new FXMenuCommand(&menu, "&Partition als aktiv markieren", NULL, this, ID_ACTIVE);
+			// Nicht in Windows 2000 (dort nur "Datenträger erweitern" für
+			// dynamische Datenträger); Texte wie in späteren Windows-Versionen.
+			new FXMenuSeparator(&menu);
+			new FXMenuCommand(&menu, sg.kind == disk::SEG_LOGICAL ? "Logisches Laufwerk e&rweitern..." : "Partition e&rweitern...", NULL, this, ID_GROW_PART);
+			new FXMenuCommand(&menu, sg.kind == disk::SEG_LOGICAL ? "Logisches Laufwerk &verkleinern..." : "Partition &verkleinern...", NULL, this, ID_SHRINK_PART);
 			new FXMenuSeparator(&menu);
 			new FXMenuCommand(&menu, sg.kind == disk::SEG_LOGICAL ? "Logisches Laufwerk &löschen..." : "Partition &löschen...", NULL, this, ID_DELETE);
 			any = true;
@@ -803,7 +901,7 @@ long DiskPanel::onAction(FXObject*, FXSelector sel, void*) {
 	} else if (s >= 0) {
 		const disk::Segment sg = dk.segments[s];
 		if (id == ID_CREATE) {
-			PartitionWizard wiz(this, dk, sg, disk::availableFilesystems(runAsRoot));
+			PartitionWizard wiz(this, dk, sg, fsChoices());
 			if (wiz.execute(PLACEMENT_OWNER))
 				changed = runPlan(this, "Assistent zum Erstellen von Partitionen", disk::planCreatePartition(dk, sg, wiz.result()));
 		} else if (id == ID_DELETE) {
@@ -812,10 +910,10 @@ long DiskPanel::onAction(FXObject*, FXSelector sel, void*) {
 			for (auto& o : dk.segments)
 				if (o.kind == disk::SEG_EXTENDED) { changed = runPlan(this, "Partition löschen", disk::planDeletePartition(dk, o)); break; }
 		} else if (id == ID_FORMAT) {
-			std::string fstype = sg.fstype.empty() || sg.fstype == "vfat" ? (sg.fstype.empty() ? "ext4" : "vfat") : sg.fstype;
+			std::string fstype = disk::filesystemIdFor(sg.fstype).empty() ? "ext4" : disk::filesystemIdFor(sg.fstype);
 			std::string label = sg.label;
 			bool quick = true;
-			if (formatDialog(this, disk::availableFilesystems(runAsRoot), fstype, label, quick))
+			if (formatDialog(this, fsChoices(), fstype, label, quick))
 				changed = runPlan(this, "Formatierung", disk::planFormat(dk, sg, fstype, label, quick));
 		} else if (id == ID_MOUNTPOINT) {
 			std::string mp;
@@ -823,6 +921,19 @@ long DiskPanel::onAction(FXObject*, FXSelector sel, void*) {
 				changed = runPlan(this, "Laufwerkbuchstaben und -pfad ändern", disk::planSetMountpoint(sg, mp));
 		} else if (id == ID_ACTIVE) {
 			changed = runPlan(this, "Partition als aktiv markieren", disk::planSetActive(dk, sg));
+		} else if (id == ID_GROW_PART || id == ID_SHRINK_PART) {
+			bool grow = id == ID_GROW_PART;
+			const char* title = grow ? "Partition erweitern" : "Partition verkleinern";
+			getApp()->beginWaitCursor();
+			disk::ResizeInfo ri = disk::resizeInfo(dk, sg, runAsRoot);
+			getApp()->endWaitCursor();
+			if (grow ? !ri.canGrow : !ri.canShrink) {
+				ice2kui::error(this, MBOX_OK, title, "%s", (grow ? ri.growNote : ri.shrinkNote).c_str());
+			} else {
+				uint64_t newSize = 0;
+				if (resizeDialog(this, title, grow, sg, ri, newSize))
+					changed = runPlan(this, title, disk::planResizePartition(dk, sg, newSize));
+			}
 		}
 	}
 	if (changed) reload();
@@ -1213,7 +1324,7 @@ long DiskPanel::onDynamicAction(FXObject*, FXSelector sel, void*) {
 		changed = runPlan(this, "In eine Basisfestplatte zurückkonvertieren", disk::planRevertToBasic(dk, snap));
 	} else if (id == ID_CREATE_VOL) {
 		if (vg.empty()) { ice2kui::error(this, MBOX_OK, "Datenträgerverwaltung", "Die Festplatte gehört zu keiner Volumegruppe."); return 1; }
-		VolumeWizard wiz(this, snap, vg, dk.path, disk::availableFilesystems(runAsRoot), suggestVolumeName(snap, vg));
+		VolumeWizard wiz(this, snap, vg, dk.path, fsChoices(), suggestVolumeName(snap, vg));
 		if (wiz.execute(PLACEMENT_OWNER))
 			changed = runPlan(this, "Assistent zum Erstellen von Datenträgern", disk::planCreateVolume(wiz.result()));
 	} else if (s >= 0) {

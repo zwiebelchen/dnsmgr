@@ -21,6 +21,7 @@ std::string Plan::preview() const {
 		if (s.kind == Step::FSTAB_SET) out += "# /etc/fstab: " + s.mountpoint + " für " + s.device + " eintragen\n";
 		else if (s.kind == Step::FSTAB_REMOVE) out += "# /etc/fstab: Einträge für " + s.device + " entfernen\n";
 		else if (s.kind == Step::WAIT_DEVICE) out += "# warten, bis " + s.device + " vorhanden ist\n";
+		else if (!s.display.empty()) out += s.display + "\n";
 		else {
 			std::string line;
 			for (auto& a : s.argv) line += (line.empty() ? "" : " ") + (a.find(' ') != std::string::npos ? "'" + a + "'" : a);
@@ -30,24 +31,109 @@ std::string Plan::preview() const {
 	return out;
 }
 
-std::vector<std::string> availableFilesystems(Runner run) {
+// Auswahl wie bei gparted ("Neue Partition erstellen" -> Dateisystem),
+// ohne die Exoten, die Debian 13 nicht mehr mitbringt (bcachefs, reiser4).
+const std::vector<FsType>& filesystemTypes() {
+	static const std::vector<FsType> t = {
+		{ "ext4",       "ext4",        "mkfs.ext4",     "e2fsprogs" },
+		{ "ext3",       "ext3",        "mkfs.ext3",     "e2fsprogs" },
+		{ "ext2",       "ext2",        "mkfs.ext2",     "e2fsprogs" },
+		{ "xfs",        "xfs",         "mkfs.xfs",      "xfsprogs" },
+		{ "btrfs",      "btrfs",       "mkfs.btrfs",    "btrfs-progs" },
+		{ "f2fs",       "f2fs",        "mkfs.f2fs",     "f2fs-tools" },
+		{ "jfs",        "jfs",         "mkfs.jfs",      "jfsutils" },
+		{ "nilfs2",     "nilfs2",      "mkfs.nilfs2",   "nilfs-tools" },
+		{ "reiserfs",   "reiserfs",    "mkfs.reiserfs", "reiserfsprogs" },
+		{ "fat32",      "FAT32",       "mkfs.vfat",     "dosfstools" },
+		{ "fat16",      "FAT16",       "mkfs.vfat",     "dosfstools" },
+		{ "exfat",      "exFAT",       "mkfs.exfat",    "exfatprogs" },
+		{ "ntfs",       "NTFS",        "mkfs.ntfs",     "ntfs-3g" },
+		{ "hfsplus",    "hfs+",        "mkfs.hfsplus",  "hfsprogs" },
+		{ "hfs",        "hfs",         "mkfs.hfs",      "hfsprogs" },
+		{ "udf",        "udf",         "mkfs.udf",      "udftools" },
+		{ "minix",      "minix",       "mkfs.minix",    "util-linux" },
+		{ "linux-swap", "linux-swap",  "mkswap",        "util-linux" },
+	};
+	return t;
+}
+
+const FsType* filesystemType(const std::string& idIn) {
+	std::string id = idIn == "vfat" ? "fat32" : idIn == "swap" ? "linux-swap" : idIn;
+	for (auto& f : filesystemTypes()) if (id == f.id) return &f;
+	return nullptr;
+}
+
+std::string filesystemIdFor(const std::string& t) {
+	if (t == "vfat") return "fat32";
+	if (t == "swap") return "linux-swap";
+	return filesystemType(t) ? t : "";
+}
+
+std::vector<std::string> availableFilesystems(Runner) {
 	std::vector<std::string> out;
-	for (const char* fs : { "ext4", "xfs", "btrfs", "vfat", "ntfs", "ext3", "ext2" }) {
-		std::string o;
-		if (run({ "sh", "-c", std::string("command -v mkfs.") + fs }, o) == 0) out.push_back(fs);
-	}
+	for (auto& f : filesystemTypes()) out.push_back(f.id);
 	return out;
 }
 
+std::vector<std::string> installedFilesystems(Runner run) {
+	std::string script;
+	for (auto& f : filesystemTypes()) script += std::string("command -v ") + f.tool + " >/dev/null && echo " + f.id + "; ";
+	std::string o;
+	run({ "sh", "-c", script }, o);
+	std::vector<std::string> out;
+	std::istringstream in(o);
+	std::string line;
+	while (std::getline(in, line)) if (!trim(line).empty()) out.push_back(trim(line));
+	return out;
+}
+
+static bool isSwap(const std::string& fs) { return fs == "linux-swap" || fs == "swap"; }
+
+// Fehlt das mkfs-Programm, wird das Paket vorher installiert -- als
+// eigener Schritt, damit es in der Befehlsvorschau sichtbar ist.
+static void addInstallStep(Plan& p, const std::string& fs) {
+	const FsType* t = filesystemType(fs);
+	if (!t || std::string(t->package) == "util-linux" || std::string(t->package) == "e2fsprogs") return;
+	Step st = { { "sh", "-c", std::string("command -v ") + t->tool +
+	              " >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y " + t->package },
+	            std::string("Paket ") + t->package + " installieren, falls nötig" };
+	st.display = std::string("apt-get install ") + t->package + "   # nur falls " + t->tool + " fehlt";
+	p.steps.push_back(st);
+}
+
 // Mit dem Dateisystem passender mkfs-Aufruf.
-static std::vector<std::string> mkfsArgs(const std::string& fs, const std::string& label, bool quick, const std::string& dev) {
-	std::vector<std::string> a = { "mkfs." + fs };
-	if (fs == "vfat") { a.push_back("-F"); a.push_back("32"); if (!label.empty()) { a.push_back("-n"); a.push_back(label.substr(0, 11)); } }
-	else if (fs == "ntfs") { if (quick) a.push_back("-Q"); if (!label.empty()) { a.push_back("-L"); a.push_back(label); } }
-	else if (fs == "xfs" || fs == "btrfs") { a.push_back("-f"); if (!label.empty()) { a.push_back("-L"); a.push_back(label); } }
-	else { a.push_back("-F"); if (!label.empty()) { a.push_back("-L"); a.push_back(label.substr(0, 16)); } }
+static std::vector<std::string> mkfsArgs(const std::string& fsIn, const std::string& label, bool quick, const std::string& dev) {
+	std::string fs = fsIn == "vfat" ? "fat32" : fsIn == "swap" ? "linux-swap" : fsIn;
+	const FsType* t = filesystemType(fs);
+	std::vector<std::string> a = { t ? t->tool : "mkfs." + fs };
+	auto lbl = [&](const char* opt, size_t max) { if (!label.empty()) { a.push_back(opt); a.push_back(label.substr(0, max)); } };
+	if (fs == "fat32" || fs == "fat16") { a.push_back("-F"); a.push_back(fs == "fat32" ? "32" : "16"); lbl("-n", 11); }
+	else if (fs == "ntfs") { if (quick) a.push_back("-Q"); lbl("-L", 128); }
+	else if (fs == "xfs") { a.push_back("-f"); lbl("-L", 12); }
+	else if (fs == "btrfs") { a.push_back("-f"); lbl("-L", 255); }
+	else if (fs == "f2fs") { a.push_back("-f"); lbl("-l", 512); }
+	else if (fs == "jfs") { a.push_back("-q"); lbl("-L", 16); }
+	else if (fs == "nilfs2") { a.push_back("-f"); lbl("-L", 80); }
+	else if (fs == "reiserfs") { a.push_back("-f"); a.push_back("-f"); lbl("-l", 16); }
+	else if (fs == "exfat") { lbl("-L", 11); }
+	else if (fs == "hfs" || fs == "hfsplus") { lbl("-v", 27); }
+	else if (fs == "udf") { if (!label.empty()) a.push_back("--label=" + label.substr(0, 30)); }
+	else if (fs == "minix") { a.push_back("-3"); }
+	else if (fs == "linux-swap") { lbl("-L", 16); }
+	else { a.push_back("-F"); lbl("-L", 16); }   // ext2/3/4
 	a.push_back(dev);
 	return a;
+}
+
+// Dateisystemkennung für "parted mkpart", damit der Partitionstyp passt
+// (82 für Swap, 07 für NTFS/exFAT, 0c für FAT32 ...).
+static std::string partedFsType(const std::string& fs) {
+	if (fs == "exfat") return "ntfs";
+	if (fs == "hfsplus") return "hfs+";
+	for (const char* k : { "ext4", "ext3", "ext2", "xfs", "btrfs", "jfs", "reiserfs", "nilfs2",
+	                       "fat32", "fat16", "ntfs", "hfs", "udf", "linux-swap" })
+		if (fs == k) return fs;
+	return "";
 }
 
 static std::string partitionPath(const std::string& disk, int number) {
@@ -89,6 +175,37 @@ Plan planCreateTable(const Disk& d, const std::string& table) {
 	return p;
 }
 
+// Formatieren und Einhängen eines neuen Datenträgers (LV oder Partition).
+static void addFormatSteps(Plan& p, const std::string& dev, bool format, const std::string& fstype,
+                           const std::string& label, bool quick, const std::string& mountpoint) {
+	if (!format) return;
+	addInstallStep(p, fstype);
+	p.steps.push_back({ mkfsArgs(fstype, label, quick, dev), "Formatieren" });
+	if (isSwap(fstype)) {
+		// Auslagerungsbereich: in die fstab und gleich aktivieren; ein
+		// Pfad hat hier keine Bedeutung.
+		Step fs;
+		fs.kind = Step::FSTAB_SET;
+		fs.device = dev;
+		fs.mountpoint = "none";
+		fs.fstype = "swap";
+		fs.description = "Als Auslagerungsbereich in /etc/fstab eintragen";
+		p.steps.push_back(fs);
+		p.steps.push_back({ { "swapon", dev }, "Auslagerungsbereich aktivieren" });
+		return;
+	}
+	if (mountpoint.empty()) return;
+	p.steps.push_back({ { "mkdir", "-p", mountpoint }, "Ordner anlegen" });
+	Step fs;
+	fs.kind = Step::FSTAB_SET;
+	fs.device = dev;
+	fs.mountpoint = mountpoint;
+	fs.fstype = fstype == "fat32" || fstype == "fat16" ? "vfat" : fstype;
+	fs.description = "In /etc/fstab eintragen";
+	p.steps.push_back(fs);
+	p.steps.push_back({ { "mount", mountpoint }, "Einhängen" });
+}
+
 Plan planCreatePartition(const Disk& d, const Segment& gap, const NewPartition& np) {
 	Plan p;
 	if (d.table.empty()) { p.error = "Der Datenträger hat keine Partitionstabelle.\n\nSchreiben Sie zuerst eine Signatur."; return p; }
@@ -122,6 +239,7 @@ Plan planCreatePartition(const Disk& d, const Segment& gap, const NewPartition& 
 	std::vector<std::string> mk = { "parted", "-s", "-a", "optimal", d.path, "unit", "B", "mkpart" };
 	if (d.table == "gpt") mk.push_back("ice2k");   // GPT: Name statt Typ
 	else mk.push_back(kind);
+	if (np.type != PART_EXTENDED && np.format && !partedFsType(np.fstype).empty()) mk.push_back(partedFsType(np.fstype));
 	mk.push_back(std::to_string(start) + "B");
 	mk.push_back(std::to_string(end) + "B");
 	p.steps.push_back({ mk, "Partition anlegen" });
@@ -145,20 +263,7 @@ Plan planCreatePartition(const Disk& d, const Segment& gap, const NewPartition& 
 	wait.description = "auf " + dev + " warten";
 	p.steps.push_back(wait);
 
-	if (np.format) {
-		p.steps.push_back({ mkfsArgs(np.fstype, np.label, np.quick, dev), "Formatieren" });
-		if (!np.mountpoint.empty()) {
-			p.steps.push_back({ { "mkdir", "-p", np.mountpoint }, "Ordner anlegen" });
-			Step fs;
-			fs.kind = Step::FSTAB_SET;
-			fs.device = dev;
-			fs.mountpoint = np.mountpoint;
-			fs.fstype = np.fstype;
-			fs.description = "In /etc/fstab eintragen";
-			p.steps.push_back(fs);
-			p.steps.push_back({ { "mount", np.mountpoint }, "Einhängen" });
-		}
-	}
+	addFormatSteps(p, dev, np.format, np.fstype, np.label, np.quick, np.mountpoint);
 	return p;
 }
 
@@ -205,6 +310,7 @@ Plan planFormat(const Disk&, const Segment& s, const std::string& fstype, const 
 	rm.device = s.device;
 	rm.description = "alten fstab-Eintrag entfernen";
 	p.steps.push_back(rm);
+	addInstallStep(p, fstype);
 	p.steps.push_back({ mkfsArgs(fstype, label, quick, s.device), "Formatieren" });
 	return p;
 }
@@ -307,23 +413,6 @@ uint64_t volumeCapacity(const NewVolume& v) {
 		case SEG_RAID5: return n >= 3 ? v.sizePerDisk * (n - 1) : 0;
 		default: return v.sizePerDisk * n;
 	}
-}
-
-// Formatieren und Einhängen eines neuen Datenträgers (LV oder Partition).
-static void addFormatSteps(Plan& p, const std::string& dev, bool format, const std::string& fstype,
-                           const std::string& label, bool quick, const std::string& mountpoint) {
-	if (!format) return;
-	p.steps.push_back({ mkfsArgs(fstype, label, quick, dev), "Formatieren" });
-	if (mountpoint.empty()) return;
-	p.steps.push_back({ { "mkdir", "-p", mountpoint }, "Ordner anlegen" });
-	Step fs;
-	fs.kind = Step::FSTAB_SET;
-	fs.device = dev;
-	fs.mountpoint = mountpoint;
-	fs.fstype = fstype;
-	fs.description = "In /etc/fstab eintragen";
-	p.steps.push_back(fs);
-	p.steps.push_back({ { "mount", mountpoint }, "Einhängen" });
 }
 
 Plan planCreateVolume(const NewVolume& v) {
@@ -511,6 +600,271 @@ Plan planCheckFilesystem(const Segment& s, bool repair) {
 }
 
 // ---------------------------------------------------------------------
+// Partition erweitern / verkleinern
+// ---------------------------------------------------------------------
+static const uint64_t MiB = 1024ull * 1024;
+// Abstand, um den das Dateisystem beim Verkleinern zunächst kleiner als die
+// neue Partition gemacht wird -- falls sfdisk das Ende der Partition beim
+// Ausrichten etwas nach vorn legt. Danach wird es wieder bis zum Ende der
+// Partition vergrößert.
+static const uint64_t SHRINK_MARGIN = 16 * MiB;
+static const char* TMP_MOUNT = "/run/ice2k-resize";
+
+static bool isExt(const std::string& fs) { return fs == "ext2" || fs == "ext3" || fs == "ext4"; }
+static bool isActiveSwap(const Segment& s) { return s.mountpoint == "[SWAP]"; }
+
+// Wohin die Partition wachsen kann; bei einem logischen Laufwerk ggf. mit
+// neuem Ende der erweiterten Partition.
+struct GrowSpace { uint64_t limit = 0; const Segment* extended = nullptr; };
+
+static GrowSpace growSpace(const Disk& d, const Segment& s) {
+	GrowSpace g;
+	uint64_t end = s.start + s.size;
+	g.limit = end;
+	auto gapAt = [&](uint64_t pos, SegmentKind kind) -> const Segment* {
+		for (auto& o : d.segments)
+			if (o.kind == kind && o.start >= pos && o.start <= pos + MiB) return &o;
+		return nullptr;
+	};
+	auto diskEnd = [&](uint64_t e) {
+		// GPT: hinten liegt die Sicherungskopie der Tabelle.
+		if (d.table == "gpt" && e + MiB > d.size) return d.size > MiB ? d.size - MiB : 0;
+		return e;
+	};
+	if (s.kind == SEG_PRIMARY) {
+		if (const Segment* gap = gapAt(end, SEG_UNALLOCATED)) g.limit = diskEnd(gap->start + gap->size);
+	} else if (s.kind == SEG_LOGICAL) {
+		const Segment* ext = nullptr;
+		for (auto& o : d.segments) if (o.kind == SEG_EXTENDED) ext = &o;
+		if (!ext) return g;
+		uint64_t extEnd = ext->start + ext->size;
+		uint64_t inner = end;
+		if (const Segment* gap = gapAt(end, SEG_FREE)) inner = gap->start + gap->size;
+		g.limit = inner;
+		// Reicht das logische Laufwerk (samt Lücke) bis ans Ende der
+		// erweiterten Partition, kann diese mitwachsen.
+		if (inner + MiB >= extEnd)
+			if (const Segment* gap = gapAt(extEnd, SEG_UNALLOCATED)) {
+				g.limit = diskEnd(gap->start + gap->size);
+				g.extended = ext;
+			}
+		if (!g.extended) g.limit = std::min(g.limit, extEnd);
+	}
+	return g;
+}
+
+static uint64_t parseFirstNumberAfter(const std::string& text, const std::string& key) {
+	size_t p = text.find(key);
+	if (p == std::string::npos) return 0;
+	p += key.size();
+	while (p < text.size() && !isdigit((unsigned char)text[p])) p++;
+	return strtoull(text.c_str() + p, NULL, 10);
+}
+
+// Platzbedarf des Dateisystems (Bytes), 0 = unbekannt.
+static uint64_t filesystemMinimum(const Segment& s, Runner run) {
+	std::string o;
+	if (isExt(s.fstype)) {
+		run({ "resize2fs", "-P", s.device }, o);
+		uint64_t blocks = parseFirstNumberAfter(o, "minimum size of the filesystem:");
+		std::string h;
+		run({ "dumpe2fs", "-h", s.device }, h);
+		uint64_t bs = parseFirstNumberAfter(h, "Block size:");
+		return blocks && bs ? blocks * bs : 0;
+	}
+	if (s.fstype == "ntfs") {
+		run({ "ntfsresize", "-i", "-f", s.device }, o);
+		return parseFirstNumberAfter(o, "You might resize at");
+	}
+	if (s.fstype == "btrfs" && !s.mountpoint.empty()) {
+		run({ "btrfs", "inspect-internal", "min-dev-size", s.mountpoint }, o);
+		return strtoull(trim(o).c_str(), NULL, 10);
+	}
+	return 0;
+}
+
+ResizeInfo resizeInfo(const Disk& d, const Segment& s, Runner run) {
+	ResizeInfo r;
+	r.current = s.size;
+	r.maxSize = r.minSize = s.size;
+	if ((s.kind != SEG_PRIMARY && s.kind != SEG_LOGICAL) || s.number <= 0) {
+		r.growNote = r.shrinkNote = "Nur Partitionen und logische Laufwerke lassen sich hier in der Größe ändern.";
+		return r;
+	}
+	const std::string& fs = s.fstype;
+	bool known = fs.empty() || isExt(fs) || fs == "xfs" || fs == "btrfs" || fs == "ntfs" || fs == "f2fs" ||
+	             fs == "swap" || s.isPv;
+	// Erweitern
+	GrowSpace g = growSpace(d, s);
+	uint64_t maxSize = g.limit > s.start ? (g.limit - s.start) / MiB * MiB : 0;
+	if (!known) r.growNote = "Für das Dateisystem " + fs + " ist eine Größenänderung hier nicht möglich.";
+	else if (fs == "ntfs" && !s.mountpoint.empty()) r.growNote = "Ein NTFS-Dateisystem lässt sich nur ausgehängt erweitern.";
+	else if (fs == "f2fs" && !s.mountpoint.empty()) r.growNote = "Ein F2FS-Dateisystem lässt sich nur ausgehängt erweitern.";
+	else if (maxSize < s.size + MiB)
+		r.growNote = "Direkt hinter der Partition ist kein nicht zugeordneter Speicherplatz.\n\n"
+		             "Erweitert wird immer in den freien Bereich, der unmittelbar folgt.";
+	else { r.canGrow = true; r.maxSize = maxSize; }
+
+	// Verkleinern
+	if (fs.empty())
+		// Kein erkanntes Dateisystem heißt nicht sicher "leer" -- blkid kann
+		// das Gerät auch nur nicht gelesen haben. Lieber nicht verkleinern.
+		r.shrinkNote = "Das Dateisystem der Partition wurde nicht erkannt; sie wird deshalb nicht verkleinert.\n\n"
+		               "Eine leere Partition löschen Sie stattdessen und legen sie in der gewünschten Größe neu an.";
+	else if (s.isPv) r.shrinkNote = "Die Partition gehört zu einer LVM-Volumegruppe und lässt sich hier nicht verkleinern.";
+	else if (!known) r.shrinkNote = "Für das Dateisystem " + fs + " ist eine Größenänderung hier nicht möglich.";
+	else if (fs == "xfs") r.shrinkNote = "Ein XFS-Dateisystem kann nicht verkleinert werden.";
+	else if (fs == "f2fs") r.shrinkNote = "Ein F2FS-Dateisystem kann hier nicht verkleinert werden.";
+	else if (s.mountpoint == "/" && fs != "btrfs") r.shrinkNote = "Die Systempartition kann im laufenden Betrieb nicht verkleinert werden.";
+	else if ((isExt(fs) || fs == "ntfs") && !s.mountpoint.empty())
+		r.shrinkNote = "Die Partition ist unter " + s.mountpoint + " eingehängt.\n\n"
+		               "Zum Verkleinern hängen Sie sie zuerst aus: \"Laufwerkbuchstaben und -pfad ändern...\" und dort\n"
+		               "\"Keinen Laufwerkbuchstaben oder -pfad zuweisen\".";
+	else if (fs == "btrfs" && s.mountpoint.empty())
+		r.shrinkNote = "Ein btrfs-Dateisystem lässt sich nur eingehängt verkleinern.";
+	else {
+		uint64_t need = 0;
+		if (fs == "swap") need = 8 * MiB;
+		else if (run) need = filesystemMinimum(s, run);
+		else need = MiB;   // nur für den Plan: das Dateisystem prüft selbst
+		if (need == 0) r.shrinkNote = "Der Platzbedarf des Dateisystems konnte nicht ermittelt werden.";
+		else {
+			uint64_t min = (need + SHRINK_MARGIN + 2 * MiB + MiB - 1) / MiB * MiB;
+			if (min + MiB > s.size) r.shrinkNote = "Auf der Partition ist kein Speicherplatz frei, um den sie verkleinert werden könnte.";
+			else { r.canShrink = true; r.minSize = min; }
+		}
+	}
+	return r;
+}
+
+// "sh -c SKRIPT _ ARG..." -- Argumente kommen als $1, $2 ... an, ohne dass
+// sie im Skript gequotet werden müssen.
+static std::vector<std::string> shArgs(const std::string& script, std::vector<std::string> args) {
+	std::vector<std::string> a = { "sh", "-c", script, "sh" };
+	for (auto& x : args) a.push_back(x);
+	return a;
+}
+
+// Partition n auf newSize (MiB-genau) setzen; der Anfang bleibt.
+static Step sfdiskResize(const std::string& diskPath, int number, uint64_t newSize, const std::string& what) {
+	Step st = { shArgs("echo \",$3M\" | sfdisk --no-reread --force -N \"$2\" \"$1\"",
+	                   { diskPath, std::to_string(number), std::to_string(newSize / MiB) }), what };
+	st.display = "echo ," + std::to_string(newSize / MiB) + "M | sfdisk --no-reread --force -N " +
+	             std::to_string(number) + " " + diskPath;
+	return st;
+}
+
+static Step shStep(const std::string& script, std::vector<std::string> args, const std::string& what, const std::string& display) {
+	Step st = { shArgs(script, args), what };
+	st.display = display;
+	return st;
+}
+
+Plan planResizePartition(const Disk& d, const Segment& s, uint64_t newSize) {
+	Plan p;
+	if ((s.kind != SEG_PRIMARY && s.kind != SEG_LOGICAL) || s.number <= 0) { p.error = "Das ist keine Partition."; return p; }
+	newSize = newSize / MiB * MiB;
+	if (newSize == s.size / MiB * MiB) { p.error = "Die Größe ändert sich nicht."; return p; }
+	bool grow = newSize > s.size;
+	ResizeInfo r = resizeInfo(d, s, nullptr);
+	if (grow && !r.canGrow) { p.error = r.growNote; return p; }
+	if (grow && newSize > r.maxSize) { p.error = "Die Größe liegt außerhalb des verfügbaren Bereichs."; return p; }
+	// Die Mindestgröße kennt nur resizeInfo mit Runner; das Dateisystem
+	// selbst weigert sich ohnehin, zu klein zu werden (resize2fs, ntfsresize).
+	if (!grow && !r.canShrink) { p.error = r.shrinkNote; return p; }
+	if (!grow && newSize < MiB) { p.error = "Die Partition wäre zu klein."; return p; }
+
+	const std::string& fs = s.fstype;
+	const std::string& dev = s.device;
+	std::string name = s.label.empty() ? dev : s.label + " (" + dev + ")";
+	std::string size = std::to_string(newSize / MiB) + " MB";
+	if (grow)
+		p.warning = "\"" + name + "\" wird auf " + size + " erweitert.\n\n"
+		            "Legen Sie vor dem Ändern einer Partitionstabelle eine Sicherung der Daten an.";
+	else
+		p.warning = "\"" + name + "\" wird auf " + size + " verkleinert.\n\n"
+		            "WARNUNG: Wird der Vorgang unterbrochen (z.B. durch einen Stromausfall),\n"
+		            "können Daten verloren gehen. Legen Sie vorher eine Sicherung an.";
+
+	// Wo das Dateisystem für xfs/btrfs ggf. vorübergehend eingehängt wird.
+	bool tmpMount = (fs == "xfs" || fs == "btrfs") && s.mountpoint.empty();
+	std::string mp = tmpMount ? TMP_MOUNT : s.mountpoint;
+	uint64_t shrinkTo = newSize > SHRINK_MARGIN + MiB ? newSize - SHRINK_MARGIN : newSize;
+
+	if (isActiveSwap(s)) p.steps.push_back({ { "swapoff", dev }, "Auslagerungsbereich abschalten" });
+	if (tmpMount) {
+		p.steps.push_back({ { "mkdir", "-p", mp }, "Hilfsordner anlegen" });
+		p.steps.push_back({ { "mount", dev, mp }, "Vorübergehend einhängen" });
+	}
+	// 1. Verkleinern: erst das Dateisystem
+	if (!grow) {
+		if (isExt(fs)) {
+			p.steps.push_back(shStep("e2fsck -f -y \"$1\"; [ $? -le 1 ]", { dev }, "Dateisystem prüfen", "e2fsck -f -y " + dev));
+			p.steps.push_back({ { "resize2fs", dev, std::to_string(shrinkTo / 1024) + "K" }, "Dateisystem verkleinern" });
+		} else if (fs == "ntfs") {
+			p.steps.push_back(shStep("echo y | ntfsresize -f -s \"$2\" \"$1\"", { dev, std::to_string(shrinkTo) }, "Dateisystem verkleinern",
+			                         "ntfsresize -f -s " + std::to_string(shrinkTo) + " " + dev));
+		} else if (fs == "btrfs") {
+			p.steps.push_back({ { "btrfs", "filesystem", "resize", std::to_string(shrinkTo), mp }, "Dateisystem verkleinern" });
+		}
+	}
+	// 2. Partitionstabelle
+	if (d.table == "gpt")
+		p.steps.push_back({ { "sfdisk", "--no-reread", "--force", "--relocate", "gpt-bak-std", d.path },
+		                    "Sicherungskopie der GPT ans Plattenende legen" });
+	if (grow && s.kind == SEG_LOGICAL) {
+		GrowSpace g = growSpace(d, s);
+		uint64_t newEnd = s.start + newSize;
+		if (g.extended && newEnd > g.extended->start + g.extended->size) {
+			uint64_t extSize = (newEnd - g.extended->start + MiB - 1) / MiB * MiB;
+			p.steps.push_back(sfdiskResize(d.path, g.extended->number, extSize, "Erweiterte Partition vergrößern"));
+			p.steps.push_back({ { "partx", "-u", d.path }, "Kernel informieren" });
+		}
+	}
+	p.steps.push_back(sfdiskResize(d.path, s.number, newSize, grow ? "Partition vergrößern" : "Partition verkleinern"));
+	p.steps.push_back({ { "partx", "-u", d.path }, "Kernel über die neue Größe informieren" });
+	{
+		// partx -u entfernt ein logisches Laufwerk mitunter und legt es neu
+		// an -- bis das Gerät wieder da ist, darf nichts darauf zugreifen.
+		Step wait;
+		wait.kind = Step::WAIT_DEVICE;
+		wait.device = dev;
+		wait.disk = d.path;
+		wait.description = "auf " + dev + " warten";
+		p.steps.push_back(wait);
+	}
+	// 3. Dateisystem auf die ganze Partition bringen
+	if (isExt(fs)) {
+		if (grow && s.mountpoint.empty())
+			p.steps.push_back(shStep("e2fsck -f -y \"$1\"; [ $? -le 1 ]", { dev }, "Dateisystem prüfen", "e2fsck -f -y " + dev));
+		p.steps.push_back({ { "resize2fs", dev }, "Dateisystem an die Partition anpassen" });
+	} else if (fs == "xfs") {
+		p.steps.push_back({ { "xfs_growfs", mp }, "Dateisystem vergrößern" });
+	} else if (fs == "btrfs") {
+		p.steps.push_back({ { "btrfs", "filesystem", "resize", "max", mp }, "Dateisystem an die Partition anpassen" });
+	} else if (fs == "ntfs") {
+		p.steps.push_back(shStep("echo y | ntfsresize -f \"$1\"", { dev }, "Dateisystem an die Partition anpassen", "ntfsresize -f " + dev));
+	} else if (fs == "f2fs") {
+		p.steps.push_back({ { "resize.f2fs", dev }, "Dateisystem vergrößern" });
+	} else if (fs == "swap") {
+		// mkswap mit derselben UUID und Bezeichnung -- die fstab bleibt gültig.
+		p.steps.push_back(shStep("u=$(blkid -p -s UUID -o value \"$1\"); l=$(blkid -p -s LABEL -o value \"$1\"); "
+		                         "mkswap ${u:+-U \"$u\"} ${l:+-L \"$l\"} \"$1\"", { dev },
+		                         "Auslagerungsbereich neu anlegen (gleiche UUID)", "mkswap -U <bisherige UUID> " + dev));
+	} else if (s.isPv) {
+		p.steps.push_back({ { "pvresize", dev }, "Physisches Volume vergrößern" });
+	}
+	if (tmpMount) {
+		p.steps.push_back({ { "umount", mp }, "Wieder aushängen" });
+		p.steps.push_back({ { "rmdir", mp }, "Hilfsordner entfernen" });
+	}
+	if (isActiveSwap(s)) p.steps.push_back({ { "swapon", dev }, "Auslagerungsbereich wieder aktivieren" });
+	// Falls der Kernel beim Aktualisieren andere Partitionen verloren hat.
+	p.steps.push_back({ { "partx", "-a", d.path }, "Übrige Partitionen dem Kernel melden" });
+	return p;
+}
+
+// ---------------------------------------------------------------------
 // Ausführen
 // ---------------------------------------------------------------------
 
@@ -538,8 +892,10 @@ static bool editFstab(Runner run, const Step& s, std::string& log) {
 		std::string mp = s.mountpoint.empty() ? keepMp : s.mountpoint;
 		if (!mp.empty()) {
 			std::string src = uuid.empty() ? s.device : "UUID=" + uuid;
-			std::string opts = s.fstype == "vfat" || s.fstype == "ntfs" ? "defaults,nofail" : "defaults,nofail";
-			out += src + "\t" + mp + "\t" + (s.fstype == "ntfs" ? "ntfs-3g" : s.fstype) + "\t" + opts + "\t0\t2\t# ice2k Datenträgerverwaltung\n";
+			if (s.fstype == "swap")
+				out += src + "\tnone\tswap\tsw,nofail\t0\t0\t# ice2k Datenträgerverwaltung\n";
+			else
+				out += src + "\t" + mp + "\t" + (s.fstype == "ntfs" ? "ntfs-3g" : s.fstype) + "\tdefaults,nofail\t0\t2\t# ice2k Datenträgerverwaltung\n";
 		}
 	}
 	// Über eine Temp-Datei als root zurückschreiben.

@@ -1,8 +1,8 @@
 # compmgmt -- Computerverwaltung für ice2k
 
 Ein Nachbau des Windows-2000-"Computerverwaltung"-Snapins (MMC) für
-[ice2k](https://github.com/comdlg32/ice2k), Zweige **"Lokale Benutzer
-und Gruppen"** und **"Freigegebene Ordner"**.
+[ice2k](https://github.com/comdlg32/ice2k), u.a. mit den Zweigen
+**"Lokale Benutzer und Gruppen"** und **"Freigegebene Ordner"**.
 Gebaut mit demselben FOX-Toolkit-Muster wie `dnsmgr`/`dhcpmgr`.
 Backend: **echte Linux-Benutzer/-Gruppen**, parallel dazu **Samba**
 (`smbpasswd`/`pdbedit`) synchron gehalten.
@@ -25,10 +25,12 @@ Anmeldung, gültig für Konsole **und** Netzwerkfreigaben), legt
 ## Funktionsumfang
 - Fenster/Menü/Toolbar im MMC-Look, mit denselben Original-Icons wie
   `dnsmgr`/`dhcpmgr`
-- Baumansicht wie im Original: Computerverwaltung (Lokal) ->
-  Systemprogramme -> Lokale Benutzer und Gruppen -> **Benutzer** /
-  **Gruppen** sowie Systemprogramme -> Freigegebene Ordner ->
-  **Freigaben** / **Sitzungen** / **Geöffnete Dateien**
+- Baumansicht wie im deutschen Original: Computerverwaltung (Lokal) ->
+  **System** (Ereignisanzeige, Freigegebene Ordner, Lokale Benutzer und
+  Gruppen), **Datenspeicher** (Datenträgerverwaltung) und **Dienste und
+  Anwendungen** (DHCP, Dienste, DNS, Routing und RAS) -- jeweils in der
+  Reihenfolge des Originals
+- Symbole der Knoten wie im Original (siehe unten)
 - Root-Rechte beim Start über `i2ksudo` (identisches Muster wie
   `dnsmgr`/`dhcpmgr`)
 - Benutzerliste zeigt **alle** Linux-Konten (auch Systemkonten wie
@@ -74,7 +76,32 @@ direkt die Freigabe-Abschnitte der `/etc/samba/smb.conf` sowie
   umgesetzt wird -- robuster als eigenes JSON-Parsing in C++ für eine
   reine Anzeigefunktion.
 
+## Symbole
+
+Die Symbole der Knoten (Computerverwaltung, System, Ereignisanzeige,
+Freigegebene Ordner, Lokale Benutzer und Gruppen, Datenspeicher,
+Datenträgerverwaltung, Dienste und Anwendungen, Dienste, DHCP, DNS,
+Routing und RAS) sind aus einem Bildschirmfoto der deutschen
+Windows-2000-Computerverwaltung ausgeschnitten (16×16, weißer Rand
+transparent) und liegen in [`res/compmgmt/`](res/compmgmt/).
+
+"Lokale Benutzer und Gruppen" trägt dort das rote Kreuz, das Windows auf
+einem Domänencontroller zeigt. Dieses Symbol erscheint deshalb nur auf
+einem Domänencontroller; sonst steht das allgemeine Benutzer-Symbol da,
+bis das Original ohne Kreuz (aus `localsec.dll`) vorliegt.
+
 ## Dienste und Anwendungen
+
+Wie im Original erscheinen unter "Dienste und Anwendungen" die
+installierten Serverdienste: **DHCP**, **DNS** und **Routing und RAS**
+-- jeweils nur, wenn das zugehörige Programm (`dhcpmgr`, `dnsmgr`,
+`rras`) installiert ist. Rechts steht wie im Snap-In der Server
+("server [192.168.0.10]" bei DHCP); ein Doppelklick oder "Öffnen" im
+Kontextmenü startet das eigenständige Programm. Die Unterbäume
+(Bereiche, Zonen, Schnittstellen) zeigt dieses Programm, nicht die
+Computerverwaltung selbst.
+
+### Dienste
 
 Der Zweig "Dienste und Anwendungen -> Dienste" zeigt dieselbe Ansicht
 wie das eigenständige Programm [`services`](../services/README.md) --
@@ -118,9 +145,12 @@ Löschen) werden übersprungen -- die reine Linux-Kontoverwaltung
   NTFS-Berechtigungen), kein Trennen einzelner Sitzungen und kein
   Schließen einzelner geöffneter Dateien -- Sitzungen und geöffnete
   Dateien sind reine Anzeige.
-- Weitere Zweige der Computerverwaltung (Ereignisanzeige,
-  Systemleistungsprotokolle, Geräte-Manager, Datenträgerverwaltung)
-  fehlen noch.
+- Weitere Zweige der Computerverwaltung (Systeminformationen,
+  Leistungsprotokolle und Warnungen, Geräte-Manager, Logische Laufwerke,
+  Wechselmedien, Telefonie, WMI-Steuerung, Indexdienst,
+  Internet-Informationsdienste) fehlen noch.
+- DHCP, DNS und Routing und RAS sind nicht in die Konsole eingebettet,
+  sondern öffnen ihr Programm.
 - Kein "Benutzer muss Kennwort bei der nächsten Anmeldung ändern" /
   "Kennwort läuft nie ab" (chage-basierte Flags) -- nur "Konto ist
   deaktiviert" wird abgebildet.

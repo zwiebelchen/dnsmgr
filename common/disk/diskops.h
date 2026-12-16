@@ -23,6 +23,7 @@ struct Step {
 	enum Kind { COMMAND, FSTAB_SET, FSTAB_REMOVE, WAIT_DEVICE } kind = COMMAND;
 	std::string device, mountpoint, fstype;
 	std::string disk;                // WAIT_DEVICE: Platte, auf der partx nachschaut
+	std::string display;             // lesbare Form für die Vorschau (statt "sh -c ...")
 };
 
 struct Plan {
@@ -33,8 +34,23 @@ struct Plan {
 	std::string preview() const;     // Befehle als Text für die Bestätigung
 };
 
-// Welche Dateisysteme sich anlegen lassen (mkfs.* vorhanden).
+// Dateisysteme, die sich anlegen lassen -- dieselbe Auswahl wie bei
+// gparted. Ist das Werkzeug (mkfs.*) nicht installiert, plant das
+// Formatieren vorher die Installation des Pakets ein.
+struct FsType {
+	const char* id;       // ext4, fat32, linux-swap ...
+	const char* name;     // Anzeige
+	const char* tool;     // mkfs-Programm
+	const char* package;  // Debian-Paket mit dem Programm
+};
+const std::vector<FsType>& filesystemTypes();
+const FsType* filesystemType(const std::string& id);
+// Alle Kennungen in Anzeigereihenfolge.
 std::vector<std::string> availableFilesystems(Runner run);
+// Davon die, deren Werkzeug vorhanden ist.
+std::vector<std::string> installedFilesystems(Runner run);
+// Kennung der Auswahl zu einem vorhandenen Dateisystem (blkid-Typ).
+std::string filesystemIdFor(const std::string& blkidType);
 
 // "Signatur schreiben": leere Platte mit Partitionstabelle versehen.
 Plan planCreateTable(const Disk& d, const std::string& table /* msdos|gpt */);
@@ -54,6 +70,23 @@ Plan planDeletePartition(const Disk& d, const Segment& s);
 Plan planFormat(const Disk& d, const Segment& s, const std::string& fstype, const std::string& label, bool quick);
 Plan planSetMountpoint(const Segment& s, const std::string& newMountpoint);
 Plan planSetActive(const Disk& d, const Segment& s);
+
+// ---- Partition erweitern / verkleinern ----
+// Grenzen für die Größenänderung einer Partition oder eines logischen
+// Laufwerks. Erweitert wird in den direkt folgenden freien Bereich; ein
+// logisches Laufwerk am Ende der erweiterten Partition nimmt dabei die
+// erweiterte Partition mit. Verschieben (Platz davor) gibt es nicht.
+struct ResizeInfo {
+	uint64_t current = 0;           // Bytes
+	uint64_t maxSize = 0;           // größtmögliche neue Größe
+	uint64_t minSize = 0;           // kleinstmögliche neue Größe
+	bool canGrow = false, canShrink = false;
+	std::string growNote, shrinkNote;   // Grund, wenn nicht möglich
+};
+// Ohne Runner nur die Lage auf der Platte (für das Kontextmenü); mit
+// Runner zusätzlich die Mindestgröße des Dateisystems.
+ResizeInfo resizeInfo(const Disk& d, const Segment& s, Runner run);
+Plan planResizePartition(const Disk& d, const Segment& s, uint64_t newSize);
 
 // ---- Dynamische Datenträger (LVM) ----
 

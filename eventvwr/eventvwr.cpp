@@ -6,7 +6,7 @@
 //
 // Das Einsammeln der Ereignisse und die Liste samt Dialogen stecken in
 // common/evt (evtcore, evtpanel) -- die Computerverwaltung zeigt
-// dieselbe Ansicht in ihrem Zweig "Systemprogramme".
+// dieselbe Ansicht in ihrem Zweig "System".
 
 #include <fx.h>
 #include <FXPNGIcon.h>

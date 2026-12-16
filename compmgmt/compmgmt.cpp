@@ -13,6 +13,11 @@
 
 #include <fx.h>
 #include <FXPNGIcon.h>
+#include <ifaddrs.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <FXGIFIcon.h>
 #include "res/foxres.h"
 #include "../common/svc/svcpanel.h"
@@ -761,7 +766,38 @@ FXIMPLEMENT(GroupPropertiesDialog, FXDialogBox, GroupPropertiesDialogMap, ARRAYN
 // Hauptfenster
 // ---------------------------------------------------------------------
 
-enum NodeKind { NK_NONE, NK_USERS, NK_GROUPS, NK_SHARES, NK_SESSIONS, NK_OPENFILES, NK_SERVICES };
+// Ist ein Programm im PATH? (für die Zweige unter "Dienste und Anwendungen")
+static bool programInstalled(const char* name) {
+	const char* env = getenv("PATH");
+	std::string path = env ? env : "/usr/local/bin:/usr/bin:/bin";
+	size_t pos = 0;
+	while (pos <= path.size()) {
+		size_t end = path.find(':', pos);
+		if (end == std::string::npos) end = path.size();
+		std::string dir = path.substr(pos, end - pos);
+		if (!dir.empty() && access((dir + "/" + name).c_str(), X_OK) == 0) return true;
+		pos = end + 1;
+	}
+	return false;
+}
+
+// Erste IPv4-Adresse außer 127.x -- für "server [192.168.0.1]" wie im
+// DHCP-Snap-In.
+static FXString primaryAddress() {
+	struct ifaddrs* ifs = NULL;
+	FXString out = "127.0.0.1";
+	if (getifaddrs(&ifs) != 0) return out;
+	for (struct ifaddrs* i = ifs; i; i = i->ifa_next) {
+		if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
+		char buf[INET_ADDRSTRLEN];
+		inet_ntop(AF_INET, &((struct sockaddr_in*)i->ifa_addr)->sin_addr, buf, sizeof(buf));
+		if (strncmp(buf, "127.", 4) != 0) { out = buf; break; }
+	}
+	freeifaddrs(ifs);
+	return out;
+}
+
+enum NodeKind { NK_NONE, NK_USERS, NK_GROUPS, NK_SHARES, NK_SESSIONS, NK_OPENFILES, NK_SERVICES, NK_SNAPIN };
 
 class CompMgmt : public FXMainWindow {
 	FXDECLARE(CompMgmt)
@@ -798,6 +834,15 @@ private:
 	std::vector<OpenFileInfo> openFiles;
 
 	FXIcon *icoRoot, *icoFolder, *icoUser, *icoUsers, *icoKey;
+	// Symbole der Original-Snap-Ins (aus einem Bildschirmfoto der deutschen
+	// Windows-2000-Computerverwaltung ausgeschnitten).
+	FXIcon *icoSystem, *icoEventVwr, *icoEvtLog, *icoShared, *icoLusr, *icoStorage, *icoDisk,
+	       *icoSvcApps, *icoServices, *icoDhcp, *icoDns, *icoDnsServer, *icoRras;
+	// Weitere Dienste unter "Dienste und Anwendungen" -- wie im Original
+	// nur, wenn sie installiert sind. Sie öffnen das jeweilige Programm.
+	struct SnapIn { FXTreeItem* item; FXString program, title, serverLine; FXIcon* listIcon; };
+	std::vector<SnapIn> snapIns;
+	const SnapIn* currentSnapIn = NULL;
 	FXIcon *icoBack, *icoForward, *icoUp, *icoContree, *icoProperties, *icoRefresh, *icoHelp, *icoDelete;
 
 	NodeKind currentNodeKind;
@@ -811,11 +856,12 @@ protected:
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT,
 	       ID_NEWUSER, ID_NEWGROUP, ID_USERPROPS, ID_SETPASSWORD, ID_DELETEUSER,
-	       ID_GROUPPROPS, ID_DELETEGROUP, ID_NEWSHARE, ID_SHAREPROPS, ID_DELETESHARE };
+	       ID_GROUPPROPS, ID_DELETEGROUP, ID_NEWSHARE, ID_SHAREPROPS, ID_DELETESHARE, ID_OPENSNAPIN };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	bool checkSamba();
 	long onTreeRightClick(FXObject*, FXSelector, void*);
+	long onOpenSnapIn(FXObject*, FXSelector, void*);
 	long onListRightClick(FXObject*, FXSelector, void*);
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
@@ -844,6 +890,8 @@ FXDEFMAP(CompMgmt) CompMgmtMap[] = {
 	FXMAPFUNC(SEL_CHANGED, CompMgmt::ID_TREE, CompMgmt::onTreeChanged),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, CompMgmt::ID_TREE, CompMgmt::onTreeRightClick),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, CompMgmt::ID_LIST, CompMgmt::onListRightClick),
+	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_OPENSNAPIN, CompMgmt::onOpenSnapIn),
+	FXMAPFUNC(SEL_DOUBLECLICKED, CompMgmt::ID_LIST, CompMgmt::onOpenSnapIn),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_REFRESH, CompMgmt::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_ABOUT, CompMgmt::onAbout),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_NEWUSER, CompMgmt::onNewUser),
@@ -954,40 +1002,76 @@ CompMgmt::CompMgmt(FXApp* a)
 	list = new FXIconList(rightPane, this, ID_LIST,
 	                       ICONLIST_DETAILED|ICONLIST_BROWSESELECT|LAYOUT_FILL_X|LAYOUT_FILL_Y|FRAME_NORMAL);
 
-	icoRoot = new FXPNGIcon(getApp(), resico_network, IMAGE_NEAREST); icoRoot->create();
 	icoFolder = new FXPNGIcon(getApp(), resico_folder, IMAGE_NEAREST); icoFolder->create();
 	icoUser = new FXPNGIcon(getApp(), resico_user, IMAGE_NEAREST); icoUser->create();
 	icoUsers = new FXPNGIcon(getApp(), resico_users, IMAGE_NEAREST); icoUsers->create();
 	icoKey = new FXPNGIcon(getApp(), resico_key, IMAGE_NEAREST); icoKey->create();
 
+	auto png = [&](const unsigned char* data) { FXIcon* i = new FXPNGIcon(getApp(), data, IMAGE_NEAREST); i->create(); return i; };
+	icoRoot = png(resico_cm_root);
+	icoSystem = png(resico_cm_system);
+	icoEventVwr = png(resico_cm_eventvwr);
+	icoEvtLog = png(resico_cm_evtlog);
+	icoShared = png(resico_cm_sharedfolders);
+	// Auf einem Domänencontroller trägt das Snap-In im Original das rote
+	// Kreuz (lokale Konten gesperrt). Das Symbol ohne Kreuz stammt nicht
+	// aus dem Original.
+	icoLusr = isDC ? png(resico_cm_lusrmgr_dc) : icoUsers;
+	icoStorage = png(resico_cm_storage);
+	icoDisk = png(resico_cm_diskmgmt);
+	icoSvcApps = png(resico_cm_svcapps);
+	icoServices = png(resico_cm_services);
+	icoDhcp = png(resico_cm_dhcp);
+	icoDns = png(resico_cm_dns);
+	icoDnsServer = png(resico_cm_dns_server);
+	icoRras = png(resico_cm_rras);
+
+	// Baum wie in der deutschen Computerverwaltung von Windows 2000:
+	// "System", "Datenspeicher", "Dienste und Anwendungen" -- jeweils in der
+	// Reihenfolge des Originals, soweit es die Zweige hier gibt.
 	rootItem = tree->appendItem(0, "Computerverwaltung (Lokal)", icoRoot, icoRoot);
-	sysToolsItem = tree->appendItem(rootItem, "Systemprogramme", icoFolder, icoFolder);
-	// Wie im Original steht die Ereignisanzeige an erster Stelle.
-	eventViewerItem = tree->appendItem(sysToolsItem, "Ereignisanzeige", icoFolder, icoFolder);
-	appLogItem = tree->appendItem(eventViewerItem, "Anwendung", icoFolder, icoFolder);
-	secLogItem = tree->appendItem(eventViewerItem, "Sicherheit", icoFolder, icoFolder);
-	sysLogItem = tree->appendItem(eventViewerItem, "System", icoFolder, icoFolder);
-	lugItem = tree->appendItem(sysToolsItem, "Lokale Benutzer und Gruppen", icoUsers, icoUsers);
-	usersItem = tree->appendItem(lugItem, "Benutzer", icoFolder, icoFolder);
-	groupsItem = tree->appendItem(lugItem, "Gruppen", icoFolder, icoFolder);
-	sharedFoldersItem = tree->appendItem(sysToolsItem, "Freigegebene Ordner", icoFolder, icoFolder);
+	sysToolsItem = tree->appendItem(rootItem, "System", icoSystem, icoSystem);
+	eventViewerItem = tree->appendItem(sysToolsItem, "Ereignisanzeige", icoEventVwr, icoEventVwr);
+	appLogItem = tree->appendItem(eventViewerItem, "Anwendung", icoEvtLog, icoEvtLog);
+	secLogItem = tree->appendItem(eventViewerItem, "Sicherheit", icoEvtLog, icoEvtLog);
+	sysLogItem = tree->appendItem(eventViewerItem, "System", icoEvtLog, icoEvtLog);
+	sharedFoldersItem = tree->appendItem(sysToolsItem, "Freigegebene Ordner", icoShared, icoShared);
 	sharesItem = tree->appendItem(sharedFoldersItem, "Freigaben", icoFolder, icoFolder);
 	sessionsItem = tree->appendItem(sharedFoldersItem, "Sitzungen", icoFolder, icoFolder);
 	openFilesItem = tree->appendItem(sharedFoldersItem, "Geöffnete Dateien", icoFolder, icoFolder);
-	// Zweig "Datenspeicher" wie im Original, mit der Datenträgerverwaltung
-	// aus common/disk.
-	storageItem = tree->appendItem(rootItem, "Datenspeicher", icoFolder, icoFolder);
-	diskItem = tree->appendItem(storageItem, "Datenträgerverwaltung", icoFolder, icoFolder);
-	svcAppsItem = tree->appendItem(rootItem, "Dienste und Anwendungen", icoFolder, icoFolder);
-	servicesItem = tree->appendItem(svcAppsItem, "Dienste", icoKey, icoKey);
+	lugItem = tree->appendItem(sysToolsItem, "Lokale Benutzer und Gruppen", icoLusr, icoLusr);
+	usersItem = tree->appendItem(lugItem, "Benutzer", icoFolder, icoFolder);
+	groupsItem = tree->appendItem(lugItem, "Gruppen", icoFolder, icoFolder);
+	storageItem = tree->appendItem(rootItem, "Datenspeicher", icoStorage, icoStorage);
+	diskItem = tree->appendItem(storageItem, "Datenträgerverwaltung", icoDisk, icoDisk);
+	svcAppsItem = tree->appendItem(rootItem, "Dienste und Anwendungen", icoSvcApps, icoSvcApps);
+	// Reihenfolge wie im Original: DHCP, (Telefonie, WMI-Steuerung),
+	// Dienste, (Indexdienst), DNS, (Internet-Informationsdienste), Routing
+	// und RAS.
+	char host[256] = "localhost";
+	gethostname(host, sizeof(host) - 1);
+	FXString hostUpper = FXString(host).upper();
+	auto addSnapIn = [&](const char* program, const char* title, FXIcon* ico, FXIcon* listIcon, const FXString& line) {
+		if (!programInstalled(program)) return;
+		SnapIn si;
+		si.item = tree->appendItem(svcAppsItem, title, ico, ico);
+		si.program = program;
+		si.title = title;
+		si.serverLine = line;
+		si.listIcon = listIcon;
+		snapIns.push_back(si);
+	};
+	addSnapIn("dhcpmgr", "DHCP", icoDhcp, icoDhcp, FXString(host) + " [" + primaryAddress() + "]");
+	servicesItem = tree->appendItem(svcAppsItem, "Dienste", icoServices, icoServices);
+	addSnapIn("dnsmgr", "DNS", icoDns, icoDnsServer, hostUpper);
+	addSnapIn("rras", "Routing und RAS", icoRras, icoRras, hostUpper + " (lokal)");
 	svcPanel = new SvcPanel(rightPane, icoKey);
 	// Dieselbe Ereignisansicht wie im eigenen Programm (common/evt).
 	evtPanel = new EvtPanel(rightPane);
 	diskPanel = new DiskPanel(rightPane);   // Seite 3
 	tree->expandTree(rootItem);
 	tree->expandTree(sysToolsItem);
-	tree->expandTree(lugItem);
-	tree->expandTree(sharedFoldersItem);
+	tree->expandTree(storageItem);
 	tree->expandTree(svcAppsItem);
 
 	loadAll();
@@ -1120,6 +1204,18 @@ long CompMgmt::onTreeChanged(FXObject*, FXSelector, void*) {
 		statuslbl->setText("Datenträgerverwaltung: Datenträger, Partitionen und LVM-Volumes.");
 		return 1;
 	}
+	for (auto& si : snapIns)
+		if (cur == si.item) {
+			// Wie das Snap-In im Original: der Server als einziger Eintrag.
+			rightPane->setCurrent(0);
+			list->clearItems();
+			setListColumns(list, { { si.title, 320 } });
+			list->appendItem(si.serverLine, si.listIcon, si.listIcon);
+			currentNodeKind = NK_SNAPIN;
+			currentSnapIn = &si;
+			statuslbl->setText(FXString("Doppelklicken Sie auf den Server, um \"") + si.title + "\" zu öffnen.");
+			return 1;
+		}
 	if (cur == eventViewerItem) {
 		rightPane->setCurrent(0);
 		list->clearItems();
@@ -1156,11 +1252,35 @@ long CompMgmt::onTreeRightClick(FXObject*, FXSelector, void* ptr) {
 	} else if (item == sessionsItem || item == openFilesItem) {
 		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
 	} else {
-		return 1;
+		bool found = false;
+		for (auto& si : snapIns)
+			if (item == si.item) { currentSnapIn = &si; found = true; }
+		if (!found) return 1;
+		new FXMenuCommand(&menu, "Ö&ffnen", NULL, this, ID_OPENSNAPIN);
 	}
 	menu.create();
 	menu.popup(NULL, ev->root_x, ev->root_y);
 	getApp()->runModalWhileShown(&menu);
+	return 1;
+}
+
+// Das eigenständige Programm des Dienstes starten (dhcpmgr, dnsmgr, rras).
+// Es fragt selbst über i2ksudo nach Root-Rechten.
+long CompMgmt::onOpenSnapIn(FXObject*, FXSelector, void*) {
+	if (!currentSnapIn) return 1;
+	if (currentNodeKind != NK_SNAPIN && tree->getCurrentItem() != currentSnapIn->item) return 1;
+	pid_t pid = fork();
+	if (pid == 0) {
+		setsid();
+		// Doppelt forken, damit kein Zombie zurückbleibt.
+		if (fork() == 0) {
+			execlp(currentSnapIn->program.text(), currentSnapIn->program.text(), (char*)NULL);
+			_exit(127);
+		}
+		_exit(0);
+	}
+	if (pid > 0) waitpid(pid, NULL, 0);
+	statuslbl->setText(currentSnapIn->title + " wird geöffnet...");
 	return 1;
 }
 
@@ -1193,6 +1313,8 @@ long CompMgmt::onListRightClick(FXObject*, FXSelector, void* ptr) {
 		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_SHAREPROPS);
 		new FXMenuSeparator(&menu);
 		new FXMenuCommand(&menu, "Freigabe &aufheben", NULL, this, ID_DELETESHARE);
+	} else if (currentNodeKind == NK_SNAPIN) {
+		new FXMenuCommand(&menu, "Ö&ffnen", NULL, this, ID_OPENSNAPIN);
 	} else {
 		return 1;
 	}

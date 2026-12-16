@@ -57,7 +57,7 @@ im Text entschieden.
 Das Einsammeln der Ereignisse (`common/evt/evtcore`) und die Liste samt
 Eigenschaften- und Filterdialog (`common/evt/evtpanel`) liegen in
 `common/`, wie bei der Dienstverwaltung. Die Computerverwaltung zeigt
-dieselbe Ansicht in ihrem Zweig "Systemprogramme → Ereignisanzeige";
+dieselbe Ansicht in ihrem Zweig "System → Ereignisanzeige";
 Korrekturen wirken damit in beiden Programmen.
 
 ## Bauen
