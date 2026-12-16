@@ -287,12 +287,21 @@ bool issueCertificate(const Runner& root, const std::string& caDir, const std::v
 		// nachzufragen.
 		source = "ice2k-Zertifizierungsstelle";
 	} else {
-		std::string sanArg;
-		for (auto& n : names) sanArg += (sanArg.empty() ? "DNS:" : ",DNS:") + n;
+		// Eigene, minimale Konfiguration statt der von OpenSSL: deren
+		// Vorgabe (v3_ca) macht ein selbstsigniertes Zertifikat zur
+		// Zertifizierungsstelle (CA:TRUE). NSS (Pidgin, Firefox, Thunderbird)
+		// lehnt so ein Zertifikat als Serverzertifikat ab ("ungültige
+		// Zertifizierungskette"); mit CA:FALSE fragt es wie üblich nach.
 		script +=
-			"openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout \"$T/key\" -out \"$T/crt\" "
-			"-subj " + q("/CN=" + names[0]) + " -addext " + q("subjectAltName=" + sanArg) +
-			" -addext 'extendedKeyUsage=serverAuth,clientAuth' 2>&1\n";
+			"printf '%s\\n' '[ req ]' 'distinguished_name = dn' 'prompt = no' 'x509_extensions = ice2k_server' "
+			"'[ dn ]' " + q("CN = " + names[0]) + " "
+			"'[ ice2k_server ]' 'basicConstraints = critical, CA:FALSE' "
+			"'keyUsage = critical, digitalSignature, keyEncipherment' "
+			"'extendedKeyUsage = serverAuth, clientAuth' "
+			"'subjectKeyIdentifier = hash' "
+			"'subjectAltName = " + san + "' > \"$T/req.cnf\"\n"
+			"openssl req -x509 -config \"$T/req.cnf\" -newkey rsa:2048 -nodes -days 3650 -sha256 "
+			"-keyout \"$T/key\" -out \"$T/crt\" 2>&1\n";
 		source = "selbstsigniert";
 	}
 	script +=
