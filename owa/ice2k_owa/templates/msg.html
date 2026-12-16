@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ subject or '(Kein Betreff)' }}{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+<div class="toolbar">
+<a class="tb" href="{{ url_for('owa.compose', mode='reply', f=f, uid=uid) }}"><img src="{{ img('tool-reply.gif') }}">Antworten</a>
+<a class="tb" href="{{ url_for('owa.compose', mode='replyall', f=f, uid=uid) }}"><img src="{{ img('tool-reply_all.gif') }}">Allen antworten</a>
+<a class="tb" href="{{ url_for('owa.compose', mode='forward', f=f, uid=uid) }}"><img src="{{ img('tool-forward.gif') }}">Weiterleiten</a>
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Drucken" onclick="window.print();return false"><img src="{{ img('tool-print.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Verschieben" onclick="return owaOpen('{{ url_for('owa.choose_folder', op='move') }}', 'choose', 320, 420)"><img src="{{ img('tool-move.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Löschen" onclick="return del()"><img src="{{ img('tool-delete.gif') }}" style="margin:0"></a>
+<span class="tbsep"></span>
+{% if prev_uid %}<a class="tb" href="{{ url_for('owa.read_msg', f=f, uid=prev_uid) }}" title="Vorheriges Element"><img src="{{ img('form-prev.gif') }}" style="margin:0"></a>{% else %}<span class="tb off"><img src="{{ img('form-prev.gif') }}" style="margin:0;opacity:.4"></span>{% endif %}
+{% if next_uid %}<a class="tb" href="{{ url_for('owa.read_msg', f=f, uid=next_uid) }}" title="Nächstes Element"><img src="{{ img('form-next.gif') }}" style="margin:0"></a>{% else %}<span class="tb off"><img src="{{ img('form-next.gif') }}" style="margin:0;opacity:.4"></span>{% endif %}
+<a class="tbhelp" href="#"><img src="{{ img('tool-help.gif') }}"></a>
+</div>
+<table class="hdr" style="width:100%">
+<colgroup><col style="width:78px"><col><col style="width:260px"></colgroup>
+<tr><td class="lbl">Von:</td><td>{{ sender }}</td><td style="text-align:right;white-space:nowrap">Gesendet: {{ sent }}</td></tr>
+<tr><td class="lbl">An:</td><td colspan="2">{{ to }}</td></tr>
+<tr><td class="lbl">Cc:</td><td colspan="2">{{ cc }}</td></tr>
+<tr><td class="lbl">Betreff:</td><td colspan="2">{{ subject }}</td></tr>
+<tr><td class="lbl">Anlagen:</td><td>{% for a in attachments %}<img src="{{ img('icon-doc.gif') }}"> <a href="{{ url_for('owa.attachment', f=f, uid=uid, idx=a.idx) }}">{{ a.name }}</a> ({{ a.size|size }}){% if not loop.last %}; {% endif %}{% endfor %}</td>
+<td style="text-align:right">{% if has_html %}<a href="{{ url_for('owa.read_msg_html', f=f, uid=uid) }}" target="_blank">Als Webseite anzeigen</a>{% endif %}</td></tr>
+</table>
+<div class="bodybox" style="position:absolute;top:150px;left:4px;right:4px;bottom:4px">{{ body }}</div>
+<form id="actform" method="post" action="{{ url_for('owa.mail_action') }}" style="display:none">
+  <input type="hidden" name="f" value="{{ f }}"><input type="hidden" name="act"><input type="hidden" name="uids" value="{{ uid }}">
+  <input type="hidden" name="target"><input type="hidden" name="back" value="{{ url_for('owa.folder_view', f=f) }}">
+</form>
+<script>
+function mailAction(act, target) {
+  var fm = document.getElementById("actform");
+  fm.act.value = act; fm.target.value = target || "";
+  var xhr = new XMLHttpRequest();
+  xhr.open("POST", fm.action, true);
+  xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+  xhr.onreadystatechange = function () { if (xhr.readyState == 4) closeAndRefresh(); };
+  xhr.send("f=" + encodeURIComponent(fm.f.value) + "&act=" + act + "&uids={{ uid }}&target=" + encodeURIComponent(target || ""));
+  return false;
+}
+function del() { return mailAction("delete"); }
+try { if (window.opener && window.opener.location.href.indexOf("/folder") >= 0) { /* gelesen-Markierung */ window.opener.location.reload(); } } catch (e) {}
+</script>
+{% endblock %}

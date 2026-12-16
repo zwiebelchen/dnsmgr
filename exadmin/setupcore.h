@@ -23,12 +23,15 @@
 //                      Dovecot, Empfängeraktualisierungsdienst (excore)
 //                  Instant Messaging Service -> Prosody samt mod_msnp
 //                  System Management Tools   -> exadmin/dsadmin
+//                  Outlook Web Access        -> Apache, SOGo (Kalender,
+//                      Kontakte, ActiveSync), Weboberfläche (owacore)
 //
 // Fehlt ForestPrep oder DomainPrep, holt die Serverinstallation sie nach
 // (das Original tat das ebenso, wenn das Konto die Rechte dazu hatte).
 #pragma once
 #include "../common/exchange/exchange.h"
 #include "excore.h"
+#include "owacore.h"
 #include <string>
 #include <vector>
 #include <functional>
@@ -62,7 +65,7 @@ OrgState readState(const Runner& root, const exch::AdInfo& ad, const std::string
 bool validOrgName(const std::string& name, std::string& why);
 
 // Komponenten
-enum Component { C_MAIL = 0, C_TOOLS, C_IM, C_COUNT };
+enum Component { C_MAIL = 0, C_OWA, C_TOOLS, C_IM, C_COUNT };
 const char* componentName(Component c);
 std::vector<std::string> componentPackages(Component c);
 bool componentInstalled(const Runner& root, Component c, const excore::Paths& p = excore::Paths());
@@ -72,11 +75,13 @@ struct Plan {
 	bool forestPrep = false;
 	bool domainPrep = false;
 	bool server = false;            // Server eintragen (bei jeder Komponenteninstallation)
-	bool install[C_COUNT] = { false, false, false };
+	bool install[C_COUNT] = { false, false, false, false };
 	std::string orgName;            // nur für ForestPrep
 	std::string adminAccount;       // nur für ForestPrep ("DOMÄNE\Konto")
 	excore::MailConfig mail;        // nur für C_MAIL
 	std::string exadminPath = "/usr/bin/exadmin";
+	owacore::Frontend frontend = owacore::FE_OWA;   // nur für C_OWA
+	std::string selfDir;                             // Ordner von exsetup (Quellbaum: ../owa)
 };
 
 // Ein Schritt der Ausführung (für die Fortschrittsseite)

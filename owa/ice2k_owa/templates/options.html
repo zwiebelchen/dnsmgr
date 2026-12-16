@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block bodyclass %}face{% endblock %}
+{% block body %}
+<form method="post" action="{{ url_for('owa.options') }}" name="opts">
+<div class="toolbar">
+<a class="tb" href="#" onclick="document.forms.opts.submit();return false"><img src="{{ img('tool-save.gif') }}">Speichern</a>
+<a class="tb" href="{{ url_for('owa.folder_view') }}">Schließen</a>
+<a class="tbhelp" href="#"><img src="{{ img('tool-help.gif') }}"></a>
+</div>
+{% if msg %}<div class="error">{{ msg }}</div>{% endif %}
+<div class="opt">
+<h3>Datums- und Uhrzeitformate</h3>
+<div class="sec"><table>
+<tr><td>Aktuelle Zeitzone:</td><td><select name="timezone">{% for k, l in timezones %}<option value="{{ k }}"{% if k == cur_tz %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></td></tr>
+</table></div>
+<h3>Kalenderoptionen</h3>
+<div class="sec"><img class="ico" src="{{ img('navbar-calendar.gif') }}" width="28">
+<table>
+<tr><td>Woche beginnt am:</td><td><select name="week_start">{% for w in weekdays %}<option value="{{ loop.index0 }}"{% if loop.index0 == p.week_start %} selected{% endif %}>{{ w }}</option>{% endfor %}</select></td></tr>
+<tr><td>Geschäftstag beginnt um:</td><td><select name="day_start">{% for h in range(0, 24) %}<option value="{{ h }}"{% if h == p.day_start %} selected{% endif %}>{{ "%02d:00"|format(h) }}</option>{% endfor %}</select></td></tr>
+<tr><td>Geschäftstag endet um:</td><td><select name="day_end">{% for h in range(1, 25) %}<option value="{{ h }}"{% if h == p.day_end %} selected{% endif %}>{{ "%02d:00"|format(h % 24) }}</option>{% endfor %}</select></td></tr>
+</table></div>
+<h3>Kontaktoptionen</h3>
+<div class="sec"><img class="ico" src="{{ img('navbar-contacts.gif') }}" width="28">
+Namen zuerst vergleichen mit:<br>
+<label><input type="radio" name="compare_first" value="gal"{% if p.compare_first != 'contacts' %} checked{% endif %}> Globales Adressbuch</label><br>
+<label><input type="radio" name="compare_first" value="contacts"{% if p.compare_first == 'contacts' %} checked{% endif %}> Kontakte</label>
+</div>
+<h3>Kennwort</h3>
+<div class="sec"><input type="button" class="btn" value="Kennwort ändern" onclick="owaOpen('{{ url_for('owa.password') }}', 'pw', 420, 260)"></div>
+</div>
+</form>
+{% endblock %}

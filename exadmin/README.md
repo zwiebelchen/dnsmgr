@@ -11,7 +11,7 @@ Dienste statt Exchange:
 | POP3, IMAP4 | **Dovecot** (2.3 und 2.4) | **umgesetzt**: aktivieren/deaktivieren, Klartextanmeldung nur über TLS, Zertifikat |
 | Postfachspeicher | Maildir unter `/var/vmail` | Liste der Postfächer mit Größe |
 | Empfängerrichtlinien, Empfängeraktualisierungsdienst | eigene Logik, AD-Attribut `proxyAddresses` | **umgesetzt** |
-| HTTP (Outlook Web Access) | SOGo | Status des Dienstes; Verwaltung folgt |
+| HTTP (Outlook Web Access) | Apache, **SOGo** (Kalender, Kontakte, ActiveSync), Weboberfläche [`owa`](../owa/README.md) | **umgesetzt**: Einrichtung über `exsetup`, Zustand der Dienste, Weboberfläche wechseln ([unten](#outlook-web-access-http)) |
 | NNTP | INN2 | Status des Dienstes; Verwaltung folgt |
 
 ## Aufbau
@@ -139,11 +139,14 @@ Fehlt ForestPrep oder DomainPrep, holt die Serverinstallation sie nach
 | Komponente | Pakete | Einrichtung |
 |---|---|---|
 | Microsoft Exchange Messaging and Collaboration Services | `postfix`, `dovecot-*`, `ldap-utils`, `ldb-tools` | SMTP, POP3, IMAP4, Empfängeraktualisierungsdienst (siehe unten) |
+| Microsoft Outlook Web Access | `sogo`, `sogo-activesync`, `postgresql`, `memcached`, `apache2`, `ice2k-owa` samt Python-Paketen | SOGo, Datenbank, Apache und Weboberfläche ([unten](#outlook-web-access-http)); setzt Messaging and Collaboration voraus |
 | Microsoft Exchange System Management Tools | `ice2k-exadmin`, `ice2k-dsadmin` | -- |
 | Microsoft Exchange Instant Messaging Service | `prosody`, `lua-ldap` | Prosody aktivieren und starten; virtuelle Server legt der System-Manager an |
 
-"Typisch" wählt wie im Original Messaging and Collaboration Services und
-die System Management Tools, ohne Instant Messaging. "Entfernen" gibt es
+"Typisch" wählt wie im Original Messaging and Collaboration Services
+(samt Outlook Web Access) und die System Management Tools, ohne Instant
+Messaging. Mit Outlook Web Access fragt der Assistent nach der
+Weboberfläche (mit Vorschaubild). "Entfernen" gibt es
 noch nicht.
 
 Kern ohne Oberfläche: `setupcore.h`; Test gegen ein echtes Samba-AD:
@@ -206,6 +209,35 @@ Eigenschaften des **SMTP**-Servers (Postfix-Parameter):
 
 Mailprogramme (Thunderbird, Outlook Express ...): Benutzername = Windows-
 Benutzername, IMAP 143/993 bzw. POP3 110/995, SMTP 587 mit Anmeldung.
+
+## Outlook Web Access (HTTP)
+
+Wie bei Exchange 2000 gehören Webzugriff und Groupware zum Server. ice2k
+nimmt dafür fertige Dienste (Kern ohne Oberfläche: `owacore.h`):
+
+| Teil | Umsetzung |
+|---|---|
+| Groupware | **SOGo** (Debian-Pakete `sogo`, `sogo-activesync`) im Hintergrund: Kalender und Kontakte, CalDAV/CardDAV unter `/SOGo/dav`, ActiveSync unter `/Microsoft-Server-ActiveSync`; eigene Weboberfläche gesperrt |
+| Datenbank | PostgreSQL, Datenbank und Rolle `sogo`; Kennwort in `/etc/ice2k/exchange-sogo.conf` (nur root) |
+| Anmeldung, Adressbuch | Active Directory über LDAPS; gesucht wird mit dem Dienstkonto `ice2k-exchange`, angemeldet mit dem eigenen Konto (`bindAsCurrentUser`) |
+| Mail in SOGo | Dovecot (IMAP) und Postfix (SMTP) auf diesem Server |
+| Webserver | Apache wie IIS: Sites `ice2k-exchange` (HTTP) und `ice2k-exchange-ssl` (HTTPS, Zertifikat des Mailservers), gemeinsame Regeln in `/etc/apache2/ice2k-exchange.inc`; `/` leitet auf `/exchange/` |
+| Weboberfläche | unter `/exchange`: [Outlook Web Access 2000](../owa/README.md) (Dienst `ice2k-owa`) oder Roundcube mit Skin "owa2000" (folgt) |
+
+`/etc/sogo/sogo.conf` schreibt der Assistent; Sambas selbstsigniertes
+LDAP-Zertifikat erlaubt ein Drop-in (`sogo.service.d/ice2k.conf`,
+`LDAPTLS_REQCERT=never`, verbunden wird nur mit 127.0.0.1).
+
+Der Knoten **HTTP -> Virtueller Exchange-Server** zeigt Weboberfläche,
+Adresse und den Zustand von Apache, SOGo und ice2k-owa. **Eigenschaften**
+wechselt die Weboberfläche; das schreibt nur
+`/etc/apache2/ice2k-exchange.inc` neu und lädt Apache neu -- Mail,
+Termine und Kontakte bleiben, wo sie sind.
+
+Clients: Thunderbird/Evolution finden Kalender und Kontakte über
+`https://server/.well-known/caldav` bzw. `carddav`; Handys und Outlook
+richten ein Exchange-(ActiveSync-)Konto mit dem Server und dem
+Windows-Konto ein.
 
 ## Instant Messaging mit Konten aus Active Directory
 
@@ -301,7 +333,7 @@ XMPP-Client): [`prosody/test_msnp.py`](prosody/test_msnp.py)
 
 ```sh
 make && ./exadmin    # baut auch ./exsetup
-make test        # Kerne (imcore, excore, setupcore) -- als root zusätzlich gegen echtes Prosody/Samba-AD
+make test        # Kerne (imcore, excore, setupcore, owacore) -- als root zusätzlich gegen echtes Prosody/Samba-AD
 ```
 
 Laufzeit: `prosody`, `openssl`; für Mail `postfix`, `dovecot-*`, `ldap-utils`,
@@ -314,6 +346,6 @@ Das Paket `ice2k-exadmin` legt `mod_msnp.lua` (MSN Messenger Service) nach
 
 - "Exchange-Aufgaben..." in dsadmin (Postfach erstellen/löschen als Assistent),
   Reiter "Exchange - Allgemein" (Alias, Grenzwerte)
-- HTTP (Outlook Web Access) mit SOGo/Roundcube, Nachrichtenverfolgungscenter
+- Roundcube mit dem Skin "owa2000" als zweite Weboberfläche, Nachrichtenverfolgungscenter
 - "Chat-Communities" als Prosody-MUC, DNS-SRV-Einträge
   (`_xmpp-client._tcp`) über `dnsmgr`

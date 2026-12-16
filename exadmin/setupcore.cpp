@@ -135,6 +135,7 @@ const char* componentName(Component c) {
 	case C_MAIL: return "Microsoft Exchange Messaging and Collaboration Services";
 	case C_TOOLS: return "Microsoft Exchange System Management Tools";
 	case C_IM: return "Microsoft Exchange Instant Messaging Service";
+	case C_OWA: return "Microsoft Outlook Web Access";
 	default: return "";
 	}
 }
@@ -144,6 +145,7 @@ std::vector<std::string> componentPackages(Component c) {
 	case C_MAIL: return { "postfix", "dovecot-imapd", "dovecot-pop3d", "dovecot-lmtpd", "dovecot-ldap", "ldap-utils", "ldb-tools" };
 	case C_TOOLS: return { "ice2k-exadmin", "ice2k-dsadmin" };
 	case C_IM: return { "prosody", "lua-ldap", "ldap-utils" };
+	case C_OWA: return owacore::packages(nullptr, owacore::FE_OWA, "");
 	default: return {};
 	}
 }
@@ -158,6 +160,7 @@ bool componentInstalled(const Runner& root, Component c, const excore::Paths& p)
 	case C_MAIL: return excore::isSetUp(root, p);
 	case C_TOOLS: return haveCommand(root, "exadmin") && haveCommand(root, "dsadmin");
 	case C_IM: return svcprobe::packageInstalled(root, "prosody");
+	case C_OWA: return owacore::isSetUp(root);
 	default: return false;
 	}
 }
@@ -260,7 +263,8 @@ std::vector<Step> buildSteps(const Runner& root, const exch::AdInfo& ad, const s
 	for (int i = 0; i < C_COUNT; i++) {
 		if (!plan.install[i]) continue;
 		Component c = (Component)i;
-		std::vector<std::string> pkgs = componentPackages(c);
+		std::vector<std::string> pkgs = c == C_OWA ? owacore::packages(root, plan.frontend, owacore::findOwaDir(root, plan.selfDir))
+		                                           : componentPackages(c);
 		steps.push_back({ componentName(c), "Dateien werden kopiert (apt-get)",
 			[=](std::string& log, std::string& err) {
 				std::vector<std::string> missing;
@@ -280,6 +284,16 @@ std::vector<Step> buildSteps(const Runner& root, const exch::AdInfo& ad, const s
 			steps.push_back({ componentName(c), "SMTP, POP3, IMAP4 und Empfängeraktualisierungsdienst werden eingerichtet",
 				[=](std::string& log, std::string& err) {
 					return excore::setup(root, plan.mail, ad, plan.exadminPath, log, err, p);
+				} });
+		if (c == C_OWA)
+			steps.push_back({ componentName(c), "SOGo, Apache und die Weboberfläche werden eingerichtet",
+				[=](std::string& log, std::string& err) {
+					excore::MailConfig mc = plan.mail;
+					if (!plan.install[C_MAIL]) excore::loadConfig(root, mc);
+					if (mc.mailDomain.empty()) mc.mailDomain = ad.dnsDomain;
+					owacore::Paths op;
+					op.services = p.services;
+					return owacore::setup(root, ad, mc.mailDomain, plan.frontend, plan.selfDir, log, err, op);
 				} });
 		if (c == C_IM)
 			steps.push_back({ componentName(c), "Instant Messaging-Dienst (Prosody) wird gestartet",

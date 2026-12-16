@@ -66,7 +66,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do [ "$s" = plymouth ] || needs_fox=1; done
+	for s in $SELECTED; do case "$s" in plymouth|owa) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -128,6 +128,7 @@ srvcfg|Konfiguration des Servers|
 termsvc|Terminaldienstekonfiguration (xrdp)|xrdp, xorgxrdp, libpam-winbind, libnss-winbind
 logon|Windows-2000-Anmeldung als LightDM-Greeter|icoutils, imagemagick, python3
 plymouth|Windows-2000-Startbildschirm als Plymouth-Theme|plymouth-label
+owa|Outlook Web Access 2000 (Weboberfläche für Mail, Kalender und Kontakte)|sogo, apache2, python3-dateutil
 '
 
 wanted() {
@@ -215,6 +216,18 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		cp "$ROOT/packaging/ice2k-logon.postinst" "$stage/DEBIAN/postinst"
 		cp "$ROOT/packaging/ice2k-logon.postrm" "$stage/DEBIAN/postrm"
 		chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
+	elif [ "$prog" = owa ]; then
+		pkg=ice2k-owa
+		debarch=all
+		# Python-Paket nach /usr/share/ice2k-owa; eingerichtet wird es von
+		# exsetup (Komponente "Microsoft Outlook Web Access").
+		make -C "$ROOT/owa" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
+		install -D -m 644 "$ROOT/owa/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		write_control "$stage" "$pkg" "$desc" "python3, python3-flask, python3-waitress, python3-ldap3" "$recommends" all
+		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+		echo " Weboberfläche im Stil von Outlook Web Access aus Exchange 2000: Mail" >> "$stage/DEBIAN/control"
+		echo " über IMAP/SMTP, Kalender und Kontakte über CalDAV/CardDAV (SOGo)," >> "$stage/DEBIAN/control"
+		echo " globales Adressbuch aus dem Active Directory." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = plymouth ]; then
 		pkg=ice2k-plymouth
 		debarch=all

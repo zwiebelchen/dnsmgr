@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Neuer Ordner{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+<form method="post" action="{{ url_for('owa.mail_action') }}" target="viewer" onsubmit="return send(this)" style="padding:6px">
+<input type="hidden" name="act" value="newfolder"><input type="hidden" name="target" value="">
+<input type="hidden" name="f" value="INBOX"><input type="hidden" name="back" value="{{ url_for('owa.folder_view') }}">
+Name:<br><input type="text" name="name" style="width:100%;box-sizing:border-box"><br><br>
+Ordner erstellen unter:
+<div class="tree" style="position:static;height:280px;border:2px inset #fff">
+  <div class="row"><img src="{{ img('tree-mailbox.gif') }}"> <a href="#" class="sel" onclick="return pick(this, '')">{{ user }}</a></div>
+  {% for f in folders %}
+  <div class="row" style="padding-left:{{ 18 + f.depth * 16 }}px"><img src="{{ img(f.tree_icon) }}">
+    <a href="#" onclick="return pick(this, '{{ f.raw|e }}')">{{ f.display }}</a></div>
+  {% endfor %}
+</div>
+<div style="padding-top:8px;text-align:right"><input type="submit" class="btn" value="OK"> <input type="button" class="btn" value="Abbrechen" onclick="window.close()"></div>
+</form>
+<script>
+function pick(a, raw) {
+  var as = document.getElementsByTagName("a");
+  for (var i = 0; i < as.length; i++) as[i].className = "";
+  a.className = "sel"; document.forms[0].target.value = raw; return false;
+}
+function send(f) {
+  if (!f.name.value) { alert("Geben Sie einen Namen ein."); return false; }
+  f.target = window.opener && window.opener.top && window.opener.top.viewer ? "viewer" : "_self";
+  var nav = window.opener && window.opener.top && window.opener.top.navbar;
+  setTimeout(function () { if (nav) nav.location.reload(); window.close(); }, 600);
+  return true;
+}
+</script>
+{% endblock %}

@@ -8,7 +8,7 @@
 //   Instant Messaging (RVP)  -> Prosody (XMPP), siehe imcore.h
 //   SMTP                     -> Postfix        (excore.h)
 //   POP3, IMAP4              -> Dovecot        (excore.h)
-//   HTTP (Outlook Web Access)-> SOGo/Roundcube (folgt)
+//   HTTP (Outlook Web Access)-> Apache, SOGo, Weboberfläche (owacore.h)
 //   NNTP                     -> INN2           (folgt)
 // Eingerichtet wird Exchange mit dem Installations-Assistenten (exsetup.cpp).
 // Zweige, die noch kein Backend haben, zeigen den Zustand des passenden
@@ -24,6 +24,7 @@
 #include "../common/svcprobe/svcprompt.h"
 #include "imcore.h"
 #include "excore.h"
+#include "owacore.h"
 
 #include <set>
 #include <string>
@@ -565,7 +566,7 @@ struct NodeRef {
 // Protokoll -> freier Dienst
 struct ProtoBackend { const char* proto; const char* vsName; const char* product; const char* unit; const char* pkg; };
 static const ProtoBackend PROTOS[] = {
-	{ "HTTP",  "Virtueller Exchange-Server",          "SOGo (Outlook Web Access)", "sogo",    "sogo" },
+	{ "HTTP",  "Virtueller Exchange-Server",          "Outlook Web Access (Apache, SOGo)", "apache2", "apache2" },
 	{ "IMAP4", "Virtueller Standardserver für IMAP4", "Dovecot",                   "dovecot", "dovecot-imapd" },
 	{ "NNTP",  "Virtueller Standardserver für NNTP",  "INN2",                      "inn2",    "inn2" },
 	{ "POP3",  "Virtueller Standardserver für POP3",  "Dovecot",                   "dovecot", "dovecot-pop3d" },
@@ -674,6 +675,7 @@ public:
 	long onRusNow(FXObject*, FXSelector, void*);
 	void policyProperties(int idx);
 	void mailProperties(const std::string& proto);
+	void httpProperties();
 	bool mailProtoRunning(const std::string& proto);
 	int selectedIndex() { int i = list->getCurrentItem(); return (i >= 0 && list->isItemSelected(i)) ? i : -1; }
 	bool requireRoot();
@@ -1107,7 +1109,32 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 		setStatus(FXStringVal((FXint)shownMailboxes.size()) + " Postfach/Postfächer");
 		return;
 	}
-	if (r.kind == NK_PROTOVS || r.kind == NK_HTTPVS) {
+	if (r.kind == NK_HTTPVS) {
+		list->appendHeader("Name", NULL, 200);
+		list->appendHeader("Wert", NULL, 420);
+		FXIcon* ic = ico("httpvs");
+		getApp()->beginWaitCursor();
+		bool ready = owacore::isSetUp(rootRunner);
+		owacore::Frontend fe = owacore::currentFrontend(rootRunner);
+		getApp()->endWaitCursor();
+		if (!ready) {
+			list->appendItem("Status\tNicht eingerichtet", ic, ic);
+			list->appendItem("Einrichten\tRechtsklick -> Exchange-Dienste einrichten... (Komponente Outlook Web Access)", ic, ic);
+			setStatus("Outlook Web Access ist noch nicht eingerichtet.");
+			return;
+		}
+		list->appendItem(FXString("Weboberfläche\t") + owacore::frontendTitle(fe), ic, ic);
+		list->appendItem(FXString("Adresse\thttp://") + fqdn().c_str() + "/exchange", ic, ic);
+		list->appendItem(FXString("Webserver (apache2)\t") + serviceStateText("apache2"), ic, ic);
+		list->appendItem(FXString("Groupware (sogo)\t") + serviceStateText("sogo"), ic, ic);
+		if (fe == owacore::FE_OWA)
+			list->appendItem(FXString("Outlook Web Access (ice2k-owa)\t") + serviceStateText("ice2k-owa"), ic, ic);
+		list->appendItem("Kalender und Kontakte\tCalDAV/CardDAV: /SOGo/dav", ic, ic);
+		list->appendItem("Mobilgeräte, Outlook\tActiveSync: /Microsoft-Server-ActiveSync", ic, ic);
+		setStatus("Weboberfläche wechseln: Rechtsklick -> Eigenschaften");
+		return;
+	}
+	if (r.kind == NK_PROTOVS) {
 		const ProtoBackend* b = backendFor(r.key);
 		list->appendHeader("Name", NULL, 200);
 		list->appendHeader("Wert", NULL, 380);
@@ -1190,6 +1217,18 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		new FXMenuSeparator(pane);
 		viewMenu();
 		tail(false);
+		return;
+	}
+	if (r.kind == NK_HTTPVS) {
+		if (!owacore::isSetUp(rootRunner)) {
+			new FXMenuCommand(pane, "&Exchange-Dienste einrichten...", NULL, this, ID_MAIL_SETUP);
+			new FXMenuSeparator(pane);
+			viewMenu();
+			tail(false);
+		} else {
+			viewMenu();
+			tail(true);
+		}
 		return;
 	}
 	if (r.kind == NK_PROTOVS && r.key != "NNTP") {
@@ -1482,6 +1521,7 @@ long ExAdminWindow::onProperties(FXObject*, FXSelector, void*) {
 		return 1;
 	}
 	if (r.kind == NK_PROTOVS && r.key != "NNTP") { mailProperties(r.key); return 1; }
+	if (r.kind == NK_HTTPVS) { httpProperties(); return 1; }
 	if (r.kind != NK_IMVS) {
 		if (current().kind == NK_IMVS && list->getCurrentItem() >= 0 && list->getCurrentItem() < (int)shownAccounts.size())
 			return onSetPassword(NULL, 0, NULL);
@@ -1671,6 +1711,43 @@ void ExAdminWindow::offerSetup() {
 	        "Microsoft Exchange 2000 ist auf diesem Server noch nicht installiert.\n\n"
 	        "Möchten Sie den Installations-Assistenten jetzt starten?") == MBOX_CLICKED_YES)
 		launchSetup();
+}
+
+// Eigenschaften des virtuellen Exchange-Servers (HTTP): Weboberfläche wählen
+void ExAdminWindow::httpProperties() {
+	if (!owacore::isSetUp(rootRunner)) { onMailSetup(NULL, 0, NULL); return; }
+	owacore::Frontend cur = owacore::currentFrontend(rootRunner);
+	FXDialogBox dlg(this, "Eigenschaften von Virtueller Exchange-Server", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,440,0);
+	FXVerticalFrame* main = new FXVerticalFrame(&dlg, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,8,8,8, 0,6);
+	FXTabBook* tabs = new FXTabBook(main, NULL, 0, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	FXVerticalFrame* pg = exTab(tabs, "Allgemein");
+	exPageHead(pg, ico("httpvs"), "Virtueller Exchange-Server");
+	new FXLabel(pg, "Weboberfläche unter /exchange (Outlook Web Access):", NULL, JUSTIFY_LEFT);
+	FXDataTarget target;
+	FXint choice = cur;
+	target.connect(choice);
+	for (int i = 0; i < 2; i++) {
+		owacore::Frontend fe = (owacore::Frontend)i;
+		FXRadioButton* rb = new FXRadioButton(pg, FXString(owacore::frontendTitle(fe)) + (owacore::frontendAvailable(fe) ? "" : " -- folgt"),
+		                                      &target, FXDataTarget::ID_OPTION + i, RADIOBUTTON_NORMAL, 0,0,0,0, 20,0,0,0);
+		if (!owacore::frontendAvailable(fe)) rb->disable();
+	}
+	new FXHorizontalSeparator(pg, SEPARATOR_GROOVE | LAYOUT_FILL_X);
+	new FXLabel(pg, FXString("Adresse: http://") + fqdn().c_str() + "/exchange\n"
+	                "Kalender und Kontakte liegen unabhängig davon in SOGo;\n"
+	                "der Wechsel ändert keine Daten.", NULL, JUSTIFY_LEFT);
+	exOkCancel(&dlg, main, FXDialogBox::ID_ACCEPT);
+	if (!dlg.execute(PLACEMENT_OWNER) || choice == cur || !requireRoot()) return;
+	std::string error;
+	getApp()->beginWaitCursor();
+	bool ok = owacore::setFrontend(rootRunner, (owacore::Frontend)choice, error);
+	if (ok && choice == owacore::FE_OWA) {
+		std::string out;
+		rootRunner({ "systemctl", "enable", "--now", "ice2k-owa" }, out);
+	}
+	getApp()->endWaitCursor();
+	if (!ok) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	reload();
 }
 
 long ExAdminWindow::onMailStartStop(FXObject*, FXSelector sel, void*) {

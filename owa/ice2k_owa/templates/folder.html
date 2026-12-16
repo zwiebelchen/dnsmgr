@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block head %}<script>var OWA_FOLDER = "{{ folder.raw|e }}";</script>{% endblock %}
+{% block body %}
+<div class="toolbar">
+{% set newaction = "openCompose('" ~ url_for('owa.compose') ~ "')" %}
+{% set newicon = '<img src="' ~ img('tool-newmail.gif') ~ '">' %}
+{% include "_newmenu.html" %}
+<span class="tbsep"></span>
+<a class="tb" href="#" onclick="return replyTo('reply')"><img src="{{ img('tool-reply.gif') }}">Antworten</a>
+<a class="tb" href="#" onclick="return replyTo('replyall')"><img src="{{ img('tool-reply_all.gif') }}">Allen antworten</a>
+<a class="tb" href="#" onclick="return replyTo('forward')"><img src="{{ img('tool-forward.gif') }}">Weiterleiten</a>
+<span class="tbsep"></span>
+<a class="tb" href="#" title="In Ordner verschieben" onclick="return chooseFolder('move')"><img src="{{ img('tool-move.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="In Ordner kopieren" onclick="return chooseFolder('copy')"><img src="{{ img('tool-copy.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Löschen" onclick="return mailAction('delete')"><img src="{{ img('tool-delete.gif') }}" style="margin:0"></a>
+{% if folder.role == 'trash' %}<a class="tb" href="#" title="Ordner leeren" onclick="return mailAction('empty')"><img src="{{ img('tool-empty.gif') }}" style="margin:0"></a>{% endif %}
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Als gelesen markieren" onclick="return mailAction('read')"><img src="{{ img('tool-preview.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Adressbuch" onclick="return owaOpen('{{ url_for('owa.find_names') }}', 'names', 980, 600)"><img src="{{ img('tool-addressbook.gif') }}" style="margin:0"></a>
+<span class="tbsep"></span>
+Ansicht <select onchange="location.href='{{ url_for('owa.folder_view', f=folder.raw) }}&view=' + this.value">
+  <option value="all"{% if view == 'all' %} selected{% endif %}>Nachrichten</option>
+  <option value="unread"{% if view == 'unread' %} selected{% endif %}>Ungelesene Nachrichten</option>
+</select>
+<a class="tbhelp" href="#" title="Hilfe"><img src="{{ img('tool-help.gif') }}"></a>
+</div>
+<div class="titlebar"><img src="{{ img(folder.title_icon) }}"> {{ user }} : {{ folder.display }}
+  <span class="pager">
+  {% if total %}Elemente {{ first }}-{{ last }} von {{ total }}{% endif %}
+  {% if page > 1 %}<a href="{{ url_for('owa.folder_view', f=folder.raw, page=page-1, sort=sort, dir='desc' if desc else 'asc', view=view) }}"><img src="{{ img('view-prevpage.gif') }}"></a>{% endif %}
+  {% if page < pages %}<a href="{{ url_for('owa.folder_view', f=folder.raw, page=page+1, sort=sort, dir='desc' if desc else 'asc', view=view) }}"><img src="{{ img('view-nextpage.gif') }}"></a>{% endif %}
+  </span>
+</div>
+{% macro sortlink(key, label) %}<a href="{{ url_for('owa.folder_view', f=folder.raw, sort=key, dir='asc' if (sort == key and desc) else 'desc', view=view) }}">{{ label }}{% if sort == key %} <img src="{{ img('view-sortdown.gif' if desc else 'view-sortup.gif') }}">{% endif %}</a>{% endmacro %}
+<table class="list" cellspacing="0">
+<colgroup><col style="width:18px"><col style="width:18px"><col style="width:18px"><col style="width:18px"><col style="width:22%"><col><col style="width:150px"><col style="width:60px"></colgroup>
+<thead><tr>
+  <th class="ic"><img src="{{ img('view-importance.gif') }}"></th><th class="ic"><img src="{{ img('view-document.gif') }}"></th>
+  <th class="ic"><img src="{{ img('view-flag.gif') }}"></th><th class="ic"><img src="{{ img('view-paperclip.gif') }}"></th>
+  <th>{{ sortlink('from', 'An' if show_to else 'Von') }}</th><th>{{ sortlink('subject', 'Betreff') }}</th>
+  <th>{{ sortlink('date', 'Gesendet' if show_to else 'Erhalten') }}</th><th class="size">{{ sortlink('size', 'Größe') }}</th>
+</tr></thead>
+<tbody id="items">
+{% for m in items %}
+<tr class="{{ '' if m.seen else 'unread' }}" data-id="{{ m.uid }}" onclick="rowClick(this, event)" ondblclick="openMsg('{{ url_for('owa.read_msg', f=folder.raw, uid=m.uid) }}')">
+  <td class="ic">{% if m.importance == 'high' %}<img src="{{ img('icon-highimportance.gif') }}">{% elif m.importance == 'low' %}<img src="{{ img('icon-lowimportance.gif') }}">{% endif %}</td>
+  <td class="ic"><img src="{{ img('icon-msg-unsubmitted.gif' if m.draft else ('icon-msg-read.gif' if m.seen else 'icon-msg-unread.gif')) }}"></td>
+  <td class="ic">{% if m.flagged %}<img src="{{ img('icon-flag.gif') }}">{% endif %}</td>
+  <td class="ic">{% if m.attachment %}<img src="{{ img('icon-paperclip.gif') }}">{% endif %}</td>
+  <td>{{ m.to if show_to else m.sender }}</td>
+  <td>{{ m.subject or '(Kein Betreff)' }}</td>
+  <td>{{ m.date|listdate }}</td>
+  <td class="size">{{ m.size|size }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% if not items %}<div class="empty">In dieser Ansicht sind keine Elemente vorhanden.</div>{% endif %}
+<form id="actform" method="post" action="{{ url_for('owa.mail_action') }}" style="display:none">
+  <input type="hidden" name="f" value="{{ folder.raw }}"><input type="hidden" name="act"><input type="hidden" name="uids">
+  <input type="hidden" name="target"><input type="hidden" name="back" value="{{ request.full_path }}">
+</form>
+<script>
+document.onkeydown = function (e) {
+  e = e || window.event;
+  if (e.keyCode == 46) return mailAction("delete");
+  if (e.keyCode == 13) return openSelected();
+};
+</script>
+{% endblock %}

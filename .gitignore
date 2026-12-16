@@ -45,4 +45,8 @@ exadmin/exadmin
 exadmin/test_imcore
 exadmin/test_excore
 exadmin/test_setupcore
+exadmin/test_owacore
 exadmin/exsetup
+
+# Python
+__pycache__/

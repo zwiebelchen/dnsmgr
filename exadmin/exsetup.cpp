@@ -107,7 +107,7 @@ enum Mode { MODE_SERVER, MODE_FORESTPREP, MODE_DOMAINPREP };
 class SetupWizard : public FXDialogBox {
 	FXDECLARE(SetupWizard)
 private:
-	enum Page { P_WELCOME, P_LICENSE, P_COMPONENTS, P_INSTTYPE, P_ORGNAME, P_ADMIN, P_MAILDOMAIN, P_SUMMARY,
+	enum Page { P_WELCOME, P_LICENSE, P_COMPONENTS, P_INSTTYPE, P_ORGNAME, P_ADMIN, P_MAILDOMAIN, P_WEBUI, P_SUMMARY,
 	            P_PROGRESS, P_FINISH, P_COUNT };
 	// Aktionen in der Komponentenauswahl
 	enum RootAction { RA_NONE, RA_TYPICAL, RA_CUSTOM };
@@ -116,8 +116,8 @@ private:
 	exch::AdInfo ad;
 	std::string host;
 	exsetup::OrgState state;
-	bool installed[exsetup::C_COUNT] = { false, false, false };
-	bool install[exsetup::C_COUNT] = { false, false, false };
+	bool installed[exsetup::C_COUNT] = { false, false, false, false };
+	bool install[exsetup::C_COUNT] = { false, false, false, false };
 	RootAction rootAction = RA_NONE;
 
 	FXSwitcher* pages = nullptr;
@@ -130,6 +130,8 @@ private:
 	FXRadioButton *newOrg = nullptr, *joinOrg = nullptr;
 	FXTextField *orgField = nullptr, *adminField = nullptr, *mailField = nullptr;
 	FXCheckButton *pop3Check = nullptr, *imapCheck = nullptr;
+	FXRadioButton* webRadio[2] = { nullptr, nullptr };
+	FXImage* webShot = nullptr;
 	FXIconList* summaryList = nullptr;
 	FXLabel* summaryInfo = nullptr;
 	FXLabel *progComponent = nullptr, *progStatus = nullptr;
@@ -154,7 +156,7 @@ private:
 protected:
 	SetupWizard() : mode(MODE_SERVER) {}
 public:
-	enum { ID_BACK = FXDialogBox::ID_LAST, ID_NEXT, ID_AGREE, ID_COMPLIST, ID_ACT0, ID_ACT1, ID_ACT2, ID_ACT3, ID_POLL };
+	enum { ID_BACK = FXDialogBox::ID_LAST, ID_NEXT, ID_AGREE, ID_COMPLIST, ID_ACT0, ID_ACT1, ID_ACT2, ID_ACT3, ID_POLL, ID_WEBUI };
 
 	SetupWizard(FXApp* a, Mode m, const exch::AdInfo& adInfo)
 		: FXDialogBox(a, CAPTION, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,503,363, 0,0,0,0, 0,0),
@@ -286,7 +288,7 @@ public:
 		// P_COMPONENTS
 		b = innerPage("Komponentenauswahl", "Wählen Sie für jede Komponente die gewünschte Aktion aus.", 15);
 		label(b, "Klicken Sie in der Spalte \"Aktion\", um die Aktion festzulegen.");
-		FXHorizontalFrame* lf = new FXHorizontalFrame(b, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,128, 0,0,0,0);
+		FXHorizontalFrame* lf = new FXHorizontalFrame(b, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,138, 0,0,0,0);
 		compList = new FXIconList(lf, this, ID_COMPLIST, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 		compList->appendHeader("Aktion", NULL, 92);
 		compList->appendHeader("Komponentenname", NULL, 300);
@@ -349,6 +351,30 @@ public:
 		imapCheck = new FXCheckButton(b, "&IMAP4 aktivieren");
 		imapCheck->setCheck(TRUE);
 
+		// P_WEBUI (ice2k: Weboberfläche für Outlook Web Access)
+		b = innerPage("Outlook Web Access", "Wählen Sie die Weboberfläche unter /exchange aus.");
+		label(b, "Kalender und Kontakte liegen in SOGo, die Mail in Dovecot. Die\n"
+		         "Weboberfläche lässt sich später im Exchange System-Manager\n"
+		         "wechseln (HTTP -> Eigenschaften).");
+		FXHorizontalFrame* shots = new FXHorizontalFrame(b, LAYOUT_FILL_X, 0,0,0,0, 0,0,6,0, 14,0);
+		webShot = new FXPNGImage(getApp(), resico_wiz_owa, IMAGE_NEAREST);
+		for (int i = 0; i < 2; i++) {
+			owacore::Frontend fe = (owacore::Frontend)i;
+			FXVerticalFrame* col = new FXVerticalFrame(shots, LAYOUT_TOP, 0,0,0,0, 0,0,0,0, 0,4);
+			webRadio[i] = new FXRadioButton(col, i == 0 ? "Outlook Web Access &2000 (ice2k)" : "&Roundcube (Skin \"owa2000\")",
+			                                this, ID_WEBUI);
+			if (i == 0) {
+				new FXImageFrame(col, webShot, FRAME_SUNKEN | FRAME_THICK, 0,0,0,0, 0,0,0,0);
+			} else {
+				FXLabel* ph = new FXLabel(col, "Folgt in einer\nspäteren Version", NULL,
+				                          FRAME_SUNKEN | FRAME_THICK | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT | JUSTIFY_CENTER_X | JUSTIFY_CENTER_Y,
+				                          0,0,194,108);
+				ph->setTextColor(FXRGB(96,96,96));
+			}
+			if (!owacore::frontendAvailable(fe)) webRadio[i]->disable();
+		}
+		webRadio[0]->setCheck(TRUE);
+
 		// P_SUMMARY
 		b = innerPage("Komponentenzusammenfassung", "Überprüfen Sie die Installationsoptionen.");
 		FXHorizontalFrame* sf = new FXHorizontalFrame(b, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,130, 0,0,0,0);
@@ -390,6 +416,7 @@ public:
 		watermark->create();
 		header->create();
 		boldFont->create();
+		webShot->create();
 	}
 
 	// -----------------------------------------------------------------
@@ -429,6 +456,7 @@ public:
 			mode == MODE_DOMAINPREP ? "Legt die Gruppen \"Exchange Domain Servers\" und \"Exchange Enterprise Servers\" an." :
 			i == exsetup::C_MAIL ? "Postfix (SMTP), Dovecot (POP3, IMAP4), Postfächer unter /var/vmail,\nEmpfängeraktualisierungsdienst" :
 			i == exsetup::C_TOOLS ? "Exchange System-Manager (exadmin) und die Exchange-Reiter in \"Active\nDirectory-Benutzer und -Computer\" (dsadmin)" :
+			i == exsetup::C_OWA ? "Apache, SOGo (Kalender, Kontakte, ActiveSync) und die Weboberfläche\nunter /exchange" :
 			i == exsetup::C_IM ? "Prosody (XMPP) samt Anmeldung für den MSN Messenger Service aus\nWindows 2000" :
 			"Hinter den Komponenten stehen freie Dienste unter Debian.";
 		compHint->setText(h);
@@ -492,6 +520,7 @@ public:
 		case P_ORGNAME: return needOrg();
 		case P_ADMIN: return mode == MODE_FORESTPREP && !state.forestPrepped;
 		case P_MAILDOMAIN: return mode == MODE_SERVER && install[exsetup::C_MAIL];
+		case P_WEBUI: return mode == MODE_SERVER && install[exsetup::C_OWA];
 		default: return true;
 		}
 	}
@@ -507,6 +536,8 @@ public:
 		pl.mail.pop3 = pop3Check->getCheck();
 		pl.mail.imap = imapCheck->getCheck();
 		pl.exadminPath = exadminPath();
+		pl.frontend = webRadio[1]->getCheck() ? owacore::FE_ROUNDCUBE : owacore::FE_OWA;
+		pl.selfDir = pl.exadminPath.substr(0, pl.exadminPath.rfind('/'));
 		return pl;
 	}
 	void fillSummary() {
@@ -523,6 +554,8 @@ public:
 		std::string s;
 		if (!pl.forestPrep && mode != MODE_DOMAINPREP) s += "Organisation: " + state.orgName + "\n";
 		if (mode == MODE_FORESTPREP && pl.forestPrep) s += "Administratorkonto: " + pl.adminAccount + "\n";
+		if (pl.install[exsetup::C_OWA])
+			s += std::string("Weboberfläche: ") + owacore::frontendTitle(pl.frontend) + "\n";
 		if (pl.install[exsetup::C_MAIL])
 			s += "E-Mail-Domäne: " + pl.mail.mailDomain + " (" + (pl.mail.pop3 ? "POP3" : "") +
 			     (pl.mail.pop3 && pl.mail.imap ? ", " : "") + (pl.mail.imap ? "IMAP4" : "") + ")\n";
@@ -550,6 +583,10 @@ public:
 		showPage();
 		return 1;
 	}
+	long onWebUi(FXObject* sender, FXSelector, void*) {
+		for (int i = 0; i < 2; i++) webRadio[i]->setCheck(sender == webRadio[i]);
+		return 1;
+	}
 	long onBack(FXObject*, FXSelector, void*) {
 		if (history.empty()) return 1;
 		page = history.back();
@@ -564,6 +601,12 @@ public:
 			                     "Aktion ausgewählt. Wählen Sie in der Spalte \"Aktion\" aus, was\n"
 			                     "installiert werden soll.");
 			return false;
+		}
+		if (page == P_COMPONENTS && install[exsetup::C_OWA] && !installed[exsetup::C_MAIL] && !install[exsetup::C_MAIL]) {
+			ice2kui::information(this, MBOX_OK, CAPTION, "Outlook Web Access setzt die Messaging and Collaboration Services\n"
+			                     "voraus. Sie werden mit installiert.");
+			install[exsetup::C_MAIL] = true;
+			fillComponents();
 		}
 		if (page == P_ORGNAME && !exsetup::validOrgName(orgField->getText().text(), why)) {
 			ice2kui::error(this, MBOX_OK, CAPTION, "%s", why.c_str());
@@ -698,7 +741,7 @@ public:
 	virtual ~SetupWizard() {
 		getApp()->removeTimeout(this, ID_POLL);
 		if (worker.joinable()) worker.join();
-		delete watermark; delete header; delete boldFont;
+		delete watermark; delete header; delete boldFont; delete webShot;
 	}
 };
 
@@ -706,6 +749,7 @@ FXDEFMAP(SetupWizard) SetupWizardMap[] = {
 	FXMAPFUNC(SEL_COMMAND, SetupWizard::ID_BACK, SetupWizard::onBack),
 	FXMAPFUNC(SEL_COMMAND, SetupWizard::ID_NEXT, SetupWizard::onNext),
 	FXMAPFUNC(SEL_COMMAND, SetupWizard::ID_AGREE, SetupWizard::onAgree),
+	FXMAPFUNC(SEL_COMMAND, SetupWizard::ID_WEBUI, SetupWizard::onWebUi),
 	FXMAPFUNC(SEL_CLICKED, SetupWizard::ID_COMPLIST, SetupWizard::onCompClicked),
 	FXMAPFUNCS(SEL_COMMAND, SetupWizard::ID_ACT0, SetupWizard::ID_ACT3, SetupWizard::onAction),
 	FXMAPFUNC(SEL_TIMEOUT, SetupWizard::ID_POLL, SetupWizard::onPoll),

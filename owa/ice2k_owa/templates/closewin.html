@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Outlook Web Access</title>
+<script src="{{ static('owa.js') }}"></script></head>
+<body style="background:#d4d0c8">
+<script>
+{% if text %}alert({{ text|tojson }});{% endif %}
+{% if reload is defined and not reload %}window.close();{% else %}closeAndRefresh();{% endif %}
+</script>
+</body></html>

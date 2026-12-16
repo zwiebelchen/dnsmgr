@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="toolbar">
+{% set newaction = "openContact('" ~ url_for('owa.contact') ~ "')" %}
+{% set newicon = '<img src="' ~ img('tool-newcntc.gif') ~ '">' %}
+{% include "_newmenu.html" %}
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Nachricht an Kontakt" onclick="return mailTo()"><img src="{{ img('tool-mailcontact.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Löschen" onclick="return delContact()"><img src="{{ img('tool-delete.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Adressbuch" onclick="return owaOpen('{{ url_for('owa.find_names') }}', 'names', 980, 600)"><img src="{{ img('tool-addressbook.gif') }}" style="margin:0"></a>
+<span class="tbsep"></span>
+Ansicht <select onchange="location.href='{{ url_for('owa.contacts_view') }}?view=' + this.value">
+{% for k, l in views %}<option value="{{ k }}"{% if k == view %} selected{% endif %}>{{ l }}</option>{% endfor %}
+</select>
+<a class="tbhelp" href="#"><img src="{{ img('tool-help.gif') }}"></a>
+</div>
+<div class="titlebar"><img src="{{ img('icon-folder-contacts.gif') }}"> {{ user }} : Kontakte</div>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+{% macro card(c, details) %}
+<div class="card" data-id="{{ c.href|e }}" data-mail="{{ c.get('email1')|e }}" onclick="pick(this)" ondblclick="openContact('{{ url_for('owa.contact', href=c.href) }}')">
+  <div class="ch"><a href="#" onclick="return false">{{ c.display() }}</a></div>
+  {% if details %}
+    {% if c.get('title') %}<div class="cl"><span>Position</span>{{ c.get('title') }}</div>{% endif %}
+    {% if c.get('company') %}<div class="cl"><span>Firma</span>{{ c.get('company') }}</div>{% endif %}
+    {% if c.get('adr_work_street') %}<div class="cl"><span>Geschäftlich</span>{{ c.get('adr_work_street') }}, {{ c.get('adr_work_zip') }} {{ c.get('adr_work_city') }}</div>{% endif %}
+  {% endif %}
+  {% for key, label, _s in phones %}{% if c.get('tel_' + key) %}<div class="cl"><span>{{ label.replace(' 1', '') }}</span>{{ c.get('tel_' + key) }}</div>{% endif %}{% endfor %}
+  {% if c.get('email1') %}<div class="cl"><span>E-Mail</span>{{ c.get('email1') }}</div>{% endif %}
+</div>
+{% endmacro %}
+<div id="items">
+{% if view in ('cards', 'details') %}
+<div class="cards">{% for c in contacts %}{{ card(c, view == 'details') }}{% endfor %}</div>
+{% else %}
+<table class="list">
+<thead><tr><th class="ic"><img src="{{ img('icon-contact.gif') }}"></th><th>Name</th><th>Firma</th><th>Telefon geschäftlich</th><th>Telefon privat</th><th>Mobiltelefon</th><th>E-Mail</th></tr></thead>
+<tbody>
+{% macro prow(c) %}<tr data-id="{{ c.href|e }}" data-mail="{{ c.get('email1')|e }}" onclick="rowClick(this, event)" ondblclick="openContact('{{ url_for('owa.contact', href=c.href) }}')">
+  <td class="ic"><img src="{{ img('icon-contact.gif') }}"></td><td>{{ c.display() }}</td><td>{{ c.get('company') }}</td>
+  <td>{{ c.get('tel_work') }}</td><td>{{ c.get('tel_home') }}</td><td>{{ c.get('tel_cell') }}</td><td>{{ c.get('email1') }}</td></tr>{% endmacro %}
+{% if view == 'phone' %}{% for c in contacts %}{{ prow(c) }}{% endfor %}
+{% else %}{% for name, cs in groups %}<tr><td colspan="7" style="background:#d4d0c8;font-weight:bold">{{ 'Firma' if view == 'company' else 'Ort' }}: {{ name }} ({{ cs|length }} Elemente)</td></tr>{% for c in cs %}{{ prow(c) }}{% endfor %}{% endfor %}{% endif %}
+</tbody></table>
+{% endif %}
+</div>
+{% if not contacts and not error %}<div class="empty">In dieser Ansicht sind keine Elemente vorhanden.</div>{% endif %}
+<form id="delform" method="post" action="{{ url_for('owa.contact_post') }}" target="delframe" style="display:none">
+<input type="hidden" name="action" value="delete"><input type="hidden" name="href"></form>
+<iframe name="delframe" style="display:none"></iframe>
+<script>
+function pick(el) {
+  var cs = document.getElementById("items").getElementsByTagName("div");
+  for (var i = 0; i < cs.length; i++) if (cs[i].className.indexOf("card") == 0) cs[i].className = "card";
+  el.className = "card sel";
+}
+function delContact() {
+  var ids = selectedIds();
+  if (ids.length != 1) { alert("Wählen Sie einen Kontakt aus."); return false; }
+  if (!confirm("Möchten Sie diesen Kontakt löschen?")) return false;
+  var f = document.getElementById("delform"); f.href.value = ids[0]; f.submit();
+  setTimeout(function () { location.reload(); }, 800);
+  return false;
+}
+function mailTo() {
+  var el = document.getElementById("items").getElementsByTagName("*"), to = [];
+  for (var i = 0; i < el.length; i++)
+    if (el[i].className && el[i].className.indexOf("sel") >= 0 && el[i].getAttribute("data-mail")) to.push(el[i].getAttribute("data-mail"));
+  return openCompose(OWA_PREFIX + "/compose?to=" + encodeURIComponent(to.join("; ")));
+}
+</script>
+{% endblock %}

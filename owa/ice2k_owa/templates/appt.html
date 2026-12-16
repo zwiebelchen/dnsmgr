@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{{ ev.summary or 'Neuer Termin' }}{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+<form name="appt" method="post" action="{{ url_for('owa.appointment_post') }}">
+<input type="hidden" name="href" value="{{ href }}"><input type="hidden" name="action" value="save">
+<input type="hidden" name="importance" value="{{ ev.importance }}">
+<div class="toolbar">
+<a class="tb" href="#" onclick="document.forms.appt.submit();return false"><img src="{{ img('tool-save.gif') }}">Speichern und Schließen</a>
+<span class="tbsep"></span>
+<a class="tb" href="#" onclick="window.print();return false"><img src="{{ img('tool-print.gif') }}">Drucken</a>
+<a class="tb{% if ev.importance == 'high' %} on{% endif %}" id="imp_high" href="#" title="Wichtigkeit: Hoch" onclick="return imp('high')"><img src="{{ img('tool-highimport.gif') }}" style="margin:0"></a>
+<a class="tb{% if ev.importance == 'low' %} on{% endif %}" id="imp_low" href="#" title="Wichtigkeit: Niedrig" onclick="return imp('low')"><img src="{{ img('tool-lowimport.gif') }}" style="margin:0"></a>
+<span class="tbsep"></span>
+<a class="tb" href="#" onclick="document.getElementById('recur').style.display='';return false"><img src="{{ img('tool-recur.gif') }}">Serientyp</a>
+{% if href %}<span class="tbsep"></span><a class="tb" href="#" onclick="if(confirm('Diesen Termin löschen?')){document.forms.appt.action.value='delete';document.forms.appt.submit();}return false"><img src="{{ img('tool-delete.gif') }}" style="margin:0"></a>{% endif %}
+<a class="tbhelp" href="#"><img src="{{ img('tool-help.gif') }}"></a>
+</div>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<div class="tabs"><span class="tab on">Termin</span></div>
+<div class="tabpage" style="position:absolute;top:{{ 90 if error else 60 }}px;left:0;right:0;bottom:0">
+<table style="width:100%">
+<tr><td style="width:100px">Betreff:</td><td><input type="text" name="summary" class="field" value="{{ ev.summary }}"></td></tr>
+<tr><td>Ort:</td><td><input type="text" name="location" class="field" value="{{ ev.location }}"></td></tr>
+</table>
+<div class="sep"></div>
+<table>
+<tr><td rowspan="2" style="padding-right:8px"><img src="{{ img('form-clock36.gif') }}"></td>
+<td>Beginnt um:</td><td><input type="text" name="start_date" size="11" value="{{ start_date }}" onchange="syncEnd()"></td>
+<td><select name="start_time" class="tm" onchange="syncEnd()">{% for t in times %}<option{% if t == start_time %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
+<td style="padding-left:10px"><label><input type="checkbox" name="allday" value="1"{% if ev.allday %} checked{% endif %} onclick="allDay()"> Ganztägiges Ereignis</label></td></tr>
+<tr><td>Endet um:</td><td><input type="text" name="end_date" size="11" value="{{ end_date }}"></td>
+<td><select name="end_time" class="tm">{% for t in times %}<option{% if t == end_time %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td><td></td></tr>
+</table>
+<div class="sep"></div>
+Zeitspanne zeigen als: <select name="busy">{% for k, l in busy %}<option value="{{ k }}"{% if k == ev.busy %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+<span id="recur" style="{{ '' if ev.rrule else 'display:none' }};padding-left:16px">Serientyp: <select name="rrule">
+{% set known = rrules|map('first')|list %}
+{% if ev.rrule and ev.rrule not in known %}<option value="{{ ev.rrule }}" selected>Benutzerdefiniert ({{ ev.rrule }})</option>{% endif %}
+{% for k, l in rrules %}<option value="{{ k }}"{% if k == ev.rrule %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></span>
+<textarea name="description" style="position:absolute;top:190px;left:6px;right:6px;bottom:6px;width:calc(100% - 12px)">{{ ev.description }}</textarea>
+</div>
+</form>
+<script>
+function imp(v) {
+  var f = document.forms.appt; f.importance.value = f.importance.value == v ? "" : v;
+  document.getElementById("imp_high").className = "tb" + (f.importance.value == "high" ? " on" : "");
+  document.getElementById("imp_low").className = "tb" + (f.importance.value == "low" ? " on" : "");
+  return false;
+}
+function allDay() {
+  var f = document.forms.appt, on = f.allday.checked;
+  f.start_time.disabled = on; f.end_time.disabled = on;
+}
+var oldStart = document.forms.appt.start_time.selectedIndex, oldDate = document.forms.appt.start_date.value;
+function syncEnd() {
+  // Dauer beibehalten, wenn Beginn verschoben wird
+  var f = document.forms.appt;
+  if (f.end_date.value == oldDate) f.end_date.value = f.start_date.value;
+  var n = f.end_time.selectedIndex + (f.start_time.selectedIndex - oldStart);
+  f.end_time.selectedIndex = Math.max(0, Math.min(n, f.end_time.options.length - 1));
+  oldStart = f.start_time.selectedIndex; oldDate = f.start_date.value;
+}
+allDay();
+</script>
+{% endblock %}

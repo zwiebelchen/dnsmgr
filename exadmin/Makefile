@@ -8,10 +8,10 @@ LDFLAGS = `fox-config --libs`
 PREFIX = /usr/local
 
 ICONS = res/*/*.gif res/*/*.png
-SOURCES = exadmin.cpp imcore.cpp excore.cpp ../common/ui/msgicons.cpp
+SOURCES = exadmin.cpp imcore.cpp excore.cpp owacore.cpp ../common/ui/msgicons.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 # Exchange 2000-Installations-Assistent (exsetup /forestprep, /domainprep)
-SETUP_SOURCES = exsetup.cpp setupcore.cpp excore.cpp imcore.cpp ../common/ui/msgicons.cpp
+SETUP_SOURCES = exsetup.cpp setupcore.cpp excore.cpp imcore.cpp owacore.cpp ../common/ui/msgicons.cpp
 SETUP_OBJECTS = $(SETUP_SOURCES:.cpp=.o)
 DEPS = $(sort $(OBJECTS:.o=.d) $(SETUP_OBJECTS:.o=.d))
 DEPFLAGS = -MMD -MP
@@ -35,13 +35,14 @@ exsetup: $(SETUP_OBJECTS)
 
 # GUI-freie Kerne: imcore gegen ein echtes Prosody, excore gegen Samba-AD,
 # Postfix und Dovecot (als root; sonst nur die reinen Tests)
-test: test_imcore.cpp test_excore.cpp test_setupcore.cpp imcore.cpp excore.cpp setupcore.cpp imcore.h excore.h setupcore.h ../common/exchange/exchange.h
+test: test_imcore.cpp test_excore.cpp test_setupcore.cpp test_owacore.cpp imcore.cpp excore.cpp setupcore.cpp owacore.cpp imcore.h excore.h setupcore.h owacore.h ../common/exchange/exchange.h
 	$(CC) -Wall -std=c++17 -o test_imcore test_imcore.cpp imcore.cpp && ./test_imcore
 	$(CC) -Wall -std=c++17 -o test_excore test_excore.cpp excore.cpp imcore.cpp && ./test_excore
-	$(CC) -Wall -std=c++17 -o test_setupcore test_setupcore.cpp setupcore.cpp excore.cpp imcore.cpp && ./test_setupcore
+	$(CC) -Wall -std=c++17 -o test_setupcore test_setupcore.cpp setupcore.cpp excore.cpp imcore.cpp owacore.cpp && ./test_setupcore
+	$(CC) -Wall -std=c++17 -o test_owacore test_owacore.cpp owacore.cpp excore.cpp imcore.cpp && ./test_owacore
 
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(SETUP_OBJECTS) $(DEPS) $(EXECUTABLE) exsetup test_imcore test_excore test_setupcore
+	rm -f res/foxres.h $(OBJECTS) $(SETUP_OBJECTS) $(DEPS) $(EXECUTABLE) exsetup test_imcore test_excore test_setupcore test_owacore
 
 install:
 	cp $(EXECUTABLE) exsetup $(PREFIX)/bin/

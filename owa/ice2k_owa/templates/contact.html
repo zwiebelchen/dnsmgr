@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}{{ c.display() if href else 'Neuer Kontakt' }}{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+{% set f = c.fields %}
+<form name="contact" method="post" action="{{ url_for('owa.contact_post') }}">
+<input type="hidden" name="href" value="{{ href }}"><input type="hidden" name="action" value="save">
+<div class="toolbar">
+<a class="tb" href="#" onclick="document.forms.contact.submit();return false"><img src="{{ img('tool-save.gif') }}">Speichern und Schließen</a>
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Drucken" onclick="window.print();return false"><img src="{{ img('tool-print.gif') }}" style="margin:0"></a>
+{% if href %}<a class="tb" href="#" title="Löschen" onclick="if(confirm('Diesen Kontakt löschen?')){document.forms.contact.action.value='delete';document.forms.contact.submit();}return false"><img src="{{ img('tool-delete.gif') }}" style="margin:0"></a>{% endif %}
+<a class="tb" href="#" title="Nachricht an Kontakt" onclick="var m=document.forms.contact.email1.value; if(m) location.href='{{ url_for('owa.compose') }}?to='+encodeURIComponent(m); return false"><img src="{{ img('tool-mailcontact.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Adressbuch" onclick="return owaOpen('{{ url_for('owa.find_names') }}', 'names', 980, 600)"><img src="{{ img('tool-addressbook.gif') }}" style="margin:0"></a>
+<a class="tbhelp" href="#"><img src="{{ img('tool-help.gif') }}"></a>
+</div>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<div class="tabs"><a href="#" id="tab1" class="tab on" onclick="return showTab(1, 2)">Allgemein</a><a href="#" id="tab2" class="tab" onclick="return showTab(2, 2)">Details</a></div>
+<div class="tabpage" id="page1">
+<table style="width:100%"><tr>
+<td style="width:50%;vertical-align:top">
+  <table><tr><td rowspan="6" style="vertical-align:top;padding-right:16px"><img src="{{ img('form-person36.gif') }}"></td>
+  <td style="width:130px">Nachname:</td><td><input type="text" name="last" size="28" value="{{ f.last }}"></td></tr>
+  <tr><td>Vorname:</td><td><input type="text" name="first" size="28" value="{{ f.first }}"></td></tr>
+  <tr><td>Weitere Vornamen:</td><td><input type="text" name="middle" size="28" value="{{ f.middle }}"></td></tr>
+  <tr><td>Position:</td><td><input type="text" name="title" size="28" value="{{ f.title }}"></td></tr>
+  <tr><td>Firma:</td><td><input type="text" name="company" size="28" value="{{ f.company }}"></td></tr>
+  <tr><td>Speichern unter:</td><td><select name="fileas">{% for k, l in fileas %}<option value="{{ k }}"{% if k == (f.fileas or 'ln') %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></td></tr>
+  </table>
+</td>
+<td style="vertical-align:top">
+  <table><tr><td rowspan="4" style="vertical-align:top;padding-right:16px"><img src="{{ img('form-phone36.gif') }}"></td>
+  <td style="width:170px">Telefon Geschäft 1</td><td><input type="text" name="tel_work" size="24" value="{{ f.tel_work }}"></td></tr>
+  <tr><td>Telefon Privat 1</td><td><input type="text" name="tel_home" size="24" value="{{ f.tel_home }}"></td></tr>
+  <tr><td>Mobiltelefon</td><td><input type="text" name="tel_cell" size="24" value="{{ f.tel_cell }}"></td></tr>
+  <tr><td><select onchange="switchField(this, 'ph_', [{% for k, l, s in phones[3:] %}'{{ k }}'{{ ',' if not loop.last }}{% endfor %}])">
+    {% for k, l, s in phones[3:] %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></td>
+    <td>{% for k, l, s in phones[3:] %}<input type="text" id="ph_{{ k }}" name="tel_{{ k }}" size="24" value="{{ f['tel_' + k] }}"{% if not loop.first %} style="display:none"{% endif %}>{% endfor %}</td></tr>
+  </table>
+</td></tr></table>
+<div class="sep"></div>
+<table style="width:100%"><tr>
+<td style="width:50%;vertical-align:top">
+  <table style="border:1px solid #808080;width:100%"><tr><td rowspan="7" style="vertical-align:top;padding:6px 16px 0 14px"><img src="{{ img('form-house36.gif') }}"></td>
+  <td colspan="2"><select id="adrsel" onchange="switchAdr()">{% for k, l, s in addrs %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></td></tr>
+  <tr><td>Postanschrift</td><td><input type="checkbox" id="postal" onclick="setPostal()"{% if f.adr_postal == 'work' or not f.adr_postal %} checked{% endif %}><input type="hidden" name="adr_postal" value="{{ f.adr_postal or 'work' }}"></td></tr>
+  {% for row, label in (('street', 'Straße:'), ('city', 'Ort:'), ('region', 'Bundesland/Kanton:'), ('zip', 'PLZ:'), ('country', 'Land/Region:')) %}
+  <tr><td style="width:130px;vertical-align:top">{{ label }}</td><td>
+    {% for k, l, s in addrs %}{% if row == 'street' %}<textarea id="adr_{{ k }}_{{ row }}" name="adr_{{ k }}_{{ row }}" rows="3" cols="26"{% if not loop.first %} style="display:none"{% endif %}>{{ f['adr_%s_%s' % (k, row)] }}</textarea>{% else %}<input type="text" id="adr_{{ k }}_{{ row }}" name="adr_{{ k }}_{{ row }}" size="28" value="{{ f['adr_%s_%s' % (k, row)] }}"{% if not loop.first %} style="display:none"{% endif %}>{% endif %}{% endfor %}
+  </td></tr>
+  {% endfor %}
+  </table>
+</td>
+<td style="vertical-align:top">
+  <table><tr><td rowspan="3" style="vertical-align:top;padding-right:16px"><img src="{{ img('form-mail36.gif') }}"></td>
+  <td colspan="2"><select onchange="switchField(this, 'em_', ['email1','email2','email3']);switchField(this, 'en_', ['email1','email2','email3'])">{% for k, l in emails %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></td></tr>
+  <tr><td style="width:170px">Anzeigename:</td><td>{% for k, l in emails %}<input type="text" id="en_{{ k }}" name="{{ k }}_name" size="24" value="{{ f[k + '_name'] }}"{% if not loop.first %} style="display:none"{% endif %}>{% endfor %}</td></tr>
+  <tr><td>E-Mail-Adresse:</td><td>{% for k, l in emails %}<input type="text" id="em_{{ k }}" name="{{ k }}" size="24" value="{{ f[k] }}"{% if not loop.first %} style="display:none"{% endif %}>{% endfor %}</td></tr>
+  </table>
+  <br><br>
+  <table><tr><td style="padding-right:16px"><img src="{{ img('form-globe36.gif') }}"></td><td style="width:170px">Webseitenadresse:</td>
+  <td><input type="text" name="url" size="24" value="{{ f.url }}"></td></tr></table>
+</td></tr></table>
+<div style="margin-top:8px">Notizen:</div>
+<textarea name="note" style="width:100%;height:110px;box-sizing:border-box">{{ f.note }}</textarea>
+</div>
+<div class="tabpage" id="page2" style="display:none">
+<table><tr><td rowspan="3" style="vertical-align:top;padding-right:16px"><img src="{{ img('form-attn.gif') }}"></td>
+<td style="width:90px">Abteilung:</td><td><input type="text" name="department" size="16" value="{{ f.department }}"></td>
+<td style="width:110px;padding-left:60px">Vorgesetzter:</td><td><input type="text" name="manager" size="16" value="{{ f.manager }}"></td></tr>
+<tr><td>Büro:</td><td><input type="text" name="office" size="16" value="{{ f.office }}"></td>
+<td style="padding-left:60px">Assistent:</td><td><input type="text" name="assistant_name" size="16" value="{{ f.assistant_name }}"></td></tr>
+<tr><td>Beruf:</td><td><input type="text" name="role" size="16" value="{{ f.role }}"></td><td colspan="2"></td></tr></table>
+<div class="sep"></div>
+<table><tr><td rowspan="2" style="vertical-align:top;padding-right:16px"><img src="{{ img('form-person36.gif') }}"></td>
+<td style="width:90px">Spitzname:</td><td><input type="text" name="nickname" size="16" value="{{ f.nickname }}"></td></tr>
+<tr><td>Partner:</td><td><input type="text" name="spouse" size="16" value="{{ f.spouse }}"></td></tr></table>
+<div class="sep"></div>
+<table><tr><td style="vertical-align:top;padding-right:16px"><img src="{{ img('form-globcal36.gif') }}"></td>
+<td>Frei/Gebucht-Internetadresse:<br><input type="text" name="fburl" size="56" value="{{ f.fburl }}"></td></tr></table>
+</div>
+</form>
+<script>
+var ADRS = [{% for k, l, s in addrs %}'{{ k }}'{{ ',' if not loop.last }}{% endfor %}];
+function switchAdr() {
+  var sel = document.getElementById("adrsel"), rows = ["street", "city", "region", "zip", "country"];
+  for (var i = 0; i < ADRS.length; i++)
+    for (var j = 0; j < rows.length; j++)
+      document.getElementById("adr_" + ADRS[i] + "_" + rows[j]).style.display = ADRS[i] == sel.value ? "" : "none";
+  document.getElementById("postal").checked = document.forms.contact.adr_postal.value == sel.value;
+}
+function setPostal() {
+  var sel = document.getElementById("adrsel"), f = document.forms.contact;
+  if (document.getElementById("postal").checked) f.adr_postal.value = sel.value;
+  else if (f.adr_postal.value == sel.value) f.adr_postal.value = "";
+}
+</script>
+{% endblock %}

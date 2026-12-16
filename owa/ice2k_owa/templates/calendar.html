@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="toolbar">
+{% set newaction = "openAppt('" ~ url_for('owa.appointment', d=d.isoformat()) ~ "')" %}
+{% set newicon = '<img src="' ~ img('tool-newappt.gif') ~ '">' %}
+{% include "_newmenu.html" %}
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Gehe zu heute" onclick="location.href='{{ url_for('owa.calendar_view', view=view, d=today.isoformat()) }}';return false"><img src="{{ img('tool-refresh.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Löschen" onclick="return delAppt()"><img src="{{ img('tool-delete.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Adressbuch" onclick="return owaOpen('{{ url_for('owa.find_names') }}', 'names', 980, 600)"><img src="{{ img('tool-addressbook.gif') }}" style="margin:0"></a>
+<span class="tbsep"></span>
+<a class="tb{% if view == 'day' %} on{% endif %}" title="Tag" href="{{ url_for('owa.calendar_view', view='day', d=d.isoformat()) }}"><img src="{{ img('tool-dayview.gif') }}" style="margin:0"></a>
+<a class="tb{% if view == 'week' %} on{% endif %}" title="Woche" href="{{ url_for('owa.calendar_view', view='week', d=d.isoformat()) }}"><img src="{{ img('tool-weekview.gif') }}" style="margin:0"></a>
+<a class="tb{% if view == 'month' %} on{% endif %}" title="Monat" href="{{ url_for('owa.calendar_view', view='month', d=d.isoformat()) }}"><img src="{{ img('tool-monthview.gif') }}" style="margin:0"></a>
+<a class="tbhelp" href="#"><img src="{{ img('tool-help.gif') }}"></a>
+</div>
+<div class="titlebar"><img src="{{ img('icon-folder-calendar.gif') }}"> {{ user }} : Kalender</div>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+{% macro appt_link(ev, text) %}<a href="#" data-href="{{ ev.href|e }}" onclick="return pickAppt(this, event)" ondblclick="return openAppt('{{ url_for('owa.appointment', href=ev.href) }}')" title="{{ ev.label() }}">{% if ev.recurring %}<img src="{{ img('view-recur.gif') }}"> {% endif %}{{ text }}</a>{% endmacro %}
+<div class="calwrap">
+<div class="calmain">
+<div class="calhead">{{ heading }}</div>
+{% if view == 'day' %}
+<div class="calscroll" id="scroller">
+{% if allday %}<div class="allday">{% for ev in allday %}{{ appt_link(ev, ev.label()) }}{% if not loop.last %}; {% endif %}{% endfor %}</div>{% endif %}
+<table class="day" cellspacing="0">
+{% for r in rows %}
+<tr{% if r.half == 0 %} id="h{{ r.hour }}"{% endif %}>
+{% if r.half == 0 %}<td class="hour" rowspan="2">{{ "%02d"|format(r.hour) }}<sup>00</sup><span class="tick"></span></td>{% endif %}
+{% for kind, span, ev in r.cells %}
+{% if kind == 'start' %}<td class="appt" rowspan="{{ span }}">{{ appt_link(ev, fmt_time(ev.start) ~ "-" ~ fmt_time(ev.end) ~ " " ~ ev.label()) }}</td>
+{% elif kind == 'empty' %}<td class="slot{{ ' work' if r.work }}{{ ' half' if r.half }}" ondblclick="openAppt('{{ url_for('owa.appointment', d=d.isoformat(), t='%02d:%02d' % (r.hour, 30 * r.half)) }}')"></td>{% endif %}
+{% endfor %}
+</tr>
+{% endfor %}
+</table>
+</div>
+<script>
+var s = document.getElementById("scroller"), h = document.getElementById("h{{ day_start }}");
+if (s && h) s.scrollTop = h.offsetTop;
+</script>
+{% elif view == 'week' %}
+<div style="position:absolute;top:19px;left:0;right:0;bottom:0;border:2px solid #404040">
+<table class="wk" cellspacing="0">
+{% macro wday(x, h) %}<td style="height:{{ h }}%" ondblclick="openAppt('{{ url_for('owa.appointment', d=x.d.isoformat()) }}')">
+  <div class="dh{{ ' today' if x.d == today }}">{{ WEEKDAYS[x.d.weekday()] }}, {{ x.d.day }}. {{ MONTHS[x.d.month - 1] }}</div>
+  {% for ev in x.events %}<div class="ev">{{ appt_link(ev, ('' if ev.allday else fmt_time(ev.start) ~ ' ') ~ ev.label()) }}</div>{% endfor %}</td>{% endmacro %}
+<tr>{{ wday(days[0], 33) }}{{ wday(days[3], 33) }}</tr>
+<tr>{{ wday(days[1], 33) }}{{ wday(days[4], 33) }}</tr>
+<tr>{{ wday(days[2], 34) }}<td style="padding:0;border:0"><table class="wk" cellspacing="0"><tr>{{ wday(days[5], 50) }}</tr><tr>{{ wday(days[6], 50) }}</tr></table></td></tr>
+</table>
+</div>
+{% else %}
+<div style="position:absolute;top:19px;left:0;right:0;bottom:0;border:2px solid #404040">
+<table class="mo" cellspacing="0">
+<tr>{% for h in heads[:5] %}<th>{{ h }}</th>{% endfor %}{% if split_weekend %}<th>S/S</th>{% else %}{% for h in heads[5:] %}<th>{{ h }}</th>{% endfor %}{% endif %}</tr>
+{% macro mday(c, style='') %}<td class="{{ 'other' if c.other }}{{ ' today' if c.today }}" style="{{ style }}" ondblclick="openAppt('{{ url_for('owa.appointment', d=c.d.isoformat()) }}')">
+  <div class="num"><a href="{{ url_for('owa.calendar_view', view='day', d=c.d.isoformat()) }}">{% if c.d.day == 1 %}{{ c.d.day }}. {{ MONTHS_SHORT[c.d.month - 1] }}{% else %}{{ c.d.day }}{% endif %}</a></div>
+  {% for ev in c.events %}<div class="ev">{{ appt_link(ev, ('' if ev.allday else fmt_time(ev.start) ~ '-') ~ ev.label()) }}</div>{% endfor %}</td>{% endmacro %}
+{% for w in weeks %}
+<tr style="height:{{ (100 / weeks|length)|round(2) }}%">
+{% for c in w[:5] %}{{ mday(c) }}{% endfor %}
+{% if split_weekend %}<td style="padding:0;border:0"><table class="mo" cellspacing="0"><tr>{{ mday(w[5], 'height:50%') }}</tr><tr>{{ mday(w[6], 'height:50%;border-top:1px solid #000') }}</tr></table></td>
+{% else %}{% for c in w[5:] %}{{ mday(c) }}{% endfor %}{% endif %}
+</tr>
+{% endfor %}
+</table>
+</div>
+{% endif %}
+</div>
+<div class="mini">
+<table cellspacing="0">
+<tr class="mt"><td><a href="{{ url_for('owa.calendar_view', view=view, d=mini.prev.isoformat()) }}"><img src="{{ img('form-prev.gif') }}"></a></td>
+<td colspan="5">{{ mini.title }}</td>
+<td><a href="{{ url_for('owa.calendar_view', view=view, d=mini.next.isoformat()) }}"><img src="{{ img('form-next.gif') }}"></a></td></tr>
+<tr>{% for h in mini.heads %}<th>{{ h }}</th>{% endfor %}</tr>
+{% for w in mini.weeks %}<tr>{% for c in w %}<td class="{{ 'other' if c.other }}{{ ' sel' if c.sel }}{{ ' today' if c.today }}"><a href="{{ url_for('owa.calendar_view', view=view, d=c.d.isoformat()) }}">{{ c.d.day }}</a></td>{% endfor %}</tr>{% endfor %}
+</table>
+</div>
+</div>
+<form id="delform" method="post" action="{{ url_for('owa.appointment_post') }}" target="delframe" style="display:none">
+<input type="hidden" name="action" value="delete"><input type="hidden" name="href"></form>
+<iframe name="delframe" style="display:none"></iframe>
+<script>
+var pickedAppt = null;
+function pickAppt(a, e) {
+  var as = document.getElementsByTagName("a");
+  for (var i = 0; i < as.length; i++) if (as[i].getAttribute("data-href")) as[i].style.background = "";
+  a.style.background = "#a6caf0"; pickedAppt = a.getAttribute("data-href");
+  e = e || window.event; e.cancelBubble = true; if (e.stopPropagation) e.stopPropagation();
+  return false;
+}
+function delAppt() {
+  if (!pickedAppt) { alert("Wählen Sie zuerst einen Termin aus."); return false; }
+  if (!confirm("Möchten Sie diesen Termin löschen? Bei Serienterminen wird die ganze Serie gelöscht.")) return false;
+  var f = document.getElementById("delform"); f.href.value = pickedAppt; f.submit();
+  setTimeout(function () { location.reload(); }, 800);
+  return false;
+}
+</script>
+{% endblock %}

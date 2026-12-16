@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Namen suchen{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+<form method="post" action="{{ url_for('owa.find_names', target=target) }}">
+<div class="bighead">Namen suchen
+  <div style="position:absolute;right:10px;top:34px;font-size:13px;font-weight:normal">
+    <input type="submit" class="btn" value="Suchen"> <input type="button" class="btn" value="Zurücksetzen" onclick="location.href=location.href">
+    <input type="button" class="btn" value="Schließen" onclick="window.close()"></div>
+</div>
+<table style="width:100%;margin-top:4px">
+<tr><td style="text-align:right;width:70px">Anzeigename:</td><td colspan="3"><input type="text" name="display" class="field" value="{{ crit.display }}"></td></tr>
+<tr><td style="text-align:right">Nachname:</td><td><input type="text" name="last" class="field" value="{{ crit.last }}"></td>
+    <td style="text-align:right;width:70px">Vorname:</td><td><input type="text" name="first" class="field" value="{{ crit.first }}"></td></tr>
+<tr><td style="text-align:right">Titel:</td><td><input type="text" name="title" class="field" value="{{ crit.title }}"></td>
+    <td style="text-align:right">Aliasname:</td><td><input type="text" name="alias" class="field" value="{{ crit.alias }}"></td></tr>
+<tr><td style="text-align:right">Firma:</td><td><input type="text" name="company" class="field" value="{{ crit.company }}"></td>
+    <td style="text-align:right">Abteilung:</td><td><input type="text" name="department" class="field" value="{{ crit.department }}"></td></tr>
+<tr><td style="text-align:right">Büro:</td><td><input type="text" name="office" class="field" value="{{ crit.office }}"></td>
+    <td style="text-align:right">Ort:</td><td><input type="text" name="city" class="field" value="{{ crit.city }}"></td></tr>
+</table>
+</form>
+<div style="position:absolute;top:200px;bottom:34px;left:4px;right:4px;background:#fff;border:2px inset #fff;overflow:auto">
+{% if error %}<div class="empty">{{ error }}</div>{% endif %}
+{% if results %}
+<table class="list"><thead><tr><th>Anzeigename</th><th>Titel</th><th>Telefon</th><th>Büro</th><th>Firma</th><th>Aliasname</th><th>E-Mail</th></tr></thead>
+<tbody id="items">
+{% for e in results %}
+<tr data-id="{{ e.display|e }} &lt;{{ e.mail|e }}&gt;" onclick="rowClick(this, event)" ondblclick="add('{{ target or 'to' }}')">
+  <td>{% if e.is_group %}<img src="{{ img('icon-contact-dl.gif') }}"> {% endif %}{{ e.display }}</td><td>{{ e.title }}</td><td>{{ e.phone }}</td>
+  <td>{{ e.office }}</td><td>{{ e.company }}</td><td>{{ e.alias }}</td><td>{{ e.mail }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% endif %}
+</div>
+<div style="position:absolute;bottom:4px;left:0;right:0;text-align:center">Empfänger hinzufügen zu...
+  <input type="button" class="btn" value="An" onclick="add('to')"> <input type="button" class="btn" value="Cc" onclick="add('cc')">
+  <input type="button" class="btn" value="Bcc" onclick="add('bcc')"></div>
+<script>
+function add(field) {
+  var ids = selectedIds();
+  if (!ids.length) { alert("Wählen Sie einen Namen aus."); return; }
+  if (!window.opener || !window.opener.addRecipient) {
+    window.opener && window.opener.openCompose ? window.opener.openCompose(OWA_PREFIX + "/compose?to=" + encodeURIComponent(ids.join("; "))) : null;
+    window.close(); return;
+  }
+  for (var i = 0; i < ids.length; i++) window.opener.addRecipient(field, ids[i]);
+}
+</script>
+{% endblock %}

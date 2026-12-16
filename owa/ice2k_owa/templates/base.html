@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>{% block title %}Microsoft Outlook Web Access{% endblock %}</title>
+<link rel="stylesheet" href="{{ static('owa.css') }}">
+<script>var OWA_PREFIX = "{{ prefix }}";</script>
+<script src="{{ static('owa.js') }}"></script>
+{% block head %}{% endblock %}
+</head>
+<body class="{% block bodyclass %}{% endblock %}"{% block bodyattr %}{% endblock %}>
+{% block body %}{% endblock %}
+</body>
+</html>

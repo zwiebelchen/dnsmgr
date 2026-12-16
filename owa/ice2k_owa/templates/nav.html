@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block bodyclass %}nav{% endblock %}
+{% block body %}
+<div class="logo"><span class="ms">Microsoft</span><img src="{{ img('logo-small.gif') }}" alt="Outlook Web Access"></div>
+<a class="navhead" href="{{ url_for('owa.nav', mode='links') }}">Verknüpfungen</a>
+{% if mode == 'folders' %}
+<a class="navhead" href="{{ url_for('owa.nav', mode='folders') }}">Ordner</a>
+<div class="tree">
+  <div class="row"><img src="{{ img('tree-sminus.gif') }}"> <img src="{{ img('tree-mailbox.gif') }}"> {{ user }}</div>
+  {% for f in folders %}
+  <div class="row" style="padding-left:{{ 18 + f.depth * 16 }}px"><img src="{{ img(f.tree_icon) }}">
+    <a href="{{ url_for('owa.folder_view', f=f.raw) }}" target="viewer" onclick="selTree(this)">{{ f.display }}{% if f.unseen %} <b>({{ f.unseen }})</b>{% endif %}</a></div>
+  {% endfor %}
+  <div class="row" style="padding-left:18px"><img src="{{ img('tree-appointment.gif') }}">
+    <a href="{{ url_for('owa.calendar_view') }}" target="viewer" onclick="selTree(this)">Kalender</a></div>
+  <div class="row" style="padding-left:18px"><img src="{{ img('tree-contact.gif') }}">
+    <a href="{{ url_for('owa.contacts_view') }}" target="viewer" onclick="selTree(this)">Kontakte</a></div>
+</div>
+<script>
+function selTree(a) {
+  var as = document.getElementsByTagName("a");
+  for (var i = 0; i < as.length; i++) if (as[i].className == "sel") as[i].className = "";
+  a.className = "sel";
+}
+</script>
+{% else %}
+<a class="navitem" href="{{ url_for('owa.folder_view') }}" target="viewer"><img src="{{ img('navbar-inbox.gif') }}"><span>Posteingang</span></a>
+<a class="navitem" href="{{ url_for('owa.calendar_view') }}" target="viewer"><img src="{{ img('navbar-calendar.gif') }}"><span>Kalender</span></a>
+<a class="navitem" href="{{ url_for('owa.contacts_view') }}" target="viewer"><img src="{{ img('navbar-contacts.gif') }}"><span>Kontakte</span></a>
+<a class="navitem" href="{{ url_for('owa.options') }}" target="viewer"><img src="{{ img('navbar-options.gif') }}"><span>Optionen</span></a>
+<div class="navfoot"><a class="navhead" href="{{ url_for('owa.nav', mode='folders') }}">Ordner</a></div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}{{ d.subject or 'Neue Nachricht' }}{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+<form name="compose" method="post" action="{{ url_for('owa.compose_post') }}" enctype="multipart/form-data">
+<input type="hidden" name="action" value="send">
+<input type="hidden" name="importance" value="{{ d.importance }}">
+<input type="hidden" name="mode" value="{{ d.mode }}"><input type="hidden" name="ref_f" value="{{ d.ref_f }}">
+<input type="hidden" name="ref_uid" value="{{ d.ref_uid }}">
+<div class="toolbar">
+<a class="tb" href="#" onclick="document.forms.compose.action.value='send';document.forms.compose.submit();return false"><img src="{{ img('tool-send.gif') }}">Senden</a>
+<a class="tb" href="#" onclick="document.forms.compose.action.value='save';document.forms.compose.submit();return false"><img src="{{ img('tool-save.gif') }}">Speichern</a>
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Drucken" onclick="window.print();return false"><img src="{{ img('tool-print.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Datei anfügen" onclick="document.getElementById('attachrow').style.display='';return false"><img src="{{ img('tool-attach.gif') }}" style="margin:0"></a>
+<a class="tb" href="#" title="Namen überprüfen" onclick="return checkNames()"><img src="{{ img('tool-checknames.gif') }}" style="margin:0"></a>
+<a class="tb{% if d.importance == 'high' %} on{% endif %}" id="imp_high" href="#" title="Wichtigkeit: Hoch" onclick="return setImportance('high')"><img src="{{ img('tool-highimport.gif') }}" style="margin:0"></a>
+<a class="tb{% if d.importance == 'low' %} on{% endif %}" id="imp_low" href="#" title="Wichtigkeit: Niedrig" onclick="return setImportance('low')"><img src="{{ img('tool-lowimport.gif') }}" style="margin:0"></a>
+<span class="tbsep"></span>
+<a class="tbhelp" href="#"><img src="{{ img('tool-help.gif') }}"></a>
+</div>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<table class="hdr" style="width:100%">
+<colgroup><col style="width:108px"><col></colgroup>
+<tr><td><input type="button" class="btn addrbtn" value="An..." onclick="owaOpen('{{ url_for('owa.find_names', target='to') }}', 'names', 980, 600)"></td>
+    <td><input type="text" name="to" class="field" value="{{ d.to }}"></td></tr>
+<tr><td><input type="button" class="btn addrbtn" value="Cc..." onclick="owaOpen('{{ url_for('owa.find_names', target='cc') }}', 'names', 980, 600)"></td>
+    <td><input type="text" name="cc" class="field" value="{{ d.cc }}"></td></tr>
+<tr><td><input type="button" class="btn addrbtn" value="Bcc..." onclick="owaOpen('{{ url_for('owa.find_names', target='bcc') }}', 'names', 980, 600)"></td>
+    <td><input type="text" name="bcc" class="field" value="{{ d.bcc }}"></td></tr>
+<tr><td style="text-align:right;padding-top:5px">Betreff:</td><td><input type="text" name="subject" class="field" value="{{ d.subject }}"></td></tr>
+<tr><td style="text-align:right">Anlagen:</td><td>
+  {% for a in d.fwd_attachments %}<label><input type="checkbox" name="keep_att" value="{{ a.idx }}" checked> {{ a.name }} ({{ a.size|size }})</label> {% endfor %}
+  <span id="attachrow" style="display:none"><input type="file" name="attach" multiple></span>
+</td></tr>
+</table>
+<textarea name="body" style="position:absolute;top:{{ 190 if error else 160 }}px;left:4px;right:4px;bottom:4px;width:calc(100% - 8px);font:13px Arial,Helvetica,sans-serif">{{ d.body }}</textarea>
+</form>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Verschieben' if op == 'move' else 'Kopieren' }} -- Ordner wählen{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+<div style="padding:6px">{{ 'In Ordner verschieben:' if op == 'move' else 'In Ordner kopieren:' }}</div>
+<div class="tree" style="position:static;height:300px;margin:0 6px;border:2px inset #fff">
+  <div class="row"><img src="{{ img('tree-mailbox.gif') }}"> {{ user }}</div>
+  {% for f in folders %}
+  <div class="row" style="padding-left:{{ 18 + f.depth * 16 }}px"><img src="{{ img(f.tree_icon) }}">
+    <a href="#" onclick="return pick(this, '{{ f.raw|e }}')">{{ f.display }}</a></div>
+  {% endfor %}
+</div>
+<div style="padding:8px 6px;text-align:right">
+  <input type="button" class="btn" value="OK" onclick="go()"> <input type="button" class="btn" value="Abbrechen" onclick="window.close()">
+</div>
+<script>
+var chosen = null;
+function pick(a, raw) {
+  var as = document.getElementsByTagName("a");
+  for (var i = 0; i < as.length; i++) as[i].className = "";
+  a.className = "sel"; chosen = raw; return false;
+}
+function go() {
+  if (chosen === null) { alert("Wählen Sie einen Ordner aus."); return; }
+  window.opener.mailAction("{{ op }}", chosen);
+  window.close();
+}
+</script>
+{% endblock %}
