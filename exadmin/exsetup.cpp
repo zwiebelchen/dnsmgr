@@ -130,7 +130,7 @@ private:
 	FXRadioButton *newOrg = nullptr, *joinOrg = nullptr;
 	FXTextField *orgField = nullptr, *adminField = nullptr, *mailField = nullptr;
 	FXCheckButton *pop3Check = nullptr, *imapCheck = nullptr;
-	FXRadioButton* webRadio[2] = { nullptr, nullptr };
+	FXRadioButton* webRadio[owacore::FE_COUNT] = { nullptr, nullptr, nullptr };
 	FXImage* webShot = nullptr;
 	FXIconList* summaryList = nullptr;
 	FXLabel* summaryInfo = nullptr;
@@ -352,23 +352,26 @@ public:
 		imapCheck->setCheck(TRUE);
 
 		// P_WEBUI (ice2k: Weboberfläche für Outlook Web Access)
-		b = innerPage("Outlook Web Access", "Wählen Sie die Weboberfläche unter /exchange aus.");
+		b = innerPage("Outlook Web Access", "Wählen Sie die Weboberfläche unter /exchange aus.", 20);
 		label(b, "Kalender und Kontakte liegen in SOGo, die Mail in Dovecot. Die\n"
 		         "Weboberfläche lässt sich später im Exchange System-Manager\n"
 		         "wechseln (HTTP -> Eigenschaften).");
-		FXHorizontalFrame* shots = new FXHorizontalFrame(b, LAYOUT_FILL_X, 0,0,0,0, 0,0,6,0, 14,0);
+		FXHorizontalFrame* shots = new FXHorizontalFrame(b, LAYOUT_FILL_X, 0,0,0,0, 0,0,6,0, 6,0);
 		webShot = new FXPNGImage(getApp(), resico_wiz_owa, IMAGE_NEAREST);
-		for (int i = 0; i < 2; i++) {
+		static const char* const labels[owacore::FE_COUNT] = {
+			"OWA &2000 (ice2k)", "&SOGo", "&Roundcube" };
+		static const char* const notes[owacore::FE_COUNT] = {
+			"", "SOGos eigene\nOberfläche\n(modern)", "Skin \"owa2000\"\n-- folgt --" };
+		for (int i = 0; i < owacore::FE_COUNT; i++) {
 			owacore::Frontend fe = (owacore::Frontend)i;
 			FXVerticalFrame* col = new FXVerticalFrame(shots, LAYOUT_TOP, 0,0,0,0, 0,0,0,0, 0,4);
-			webRadio[i] = new FXRadioButton(col, i == 0 ? "Outlook Web Access &2000 (ice2k)" : "&Roundcube (Skin \"owa2000\")",
-			                                this, ID_WEBUI);
-			if (i == 0) {
+			webRadio[i] = new FXRadioButton(col, labels[i], this, ID_WEBUI);
+			if (i == owacore::FE_OWA) {
 				new FXImageFrame(col, webShot, FRAME_SUNKEN | FRAME_THICK, 0,0,0,0, 0,0,0,0);
 			} else {
-				FXLabel* ph = new FXLabel(col, "Folgt in einer\nspäteren Version", NULL,
+				FXLabel* ph = new FXLabel(col, notes[i], NULL,
 				                          FRAME_SUNKEN | FRAME_THICK | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT | JUSTIFY_CENTER_X | JUSTIFY_CENTER_Y,
-				                          0,0,194,108);
+				                          0,0,140,77);
 				ph->setTextColor(FXRGB(96,96,96));
 			}
 			if (!owacore::frontendAvailable(fe)) webRadio[i]->disable();
@@ -536,7 +539,8 @@ public:
 		pl.mail.pop3 = pop3Check->getCheck();
 		pl.mail.imap = imapCheck->getCheck();
 		pl.exadminPath = exadminPath();
-		pl.frontend = webRadio[1]->getCheck() ? owacore::FE_ROUNDCUBE : owacore::FE_OWA;
+		pl.frontend = owacore::FE_OWA;
+		for (int i = 0; i < owacore::FE_COUNT; i++) if (webRadio[i]->getCheck()) pl.frontend = (owacore::Frontend)i;
 		pl.selfDir = pl.exadminPath.substr(0, pl.exadminPath.rfind('/'));
 		return pl;
 	}
@@ -584,7 +588,7 @@ public:
 		return 1;
 	}
 	long onWebUi(FXObject* sender, FXSelector, void*) {
-		for (int i = 0; i < 2; i++) webRadio[i]->setCheck(sender == webRadio[i]);
+		for (int i = 0; i < owacore::FE_COUNT; i++) webRadio[i]->setCheck(sender == webRadio[i]);
 		return 1;
 	}
 	long onBack(FXObject*, FXSelector, void*) {

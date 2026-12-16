@@ -21,6 +21,10 @@ int main(int argc, char** argv) {
 	std::string inc = owacore::renderApacheInclude(owacore::FE_OWA, s);
 	assert(inc.find("ProxyPass /exchange/ http://127.0.0.1:8100/exchange/") != std::string::npos);
 	assert(owacore::renderApacheInclude(owacore::FE_ROUNDCUBE, s).find("Alias /exchange") != std::string::npos);
+	assert(inc.find("Require all denied") != std::string::npos);
+	std::string sinc = owacore::renderApacheInclude(owacore::FE_SOGO, s);
+	assert(sinc.find("Require all denied") == std::string::npos);
+	assert(sinc.find("RedirectMatch ^/exchange(/.*)?$ /SOGo/") != std::string::npos);
 	assert(owacore::renderOwaConf(ad, s).find("dav_calendar={base}/{user}/Calendar/personal/") != std::string::npos);
 	assert(owacore::renderOwaUnit(s).find("PYTHONPATH=/usr/share/ice2k-owa") != std::string::npos);
 	std::cout << "reine Tests: OK\n";
@@ -32,6 +36,9 @@ int main(int argc, char** argv) {
 		                " a2ensite -q ice2k-exchange ice2k-exchange-ssl >/dev/null && apache2ctl configtest");
 		assert(rc == 0);
 		std::cout << "Apache configtest: OK\n";
+		{ std::ofstream("/etc/apache2/ice2k-exchange.inc") << sinc; }
+		assert(system("apache2ctl configtest 2>/dev/null") == 0);
+		std::cout << "Apache configtest (SOGo-Oberfläche): OK\n";
 	}
 	return 0;
 }

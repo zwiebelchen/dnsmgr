@@ -6,13 +6,15 @@
 //       Kalender und Kontakte (CalDAV/CardDAV unter /SOGo/dav),
 //       ActiveSync für Handys und Outlook (/Microsoft-Server-ActiveSync),
 //       Datenbank PostgreSQL, Anmeldung am Active Directory (LDAPS),
-//       Mail über Dovecot/Postfix. SOGos eigene Weboberfläche ist gesperrt.
+//       Mail über Dovecot/Postfix. SOGos eigene Weboberfläche ist nur
+//       offen, wenn sie als Weboberfläche gewählt ist.
 //   Webserver               -> Apache (wie IIS bei Exchange 2000):
 //       http(s)://server/exchange -- wie im Original
 //   Weboberfläche unter /exchange, umschaltbar:
 //       "owa"        Outlook Web Access 2000 (ice2k, ../owa), eigener
 //                    Dienst ice2k-owa.service auf 127.0.0.1:8100
-//       "roundcube"  Roundcube mit dem Skin "owa2000"
+//       "sogo"       SOGos eigene Weboberfläche (/exchange -> /SOGo/)
+//       "roundcube"  Roundcube mit dem Skin "owa2000" (folgt)
 //
 // Die Wahl steht in /etc/ice2k/exchange.conf (owa_frontend=...).
 #pragma once
@@ -24,8 +26,8 @@ namespace owacore {
 
 using exch::Runner;
 
-enum Frontend { FE_OWA = 0, FE_ROUNDCUBE = 1 };
-const char* frontendName(Frontend fe);          // "owa", "roundcube"
+enum Frontend { FE_OWA = 0, FE_SOGO = 1, FE_ROUNDCUBE = 2, FE_COUNT = 3 };
+const char* frontendName(Frontend fe);          // "owa", "sogo", "roundcube"
 const char* frontendTitle(Frontend fe);         // für Oberflächen
 bool frontendAvailable(Frontend fe);            // Roundcube: folgt
 

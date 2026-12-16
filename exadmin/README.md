@@ -217,12 +217,12 @@ nimmt dafür fertige Dienste (Kern ohne Oberfläche: `owacore.h`):
 
 | Teil | Umsetzung |
 |---|---|
-| Groupware | **SOGo** (Debian-Pakete `sogo`, `sogo-activesync`) im Hintergrund: Kalender und Kontakte, CalDAV/CardDAV unter `/SOGo/dav`, ActiveSync unter `/Microsoft-Server-ActiveSync`; eigene Weboberfläche gesperrt |
+| Groupware | **SOGo** (Debian-Pakete `sogo`, `sogo-activesync`) im Hintergrund: Kalender und Kontakte, CalDAV/CardDAV unter `/SOGo/dav`, ActiveSync unter `/Microsoft-Server-ActiveSync`; SOGos eigene Weboberfläche ist gesperrt, solange sie nicht als Weboberfläche gewählt ist |
 | Datenbank | PostgreSQL, Datenbank und Rolle `sogo`; Kennwort in `/etc/ice2k/exchange-sogo.conf` (nur root) |
 | Anmeldung, Adressbuch | Active Directory über LDAPS; gesucht wird mit dem Dienstkonto `ice2k-exchange`, angemeldet mit dem eigenen Konto (`bindAsCurrentUser`) |
 | Mail in SOGo | Dovecot (IMAP) und Postfix (SMTP) auf diesem Server |
 | Webserver | Apache wie IIS: Sites `ice2k-exchange` (HTTP) und `ice2k-exchange-ssl` (HTTPS, Zertifikat des Mailservers), gemeinsame Regeln in `/etc/apache2/ice2k-exchange.inc`; `/` leitet auf `/exchange/` |
-| Weboberfläche | unter `/exchange`: [Outlook Web Access 2000](../owa/README.md) (Dienst `ice2k-owa`) oder Roundcube mit Skin "owa2000" (folgt) |
+| Weboberfläche | unter `/exchange`, wählbar: [Outlook Web Access 2000](../owa/README.md) (Dienst `ice2k-owa`), **SOGos eigene Oberfläche** (`/exchange` und `/` leiten nach `/SOGo/`) oder Roundcube mit Skin "owa2000" (folgt) |
 
 `/etc/sogo/sogo.conf` schreibt der Assistent; Sambas selbstsigniertes
 LDAP-Zertifikat erlaubt ein Drop-in (`sogo.service.d/ice2k.conf`,

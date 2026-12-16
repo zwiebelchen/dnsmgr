@@ -1124,7 +1124,7 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 			return;
 		}
 		list->appendItem(FXString("Weboberfläche\t") + owacore::frontendTitle(fe), ic, ic);
-		list->appendItem(FXString("Adresse\thttp://") + fqdn().c_str() + "/exchange", ic, ic);
+		list->appendItem(FXString("Adresse\thttp://") + fqdn().c_str() + (fe == owacore::FE_SOGO ? "/SOGo" : "/exchange"), ic, ic);
 		list->appendItem(FXString("Webserver (apache2)\t") + serviceStateText("apache2"), ic, ic);
 		list->appendItem(FXString("Groupware (sogo)\t") + serviceStateText("sogo"), ic, ic);
 		if (fe == owacore::FE_OWA)
@@ -1726,7 +1726,7 @@ void ExAdminWindow::httpProperties() {
 	FXDataTarget target;
 	FXint choice = cur;
 	target.connect(choice);
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < owacore::FE_COUNT; i++) {
 		owacore::Frontend fe = (owacore::Frontend)i;
 		FXRadioButton* rb = new FXRadioButton(pg, FXString(owacore::frontendTitle(fe)) + (owacore::frontendAvailable(fe) ? "" : " -- folgt"),
 		                                      &target, FXDataTarget::ID_OPTION + i, RADIOBUTTON_NORMAL, 0,0,0,0, 20,0,0,0);
@@ -1734,8 +1734,9 @@ void ExAdminWindow::httpProperties() {
 	}
 	new FXHorizontalSeparator(pg, SEPARATOR_GROOVE | LAYOUT_FILL_X);
 	new FXLabel(pg, FXString("Adresse: http://") + fqdn().c_str() + "/exchange\n"
-	                "Kalender und Kontakte liegen unabhängig davon in SOGo;\n"
-	                "der Wechsel ändert keine Daten.", NULL, JUSTIFY_LEFT);
+	                "(bei der SOGo-Weboberfläche weitergeleitet nach /SOGo)\n\n"
+	                "Mail, Kalender und Kontakte liegen unabhängig davon in\n"
+	                "Dovecot und SOGo; der Wechsel ändert keine Daten.", NULL, JUSTIFY_LEFT);
 	exOkCancel(&dlg, main, FXDialogBox::ID_ACCEPT);
 	if (!dlg.execute(PLACEMENT_OWNER) || choice == cur || !requireRoot()) return;
 	std::string error;

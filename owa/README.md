@@ -23,7 +23,8 @@ Diensten, eingerichtet vom Installations-Assistenten
 | Globales Adressbuch, Kennwort | Active Directory (Samba) | LDAPS mit dem Windows-Konto |
 | Webserver | Apache | `http(s)://server/exchange` -> 127.0.0.1:8100 |
 
-SOGo arbeitet nur im Hintergrund: Seine eigene Weboberfläche ist gesperrt,
+SOGo arbeitet im Hintergrund: Seine eigene Weboberfläche ist gesperrt
+(außer sie ist als Weboberfläche gewählt),
 CalDAV/CardDAV (Thunderbird, Evolution, DAVx⁵) und ActiveSync
 (`/Microsoft-Server-ActiveSync`, Handys und Outlook) bleiben erreichbar.
 Was ein Programm dort ändert, sieht die Weboberfläche sofort -- und
@@ -59,8 +60,9 @@ Notizen, Journal, öffentliche Ordner, Teilnehmer einladen, HTML-Editor.
 
 ## Weboberfläche wechseln
 
-Unter `/exchange` läuft entweder diese Oberfläche oder Roundcube mit dem
-Skin "owa2000" (folgt). Gewählt wird im Installations-Assistenten, später
+Unter `/exchange` läuft diese Oberfläche, SOGos eigene Weboberfläche
+(Weiterleitung nach `/SOGo/`) oder später Roundcube mit dem Skin
+"owa2000". Gewählt wird im Installations-Assistenten, später
 im Exchange System-Manager: Server -> Protokolle -> HTTP -> "Virtueller
 Exchange-Server" -> Eigenschaften. Der Wechsel ändert nur die Apache-
 Einstellung (`/etc/apache2/ice2k-exchange.inc`), keine Daten.

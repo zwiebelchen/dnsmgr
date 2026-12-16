@@ -120,11 +120,12 @@ static std::string pq(const std::string& s) {
 }
 
 // ---------------------------------------------------------------------
-const char* frontendName(Frontend fe) { return fe == FE_ROUNDCUBE ? "roundcube" : "owa"; }
+const char* frontendName(Frontend fe) { return fe == FE_ROUNDCUBE ? "roundcube" : fe == FE_SOGO ? "sogo" : "owa"; }
 const char* frontendTitle(Frontend fe) {
-	return fe == FE_ROUNDCUBE ? "Roundcube (Skin \"owa2000\")" : "Outlook Web Access 2000 (ice2k)";
+	return fe == FE_ROUNDCUBE ? "Roundcube (Skin \"owa2000\")" : fe == FE_SOGO ? "SOGo-Weboberfläche"
+	                                                                     : "Outlook Web Access 2000 (ice2k)";
 }
-bool frontendAvailable(Frontend fe) { return fe == FE_OWA; }
+bool frontendAvailable(Frontend fe) { return fe == FE_OWA || fe == FE_SOGO; }
 
 bool isSetUp(const Runner& root, const Paths& p) {
 	std::string out;
@@ -133,7 +134,8 @@ bool isSetUp(const Runner& root, const Paths& p) {
 }
 
 Frontend currentFrontend(const Runner& root) {
-	return kvGet(readFile(root, exch::confFile()), "owa_frontend") == "roundcube" ? FE_ROUNDCUBE : FE_OWA;
+	std::string v = kvGet(readFile(root, exch::confFile()), "owa_frontend");
+	return v == "roundcube" ? FE_ROUNDCUBE : v == "sogo" ? FE_SOGO : FE_OWA;
 }
 
 std::string findOwaDir(const Runner& root, const std::string& selfDir) {
@@ -250,10 +252,6 @@ std::string renderApacheInclude(Frontend fe, const Settings& s) {
 	     "    AddDefaultCharset UTF-8\n"
 	     "    Require all granted\n"
 	     "</Proxy>\n"
-	     "# SOGos eigene Weboberfläche bleibt zu -- SOGo arbeitet nur im Hintergrund.\n"
-	     "<LocationMatch \"^/SOGo/?$|^/SOGo/so(/|$)\">\n"
-	     "    Require all denied\n"
-	     "</LocationMatch>\n"
 	     "ProxyPass /Microsoft-Server-ActiveSync http://127.0.0.1:20000/SOGo/Microsoft-Server-ActiveSync retry=60 connectiontimeout=5 timeout=3600\n"
 	     "ProxyPass /SOGo http://127.0.0.1:20000/SOGo retry=0\n"
 	     "ProxyPassReverse /SOGo http://127.0.0.1:20000/SOGo\n"
@@ -261,7 +259,15 @@ std::string renderApacheInclude(Frontend fe, const Settings& s) {
 	     "Redirect permanent /.well-known/carddav /SOGo/dav\n"
 	     "\n"
 	     "# --- Weboberfläche unter /exchange: " << frontendTitle(fe) << " ---\n";
-	if (fe == FE_ROUNDCUBE) {
+	if (fe != FE_SOGO) {
+		o << "# SOGos eigene Weboberfläche bleibt zu -- SOGo arbeitet nur im Hintergrund.\n"
+		     "<LocationMatch \"^/SOGo/?$|^/SOGo/so(/|$)\">\n"
+		     "    Require all denied\n"
+		     "</LocationMatch>\n";
+	}
+	if (fe == FE_SOGO) {
+		o << "RedirectMatch ^/exchange(/.*)?$ /SOGo/\n";
+	} else if (fe == FE_ROUNDCUBE) {
 		o << "Alias /exchange /var/lib/roundcube/public_html\n"
 		     "RedirectMatch ^/exchange$ /exchange/\n";
 	} else {
@@ -272,7 +278,7 @@ std::string renderApacheInclude(Frontend fe, const Settings& s) {
 		     "    RequestHeader set X-Forwarded-Proto \"expr=%{REQUEST_SCHEME}\"\n"
 		     "</Location>\n";
 	}
-	o << "RedirectMatch ^/$ /exchange/\n";
+	o << (fe == FE_SOGO ? "RedirectMatch ^/$ /SOGo/\n" : "RedirectMatch ^/$ /exchange/\n");
 	return o.str();
 }
 
@@ -477,7 +483,8 @@ bool setup(const Runner& root, const exch::AdInfo& ad, const std::string& mailDo
 		}
 		log += "Dienste gestartet: memcached, sogo, ice2k-owa, apache2\n";
 	}
-	log += "Weboberfläche: " + std::string(frontendTitle(fe)) + " unter http://" + s.host + "/exchange\n";
+	log += "Weboberfläche: " + std::string(frontendTitle(fe)) + " unter http://" + s.host +
+	       (fe == FE_SOGO ? "/SOGo (auch /exchange)\n" : "/exchange\n");
 	return true;
 }
 
