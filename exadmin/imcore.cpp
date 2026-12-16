@@ -211,11 +211,28 @@ static int checkConfig(const Runner& root, std::string& out) {
 	return root({ "prosodyctl", "check", "config" }, out);
 }
 
-static void reload(const Runner& root, const Paths& p) {
-	if (!p.reloadService) return;
+static bool prosodyRunning(const Runner& root) {
 	std::string out;
-	if (root({ "systemctl", "is-active", "--quiet", "prosody" }, out) == 0)
-		root({ "systemctl", "reload", "prosody" }, out);
+	return root({ "systemctl", "is-active", "--quiet", "prosody" }, out) == 0;
+}
+
+static void shellHost(const Runner& root, const char* verb, const std::string& domain) {
+	std::string out;
+	root({ "prosodyctl", "shell", std::string("host:") + verb + "(\"" + domain + "\")" }, out);
+}
+
+// Konfiguration neu laden und den Host im laufenden Prosody (de)aktivieren.
+// "reload" allein nimmt neue VirtualHosts nicht auf (Prosody 13 legt
+// Benutzer aber nur noch über den laufenden Dienst an) und wendet
+// geänderte Einstellungen eines Hosts nicht auf dessen Module an -- daher
+// Host aus- und wieder einschalten. Das trennt nur die Sitzungen dieses
+// einen Hosts.
+static void applyHost(const Runner& root, const Paths& p, const std::string& domain, bool active) {
+	if (!p.reloadService || !prosodyRunning(root)) return;
+	std::string out;
+	root({ "systemctl", "reload", "prosody" }, out);
+	shellHost(root, "deactivate", domain);
+	if (active) shellHost(root, "activate", domain);
 }
 
 bool ensureCertificate(const Runner& root, const Paths& p, const std::string& domain, bool force,
@@ -277,7 +294,7 @@ bool saveServer(const Runner& root, const Paths& p, const VirtualServer& vs, std
 		// Ohne Zertifikat lehnt Prosody verschlüsselte Anmeldungen ab -- der
 		// Server bleibt angelegt, die Meldung sagt es.
 		error = "Der virtuelle Server wurde angelegt, aber:\n\n" + error;
-		reload(root, p);
+		applyHost(root, p, vs.domain, vs.enabled);
 		return false;
 	}
 	std::string after;
@@ -288,20 +305,21 @@ bool saveServer(const Runner& root, const Paths& p, const VirtualServer& vs, std
 		error = "Prosody lehnt die neue Konfiguration ab; die Änderung wurde zurückgenommen.\n\n" + trim(after);
 		return false;
 	}
-	reload(root, p);
+	applyHost(root, p, vs.domain, vs.enabled);
 	return true;
 }
 
 bool deleteServer(const Runner& root, const Paths& p, const VirtualServer& vs, bool deleteAccounts, std::string& error) {
 	if (!vs.managed) { error = "Dieser virtuelle Server wurde nicht mit ice2k angelegt und kann hier nicht gelöscht werden."; return false; }
 	std::string out;
+	if (p.reloadService && prosodyRunning(root)) shellHost(root, "deactivate", vs.domain);
 	if (root({ "rm", "-f", vs.file.empty() ? fileFor(p, vs.domain) : vs.file }, out) != 0) {
 		error = "Die Konfigurationsdatei konnte nicht gelöscht werden:\n" + trim(out);
 		return false;
 	}
 	if (deleteAccounts && validDomain(vs.domain))
 		root({ "rm", "-rf", p.dataDir + "/" + encodeStoreName(vs.domain) }, out);
-	reload(root, p);
+	if (p.reloadService && prosodyRunning(root)) root({ "systemctl", "reload", "prosody" }, out);
 	return true;
 }
 
@@ -339,17 +357,35 @@ bool addAccount(const Runner& root, const std::string& user, const std::string& 
 	if (!validUser(user)) { error = "Der Benutzername darf nur Buchstaben, Ziffern, Punkt, Bindestrich und Unterstrich enthalten."; return false; }
 	if (password.empty()) { error = "Geben Sie ein Kennwort ein."; return false; }
 	std::string out;
-	if (!prosodyctlWithPassword(root, "adduser", lower(user) + "@" + domain, password, out)) {
-		error = "Das Benutzerkonto konnte nicht angelegt werden:\n" + trim(out);
-		return false;
+	if (prosodyctlWithPassword(root, "adduser", lower(user) + "@" + domain, password, out)) return true;
+	// Host im laufenden Dienst noch nicht aktiv (z. B. Server mit älterer
+	// Fassung angelegt): aktivieren und noch einmal.
+	if (out.find("No such host") != std::string::npos) {
+		shellHost(root, "activate", domain);
+		out.clear();
+		if (prosodyctlWithPassword(root, "adduser", lower(user) + "@" + domain, password, out)) return true;
 	}
-	return true;
+	// Prosody 13 legt Konten nur über den laufenden Dienst an; läuft er
+	// nicht, direkt im Speicher anlegen.
+	if (out.find("Unable to connect") != std::string::npos) {
+		std::string o2;
+		if (root({ "prosodyctl", "register", lower(user), domain, password }, o2) == 0) return true;
+		out += "\n" + o2;
+	}
+	error = "Das Benutzerkonto konnte nicht angelegt werden:\n" + trim(out);
+	return false;
 }
 
 bool setPassword(const Runner& root, const std::string& user, const std::string& domain, const std::string& password, std::string& error) {
 	if (password.empty()) { error = "Geben Sie ein Kennwort ein."; return false; }
 	std::string out;
-	if (!prosodyctlWithPassword(root, "passwd", user + "@" + domain, password, out)) {
+	bool ok = prosodyctlWithPassword(root, "passwd", user + "@" + domain, password, out);
+	if (!ok && out.find("No such host") != std::string::npos) {
+		shellHost(root, "activate", domain);
+		out.clear();
+		ok = prosodyctlWithPassword(root, "passwd", user + "@" + domain, password, out);
+	}
+	if (!ok) {
 		error = "Das Kennwort konnte nicht festgelegt werden:\n" + trim(out);
 		return false;
 	}
@@ -358,7 +394,13 @@ bool setPassword(const Runner& root, const std::string& user, const std::string&
 
 bool deleteAccount(const Runner& root, const std::string& user, const std::string& domain, std::string& error) {
 	std::string out;
-	if (root({ "prosodyctl", "deluser", user + "@" + domain }, out) != 0) {
+	int rc = root({ "prosodyctl", "deluser", user + "@" + domain }, out);
+	if (rc != 0 && out.find("No such host") != std::string::npos) {
+		shellHost(root, "activate", domain);
+		out.clear();
+		rc = root({ "prosodyctl", "deluser", user + "@" + domain }, out);
+	}
+	if (rc != 0) {
 		error = "Das Benutzerkonto konnte nicht gelöscht werden:\n" + trim(out);
 		return false;
 	}
