@@ -44,3 +44,5 @@ plymouth/build/
 exadmin/exadmin
 exadmin/test_imcore
 exadmin/test_excore
+exadmin/test_setupcore
+exadmin/exsetup

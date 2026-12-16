@@ -120,7 +120,7 @@ domadmin|Active Directory-Domänen und -Vertrauensstellungen|samba, ldb-tools, l
 dsadmin|Active Directory-Benutzer und -Computer mit Gruppenrichtlinienobjekt-Editor|samba, ldb-tools, ldap-utils
 dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils
 eventvwr|Ereignisanzeige (systemd-Journal)|
-exadmin|Exchange System-Manager (SMTP/POP3/IMAP4 über Postfix und Dovecot, Instant Messaging über Prosody)|prosody, lua-ldap, postfix, dovecot-imapd, dovecot-pop3d, dovecot-lmtpd, dovecot-ldap, ldap-utils, ldb-tools, openssl
+exadmin|Exchange System-Manager und Installations-Assistent (SMTP/POP3/IMAP4 über Postfix und Dovecot, Instant Messaging über Prosody)|prosody, lua-ldap, postfix, dovecot-imapd, dovecot-pop3d, dovecot-lmtpd, dovecot-ldap, ldap-utils, ldb-tools, openssl
 rras|Routing und RAS (nftables, WireGuard/OpenVPN/strongSwan)|iproute2, nftables, wireguard-tools, openssl
 secpol|Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller)|samba, ldb-tools, ldap-utils
 services|Dienste (systemd)|
@@ -248,6 +248,9 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		if [ "$prog" = exadmin ]; then
 			# Prosody-Modul für den MSN Messenger Service (Windows 2000)
 			install -D -m 644 "$ROOT/exadmin/prosody/mod_msnp.lua" "$stage/usr/lib/prosody/modules/mod_msnp.lua"
+			# Exchange 2000-Installations-Assistent (exsetup, /forestprep, /domainprep)
+			install -D -m 755 "$ROOT/exadmin/exsetup" "$stage/usr/bin/exsetup"
+			strip --strip-unneeded "$stage/usr/bin/exsetup" 2>/dev/null || true
 		fi
 		deps=$(shlibdeps "$stage")
 		write_control "$stage" "$pkg" "$desc" "$deps" "$recommends"

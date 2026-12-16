@@ -6,10 +6,11 @@
 //
 // Dahinter stehen freie Dienste statt Exchange:
 //   Instant Messaging (RVP)  -> Prosody (XMPP), siehe imcore.h
-//   SMTP                     -> Postfix        (folgt)
-//   POP3, IMAP4              -> Dovecot        (folgt)
+//   SMTP                     -> Postfix        (excore.h)
+//   POP3, IMAP4              -> Dovecot        (excore.h)
 //   HTTP (Outlook Web Access)-> SOGo/Roundcube (folgt)
 //   NNTP                     -> INN2           (folgt)
+// Eingerichtet wird Exchange mit dem Installations-Assistenten (exsetup.cpp).
 // Zweige, die noch kein Backend haben, zeigen den Zustand des passenden
 // Dienstes an.
 
@@ -618,7 +619,8 @@ public:
 		ID_NEW_IMVS, ID_START, ID_STOP, ID_DELETE, ID_NEW_ACCOUNT, ID_SET_PASSWORD, ID_DEL_ACCOUNT, ID_SET_MSN_PASSWORD,
 		ID_VIEW_BIG, ID_VIEW_SMALL, ID_VIEW_LIST, ID_VIEW_DETAILS, ID_ACTIONMENU,
 		ID_MAIL_SETUP, ID_MAIL_START, ID_MAIL_STOP, ID_QUEUE_FLUSH, ID_QUEUE_RETRY, ID_QUEUE_DELETE,
-		ID_POLICY_NEW, ID_POLICY_APPLY, ID_POLICY_UP, ID_POLICY_DOWN, ID_POLICY_DELETE, ID_RUS_NOW
+		ID_POLICY_NEW, ID_POLICY_APPLY, ID_POLICY_UP, ID_POLICY_DOWN, ID_POLICY_DELETE, ID_RUS_NOW,
+		ID_SETUP_POLL
 	};
 	ExAdminWindow(FXApp* a);
 	virtual void create();
@@ -659,6 +661,10 @@ public:
 	bool ensureProsody();
 	bool prepareAd(imcore::VirtualServer& vs);
 	long onMailSetup(FXObject*, FXSelector, void*);
+	long onSetupPoll(FXObject*, FXSelector, void*);
+	pid_t setupPid = 0;
+	void launchSetup();
+	void offerSetup();
 	long onMailStartStop(FXObject*, FXSelector, void*);
 	long onQueue(FXObject*, FXSelector, void*);
 	long onPolicyNew(FXObject*, FXSelector, void*);
@@ -710,6 +716,7 @@ FXDEFMAP(ExAdminWindow) ExAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_POLICY_DOWN, ExAdminWindow::onPolicyMove),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_POLICY_DELETE, ExAdminWindow::onPolicyDelete),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_RUS_NOW, ExAdminWindow::onRusNow),
+	FXMAPFUNC(SEL_TIMEOUT, ExAdminWindow::ID_SETUP_POLL, ExAdminWindow::onSetupPoll),
 };
 FXIMPLEMENT(ExAdminWindow, FXMainWindow, ExAdminWindowMap, ARRAYNUMBER(ExAdminWindowMap))
 
@@ -1616,38 +1623,54 @@ bool ExAdminWindow::mailProtoRunning(const std::string& proto) {
 	return on && svcprobe::unitState(svcprobe::localRunner(), "dovecot").running();
 }
 
-long ExAdminWindow::onMailSetup(FXObject*, FXSelector, void*) {
-	if (!requireRoot()) return 1;
-	if (!ad.isDC) {
-		ice2kui::error(this, MBOX_OK, CAPTION,
-			"Dieser Server ist kein Domänencontroller.\n\n"
-			"Exchange setzt Active Directory voraus. Stufen Sie den Server zuerst mit\n"
-			"\"Active Directory installieren\" (dcpromo) zum Domänencontroller herauf.");
-		return 1;
+// Eingerichtet wird Exchange wie im Original mit dem Installations-
+// Assistenten (exsetup); der System-Manager startet ihn nur und liest
+// danach alles neu ein.
+void ExAdminWindow::launchSetup() {
+	if (setupPid > 0) return;                 // läuft schon
+	std::string self = selfPath(), exe = "exsetup";
+	std::string dir = self.substr(0, self.rfind('/'));
+	if (access((dir + "/exsetup").c_str(), X_OK) == 0) exe = dir + "/exsetup";
+	pid_t pid = fork();
+	if (pid == 0) {
+		execlp(exe.c_str(), exe.c_str(), (char*)NULL);
+		_exit(127);
 	}
-	MailSetupDialog dlg(this, ad);
-	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
-	if (!svcprompt::ensurePackages(this, CAPTION, "SMTP, POP3 und IMAP4",
-	        { "postfix", "dovecot-imapd", "dovecot-pop3d", "dovecot-lmtpd", "dovecot-ldap", "ldap-utils", "ldb-tools" },
-	        rootRunner, g_haveRoot, [this](const char* t) { setStatus(t); }))
-		return 1;
-	excore::MailConfig cfg = mailCfg;
-	cfg.mailDomain = dlg.domain();
-	cfg.pop3 = dlg.wantPop3();
-	cfg.imap = dlg.wantImap();
-	std::string log, error;
-	setStatus("Exchange-Dienste werden eingerichtet...");
-	getApp()->beginWaitCursor();
-	getApp()->forceRefresh(); getApp()->repaint(); getApp()->flush();
-	bool ok = excore::setup(rootRunner, cfg, ad, selfPath(), log, error, mailPaths);
-	getApp()->endWaitCursor();
-	if (!ok) ice2kui::error(this, MBOX_OK, "Exchange-Dienste einrichten", "%s\n\nBisher erledigt:\n%s", error.c_str(), log.c_str());
-	else ice2kui::information(this, MBOX_OK, "Exchange-Dienste einrichten",
-		"SMTP, POP3 und IMAP4 sind eingerichtet:\n\n%s\n"
-		"Ein Postfach erhält ein Benutzer, sobald er eine SMTP-Adresse hat: in \"Active Directory-\n"
-		"Benutzer und -Computer\", Eigenschaften, Reiter \"E-Mail-Adressen\".", log.c_str());
+	if (pid < 0) { ice2kui::error(this, MBOX_OK, CAPTION, "Der Installations-Assistent (exsetup) konnte nicht gestartet werden."); return; }
+	setupPid = pid;
+	setStatus("Der Microsoft Exchange 2000-Installations-Assistent läuft...");
+	getApp()->addTimeout(this, ID_SETUP_POLL, 500);
+}
+
+long ExAdminWindow::onSetupPoll(FXObject*, FXSelector, void*) {
+	int st = 0;
+	pid_t r = waitpid(setupPid, &st, WNOHANG);
+	if (r == 0) { getApp()->addTimeout(this, ID_SETUP_POLL, 500); return 1; }
+	setupPid = 0;
+	if (r > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 127)
+		ice2kui::error(this, MBOX_OK, CAPTION, "Der Installations-Assistent (exsetup) wurde nicht gefunden.");
+	org = organisationName();
+	setStatus("");
 	reload();
 	return 1;
+}
+
+long ExAdminWindow::onMailSetup(FXObject*, FXSelector, void*) {
+	launchSetup();
+	return 1;
+}
+
+// Beim Start: Ist Exchange auf diesem Domänencontroller noch nicht
+// installiert, den Assistenten anbieten.
+void ExAdminWindow::offerSetup() {
+	if (!g_haveRoot || !ad.isDC || mailReady) return;
+	std::ifstream in(exch::confFile());
+	std::string line;
+	while (std::getline(in, line)) if (line.compare(0, 13, "organisation=") == 0) return;
+	if (ice2kui::question(this, MBOX_YES_NO, CAPTION,
+	        "Microsoft Exchange 2000 ist auf diesem Server noch nicht installiert.\n\n"
+	        "Möchten Sie den Installations-Assistenten jetzt starten?") == MBOX_CLICKED_YES)
+		launchSetup();
 }
 
 long ExAdminWindow::onMailStartStop(FXObject*, FXSelector sel, void*) {
@@ -1850,5 +1873,6 @@ int main(int argc, char* argv[]) {
 	if (!g_haveRoot)
 		ice2kui::warning(win, MBOX_OK, "Keine Root-Rechte",
 			"Es wurden keine Root-Rechte erlangt.\n\nDie Anzeige funktioniert, Änderungen sind nicht möglich.");
+	win->offerSetup();
 	return application.run();
 }

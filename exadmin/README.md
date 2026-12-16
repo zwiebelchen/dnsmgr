@@ -99,12 +99,62 @@ das Kennwort geht über eine Datei, nicht über die Befehlszeile).
 Anmelden lässt sich jeder XMPP-Client, z.B. Pidgin: Benutzer
 `name@<domäne>`, Server die Adresse des Rechners, Anschluss 5222.
 
+## Installation (exsetup)
+
+Wie bei Exchange 2000 richtet nicht der System-Manager Exchange ein,
+sondern der **Microsoft Exchange 2000-Installations-Assistent** --
+`exsetup`, ein eigenes Programm im Stil von `dcpromo` (im Paket
+`ice2k-exadmin`). Aufruf wie `setup.exe` von der CD:
+
+```
+exsetup               Server installieren (Komponentenauswahl)
+exsetup /forestprep   nur die Gesamtstruktur vorbereiten
+exsetup /domainprep   nur die Domäne vorbereiten
+```
+
+Der System-Manager bietet den Assistenten beim Start an, solange
+Exchange nicht installiert ist; "Exchange-Dienste einrichten..." im
+Kontextmenü von Server/Protokolle startet ihn ebenfalls. Voraussetzung
+ist ein Domänencontroller (`dcpromo`).
+
+Seiten: Willkommen, Lizenzvertrag (GPL statt Microsoft-EULA),
+**Komponentenauswahl** (Spalten Aktion, Komponentenname, Aktuell; ein
+Klick in die Spalte "Aktion" öffnet die Auswahl), Installationsart und
+Organisationsname (nur ohne vorhandene Organisation), bei ForestPrep das
+**Microsoft Exchange Server-Administratorkonto**, die E-Mail-Domäne
+(ice2k-Ergänzung, daraus wird die "Default Policy"),
+Komponentenzusammenfassung, **Komponentenfortschritt** (läuft in einem
+eigenen Thread, mit Protokoll) und Fertigstellen.
+
+| Stufe | Original | hier |
+|---|---|---|
+| ForestPrep | Schemaerweiterung, Organisationsobjekt, Berechtigungen für das Administratorkonto | Container `CN=<Organisation>,CN=Microsoft Exchange,CN=Services,CN=Configuration,...` samt `Administrative Groups/Erste administrative Gruppe/Servers`, `Global Settings`, `Recipient Policies`; das Konto steht in der Beschreibung der Organisation. Kein Schema nötig: Adressen liegen in `proxyAddresses`/`mail` (Grundschema) |
+| DomainPrep | Gruppen "Exchange Domain Servers" (global) und "Exchange Enterprise Servers" (lokal) | dieselben Gruppen über `samba-tool group add`, die erste Mitglied der zweiten |
+| Server | Serverobjekt, Computerkonto in "Exchange Domain Servers", Komponenten | `CN=<SERVER>` unter `Servers`, Computerkonto in die Gruppe, `organisation=` in `/etc/ice2k/exchange.conf`, dann die Komponenten |
+
+Fehlt ForestPrep oder DomainPrep, holt die Serverinstallation sie nach
+(wie das Original mit ausreichenden Rechten). Wiederholte Läufe
+überspringen Erledigtes.
+
+| Komponente | Pakete | Einrichtung |
+|---|---|---|
+| Microsoft Exchange Messaging and Collaboration Services | `postfix`, `dovecot-*`, `ldap-utils`, `ldb-tools` | SMTP, POP3, IMAP4, Empfängeraktualisierungsdienst (siehe unten) |
+| Microsoft Exchange System Management Tools | `ice2k-exadmin`, `ice2k-dsadmin` | -- |
+| Microsoft Exchange Instant Messaging Service | `prosody`, `lua-ldap` | Prosody aktivieren und starten; virtuelle Server legt der System-Manager an |
+
+"Typisch" wählt wie im Original Messaging and Collaboration Services und
+die System Management Tools, ohne Instant Messaging. "Entfernen" gibt es
+noch nicht.
+
+Kern ohne Oberfläche: `setupcore.h`; Test gegen ein echtes Samba-AD:
+`make test` (als root, legt eine Testorganisation an).
+
 ## SMTP, POP3 und IMAP4 (Postfix, Dovecot)
 
 Wie Exchange 2000 setzt das Active Directory voraus: Der Server muss
-Samba-Domänencontroller sein (`dcpromo`). **Rechtsklick auf
-"Protokolle" (oder einen der virtuellen Server) → "Exchange-Dienste
-einrichten..."** fragt nach der E-Mail-Domäne, installiert bei Bedarf
+Samba-Domänencontroller sein (`dcpromo`). Eingerichtet wird über den
+Installations-Assistenten (Komponente "Messaging and Collaboration
+Services", [oben](#installation-exsetup)); er installiert bei Bedarf
 `postfix`, `dovecot-imapd`, `dovecot-pop3d`, `dovecot-lmtpd` und
 `dovecot-ldap` und richtet ein:
 
@@ -250,8 +300,8 @@ XMPP-Client): [`prosody/test_msnp.py`](prosody/test_msnp.py)
 ## Bauen und testen
 
 ```sh
-make && ./exadmin
-make test        # Kern (imcore) -- als root mit Prosody zusätzlich gegen ein echtes Prosody
+make && ./exadmin    # baut auch ./exsetup
+make test        # Kerne (imcore, excore, setupcore) -- als root zusätzlich gegen echtes Prosody/Samba-AD
 ```
 
 Laufzeit: `prosody`, `openssl`; für Mail `postfix`, `dovecot-*`, `ldap-utils`,

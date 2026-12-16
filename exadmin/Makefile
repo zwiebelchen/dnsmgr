@@ -10,16 +10,19 @@ PREFIX = /usr/local
 ICONS = res/*/*.gif res/*/*.png
 SOURCES = exadmin.cpp imcore.cpp excore.cpp ../common/ui/msgicons.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
-DEPS = $(OBJECTS:.o=.d)
+# Exchange 2000-Installations-Assistent (exsetup /forestprep, /domainprep)
+SETUP_SOURCES = exsetup.cpp setupcore.cpp excore.cpp imcore.cpp ../common/ui/msgicons.cpp
+SETUP_OBJECTS = $(SETUP_SOURCES:.cpp=.o)
+DEPS = $(sort $(OBJECTS:.o=.d) $(SETUP_OBJECTS:.o=.d))
 DEPFLAGS = -MMD -MP
 EXECUTABLE = exadmin
 
 CPPFLAGS += `fox-config --cflags`
 CPPFLAGS += $(DEPFLAGS)
 
-all: $(EXECUTABLE)
+all: $(EXECUTABLE) exsetup
 
-$(OBJECTS): res/foxres.h Makefile
+$(OBJECTS) $(SETUP_OBJECTS): res/foxres.h Makefile
 
 res/foxres.h: $(ICONS)
 	reswrap -s -p resico_ -z -d -o res/foxres.h $(ICONS)
@@ -27,19 +30,23 @@ res/foxres.h: $(ICONS)
 $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
 
+exsetup: $(SETUP_OBJECTS)
+	$(CC) $(SETUP_OBJECTS) -o $@ $(LDFLAGS) -pthread
+
 # GUI-freie Kerne: imcore gegen ein echtes Prosody, excore gegen Samba-AD,
 # Postfix und Dovecot (als root; sonst nur die reinen Tests)
-test: test_imcore.cpp test_excore.cpp imcore.cpp excore.cpp imcore.h excore.h ../common/exchange/exchange.h
+test: test_imcore.cpp test_excore.cpp test_setupcore.cpp imcore.cpp excore.cpp setupcore.cpp imcore.h excore.h setupcore.h ../common/exchange/exchange.h
 	$(CC) -Wall -std=c++17 -o test_imcore test_imcore.cpp imcore.cpp && ./test_imcore
 	$(CC) -Wall -std=c++17 -o test_excore test_excore.cpp excore.cpp imcore.cpp && ./test_excore
+	$(CC) -Wall -std=c++17 -o test_setupcore test_setupcore.cpp setupcore.cpp excore.cpp imcore.cpp && ./test_setupcore
 
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_imcore test_excore
+	rm -f res/foxres.h $(OBJECTS) $(SETUP_OBJECTS) $(DEPS) $(EXECUTABLE) exsetup test_imcore test_excore test_setupcore
 
 install:
-	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)
+	cp $(EXECUTABLE) exsetup $(PREFIX)/bin/
 
 uninstall:
-	rm -f $(PREFIX)/bin/$(EXECUTABLE)
+	rm -f $(PREFIX)/bin/$(EXECUTABLE) $(PREFIX)/bin/exsetup
 
 -include $(DEPS)

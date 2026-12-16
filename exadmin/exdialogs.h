@@ -26,58 +26,6 @@ static void exOkCancel(FXDialogBox* dlg, FXComposite* main, FXSelector okSel) {
 }
 
 // ---------------------------------------------------------------------
-// Exchange-Dienste einrichten
-// ---------------------------------------------------------------------
-class MailSetupDialog : public FXDialogBox {
-	FXDECLARE(MailSetupDialog)
-private:
-	FXTextField* domainField = nullptr;
-	FXCheckButton *pop3 = nullptr, *imap = nullptr;
-protected:
-	MailSetupDialog() {}
-public:
-	enum { ID_OK = FXDialogBox::ID_LAST };
-	MailSetupDialog(FXWindow* owner, const exch::AdInfo& ad)
-		: FXDialogBox(owner, "Exchange-Dienste einrichten", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,500,0) {
-		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,12, 0,8);
-		new FXLabel(main,
-			"Richtet auf diesem Server SMTP, POP3 und IMAP4 ein. Die Postfächer gehören den\n"
-			"Benutzern im Active Directory; angemeldet wird mit dem Windows-Konto.\n\n"
-			"Ein Benutzer erhält ein Postfach, sobald er eine SMTP-Adresse besitzt (Reiter\n"
-			"\"E-Mail-Adressen\" in \"Active Directory-Benutzer und -Computer\"). Weitere Adressen\n"
-			"vergibt der Empfängeraktualisierungsdienst nach den Empfängerrichtlinien.", NULL, JUSTIFY_LEFT);
-		new FXHorizontalSeparator(main, SEPARATOR_GROOVE | LAYOUT_FILL_X);
-		FXMatrix* m = new FXMatrix(main, 2, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 12,6);
-		new FXLabel(m, "Active Directory-Domäne:", NULL, JUSTIFY_LEFT);
-		new FXLabel(m, (ad.realm + " (" + ad.netbios + ")").c_str(), NULL, JUSTIFY_LEFT);
-		new FXLabel(m, "E-Mail-&Domäne:", NULL, JUSTIFY_LEFT);
-		domainField = new FXTextField(m, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
-		domainField->setText(ad.dnsDomain.c_str());
-		pop3 = new FXCheckButton(main, "&POP3 aktivieren");
-		pop3->setCheck(TRUE);
-		imap = new FXCheckButton(main, "&IMAP4 aktivieren");
-		imap->setCheck(TRUE);
-		(new FXLabel(main,
-			"Installiert werden bei Bedarf: postfix, dovecot-imapd, dovecot-pop3d,\n"
-			"dovecot-lmtpd, dovecot-ldap. Postfächer liegen unter /var/vmail.", NULL, JUSTIFY_LEFT))->setTextColor(FXRGB(96,96,96));
-		exOkCancel(this, main, ID_OK);
-	}
-	long onOk(FXObject*, FXSelector, void*) {
-		if (!exch::validSmtp("x@" + domain())) {
-			ice2kui::error(this, MBOX_OK, "Exchange-Dienste einrichten", "Geben Sie eine gültige E-Mail-Domäne an, z.B. firma.de.");
-			return 1;
-		}
-		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
-	}
-	std::string domain() const { return lowerStr(trimStr(domainField->getText().text())); }
-	bool wantPop3() const { return pop3->getCheck(); }
-	bool wantImap() const { return imap->getCheck(); }
-	virtual ~MailSetupDialog() {}
-};
-FXDEFMAP(MailSetupDialog) MailSetupDialogMap[] = { FXMAPFUNC(SEL_COMMAND, MailSetupDialog::ID_OK, MailSetupDialog::onOk) };
-FXIMPLEMENT(MailSetupDialog, FXDialogBox, MailSetupDialogMap, ARRAYNUMBER(MailSetupDialogMap))
-
-// ---------------------------------------------------------------------
 // Eigenschaften von Virtueller Standardserver für SMTP (Postfix)
 // ---------------------------------------------------------------------
 class SmtpPropsDialog : public FXDialogBox {
