@@ -94,6 +94,12 @@ static std::string oneLine(const std::string& s) {
 	return trim(r);
 }
 
+static std::string luaEscape(const std::string& s) {
+	std::string r;
+	for (char c : s) { if (c == '\\' || c == '"') r += '\\'; r += c; }
+	return r;
+}
+
 std::string renderConfig(const VirtualServer& vs) {
 	std::ostringstream o;
 	o << "-- Virtueller Instant Messaging-Server, verwaltet von ice2k (Exchange System-Manager).\n"
@@ -102,7 +108,20 @@ std::string renderConfig(const VirtualServer& vs) {
 	o << MARK << "web: " << (vs.web ? 1 : 0) << "\n";
 	o << "\nVirtualHost \"" << vs.domain << "\"\n";
 	o << "\tenabled = " << (vs.enabled ? "true" : "false") << "\n";
-	if (vs.home) {
+	if (vs.home && vs.ad) {
+		// Konten aus Active Directory: Suche mit dem Dienstkonto, Anmeldung
+		// per Bind mit dem Kennwort des Benutzers. Zugelassen ist nur, wer
+		// für diesen Server freigeschaltet ist (proxyAddresses XMPP:).
+		o << "\t-- Stammserver: Benutzerkonten aus Active Directory (Exchange-Features)\n";
+		o << "\tauthentication = \"ldap\"\n";
+		o << "\tldap_server = \"127.0.0.1\"\n";
+		o << "\tldap_tls = true\n";
+		o << "\tldap_mode = \"bind\"\n";
+		o << "\tldap_base = \"" << vs.adBase << "\"\n";
+		o << "\tldap_rootdn = \"" << vs.adBindUser << "\"\n";
+		o << "\tldap_password = \"" << luaEscape(vs.adBindPassword) << "\"\n";
+		o << "\tldap_filter = \"(&(objectClass=user)(sAMAccountName=$user)(proxyAddresses=XMPP:$user@" << vs.domain << "))\"\n";
+	} else if (vs.home) {
 		o << "\t-- Stammserver: führt die Benutzerkonten selbst\n";
 		o << "\tauthentication = \"internal_hashed\"\n";
 	} else {
@@ -149,6 +168,8 @@ bool parseConfig(const std::string& text, VirtualServer& vs) {
 		for (char c : t) if (c != ' ' && c != '\t') nospace += c;
 		if (nospace == "enabled=false") vs.enabled = false;
 		if (nospace == "authentication=\"anonymous\"") vs.home = false;
+		if (nospace == "authentication=\"ldap\"") vs.ad = true;
+		if (nospace.compare(0, 10, "ldap_base=") == 0 && nospace.size() > 12) vs.adBase = nospace.substr(11, nospace.size() - 12);
 	}
 	if (vs.displayName.empty()) vs.displayName = vs.domain;
 	vs.managed = marked;
@@ -190,7 +211,8 @@ std::vector<VirtualServer> listServers(const Runner& root, const Paths& p) {
 	return out;
 }
 
-static bool writeAsRoot(const Runner& root, const std::string& path, const std::string& content, std::string& error) {
+static bool writeAsRoot(const Runner& root, const std::string& path, const std::string& content, std::string& error,
+                        const std::string& mode = "644", const std::string& group = "") {
 	char tmpl[] = "/tmp/ice2k-exadmin-XXXXXX";
 	int fd = mkstemp(tmpl);
 	if (fd < 0) { error = "Temporäre Datei konnte nicht angelegt werden."; return false; }
@@ -200,7 +222,8 @@ static bool writeAsRoot(const Runner& root, const std::string& path, const std::
 		o << content;
 	}
 	std::string out;
-	int rc = root({ "install", "-D", "-m", "644", tmpl, path }, out);
+	int rc = root({ "install", "-D", "-m", mode, tmpl, path }, out);
+	if (rc == 0 && !group.empty()) root({ "chgrp", group, path }, out);
 	unlink(tmpl);
 	if (rc != 0) { error = "Die Datei konnte nicht geschrieben werden:\n" + path + "\n\n" + trim(out); return false; }
 	return true;
@@ -235,6 +258,54 @@ static void applyHost(const Runner& root, const Paths& p, const std::string& dom
 	if (active) shellHost(root, "activate", domain);
 }
 
+bool issueCertificate(const Runner& root, const std::string& caDir, const std::vector<std::string>& names,
+                      const std::string& crtPath, const std::string& keyPath, const std::string& group,
+                      std::string& source, std::string& error) {
+	if (names.empty()) { error = "Kein Name für das Zertifikat."; return false; }
+	std::string out, san;
+	for (auto& n : names) san += (san.empty() ? "DNS:" : ", DNS:") + n;
+	bool haveCa = root({ "test", "-f", caDir + "/ca.crt" }, out) == 0 &&
+	              root({ "test", "-f", caDir + "/openssl.cnf" }, out) == 0;
+	std::string dir = crtPath.substr(0, crtPath.rfind('/'));
+	std::string script =
+		"set -e\numask 077\nT=$(mktemp -d)\ntrap 'rm -rf \"$T\"' EXIT\n"
+		"mkdir -p " + q(dir) + "\n";
+	if (haveCa) {
+		// Server- und Clientauthentifizierung (Server-zu-Server), Namen im SAN.
+		script +=
+			"printf '%s\\n' '[ ice2k_server ]' 'basicConstraints = CA:FALSE' "
+			"'keyUsage = digitalSignature, keyEncipherment' "
+			"'extendedKeyUsage = serverAuth, clientAuth' "
+			"'subjectAltName = " + san + "' > \"$T/ext\"\n"
+			"openssl req -newkey rsa:2048 -nodes -keyout \"$T/key\" -out \"$T/csr\" -subj " + q("/CN=" + names[0]) + " 2>&1\n"
+			"openssl ca -batch -notext -config " + q(caDir + "/openssl.cnf") +
+			" -extfile \"$T/ext\" -extensions ice2k_server -days 730 -in \"$T/csr\" -out \"$T/crt\" 2>&1\n";
+		// Nur das Serverzertifikat ausliefern, ohne die Zertifizierungsstelle:
+		// Clients, die ihr vertrauen, haben sie ohnehin; Pidgin dagegen
+		// verwirft eine mitgeschickte, ihm unbekannte Stelle als "ungültige
+		// Zertifizierungskette", statt wie bei einem einzelnen Zertifikat
+		// nachzufragen.
+		source = "ice2k-Zertifizierungsstelle";
+	} else {
+		std::string sanArg;
+		for (auto& n : names) sanArg += (sanArg.empty() ? "DNS:" : ",DNS:") + n;
+		script +=
+			"openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout \"$T/key\" -out \"$T/crt\" "
+			"-subj " + q("/CN=" + names[0]) + " -addext " + q("subjectAltName=" + sanArg) +
+			" -addext 'extendedKeyUsage=serverAuth,clientAuth' 2>&1\n";
+		source = "selbstsigniert";
+	}
+	script +=
+		"install -m 644 \"$T/crt\" " + q(crtPath) + "\n" +
+		(group.empty() ? "install -m 600 \"$T/key\" " + q(keyPath) + "\n"
+		               : "install -m 640 \"$T/key\" " + q(keyPath) + "\nchgrp " + q(group) + " " + q(keyPath) + " 2>/dev/null || true\n");
+	if (!sh(root, script, out)) {
+		error = "Das Zertifikat für " + names[0] + " konnte nicht erstellt werden:\n" + trim(out);
+		return false;
+	}
+	return true;
+}
+
 bool ensureCertificate(const Runner& root, const Paths& p, const std::string& domain, bool force,
                        std::string& source, std::string& error) {
 	std::string crt = p.certDir + "/" + domain + ".crt", key = p.certDir + "/" + domain + ".key", out;
@@ -242,39 +313,7 @@ bool ensureCertificate(const Runner& root, const Paths& p, const std::string& do
 		source = "vorhanden";
 		return true;
 	}
-	bool haveCa = root({ "test", "-f", p.caDir + "/ca.crt" }, out) == 0 &&
-	              root({ "test", "-f", p.caDir + "/openssl.cnf" }, out) == 0;
-	std::string script =
-		"set -e\numask 077\nT=$(mktemp -d)\ntrap 'rm -rf \"$T\"' EXIT\n"
-		"mkdir -p " + q(p.certDir) + "\n";
-	if (haveCa) {
-		// Server- und Clientauthentifizierung (Server-zu-Server), Name im SAN.
-		script +=
-			"printf '%s\\n' '[ ice2k_xmpp ]' 'basicConstraints = CA:FALSE' "
-			"'keyUsage = digitalSignature, keyEncipherment' "
-			"'extendedKeyUsage = serverAuth, clientAuth' "
-			"'subjectAltName = DNS:" + domain + ", DNS:*." + domain + "' > \"$T/ext\"\n"
-			"openssl req -newkey rsa:2048 -nodes -keyout \"$T/key\" -out \"$T/csr\" -subj " + q("/CN=" + domain) + " 2>&1\n"
-			"openssl ca -batch -notext -config " + q(p.caDir + "/openssl.cnf") +
-			" -extfile \"$T/ext\" -extensions ice2k_xmpp -days 730 -in \"$T/csr\" -out \"$T/crt\" 2>&1\n"
-			"cat " + q(p.caDir + "/ca.crt") + " >> \"$T/crt\"\n";
-		source = "ice2k-Zertifizierungsstelle";
-	} else {
-		script +=
-			"openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout \"$T/key\" -out \"$T/crt\" "
-			"-subj " + q("/CN=" + domain) + " -addext " + q("subjectAltName=DNS:" + domain + ",DNS:*." + domain) +
-			" -addext 'extendedKeyUsage=serverAuth,clientAuth' 2>&1\n";
-		source = "selbstsigniert";
-	}
-	script +=
-		"install -m 644 \"$T/crt\" " + q(crt) + "\n"
-		"install -m 640 \"$T/key\" " + q(key) + "\n"
-		"chgrp prosody " + q(key) + " 2>/dev/null || true\n";
-	if (!sh(root, script, out)) {
-		error = "Das Zertifikat für " + domain + " konnte nicht erstellt werden:\n" + trim(out);
-		return false;
-	}
-	return true;
+	return issueCertificate(root, p.caDir, { domain, "*." + domain }, crt, key, "prosody", source, error);
 }
 
 bool saveServer(const Runner& root, const Paths& p, const VirtualServer& vs, std::string& error) {
@@ -288,7 +327,23 @@ bool saveServer(const Runner& root, const Paths& p, const VirtualServer& vs, std
 	if (existed) root({ "cat", path }, oldText);
 	std::string before;
 	int rcBefore = checkConfig(root, before);
-	if (!writeAsRoot(root, path, renderConfig(vs), error)) return false;
+	// Mit Kennwort des Dienstkontos nur für root und Prosody lesbar
+	if (!writeAsRoot(root, path, renderConfig(vs), error, vs.ad ? "640" : "644", vs.ad ? "prosody" : "")) return false;
+	if (vs.ad && p.reloadService) {
+		// Sambas LDAP-Zertifikat ist selbstsigniert; die Verbindung geht nur an
+		// 127.0.0.1. Ohne diese Einstellung lehnt lualdap StartTLS ab.
+		std::string dropin = "/etc/systemd/system/prosody.service.d/ice2k-ldap.conf", have;
+		root({ "cat", dropin }, have);
+		std::string want = "# ice2k: Prosody meldet Benutzer am lokalen Samba-AD an (StartTLS, selbstsigniert)\n"
+		                   "[Service]\nEnvironment=LDAPTLS_REQCERT=never\n";
+		if (have != want) {
+			std::string e2, o2;
+			if (writeAsRoot(root, dropin, want, e2)) {
+				root({ "systemctl", "daemon-reload" }, o2);
+				if (prosodyRunning(root)) root({ "systemctl", "restart", "prosody" }, o2);
+			}
+		}
+	}
 	std::string source;
 	if (!ensureCertificate(root, p, vs.domain, false, source, error)) {
 		// Ohne Zertifikat lehnt Prosody verschlüsselte Anmeldungen ab -- der

@@ -41,6 +41,13 @@ struct VirtualServer {
 	bool enabled = true;         // gestartet
 	bool managed = true;         // von ice2k angelegt (sonst nur Anzeige)
 	std::string file;            // Konfigurationsdatei
+	// Benutzerkonten aus Active Directory statt eigener Konten: angemeldet
+	// wird mit dem Windows-Konto; zugelassen ist, wer in proxyAddresses
+	// "XMPP:<konto>@<domäne>" hat (Reiter "Exchange-Features" in dsadmin).
+	bool ad = false;
+	std::string adBase;          // DC=firma,DC=de
+	std::string adBindUser;      // Dienstkonto (UPN) für die Suche
+	std::string adBindPassword;
 };
 
 struct Account {
@@ -69,6 +76,13 @@ std::vector<VirtualServer> listServers(const Runner& root, const Paths& p);
 // (bei neuem Fehler alte Datei zurück), Zertifikat bei Bedarf, Prosody neu laden.
 bool saveServer(const Runner& root, const Paths& p, const VirtualServer& vs, std::string& error);
 bool deleteServer(const Runner& root, const Paths& p, const VirtualServer& vs, bool deleteAccounts, std::string& error);
+
+// Stellt ein Serverzertifikat aus: aus der ice2k-Zertifizierungsstelle
+// (certsrv), sonst selbstsigniert. names[0] wird CN, alle Namen ins SAN.
+// group: Gruppe, die den Schlüssel lesen darf (leer: nur root).
+bool issueCertificate(const Runner& root, const std::string& caDir, const std::vector<std::string>& names,
+                      const std::string& crtPath, const std::string& keyPath, const std::string& group,
+                      std::string& source, std::string& error);
 
 // Zertifikat für die Domäne: aus der ice2k-Zertifizierungsstelle (certsrv),
 // sonst selbstsigniert. Nur wenn noch keins da ist (force: neu ausstellen).
