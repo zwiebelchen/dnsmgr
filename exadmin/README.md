@@ -6,9 +6,11 @@ Dienste statt Exchange:
 
 | Exchange 2000 | hier | Stand |
 |---|---|---|
-| Instant Messaging (RVP) | **Prosody** (XMPP) | **umgesetzt**: virtuelle Server anlegen, starten/beenden, Eigenschaften, löschen; Benutzerkonten |
-| SMTP | Postfix | Status des Dienstes; Verwaltung folgt |
-| POP3, IMAP4 | Dovecot | Status des Dienstes; Verwaltung folgt |
+| Instant Messaging (RVP) | **Prosody** (XMPP) | **umgesetzt**: virtuelle Server anlegen, starten/beenden, Eigenschaften, löschen; Benutzerkonten eigen oder aus Active Directory |
+| SMTP | **Postfix** | **umgesetzt**: einrichten, starten/beenden, Eigenschaften (Allgemein, Zugriff, Nachrichten, Übermittlung), Warteschlangen |
+| POP3, IMAP4 | **Dovecot** (2.3 und 2.4) | **umgesetzt**: aktivieren/deaktivieren, Klartextanmeldung nur über TLS, Zertifikat |
+| Postfachspeicher | Maildir unter `/var/vmail` | Liste der Postfächer mit Größe |
+| Empfängerrichtlinien, Empfängeraktualisierungsdienst | eigene Logik, AD-Attribut `proxyAddresses` | **umgesetzt** |
 | HTTP (Outlook Web Access) | SOGo | Status des Dienstes; Verwaltung folgt |
 | NNTP | INN2 | Status des Dienstes; Verwaltung folgt |
 
@@ -97,6 +99,77 @@ das Kennwort geht über eine Datei, nicht über die Befehlszeile).
 Anmelden lässt sich jeder XMPP-Client, z.B. Pidgin: Benutzer
 `name@<domäne>`, Server die Adresse des Rechners, Anschluss 5222.
 
+## SMTP, POP3 und IMAP4 (Postfix, Dovecot)
+
+Wie Exchange 2000 setzt das Active Directory voraus: Der Server muss
+Samba-Domänencontroller sein (`dcpromo`). **Rechtsklick auf
+"Protokolle" (oder einen der virtuellen Server) → "Exchange-Dienste
+einrichten..."** fragt nach der E-Mail-Domäne, installiert bei Bedarf
+`postfix`, `dovecot-imapd`, `dovecot-pop3d`, `dovecot-lmtpd` und
+`dovecot-ldap` und richtet ein:
+
+| Teil | Umsetzung |
+|---|---|
+| Postfächer | Maildir unter `/var/vmail/<konto>`, Besitzer `vmail` |
+| Anmeldung (POP3, IMAP4, SMTP) | Dovecot meldet sich per LDAP-Bind mit dem Windows-Konto am lokalen Samba an (`konto` oder `konto@domäne`); Postfix fragt Dovecot (SASL) |
+| Zustellung | Postfix → Dovecot über LMTP; Anschluss 25 und 587 (Übermittlung, nur mit Anmeldung und TLS) |
+| Zertifikat | `/etc/ice2k/exchange/mail.crt` aus der Zertifizierungsstelle von `certsrv`, sonst selbstsigniert (als Serverzertifikat, damit NSS-Programme wie Thunderbird nachfragen statt abzulehnen) |
+| Dovecot | eigene Datei `conf.d/99-ice2k-exchange.conf`, je nach Fassung für 2.3 oder 2.4 (Debian 13); die Debian-Anmeldung über Systemkonten (`auth-system.conf.ext`) wird abgeschaltet, sonst fände Dovecot AD-Benutzer über winbind als Systemkonten |
+| Postfix | über `postconf`: virtuelle Postfächer (`virtual_mailbox_domains`, `virtual_mailbox_maps`), SASL, TLS, Anschluss 587 |
+
+**Wer ein Postfach hat**, steht wie bei Exchange im AD: im Attribut
+`proxyAddresses` des Benutzers. Eine SMTP-Adresse (`SMTP:` = Hauptadresse,
+`smtp:` = weitere) heißt Postfach. Eingetragen wird sie in
+[`dsadmin`](../dsadmin/README.md), Eigenschaften, Reiter
+**"E-Mail-Adressen"**.
+
+**Empfängerrichtlinien** (`/etc/ice2k/exchange-policies.conf`) legen
+fest, welche Adressen ein Postfach bekommt -- Vorlagen wie im Original:
+`@firma.de` (Alias = Windows-Benutzername), `%g.%s@firma.de`
+(vorname.nachname), `%1g%s@firma.de`; Umlaute werden umgeschrieben (ü →
+ue). Filter: alle Postfächer oder Mitglieder einer Gruppe; Reihenfolge =
+Priorität, "Default Policy" zuletzt. Kontextmenü: Neu, Eigenschaften,
+Priorität erhöhen/verringern, "Diese Richtlinie jetzt anwenden", Löschen.
+
+Der **Empfängeraktualisierungsdienst** liest die Postfächer aus dem AD,
+ergänzt fehlende Adressen nach der passenden Richtlinie (in AD über
+`ldbmodify`, dazu `mail` = Hauptadresse) und schreibt daraus die
+Tabellen für Postfix (`/etc/postfix/ice2k-domains`, `ice2k-mailboxes`)
+und Dovecot (`/etc/dovecot/ice2k-users`). Er läuft alle fünf Minuten
+(`ice2k-exchange-rus.timer`, ruft `exadmin --rus` auf), auf Knopfdruck
+("Jetzt aktualisieren") und gleich nach dem Speichern in dsadmin, wenn
+sich Adressen geändert haben.
+
+Unter **SMTP → Warteschlangen** stehen die Nachrichten aus `postqueue`
+mit Absender, Empfänger, Größe und Grund der Verzögerung; erneut senden
+oder löschen. **Postfachspeicher → Postfächer** zeigt alle Postfächer
+mit Größe.
+
+Eigenschaften des **SMTP**-Servers (Postfix-Parameter):
+
+| Reiter | Einstellung | Parameter |
+|---|---|---|
+| Allgemein | IP-Adresse, Verbindungen begrenzen, Verbindungstimeout | `inet_interfaces`, `smtpd_client_connection_count_limit`, `smtpd_timeout` |
+| Zugriff | Standardauthentifizierung, Anmeldung nur über TLS, TLS erforderlich, Relaybeschränkungen | `smtpd_sasl_auth_enable`, `smtpd_tls_auth_only`, `smtpd_tls_security_level`, `mynetworks`, `smtpd_relay_restrictions` |
+| Nachrichten | Nachrichtengröße, Empfänger pro Nachricht, Kopie der Unzustellbarkeitsberichte | `message_size_limit`, `smtpd_recipient_limit`, `bounce_notice_recipient`/`notify_classes` |
+| Übermittlung | Wiederholungen, Verzögerungsbenachrichtigung, Ablauftimeout, Hopanzahl, FQDN, Smarthost | `minimal_backoff_time`, `maximal_backoff_time`, `delay_warning_time`, `maximal_queue_lifetime`, `hopcount_limit`, `myhostname`, `relayhost` |
+
+Mailprogramme (Thunderbird, Outlook Express ...): Benutzername = Windows-
+Benutzername, IMAP 143/993 bzw. POP3 110/995, SMTP 587 mit Anmeldung.
+
+## Instant Messaging mit Konten aus Active Directory
+
+Auf einem Domänencontroller bietet der Assistent (Seite
+"Instant Messaging-Stammserver") und die Eigenschaften die Option
+**"Benutzerkonten aus Active Directory verwenden"**. Dann meldet Prosody
+Benutzer mit ihrem Windows-Konto an (`mod_auth_ldap`, Bind gegen das
+lokale Samba); zugelassen ist, wer in `proxyAddresses` die Adresse
+`XMPP:<konto>@<domäne>` hat. Gesetzt wird sie in dsadmin, Reiter
+**"Exchange-Features"** → Instant Messaging → Aktivieren (Stammserver
+wählen). Für die Suche legt exadmin ein Dienstkonto `ice2k-exchange` im
+AD an (Kennwort in `/etc/ice2k/exchange-service.conf`, nur root). Die
+Liste des virtuellen Servers zeigt dann die freigeschalteten Benutzer.
+
 ## Abgleich mit dem Original
 
 - Texte des Baums, der Spalten und Zustände aus der deutschen
@@ -117,14 +190,13 @@ make && ./exadmin
 make test        # Kern (imcore) -- als root mit Prosody zusätzlich gegen ein echtes Prosody
 ```
 
-Laufzeit: `prosody`, `openssl`; Root-Rechte über `i2ksudo`.
+Laufzeit: `prosody`, `openssl`; für Mail `postfix`, `dovecot-*`, `ldap-utils`,
+`ldb-tools`; für IM mit AD-Konten `lua-ldap`. Root-Rechte über `i2ksudo`.
 
 ## Weiter geplant
 
-- SMTP (Postfix), POP3/IMAP4 (Dovecot) mit LDAP gegen Samba AD,
-  Empfängerrichtlinien und Empfängeraktualisierungsdienst
-  (`proxyAddresses`), Warteschlangen, Nachrichtenverfolgung
-- Reiter "Exchange-Features" (Instant Messaging aktivieren) in `dsadmin`,
-  Anmeldung am IM-Server mit dem AD-Konto
+- "Exchange-Aufgaben..." in dsadmin (Postfach erstellen/löschen als Assistent),
+  Reiter "Exchange - Allgemein" (Alias, Grenzwerte)
+- HTTP (Outlook Web Access) mit SOGo/Roundcube, Nachrichtenverfolgungscenter
 - "Chat-Communities" als Prosody-MUC, DNS-SRV-Einträge
   (`_xmpp-client._tcp`) über `dnsmgr`

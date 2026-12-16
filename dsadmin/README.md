@@ -38,6 +38,17 @@ Domänendatenbank. `dsadmin` übernimmt genau das: die Verwaltung von
     das Attribut (ein leerer Wert wäre in AD ein Syntaxfehler), Werte
     mit Umlauten gehen base64-kodiert (`attr:: ...`) raus
   - *Konto*: Anmeldenamen, "Konto ist deaktiviert"
+  - *E-Mail-Adressen* (wie mit installiertem Exchange System-Manager,
+    Texte aus `exadmin.dll`, Dialog 4014): Adressen in `proxyAddresses`
+    mit Typ, Neu (SMTP-Adresse oder benutzerdefinierte Adresse),
+    Bearbeiten, Entfernen, Hauptadresse; doppelte Adressen in der
+    Organisation werden abgelehnt. Die erste SMTP-Adresse gibt dem
+    Benutzer ein Postfach ([`exadmin`](../exadmin/README.md)); die
+    Hauptadresse landet auch im Feld "E-Mail". Nach dem Speichern läuft
+    der Empfängeraktualisierungsdienst gleich an.
+  - *Exchange-Features*: Instant Messaging aktivieren (Stammserver
+    wählen: ein virtueller IM-Server mit Konten aus Active Directory)
+    bzw. deaktivieren -- als `XMPP:<konto>@<domäne>` in `proxyAddresses`
   - *Mitglied von*: Gruppen mit Active Directory-Ordner, Hinzufügen
     über den Dialog **"Gruppen auswählen"** (Liste mit Mehrfachauswahl
     plus Eingabefeld, "Namen überprüfen" löst auch eindeutige

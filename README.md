@@ -24,7 +24,7 @@ jeweiligen Unterordner.
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt vollständigem Gruppenrichtlinienobjekt-Editor |
 | [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie |
 | [`eventvwr/`](eventvwr/README.md) | Ereignisanzeige | systemd-Journal, ersatzweise `/var/log` | drei Protokolle, Eigenschaften, Filter |
-| [`exadmin/`](exadmin/README.md) | Exchange System-Manager | Prosody (XMPP), später Postfix, Dovecot, SOGo | Baum wie in Exchange 2000; virtuelle Instant Messaging-Server samt Benutzerkonten |
+| [`exadmin/`](exadmin/README.md) | Exchange System-Manager | Postfix, Dovecot, Prosody (XMPP), Samba AD | Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Warteschlangen; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
 | [`logon/`](logon/README.md) | Windows-Anmeldung (LightDM-Greeter) | LightDM (`liblightdm-gobject`), PAM/winbind | Strg+Alt+Entf, Anmeldedialog mit "Anmelden an:", Herunterfahren |
 | [`plymouth/`](plymouth/README.md) | Startbildschirm (Plymouth-Theme) | Plymouth (Script-Plugin) | Startbildschirm aus `ntoskrnl.exe`, drehendes Farbband, Fortschrittsbalken, Kennwortabfrage |
 | [`rras/`](rras/README.md) | Routing und RAS | Kernel-Routing, nftables, WireGuard/OpenVPN/strongSwan | Routingschnittstellen, statische Routen, Paketfilter, VPN-Server mit Clientverwaltung |
@@ -92,7 +92,7 @@ Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 | Datenträgerverwaltung (`diskmgmt.msc`, sonst in der Computerverwaltung) | [`diskmgmt/`](diskmgmt/README.md) | **umgesetzt**: Basisdatenträger (Signatur, Partitionsassistent, löschen, formatieren mit allen Dateisystemen von gparted, Mountpunkt, aktiv, Partition erweitern/verkleinern), dynamische Datenträger über LVM (umwandeln, einfach/übergreifend/Stripeset/gespiegelt/RAID-5, erweitern, Spiegelungen, reparieren), Eigenschaften; Texte aus `dmdskres.dll`. Jede Änderung mit Befehlsvorschau. LVM-Volumes sind wegen fehlenden Device-Mappers in der Testumgebung nur bis zur Befehlsvorschau getestet |
 | Windows-Anmeldung (`msgina.dll`, als LightDM-Greeter) | [`logon/`](logon/README.md) | **umgesetzt**: "Willkommen bei Windows" mit Strg+Alt+Entf, Anmeldedialog mit "Optionen", "Anmelden an:" (lokal/Domäne aus smb.conf, auf einem DC nur die Domäne), Sprachkennung, "Windows herunterfahren" (Herunterfahren, Neu starten, Standby, Ruhezustand), PAM-Meldungen und Folgeabfragen; Original-Banner per `extract-msgina.sh` aus `msgina.dll`, sonst eigener Platzhalter. Offen: eigener "Kennwort ändern"-Dialog, vertraute Domänen automatisch |
 | Startbildschirm (`ntoskrnl.exe`, als Plymouth-Theme) | [`plymouth/`](plymouth/README.md) | **umgesetzt**: Original-Startbildschirm (Serverfamilie, wahlweise Professional/Windows Powered) bildschirmfüllend ohne schwarzen Rand, drehendes Farbband, Fortschrittsbalken "Startvorgang..." in der Kernel-Farbe, Kennwortabfrage (LUKS) als Dialogfeld; stiller Start (GRUB ohne Menü und Meldungen, Kernel ohne Textmodus); Bitmaps per `extract-ntoskrnl.sh` aus `ntoskrnl.exe`. Herunterfahren: schwarz wie im Original. Offen: "Welcome to GRUB!" (nur mit selbst gebautem GRUB) |
-| Exchange System-Manager (Exchange 2000, `exadmin.dll`) | [`exadmin/`](exadmin/README.md) | **teilweise**: Baum, Menüs und Symbole wie im Original; *Instant Messaging (RVP)* über Prosody (XMPP): Assistent für neue virtuelle Server (Texte und Bilder des Originals), Starten/Beenden, Eigenschaften, Löschen, Zertifikat aus der eigenen Zertifizierungsstelle, Benutzerkonten. Offen: SMTP (Postfix), POP3/IMAP4 (Dovecot), HTTP (SOGo), NNTP, Empfängerrichtlinien, Speichergruppe |
+| Exchange System-Manager (Exchange 2000, `exadmin.dll`) | [`exadmin/`](exadmin/README.md) | **teilweise**: Baum, Menüs und Symbole wie im Original; *SMTP* (Postfix) mit Eigenschaften und Warteschlangen, *POP3/IMAP4* (Dovecot 2.3/2.4), Anmeldung mit dem AD-Konto, Postfächer unter `/var/vmail`, *Empfängerrichtlinien* und *Empfängeraktualisierungsdienst* (Adressen in `proxyAddresses`), *Instant Messaging (RVP)* über Prosody (XMPP) mit Assistent des Originals, eigenen oder AD-Konten. Offen: HTTP (Outlook Web Access), NNTP, Connectors, Nachrichtenverfolgung |
 | Gruppenrichtlinienobjekt-Editor (aus AD-Benutzer und -Computer heraus) | [`dsadmin/`](dsadmin/README.md) | **umgesetzt**: Softwareinstallation, Skripts, Sicherheitseinstellungen (Kennwort-, Kontosperrungs-, Kerberos-, Überwachungs- und Ereignisprotokoll-Richtlinien, Benutzerrechte, Sicherheitsoptionen, eingeschränkte Gruppen, Systemdienste, Registrierung, Dateisystem), Administrative Vorlagen, Ordnerumleitung. Offen: Richtlinien öffentlicher Schlüssel, IP-Sicherheitsrichtlinien, Internet Explorer-Wartung, Remoteinstallationsdienste |
 
 Geräte-Manager, Systemeigenschaften und ähnliche Systemsteuerungs-
@@ -109,6 +109,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/evt/`](common/evt/) | Ereignisse: GUI-freier Kern (`evtcore`, Journal bzw. /var/log) plus Ereignisliste mit Eigenschaften und Filter (`evtpanel`) | `eventvwr`, `compmgmt` |
 | [`common/disk/`](common/disk/) | Datenträger: GUI-freier Kern (`diskcore`: lsblk, parted, blkid, LVM), geplante Änderungen mit Sicherheitsprüfungen (`diskops`), Unit-Test (`test_diskcore`) plus Volumeliste, grafische Ansicht, Assistenten und Eigenschaften (`diskpanel`) | `diskmgmt`, `compmgmt` |
 | [`common/ui/`](common/ui/) | Meldungsfenster mit deutscher Beschriftung ("Ja", "Nein", "Abbrechen") samt eigenen Symbolen -- Ersatz für `FXMessageBox`, dessen Knöpfe fest englisch sind | alle |
+| [`common/exchange/`](common/exchange/) | Exchange-Daten im AD: Proxyadressen (`SMTP:`, `XMPP:`), Empfängerrichtlinien samt Adressvorlagen, virtuelle IM-Server -- GUI-frei, header-only | `exadmin`, `dsadmin` |
 | [`common/svcprobe/`](common/svcprobe/) | Prüfung, ob der verwaltete Dienst läuft, samt einheitlichem Meldungstext (`svcprobe`); Rückfrage "installieren?" bzw. "starten?", wenn er fehlt oder steht (`svcprompt`) | `dnsmgr`, `dhcpmgr`, `compmgmt`, `rras` |
 
 Alle Programme teilen sich denselben Grundaufbau:
@@ -183,7 +184,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | diskmgmt, compmgmt | `parted`, `util-linux`, `lvm2`, `e2fsprogs`, `dosfstools` (optional `xfsprogs`, `btrfs-progs`, `ntfs-3g`) |
 | rras | `iproute2`, `nftables`, `wireguard-tools` (optional `openvpn`, `strongswan`), `openssl` |
 | certsrv | `openssl` |
-| exadmin | `prosody`, `openssl` |
+| exadmin | `prosody`, `lua-ldap`, `postfix`, `dovecot-imapd`, `dovecot-pop3d`, `dovecot-lmtpd`, `dovecot-ldap`, `ldap-utils`, `ldb-tools`, `openssl` |
 | dfs | `samba` |
 | termsvc | `xrdp` |
 | logon | `lightdm`, `polkitd`, `liblightdm-gobject-dev` (zum Bauen); für die Original-Banner `icoutils`, `imagemagick` |

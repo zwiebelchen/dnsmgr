@@ -22,11 +22,13 @@
 #include "../common/svcprobe/svcprobe.h"
 #include "../common/svcprobe/svcprompt.h"
 #include "imcore.h"
+#include "excore.h"
 
 #include <string>
 #include <vector>
 #include <map>
 #include <memory>
+#include <set>
 #include <algorithm>
 #include <fstream>
 #include <unistd.h>
@@ -128,6 +130,21 @@ static std::string organisationName() {
 	return "Erste Organisation";
 }
 
+// Active Directory dieses Servers (Samba als Domänencontroller)?
+static exch::AdInfo readAd() {
+	std::ifstream in("/etc/samba/smb.conf");
+	std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	return exch::detectAd(text);
+}
+
+static std::string selfPath() {
+	char buf[4096];
+	ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+	if (n <= 0) return "/usr/bin/exadmin";
+	buf[n] = 0;
+	return buf;
+}
+
 // Zustand eines Dienstes in den Worten des Originals (exadmin.dll 1261/1264).
 static FXString serviceStateText(const std::string& unit) {
 	svcprobe::UnitState st = svcprobe::unitState(svcprobe::localRunner(), unit);
@@ -152,6 +169,7 @@ private:
 	FXTextField *nameField = nullptr, *domainField = nullptr;
 	FXListBox* siteBox = nullptr;
 	FXCheckButton* homeCheck = nullptr;
+	FXCheckButton* adCheck = nullptr;
 	FXImage *watermark = nullptr, *header = nullptr;
 	FXFont* boldFont = nullptr;
 	std::vector<std::string> existing;
@@ -164,7 +182,7 @@ protected:
 	ImServerWizard() {}
 public:
 	enum { ID_BACK = FXDialogBox::ID_LAST, ID_NEXT };
-	ImServerWizard(FXWindow* owner, const std::vector<std::string>& existingDomains, CreateFn fn)
+	ImServerWizard(FXWindow* owner, const std::vector<std::string>& existingDomains, CreateFn fn, bool dc)
 		: FXDialogBox(owner, "Assistent für neue virtuelle Instant Messaging-Server", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE,
 		              0,0,503,363, 0,0,0,0, 0,0), existing(existingDomains), createFn(fn) {
 		const FXColor white = FXRGB(255,255,255);
@@ -270,6 +288,13 @@ public:
 		new FXFrame(b, LAYOUT_FIX_HEIGHT, 0,0,0,6);
 		homeCheck = new FXCheckButton(b, "Das &Führen von Benutzerkonten für diesen Server zulassen.");
 		homeCheck->setCheck(TRUE);
+		if (dc) {
+			// ice2k: auf einem Domänencontroller wie bei Exchange die Konten
+			// aus Active Directory (freigeschaltet über "Exchange-Features").
+			adCheck = new FXCheckButton(b, "Benutzerkonten aus &Active Directory verwenden (Exchange-Features)", NULL, 0,
+			                            CHECKBUTTON_NORMAL, 0,0,0,0, 20,0,0,0);
+			adCheck->setCheck(TRUE);
+		}
 
 		// 6: Abschluss
 		outerPage("Abschließen des Assistenten für virtuelle Server.",
@@ -347,6 +372,7 @@ public:
 		vs.domain = lowerStr(trimStr(domainField->getText().text()));
 		vs.web = siteBox->getCurrentItem() == 0;
 		vs.home = homeCheck->getCheck();
+		vs.ad = vs.home && adCheck && adCheck->getCheck();
 		vs.enabled = true;
 		return vs;
 	}
@@ -368,6 +394,7 @@ private:
 	FXTextField* nameField = nullptr;
 	FXListBox* siteBox = nullptr;
 	FXCheckButton* homeCheck = nullptr;
+	FXCheckButton* adCheck = nullptr;
 	FXLabel* certLabel = nullptr;
 	FXIcon* bigIcon = nullptr;
 	imcore::VirtualServer vs;
@@ -376,7 +403,7 @@ protected:
 	ImServerProps() {}
 public:
 	enum { ID_OK = FXDialogBox::ID_LAST, ID_RENEW };
-	ImServerProps(FXWindow* owner, const imcore::VirtualServer& v)
+	ImServerProps(FXWindow* owner, const imcore::VirtualServer& v, bool dc)
 		: FXDialogBox(owner, FXString("Eigenschaften von ") + v.displayName.c_str(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,470,0), vs(v) {
 		bigIcon = new FXPNGIcon(getApp(), resico_ex_imvs32, IMAGE_NEAREST);
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,8,8,8, 0,8);
@@ -405,6 +432,11 @@ public:
 		new FXLabel(m, vs.enabled ? "Wird ausgeführt" : "Beendet", NULL, JUSTIFY_LEFT);
 		homeCheck = new FXCheckButton(g, "Das &Führen von Benutzerkonten für diesen Server zulassen.");
 		homeCheck->setCheck(vs.home);
+		if (dc || vs.ad) {
+			adCheck = new FXCheckButton(g, "Benutzerkonten aus &Active Directory verwenden (Exchange-Features)", NULL, 0,
+			                            CHECKBUTTON_NORMAL, 0,0,0,0, 20,0,0,0);
+			adCheck->setCheck(vs.ad);
+		}
 		FXGroupBox* cg = new FXGroupBox(g, "Zertifikat", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_FILL_X, 0,0,0,0, 8,8,4,8);
 		certLabel = new FXLabel(cg, FXString("/etc/prosody/certs/") + vs.domain.c_str() + ".crt", NULL, JUSTIFY_LEFT);
 		new FXButton(cg, "Zertifikat &neu ausstellen", NULL, this, ID_RENEW, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_RIGHT, 0,0,0,0, 10,10,3,3);
@@ -431,6 +463,7 @@ public:
 		r.displayName = trimStr(nameField->getText().text());
 		r.web = siteBox->getCurrentItem() == 0;
 		r.home = homeCheck->getCheck();
+		r.ad = r.home && adCheck && adCheck->getCheck();
 		return r;
 	}
 	bool renew() const { return renewCert; }
@@ -491,6 +524,8 @@ FXDEFMAP(AccountDialog) AccountDialogMap[] = {
 };
 FXIMPLEMENT(AccountDialog, FXDialogBox, AccountDialogMap, ARRAYNUMBER(AccountDialogMap))
 
+#include "exdialogs.h"
+
 // ---------------------------------------------------------------------
 // Hauptfenster
 // ---------------------------------------------------------------------
@@ -499,7 +534,8 @@ enum NodeKind {
 	NK_RECIPIENTS, NK_RECIPPOLICY, NK_ADDRLISTS, NK_GALS, NK_OALS, NK_RUS, NK_DETAILTPL, NK_ADDRTPL,
 	NK_SERVERS, NK_SERVER, NK_PROTOCOLS, NK_PROTO, NK_PROTOVS, NK_HTTPVS, NK_VDIR,
 	NK_IM, NK_IMVS, NK_X400, NK_QUEUES, NK_SG, NK_STORE,
-	NK_CONNECTORS, NK_TOOLS, NK_SRS, NK_MSGSTATUS, NK_MONITOR, NK_FOLDERS, NK_PUBFOLDERS
+	NK_CONNECTORS, NK_TOOLS, NK_SRS, NK_MSGSTATUS, NK_MONITOR, NK_FOLDERS, NK_PUBFOLDERS,
+	NK_SMTPQUEUE, NK_MAILBOXES
 };
 
 struct NodeRef {
@@ -523,6 +559,10 @@ static const ProtoBackend* backendFor(const std::string& proto) {
 	return nullptr;
 }
 
+static FXString p_vsTitle(const std::string& proto) {
+	return FXString("Virtueller Standardserver für ") + proto.c_str();
+}
+
 class ExAdminWindow : public FXMainWindow {
 	FXDECLARE(ExAdminWindow)
 private:
@@ -544,6 +584,14 @@ private:
 	bool prosodyAsked = false;
 	imcore::Paths paths;
 	std::string org, server;
+	// SMTP, POP3, IMAP4
+	exch::AdInfo ad;
+	excore::MailConfig mailCfg;
+	excore::Paths mailPaths;
+	bool mailReady = false;
+	std::vector<exch::Policy> policies;
+	std::vector<excore::QueueItem> shownQueue;
+	std::vector<excore::Mailbox> shownMailboxes;
 protected:
 	ExAdminWindow() {}
 public:
@@ -551,7 +599,9 @@ public:
 		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_BACK, ID_FORWARD, ID_UP, ID_TOGGLETREE,
 		ID_PROPERTIES, ID_REFRESH, ID_EXPORT, ID_HELP, ID_ABOUT, ID_QUIT,
 		ID_NEW_IMVS, ID_START, ID_STOP, ID_DELETE, ID_NEW_ACCOUNT, ID_SET_PASSWORD, ID_DEL_ACCOUNT,
-		ID_VIEW_BIG, ID_VIEW_SMALL, ID_VIEW_LIST, ID_VIEW_DETAILS, ID_ACTIONMENU
+		ID_VIEW_BIG, ID_VIEW_SMALL, ID_VIEW_LIST, ID_VIEW_DETAILS, ID_ACTIONMENU,
+		ID_MAIL_SETUP, ID_MAIL_START, ID_MAIL_STOP, ID_QUEUE_FLUSH, ID_QUEUE_RETRY, ID_QUEUE_DELETE,
+		ID_POLICY_NEW, ID_POLICY_APPLY, ID_POLICY_UP, ID_POLICY_DOWN, ID_POLICY_DELETE, ID_RUS_NOW
 	};
 	ExAdminWindow(FXApp* a);
 	virtual void create();
@@ -589,6 +639,19 @@ public:
 	void fillActions(FXMenuPane* pane, const NodeRef& r, bool accountSelected);
 	void popup(FXint x, FXint y, const NodeRef& r, bool accountSelected);
 	bool ensureProsody();
+	bool prepareAd(imcore::VirtualServer& vs);
+	long onMailSetup(FXObject*, FXSelector, void*);
+	long onMailStartStop(FXObject*, FXSelector, void*);
+	long onQueue(FXObject*, FXSelector, void*);
+	long onPolicyNew(FXObject*, FXSelector, void*);
+	long onPolicyApply(FXObject*, FXSelector, void*);
+	long onPolicyMove(FXObject*, FXSelector, void*);
+	long onPolicyDelete(FXObject*, FXSelector, void*);
+	long onRusNow(FXObject*, FXSelector, void*);
+	void policyProperties(int idx);
+	void mailProperties(const std::string& proto);
+	bool mailProtoRunning(const std::string& proto);
+	int selectedIndex() { int i = list->getCurrentItem(); return (i >= 0 && list->isItemSelected(i)) ? i : -1; }
 	bool requireRoot();
 	void setStatus(const FXString& a, const FXString& b = "") { status1->setText(FXString(" ") + a); status2->setText(b); }
 	virtual ~ExAdminWindow() {}
@@ -618,6 +681,16 @@ FXDEFMAP(ExAdminWindow) ExAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_DEL_ACCOUNT, ExAdminWindow::onDelAccount),
 	FXMAPFUNCS(SEL_COMMAND, ExAdminWindow::ID_VIEW_BIG, ExAdminWindow::ID_VIEW_DETAILS, ExAdminWindow::onView),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_ACTIONMENU, ExAdminWindow::onActionMenu),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_MAIL_SETUP, ExAdminWindow::onMailSetup),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_MAIL_START, ExAdminWindow::onMailStartStop),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_MAIL_STOP, ExAdminWindow::onMailStartStop),
+	FXMAPFUNCS(SEL_COMMAND, ExAdminWindow::ID_QUEUE_FLUSH, ExAdminWindow::ID_QUEUE_DELETE, ExAdminWindow::onQueue),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_POLICY_NEW, ExAdminWindow::onPolicyNew),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_POLICY_APPLY, ExAdminWindow::onPolicyApply),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_POLICY_UP, ExAdminWindow::onPolicyMove),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_POLICY_DOWN, ExAdminWindow::onPolicyMove),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_POLICY_DELETE, ExAdminWindow::onPolicyDelete),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_RUS_NOW, ExAdminWindow::onRusNow),
 };
 FXIMPLEMENT(ExAdminWindow, FXMainWindow, ExAdminWindowMap, ARRAYNUMBER(ExAdminWindowMap))
 
@@ -729,6 +802,10 @@ void ExAdminWindow::reload() {
 	NodeRef sel = current();
 	getApp()->beginWaitCursor();
 	imServers = imcore::listServers(rootRunner, paths);
+	ad = readAd();
+	mailReady = ad.isDC && excore::isSetUp(rootRunner, mailPaths);
+	excore::loadConfig(rootRunner, mailCfg);
+	policies = excore::loadPolicies(rootRunner);
 	getApp()->endWaitCursor();
 	buildTree();
 	if (!select(sel)) select(NodeRef());
@@ -770,6 +847,7 @@ void ExAdminWindow::buildTree() {
 		std::string proto = p.proto;
 		const char* vi = proto == "HTTP" ? "httpvs" : proto == "IMAP4" ? "imap4" : proto == "NNTP" ? "nntp" : proto == "POP3" ? "pop3" : "smtp";
 		FXTreeItem* vs = add(pf, p.vsName, vi, proto == "HTTP" ? NK_HTTPVS : NK_PROTOVS, proto);
+		if (proto == "SMTP") add(vs, "Warteschlangen", "queues", NK_SMTPQUEUE, "SMTP");
 		if (proto == "HTTP") {
 			add(vs, "Exadmin", "vdir", NK_VDIR, "Exadmin");
 			add(vs, "Exchange", "vdir", NK_VDIR, "Exchange");
@@ -785,7 +863,8 @@ void ExAdminWindow::buildTree() {
 		}
 	}
 	FXTreeItem* sg = add(srv, "Erste Speichergruppe", "storagegroup", NK_SG);
-	add(sg, FXString("Postfachspeicher (") + server.c_str() + ")", "mbxstore", NK_STORE, "mailbox");
+	FXTreeItem* mbx = add(sg, FXString("Postfachspeicher (") + server.c_str() + ")", "mbxstore", NK_STORE, "mailbox");
+	add(mbx, "Postfächer", "folder", NK_MAILBOXES);
 	add(sg, FXString("Informationsspeicher für Öffentliche Ordner (") + server.c_str() + ")", "pubstore", NK_STORE, "public");
 
 	add(root, "Connectors", "connectors", NK_CONNECTORS);
@@ -875,6 +954,21 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 			          FXString(" Prosody: ") + serviceStateText("prosody"));
 			return;
 		}
+		if (v->ad) {
+			// Konten aus Active Directory: wer "XMPP:<konto>@<domäne>" hat
+			getApp()->beginWaitCursor();
+			for (auto& rec : exch::ldapiSearch(rootRunner, ad.baseDN.empty() ? v->adBase : ad.baseDN,
+			                                   "(proxyAddresses=XMPP:*@" + v->domain + ")", { "sAMAccountName", "proxyAddresses" })) {
+				imcore::Account a;
+				a.user = exch::first(rec, "sAMAccountName");
+				a.jid = exch::imAddress(exch::all(rec, "proxyAddresses"));
+				if (!a.user.empty()) list->appendItem(FXString(a.user.c_str()) + "\t" + a.jid.c_str(), ico("user"), ico("user"));
+			}
+			getApp()->endWaitCursor();
+			setStatus(FXString("Konten aus Active Directory -- freischalten unter \"Active Directory-Benutzer und -Computer\", ") +
+			          "Eigenschaften, Reiter \"Exchange-Features\"", FXString(" Prosody: ") + serviceStateText("prosody"));
+			return;
+		}
 		getApp()->beginWaitCursor();
 		shownAccounts = imcore::listAccounts(rootRunner, paths, v->domain);
 		getApp()->endWaitCursor();
@@ -883,6 +977,103 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 		setStatus(FXString(v->domain.c_str()) + ", Anschluss " + FXStringVal(imcore::CLIENT_PORT) +
 		          (v->enabled ? "" : " -- beendet") + ",  " + FXStringVal((FXint)shownAccounts.size()) + " Benutzerkonto/-konten",
 		          FXString(" Prosody: ") + serviceStateText("prosody"));
+		return;
+	}
+	if (r.kind == NK_PROTOVS && r.key != "NNTP") {
+		const ProtoBackend* b = backendFor(r.key);
+		list->appendHeader("Name", NULL, 200);
+		list->appendHeader("Wert", NULL, 380);
+		FXIcon* ic = ico(r.key == "SMTP" ? "smtp" : r.key == "POP3" ? "pop3" : "imap4");
+		if (!ad.isDC) {
+			list->appendItem("Status\tNicht verfügbar: Dieser Server ist kein Domänencontroller", ic, ic);
+			list->appendItem("Hinweis\tExchange setzt Active Directory voraus (dcpromo)", ic, ic);
+			setStatus("Exchange setzt Active Directory voraus.");
+			return;
+		}
+		if (!mailReady) {
+			list->appendItem("Status\tNicht eingerichtet", ic, ic);
+			list->appendItem("Einrichten\tRechtsklick -> Exchange-Dienste einrichten...", ic, ic);
+			setStatus("SMTP, POP3 und IMAP4 sind noch nicht eingerichtet.");
+			return;
+		}
+		bool running = mailProtoRunning(r.key);
+		list->appendItem(FXString("Status\t") + (running ? "Wird ausgeführt" : "Beendet"), ic, ic);
+		list->appendItem(FXString("Dienst\t") + b->product + " (" + b->unit + ".service)", ic, ic);
+		list->appendItem(FXString("E-Mail-Domäne\t") + mailCfg.mailDomain.c_str(), ic, ic);
+		list->appendItem(FXString("Anmeldung\tActive Directory (") + ad.netbios.c_str() + ")", ic, ic);
+		if (r.key == "SMTP") list->appendItem("Anschlüsse\t25, 587 (Übermittlung mit Anmeldung)", ic, ic);
+		else if (r.key == "POP3") list->appendItem("Anschlüsse\t110, 995 (SSL)", ic, ic);
+		else list->appendItem("Anschlüsse\t143, 993 (SSL)", ic, ic);
+		setStatus(FXString(" ") + p_vsTitle(r.key) + (running ? " wird ausgeführt" : " ist beendet"));
+		return;
+	}
+	if (r.kind == NK_SMTPQUEUE) {
+		list->appendHeader("Warteschlange", NULL, 90);
+		list->appendHeader("Nachrichten-ID", NULL, 110);
+		list->appendHeader("Absender", NULL, 170);
+		list->appendHeader("Empfänger", NULL, 170);
+		list->appendHeader("Größe (KB)", NULL, 70);
+		list->appendHeader("Eingang", NULL, 120);
+		list->appendHeader("Status", NULL, 300);
+		if (!mailReady) { setStatus("SMTP ist noch nicht eingerichtet."); return; }
+		shownQueue = excore::listQueue(rootRunner);
+		for (auto& qi : shownQueue) {
+			char when[32] = "";
+			time_t t = (time_t)qi.arrival;
+			struct tm lt; localtime_r(&t, &lt);
+			strftime(when, sizeof(when), "%d.%m.%Y %H:%M", &lt);
+			FXString qn = qi.queue == "deferred" ? "Wiederholung" : qi.queue == "active" ? "Aktiv" :
+			              qi.queue == "hold" ? "Fixiert" : qi.queue == "incoming" ? "Eingang" : qi.queue.c_str();
+			list->appendItem(qn + "\t" + qi.id.c_str() + "\t" + (qi.sender.empty() ? "<>" : qi.sender.c_str()) + "\t" +
+			                 qi.recipients.c_str() + "\t" + FXStringVal((FXint)((qi.size + 1023) / 1024)) + "\t" + when + "\t" +
+			                 qi.reason.c_str(), ico("queues"), ico("queues"));
+		}
+		setStatus(shownQueue.empty() ? FXString("Keine Nachrichten in den Warteschlangen.")
+		                             : FXStringVal((FXint)shownQueue.size()) + " Nachricht(en) in den Warteschlangen");
+		return;
+	}
+	if (r.kind == NK_RECIPPOLICY) {
+		list->appendHeader("Name", NULL, 260);
+		list->appendHeader("Priorität", NULL, 100);
+		list->appendHeader("Filter", NULL, 200);
+		list->appendHeader("Hauptadresse (SMTP)", NULL, 220);
+		for (size_t i = 0; i < policies.size(); i++) {
+			const exch::Policy& pl = policies[i];
+			std::string prim;
+			for (auto& a : pl.addresses) if (a.type == "SMTP" && a.primary) prim = a.address;
+			list->appendItem(FXString(pl.name.c_str()) + "\t" + (pl.isDefault() ? FXString("Niedrigste") : FXStringVal((FXint)i + 1)) +
+			                 "\t" + (pl.group.empty() ? FXString("Alle Postfächer") : FXString("Gruppe ") + pl.group.c_str()) +
+			                 "\t" + prim.c_str(), ico("recippolicy"), ico("recippolicy"));
+		}
+		setStatus(mailReady ? FXStringVal((FXint)policies.size()) + " Empfängerrichtlinie(n)"
+		                    : FXString("Noch nicht eingerichtet: Server -> Protokolle -> SMTP, Rechtsklick -> Exchange-Dienste einrichten..."));
+		return;
+	}
+	if (r.kind == NK_RUS) {
+		list->appendHeader("Name", NULL, 280);
+		list->appendHeader("Domäne", NULL, 140);
+		list->appendHeader("Server", NULL, 140);
+		list->appendHeader("Zeitplan", NULL, 120);
+		if (mailReady)
+			list->appendItem(FXString("Empfängeraktualisierungsdienst (") + ad.netbios.c_str() + ")\t" + ad.netbios.c_str() + "\t" +
+			                 server.c_str() + "\tAlle 5 Minuten", ico("folder"), ico("folder"));
+		setStatus(mailReady ? FXString("Rechtsklick: Jetzt aktualisieren") : FXString("Noch nicht eingerichtet."));
+		return;
+	}
+	if (r.kind == NK_MAILBOXES) {
+		list->appendHeader("Postfach", NULL, 200);
+		list->appendHeader("Anmeldename", NULL, 120);
+		list->appendHeader("Größe (KB)", NULL, 80);
+		list->appendHeader("E-Mail-Adresse", NULL, 240);
+		if (!mailReady) { setStatus("Noch nicht eingerichtet."); return; }
+		getApp()->beginWaitCursor();
+		shownMailboxes = excore::listMailboxes(rootRunner, ad, mailPaths);
+		getApp()->endWaitCursor();
+		for (auto& m : shownMailboxes)
+			list->appendItem(FXString(m.display.c_str()) + (m.disabled ? " (deaktiviert)" : "") + "\t" + m.sam.c_str() + "\t" +
+			                 (m.sizeKB < 0 ? FXString("0") : FXStringVal((FXint)m.sizeKB)) + "\t" + m.primary.c_str(),
+			                 ico("user"), ico("user"));
+		setStatus(FXStringVal((FXint)shownMailboxes.size()) + " Postfach/Postfächer");
 		return;
 	}
 	if (r.kind == NK_PROTOVS || r.kind == NK_HTTPVS) {
@@ -931,6 +1122,82 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		new FXMenuSeparator(pane);
 		new FXMenuCommand(pane, "&Hilfedatei anzeigen", NULL, this, ID_HELP);
 	};
+	bool setUpMail = mailReady;
+	if (accountSelected && r.kind == NK_RECIPPOLICY) {
+		int i = selectedIndex();
+		bool def = i >= 0 && i < (int)policies.size() && policies[i].isDefault();
+		new FXMenuCommand(pane, "Diese Richtlinie jetzt an&wenden", NULL, this, ID_POLICY_APPLY);
+		new FXMenuSeparator(pane);
+		FXMenuCommand* up = new FXMenuCommand(pane, "Priorität &erhöhen", NULL, this, ID_POLICY_UP);
+		FXMenuCommand* dn = new FXMenuCommand(pane, "Priorität &verringern", NULL, this, ID_POLICY_DOWN);
+		if (def || i <= 0) up->disable();
+		if (def || i + 2 >= (int)policies.size()) dn->disable();
+		new FXMenuSeparator(pane);
+		FXMenuCommand* del = new FXMenuCommand(pane, "&Löschen", NULL, this, ID_POLICY_DELETE);
+		if (def) del->disable();
+		tail(true);
+		return;
+	}
+	if (accountSelected && r.kind == NK_SMTPQUEUE) {
+		new FXMenuCommand(pane, "&Erneut senden", NULL, this, ID_QUEUE_RETRY);
+		new FXMenuCommand(pane, "Nachricht &löschen (kein Unzustellbarkeitsbericht)", NULL, this, ID_QUEUE_DELETE);
+		new FXMenuSeparator(pane);
+		new FXMenuCommand(pane, "&Alle Nachrichten erneut senden", NULL, this, ID_QUEUE_FLUSH);
+		new FXMenuSeparator(pane);
+		new FXMenuCommand(pane, "A&ktualisieren", NULL, this, ID_REFRESH);
+		return;
+	}
+	if (accountSelected && r.kind == NK_RUS) {
+		new FXMenuCommand(pane, "&Jetzt aktualisieren", NULL, this, ID_RUS_NOW);
+		tail(false);
+		return;
+	}
+	if (r.kind == NK_SERVER || r.kind == NK_PROTOCOLS ||
+	    (r.kind == NK_PROTOVS && r.key != "NNTP" && !setUpMail)) {
+		FXMenuCommand* su = new FXMenuCommand(pane, "&Exchange-Dienste einrichten...", NULL, this, ID_MAIL_SETUP);
+		if (setUpMail) su->disable();
+		new FXMenuSeparator(pane);
+		viewMenu();
+		tail(false);
+		return;
+	}
+	if (r.kind == NK_PROTOVS && r.key != "NNTP") {
+		bool running = mailProtoRunning(r.key);
+		FXMenuCommand* s1 = new FXMenuCommand(pane, "&Starten", NULL, this, ID_MAIL_START);
+		FXMenuCommand* s2 = new FXMenuCommand(pane, "&Beenden", NULL, this, ID_MAIL_STOP);
+		if (running) s1->disable(); else s2->disable();
+		new FXMenuSeparator(pane);
+		viewMenu();
+		tail(true);
+		return;
+	}
+	if (r.kind == NK_SMTPQUEUE) {
+		FXMenuCommand* f = new FXMenuCommand(pane, "&Alle Nachrichten erneut senden", NULL, this, ID_QUEUE_FLUSH);
+		if (!setUpMail) f->disable();
+		new FXMenuSeparator(pane);
+		viewMenu();
+		tail(false);
+		return;
+	}
+	if (r.kind == NK_RECIPPOLICY) {
+		tempPanes.emplace_back(new FXMenuPane(this));
+		FXMenuPane* neu = tempPanes.back().get();
+		FXMenuCommand* np = new FXMenuCommand(neu, "&Empfängerrichtlinie...", NULL, this, ID_POLICY_NEW);
+		if (!setUpMail) np->disable();
+		new FXMenuCascade(pane, "&Neu", NULL, neu);
+		new FXMenuSeparator(pane);
+		viewMenu();
+		tail(false);
+		return;
+	}
+	if (r.kind == NK_RUS) {
+		FXMenuCommand* u = new FXMenuCommand(pane, "&Jetzt aktualisieren", NULL, this, ID_RUS_NOW);
+		if (!setUpMail) u->disable();
+		new FXMenuSeparator(pane);
+		viewMenu();
+		tail(false);
+		return;
+	}
 	if (accountSelected) {
 		new FXMenuCommand(pane, "&Kennwort festlegen...", NULL, this, ID_SET_PASSWORD);
 		new FXMenuSeparator(pane);
@@ -958,7 +1225,7 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		if (!managed || !v->enabled) s2->disable();
 		new FXMenuSeparator(pane);
 		FXMenuCommand* na = new FXMenuCommand(pane, "Neues Benutzer&konto...", NULL, this, ID_NEW_ACCOUNT);
-		if (!v || !v->home) na->disable();
+		if (!v || !v->home || v->ad) na->disable();
 		new FXMenuSeparator(pane);
 		viewMenu();
 		new FXMenuSeparator(pane);
@@ -1012,6 +1279,7 @@ long ExAdminWindow::onListRight(FXObject*, FXSelector, void* ptr) {
 		list->setCurrentItem(idx);
 		list->selectItem(idx);
 		if (r.kind == NK_IMVS && idx < (int)shownAccounts.size()) account = true;
+		else if (r.kind == NK_RECIPPOLICY || r.kind == NK_SMTPQUEUE || r.kind == NK_RUS) account = true;
 		else if (idx < (int)listRefs.size()) r = listRefs[idx];
 	}
 	popup(ev->root_x, ev->root_y, r, account);
@@ -1021,6 +1289,7 @@ long ExAdminWindow::onListRight(FXObject*, FXSelector, void* ptr) {
 long ExAdminWindow::onListDouble(FXObject*, FXSelector, void* ptr) {
 	FXint idx = (FXint)(FXival)ptr;
 	if (current().kind == NK_IMVS && idx >= 0 && idx < (int)shownAccounts.size()) return onSetPassword(NULL, 0, NULL);
+	if (current().kind == NK_RECIPPOLICY && idx >= 0 && idx < (int)policies.size()) { policyProperties(idx); return 1; }
 	if (idx >= 0 && idx < (int)listRefs.size()) select(listRefs[idx]);
 	return 1;
 }
@@ -1120,9 +1389,11 @@ long ExAdminWindow::onNewImvs(FXObject*, FXSelector, void*) {
 	if (!requireRoot() || !ensureProsody()) return 1;
 	std::vector<std::string> domains;
 	for (auto& v : imServers) domains.push_back(v.domain);
-	ImServerWizard wiz(this, domains, [this](const imcore::VirtualServer& vs, std::string& error) {
+	ImServerWizard wiz(this, domains, [this](const imcore::VirtualServer& v, std::string& error) {
+		imcore::VirtualServer vs = v;
+		if (!prepareAd(vs)) { error = "Die Anmeldung über Active Directory konnte nicht vorbereitet werden."; return false; }
 		return imcore::saveServer(rootRunner, paths, vs, error);
-	});
+	}, ad.isDC);
 	wiz.execute(PLACEMENT_OWNER);
 	if (wiz.wasCreated()) {
 		reload();
@@ -1138,6 +1409,7 @@ long ExAdminWindow::onStartStop(FXObject*, FXSelector sel, void*) {
 	imcore::VirtualServer vs = *v;
 	vs.enabled = FXSELID(sel) == ID_START;
 	if (vs.enabled && !ensureProsody()) return 1;
+	if (!prepareAd(vs)) return 1;
 	std::string error;
 	getApp()->beginWaitCursor();
 	bool ok = imcore::saveServer(rootRunner, paths, vs, error);
@@ -1171,6 +1443,12 @@ long ExAdminWindow::onDelete(FXObject*, FXSelector, void*) {
 
 long ExAdminWindow::onProperties(FXObject*, FXSelector, void*) {
 	NodeRef r = target();
+	if (r.kind == NK_RECIPPOLICY) {
+		int i = selectedIndex();
+		if (i >= 0 && i < (int)policies.size()) policyProperties(i);
+		return 1;
+	}
+	if (r.kind == NK_PROTOVS && r.key != "NNTP") { mailProperties(r.key); return 1; }
 	if (r.kind != NK_IMVS) {
 		if (current().kind == NK_IMVS && list->getCurrentItem() >= 0 && list->getCurrentItem() < (int)shownAccounts.size())
 			return onSetPassword(NULL, 0, NULL);
@@ -1184,11 +1462,13 @@ long ExAdminWindow::onProperties(FXObject*, FXSelector, void*) {
 			v->domain.c_str(), v->file.c_str());
 		return 1;
 	}
-	ImServerProps dlg(this, *v);
+	ImServerProps dlg(this, *v, ad.isDC);
 	if (!dlg.execute(PLACEMENT_OWNER) || !requireRoot()) return 1;
+	imcore::VirtualServer nvs = dlg.result();
+	if (!prepareAd(nvs)) return 1;
 	std::string error, source;
 	getApp()->beginWaitCursor();
-	bool ok = imcore::saveServer(rootRunner, paths, dlg.result(), error);
+	bool ok = imcore::saveServer(rootRunner, paths, nvs, error);
 	if (ok && dlg.renew()) ok = imcore::ensureCertificate(rootRunner, paths, v->domain, true, source, error);
 	getApp()->endWaitCursor();
 	if (!ok) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
@@ -1245,7 +1525,262 @@ long ExAdminWindow::onDelAccount(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
+// ---------------------------------------------------------------------
+// Instant Messaging mit Konten aus Active Directory
+// ---------------------------------------------------------------------
+bool ExAdminWindow::prepareAd(imcore::VirtualServer& vs) {
+	if (!vs.ad) return true;
+	if (!ad.isDC) {
+		ice2kui::error(this, MBOX_OK, CAPTION, "Konten aus Active Directory gibt es nur auf einem Domänencontroller.");
+		return false;
+	}
+	if (!svcprompt::ensurePackages(this, CAPTION, "die Anmeldung über Active Directory", { "lua-ldap", "ldap-utils" },
+	                               rootRunner, g_haveRoot, [this](const char* t) { setStatus(t); }))
+		return false;
+	std::string user, pass, error;
+	getApp()->beginWaitCursor();
+	bool ok = excore::ensureServiceAccount(rootRunner, ad, user, pass, error);
+	getApp()->endWaitCursor();
+	if (!ok) { ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str()); return false; }
+	vs.adBase = ad.baseDN;
+	vs.adBindUser = user;
+	vs.adBindPassword = pass;
+	return true;
+}
+
+// ---------------------------------------------------------------------
+// SMTP, POP3, IMAP4
+// ---------------------------------------------------------------------
+bool ExAdminWindow::mailProtoRunning(const std::string& proto) {
+	if (proto == "SMTP") return svcprobe::unitState(svcprobe::localRunner(), "postfix").running();
+	bool on = proto == "POP3" ? mailCfg.pop3 : mailCfg.imap;
+	return on && svcprobe::unitState(svcprobe::localRunner(), "dovecot").running();
+}
+
+long ExAdminWindow::onMailSetup(FXObject*, FXSelector, void*) {
+	if (!requireRoot()) return 1;
+	if (!ad.isDC) {
+		ice2kui::error(this, MBOX_OK, CAPTION,
+			"Dieser Server ist kein Domänencontroller.\n\n"
+			"Exchange setzt Active Directory voraus. Stufen Sie den Server zuerst mit\n"
+			"\"Active Directory installieren\" (dcpromo) zum Domänencontroller herauf.");
+		return 1;
+	}
+	MailSetupDialog dlg(this, ad);
+	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+	if (!svcprompt::ensurePackages(this, CAPTION, "SMTP, POP3 und IMAP4",
+	        { "postfix", "dovecot-imapd", "dovecot-pop3d", "dovecot-lmtpd", "dovecot-ldap", "ldap-utils", "ldb-tools" },
+	        rootRunner, g_haveRoot, [this](const char* t) { setStatus(t); }))
+		return 1;
+	excore::MailConfig cfg = mailCfg;
+	cfg.mailDomain = dlg.domain();
+	cfg.pop3 = dlg.wantPop3();
+	cfg.imap = dlg.wantImap();
+	std::string log, error;
+	setStatus("Exchange-Dienste werden eingerichtet...");
+	getApp()->beginWaitCursor();
+	getApp()->forceRefresh(); getApp()->repaint(); getApp()->flush();
+	bool ok = excore::setup(rootRunner, cfg, ad, selfPath(), log, error, mailPaths);
+	getApp()->endWaitCursor();
+	if (!ok) ice2kui::error(this, MBOX_OK, "Exchange-Dienste einrichten", "%s\n\nBisher erledigt:\n%s", error.c_str(), log.c_str());
+	else ice2kui::information(this, MBOX_OK, "Exchange-Dienste einrichten",
+		"SMTP, POP3 und IMAP4 sind eingerichtet:\n\n%s\n"
+		"Ein Postfach erhält ein Benutzer, sobald er eine SMTP-Adresse hat: in \"Active Directory-\n"
+		"Benutzer und -Computer\", Eigenschaften, Reiter \"E-Mail-Adressen\".", log.c_str());
+	reload();
+	return 1;
+}
+
+long ExAdminWindow::onMailStartStop(FXObject*, FXSelector sel, void*) {
+	NodeRef r = current();
+	if (r.kind != NK_PROTOVS || !mailReady || !requireRoot()) return 1;
+	bool start = FXSELID(sel) == ID_MAIL_START;
+	std::string out, error;
+	getApp()->beginWaitCursor();
+	bool ok = true;
+	if (r.key == "SMTP") {
+		ok = rootRunner({ "systemctl", start ? "start" : "stop", "postfix" }, out) == 0;
+		error = trimStr(out);
+	} else {
+		if (r.key == "POP3") mailCfg.pop3 = start; else mailCfg.imap = start;
+		ok = excore::saveConfig(rootRunner, mailCfg, error) && excore::applyDovecot(rootRunner, mailCfg, ad, error, mailPaths);
+		if (ok && start) rootRunner({ "systemctl", "start", "dovecot" }, out);
+	}
+	getApp()->endWaitCursor();
+	if (!ok) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	reload();
+	return 1;
+}
+
+void ExAdminWindow::mailProperties(const std::string& proto) {
+	if (!mailReady) { onMailSetup(NULL, 0, NULL); return; }
+	std::string error;
+	if (proto == "SMTP") {
+		auto values = excore::postconfGet(rootRunner, SmtpPropsDialog::keys());
+		SmtpPropsDialog dlg(this, ico("smtp"), values);
+		if (!dlg.execute(PLACEMENT_OWNER) || !requireRoot()) return;
+		getApp()->beginWaitCursor();
+		bool ok = excore::postconfSet(rootRunner, dlg.changes(), error, mailPaths);
+		getApp()->endWaitCursor();
+		if (!ok) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	} else {
+		ProtoPropsDialog dlg(this, ico(proto == "POP3" ? "pop3" : "imap4"), proto,
+		                     proto == "POP3" ? mailCfg.pop3 : mailCfg.imap, mailCfg.cleartextOnlyTls, ad);
+		if (!dlg.execute(PLACEMENT_OWNER) || !requireRoot()) return;
+		if (proto == "POP3") mailCfg.pop3 = dlg.enabled(); else mailCfg.imap = dlg.enabled();
+		mailCfg.cleartextOnlyTls = dlg.cleartextOnlyTls();
+		getApp()->beginWaitCursor();
+		bool ok = excore::saveConfig(rootRunner, mailCfg, error);
+		if (ok && dlg.renew()) {
+			std::string source, host = fqdn();
+			std::vector<std::string> names = { host };
+			for (auto& n : { mailCfg.mailDomain, "mail." + mailCfg.mailDomain })
+				if (std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
+			ok = imcore::issueCertificate(rootRunner, mailPaths.caDir, names, mailPaths.certDir + "/mail.crt",
+			                              mailPaths.certDir + "/mail.key", "", source, error);
+			std::string out;
+			if (ok) rootRunner({ "systemctl", "reload", "postfix" }, out);
+		}
+		if (ok) ok = excore::applyDovecot(rootRunner, mailCfg, ad, error, mailPaths);
+		getApp()->endWaitCursor();
+		if (!ok) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	}
+	reload();
+}
+
+long ExAdminWindow::onQueue(FXObject*, FXSelector sel, void*) {
+	if (!mailReady || !requireRoot()) return 1;
+	std::string error;
+	bool ok = true;
+	int i = selectedIndex();
+	switch (FXSELID(sel)) {
+	case ID_QUEUE_FLUSH: ok = excore::queueFlushAll(rootRunner, error); break;
+	case ID_QUEUE_RETRY:
+		if (i < 0 || i >= (int)shownQueue.size()) return 1;
+		ok = excore::queueRetry(rootRunner, shownQueue[i].id, error);
+		break;
+	case ID_QUEUE_DELETE:
+		if (i < 0 || i >= (int)shownQueue.size()) return 1;
+		if (ice2kui::question(this, MBOX_YES_NO, CAPTION, "Möchten Sie die Nachricht %s wirklich löschen?\n\n"
+		                      "Der Absender erhält keinen Unzustellbarkeitsbericht.", shownQueue[i].id.c_str()) != MBOX_CLICKED_YES)
+			return 1;
+		ok = excore::queueDelete(rootRunner, shownQueue[i].id, error);
+		break;
+	}
+	if (!ok) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	usleep(300000);
+	select(current());
+	return 1;
+}
+
+void ExAdminWindow::policyProperties(int idx) {
+	std::vector<std::string> others;
+	for (int i = 0; i < (int)policies.size(); i++) if (i != idx) others.push_back(policies[i].name);
+	PolicyDialog dlg(this, ico("recippolicy"), policies[idx], others);
+	if (!dlg.execute(PLACEMENT_OWNER) || !requireRoot()) return;
+	std::vector<exch::Policy> np = policies;
+	np[idx] = dlg.result();
+	std::string error;
+	if (!excore::savePolicies(rootRunner, np, error)) { ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str()); return; }
+	// Text 37200/39978 aus exadmin.dll sinngemäß: Änderungen wirken erst beim Anwenden
+	if (ice2kui::question(this, MBOX_YES_NO, "Empfängerrichtlinie",
+		"Die Empfängerrichtlinie wurde geändert. Die E-Mail-Adressen der betroffenen\n"
+		"Postfächer werden beim nächsten Lauf des Empfängeraktualisierungsdienstes\n"
+		"angepasst.\n\nSoll die Richtlinie jetzt angewendet werden?") == MBOX_CLICKED_YES) {
+		policies = np;
+		onRusNow(NULL, 0, NULL);
+	}
+	reload();
+}
+
+long ExAdminWindow::onPolicyNew(FXObject*, FXSelector, void*) {
+	if (!mailReady || !requireRoot()) return 1;
+	exch::Policy p;
+	exch::AddressTemplate a;
+	a.address = "@" + mailCfg.mailDomain;
+	a.primary = true;
+	p.addresses.push_back(a);
+	std::vector<std::string> others;
+	for (auto& x : policies) others.push_back(x.name);
+	PolicyDialog dlg(this, ico("recippolicy"), p, others);
+	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+	std::vector<exch::Policy> np = policies;
+	np.insert(np.begin(), dlg.result());    // neue Richtlinien zuerst (höchste Priorität)
+	std::string error;
+	if (!excore::savePolicies(rootRunner, np, error)) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	reload();
+	return 1;
+}
+
+long ExAdminWindow::onPolicyApply(FXObject*, FXSelector, void*) { return onRusNow(NULL, 0, NULL); }
+
+long ExAdminWindow::onPolicyMove(FXObject*, FXSelector sel, void*) {
+	int i = selectedIndex();
+	if (i < 0 || i >= (int)policies.size() || policies[i].isDefault() || !requireRoot()) return 1;
+	int j = FXSELID(sel) == ID_POLICY_UP ? i - 1 : i + 1;
+	if (j < 0 || j >= (int)policies.size() || policies[j].isDefault()) return 1;
+	std::vector<exch::Policy> np = policies;
+	std::swap(np[i], np[j]);
+	std::string error;
+	if (!excore::savePolicies(rootRunner, np, error)) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	reload();
+	list->setCurrentItem(j);
+	list->selectItem(j);
+	return 1;
+}
+
+long ExAdminWindow::onPolicyDelete(FXObject*, FXSelector, void*) {
+	int i = selectedIndex();
+	if (i < 0 || i >= (int)policies.size() || policies[i].isDefault() || !requireRoot()) return 1;
+	// Text 37200 aus exadmin.dll, gekürzt
+	if (ice2kui::question(this, MBOX_YES_NO, "Empfängerrichtlinie",
+		"Möchten Sie die Empfängerrichtlinie \"%s\" wirklich löschen?\n\n"
+		"Das Löschen einer Empfängerrichtlinie führt nicht zur Neuauswertung von\n"
+		"Proxyadressen der Empfänger, denen unter dieser Richtlinie bereits zuvor\n"
+		"Proxyadressen zugewiesen wurden.", policies[i].name.c_str()) != MBOX_CLICKED_YES)
+		return 1;
+	std::vector<exch::Policy> np = policies;
+	np.erase(np.begin() + i);
+	std::string error;
+	if (!excore::savePolicies(rootRunner, np, error)) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	reload();
+	return 1;
+}
+
+long ExAdminWindow::onRusNow(FXObject*, FXSelector, void*) {
+	if (!mailReady || !requireRoot()) return 1;
+	excore::RusResult rr;
+	std::string error;
+	getApp()->beginWaitCursor();
+	bool ok = excore::runRus(rootRunner, ad, rr, error, mailPaths);
+	getApp()->endWaitCursor();
+	if (!ok) { ice2kui::error(this, MBOX_OK, "Empfängeraktualisierungsdienst", "%s", error.c_str()); return 1; }
+	std::string detail;
+	for (auto& l : rr.log) detail += "    " + l + "\n";
+	ice2kui::information(this, MBOX_OK, "Empfängeraktualisierungsdienst",
+		"Aktualisierung abgeschlossen.\n\n"
+		"Benutzer im Active Directory: %d\nDavon mit Postfach: %d\nAdressen ergänzt bei: %d Benutzer(n)\n%s%s",
+		rr.users, rr.mailboxes, rr.updated, detail.c_str(),
+		rr.tablesChanged ? "\nDie Empfängertabellen für Postfix und Dovecot wurden neu geschrieben." : "");
+	reload();
+	return 1;
+}
+
+// "exadmin --rus": Empfängeraktualisierungsdienst ohne Oberfläche (Timer, als root)
+static int runRusCli() {
+	exch::AdInfo ad = readAd();
+	excore::RusResult rr;
+	std::string error;
+	if (!excore::isSetUp(runCaptured)) { fprintf(stderr, "Exchange-Dienste sind nicht eingerichtet.\n"); return 1; }
+	if (!excore::runRus(runCaptured, ad, rr, error)) { fprintf(stderr, "%s\n", error.c_str()); return 1; }
+	for (auto& l : rr.log) printf("%s\n", l.c_str());
+	printf("Empfängeraktualisierungsdienst: %d Benutzer, %d Postfach/Postfächer, %d aktualisiert%s\n",
+	       rr.users, rr.mailboxes, rr.updated, rr.tablesChanged ? ", Tabellen neu geschrieben" : "");
+	return 0;
+}
+
 int main(int argc, char* argv[]) {
+	if (argc > 1 && std::string(argv[1]) == "--rus") return runRusCli();
 	FXApp application("ExAdmin", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

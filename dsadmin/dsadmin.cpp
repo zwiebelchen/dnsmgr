@@ -131,6 +131,7 @@ static PolicyState determinePolicyState(const AdmPolicy& pol, const std::string&
 #include <sstream>
 #include <algorithm>
 #include "../common/ui/msgbox.h"
+#include "../common/exchange/exchange.h"
 
 FXApp* app;
 static bool g_haveRoot = false;
@@ -3009,6 +3010,136 @@ static std::vector<std::multimap<std::string, std::string>> ldapiSearch(const st
 static std::vector<GroupEntry> listAllUsersAsEntries();
 static DirObject dirObjectFromDn(const std::string& dn, const DomainInfo& domain, ObjType type, const std::string& sam);
 
+// ---------------------------------------------------------------------
+// Exchange-Erweiterungen (Reiter "E-Mail-Adressen" und "Exchange-Features")
+// Texte aus der deutschen exadmin.dll (Exchange 2000): Dialog 4014,
+// Texte 4830-4855.
+// ---------------------------------------------------------------------
+static int exchRun(const std::vector<std::string>& args, std::string& out) {
+	std::vector<FXString> a;
+	for (auto& x : args) a.push_back(FXString(x.c_str()));
+	return runAsRootCaptured(a, out);
+}
+
+// "Neue E-Mail-Adresse": Adresstyp wählen
+class NewAddressTypeDialog : public FXDialogBox {
+	FXDECLARE(NewAddressTypeDialog)
+private:
+	FXList* types = nullptr;
+protected:
+	NewAddressTypeDialog() {}
+public:
+	NewAddressTypeDialog(FXWindow* owner)
+		: FXDialogBox(owner, "Neue E-Mail-Adresse", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,320,240) {
+		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10, 0,6);
+		new FXLabel(main, "&E-Mail-Adresstyp:", NULL, JUSTIFY_LEFT);
+		FXPacker* lf = new FXPacker(main, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
+		types = new FXList(lf, NULL, 0, LIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		types->appendItem("SMTP-Adresse");
+		types->appendItem("Benutzerdefinierte Adresse");
+		types->setCurrentItem(0);
+		types->selectItem(0);
+		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
+		new FXFrame(btnf, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
+		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,75,0, 4,4,3,3);
+		new FXButton(btnf, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,75,0, 4,4,3,3);
+	}
+	bool smtp() const { return types->getCurrentItem() == 0; }
+	virtual ~NewAddressTypeDialog() {}
+};
+FXIMPLEMENT(NewAddressTypeDialog, FXDialogBox, NULL, 0)
+
+// "Internet-Adresseigenschaften" bzw. "Weitere Adresseigenschaften"
+class AddressPropsDialog : public FXDialogBox {
+	FXDECLARE(AddressPropsDialog)
+private:
+	FXTextField *addrField = nullptr, *typeField = nullptr;
+	bool smtp = true;
+protected:
+	AddressPropsDialog() {}
+public:
+	enum { ID_OK = FXDialogBox::ID_LAST };
+	AddressPropsDialog(FXWindow* owner, bool isSmtp, const std::string& addr, const std::string& type)
+		: FXDialogBox(owner, isSmtp ? "Internet-Adresseigenschaften" : "Weitere Adresseigenschaften",
+		              DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,400,0), smtp(isSmtp) {
+		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10, 0,6);
+		FXMatrix* m = new FXMatrix(main, 2, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 8,6);
+		new FXLabel(m, "&E-Mail-Adresse:", NULL, JUSTIFY_LEFT | LAYOUT_CENTER_Y);
+		addrField = new FXTextField(m, 32, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		addrField->setText(addr.c_str());
+		if (!smtp) {
+			new FXLabel(m, "E-Mail-&Typ:", NULL, JUSTIFY_LEFT | LAYOUT_CENTER_Y);
+			typeField = new FXTextField(m, 12, NULL, 0, FRAME_SUNKEN | FRAME_THICK);
+			typeField->setText(type.c_str());
+		}
+		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,6,0, 6,0);
+		new FXFrame(btnf, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
+		new FXButton(btnf, "OK", NULL, this, ID_OK, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,75,0, 4,4,3,3);
+		new FXButton(btnf, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,75,0, 4,4,3,3);
+	}
+	long onOk(FXObject*, FXSelector, void*) {
+		std::string a = address();
+		if (a.empty()) { ice2kui::error(this, MBOX_OK, "Active Directory", "Das E-Mail-Adressfeld darf nicht leer sein. Geben Sie eine Adresse ein."); return 1; }
+		if (smtp && !exch::validSmtp(a)) {
+			ice2kui::error(this, MBOX_OK, "Active Directory", "Diese E-Mail-Adresse ist ungültig.");
+			return 1;
+		}
+		if (!smtp) {
+			std::string t = type();
+			if (t.empty()) { ice2kui::error(this, MBOX_OK, "Active Directory", "Das Feld 'E-Mail-Typ' erfordert einen Eintrag."); return 1; }
+			if (t.find(':') != std::string::npos) { ice2kui::error(this, MBOX_OK, "Active Directory", "Ein Doppelpunkt ist im Feld 'E-Mail-Typ' nicht erlaubt."); return 1; }
+		}
+		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
+	}
+	std::string address() const { return trimStr(addrField->getText().text()); }
+	std::string type() const { return smtp ? "SMTP" : exch::upper(trimStr(typeField->getText().text())); }
+	virtual ~AddressPropsDialog() {}
+};
+FXDEFMAP(AddressPropsDialog) AddressPropsDialogMap[] = { FXMAPFUNC(SEL_COMMAND, AddressPropsDialog::ID_OK, AddressPropsDialog::onOk) };
+FXIMPLEMENT(AddressPropsDialog, FXDialogBox, AddressPropsDialogMap, ARRAYNUMBER(AddressPropsDialogMap))
+
+// Instant Messaging aktivieren: Stammserver wählen
+class ImEnableDialog : public FXDialogBox {
+	FXDECLARE(ImEnableDialog)
+private:
+	FXListBox* serverBox = nullptr;
+	FXLabel* addrLabel = nullptr;
+	std::vector<exch::ImHome> homes;
+	std::string account;
+protected:
+	ImEnableDialog() {}
+public:
+	enum { ID_SERVER = FXDialogBox::ID_LAST };
+	ImEnableDialog(FXWindow* owner, const std::vector<exch::ImHome>& h, const std::string& acct)
+		: FXDialogBox(owner, "Instant Messaging aktivieren", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,420,0), homes(h), account(acct) {
+		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10, 0,6);
+		new FXLabel(main, "Wählen Sie den virtuellen Instant Messaging-Server aus, der als\nStammserver dieses Benutzers dienen soll.", NULL, JUSTIFY_LEFT);
+		// Text 4730 aus exadmin.dll
+		new FXLabel(main, "&Stammserver:", NULL, JUSTIFY_LEFT);
+		serverBox = new FXListBox(main, this, ID_SERVER, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LISTBOX_NORMAL);
+		for (auto& x : homes) serverBox->appendItem((x.name + " (" + x.domain + ")").c_str());
+		serverBox->setNumVisible(std::min<int>(6, std::max<int>(1, (int)homes.size())));
+		addrLabel = new FXLabel(main, "", NULL, JUSTIFY_LEFT);
+		onServer(NULL, 0, NULL);
+		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,6,0, 6,0);
+		new FXFrame(btnf, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
+		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,75,0, 4,4,3,3);
+		new FXButton(btnf, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,75,0, 4,4,3,3);
+	}
+	long onServer(FXObject*, FXSelector, void*) {
+		addrLabel->setText(("Instant Messaging-Adresse:  " + address()).c_str());
+		return 1;
+	}
+	std::string address() const {
+		int i = serverBox->getCurrentItem();
+		if (i < 0 || i >= (int)homes.size()) return "";
+		return exch::lower(account) + "@" + homes[i].domain;
+	}
+	virtual ~ImEnableDialog() {}
+};
+FXDEFMAP(ImEnableDialog) ImEnableDialogMap[] = { FXMAPFUNC(SEL_COMMAND, ImEnableDialog::ID_SERVER, ImEnableDialog::onServer) };
+FXIMPLEMENT(ImEnableDialog, FXDialogBox, ImEnableDialogMap, ARRAYNUMBER(ImEnableDialogMap))
+
 class UserPropertiesDialog : public FXDialogBox {
 	FXDECLARE(UserPropertiesDialog)
 private:
@@ -3059,6 +3190,11 @@ private:
 	FXTextField* expiresDate = nullptr;
 	std::string origExpiresText; // "" = nie, sonst TT.MM.JJJJ
 
+	// Exchange: E-Mail-Adressen, Exchange-Features (proxyAddresses)
+	FXTextField* mailField = nullptr;
+	FXIconList *addrList = nullptr, *featList = nullptr;
+	FXLabel* featDesc = nullptr;
+
 	// Mitglied von
 	FXIconList* memberList = nullptr;
 	FXLabel* primaryLabel = nullptr;
@@ -3070,10 +3206,13 @@ protected:
 	UserPropertiesDialog() {}
 public:
 	enum { ID_MEMBER_ADD = FXDialogBox::ID_LAST, ID_MEMBER_REMOVE, ID_SET_PRIMARY, ID_APPLY, ID_OK,
-	       ID_MANAGER_CHANGE, ID_MANAGER_SHOW, ID_MANAGER_CLEAR, ID_OTHER, ID_LOGON_HOURS, ID_LOGON_TO };
+	       ID_MANAGER_CHANGE, ID_MANAGER_SHOW, ID_MANAGER_CLEAR, ID_OTHER, ID_LOGON_HOURS, ID_LOGON_TO,
+	       ID_ADDR_NEW, ID_ADDR_EDIT, ID_ADDR_REMOVE, ID_ADDR_PRIMARY, ID_IM_ENABLE, ID_IM_DISABLE, ID_IM_PROPS };
 
 	UserPropertiesDialog(FXWindow* owner, const DomainInfo& domain_, const DirObject& obj)
-		: FXDialogBox(owner, "Eigenschaften von " + obj.name, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,540,540),
+		// 640 statt 540: mit den Exchange-Reitern (E-Mail-Adressen, Exchange-Features) passen
+		// sonst nicht alle Reiter in eine Zeile.
+		: FXDialogBox(owner, "Eigenschaften von " + obj.name, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,640,540),
 		  domain(domain_), accountName(obj.accountName) {
 		userFullDN = obj.dn.empty() ? domain.baseDN : obj.dn + "," + domain.baseDN;
 
@@ -3101,7 +3240,17 @@ public:
 		buildProfileTab(tabs, rec);
 		buildPhonesTab(tabs, rec);
 		buildOrganizationTab(tabs, rec);
+		// Exchange-Reiter wie bei installiertem Exchange System-Manager
+		{
+			std::vector<std::string> px;
+			auto range = rec.equal_range("proxyaddresses");
+			for (auto it = range.first; it != range.second; ++it) px.push_back(it->second);
+			multiValues["proxyAddresses"] = origMultiValues["proxyAddresses"] = px;
+		}
+		buildEmailTab(tabs);
+		buildFeaturesTab(tabs);
 		buildMemberOfTab(tabs);
+		refreshExchange();
 
 		// Reihenfolge wie im Original: OK, Abbrechen, Übernehmen -- rechtsbuendig.
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
@@ -3185,7 +3334,7 @@ public:
 		addAttrRow(page, "Bür&o:", "physicalDeliveryOfficeName", rec);
 		new FXHorizontalSeparator(page, SEPARATOR_GROOVE | LAYOUT_FILL_X);
 		addOtherRow(page, "&Rufnummer:", "telephoneNumber", "An&dere...", rec);
-		addAttrRow(page, "E-&Mail:", "mail", rec);
+		mailField = addAttrRow(page, "E-&Mail:", "mail", rec);
 		addOtherRow(page, "&Webseite:", "wWWHomePage", "And&ere...", rec);
 	}
 
@@ -3556,6 +3705,200 @@ public:
 		return l;
 	}
 
+	// ---- E-Mail-Adressen (exadmin.dll, Dialog 4014) -------------------
+	std::vector<std::string>& proxies() { return multiValues["proxyAddresses"]; }
+
+	void buildEmailTab(FXTabBook* tabs) {
+		new FXTabItem(tabs, "E-Mail-Adressen", NULL);
+		FXVerticalFrame* page = new FXVerticalFrame(tabs, FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10, 0,5);
+		new FXLabel(page, "Zu jedem E-Mail-Adresstyp gibt es eine Standardantwortadresse. Um diese\n"
+		                  "Standardeinstellung zu ändern, wählen Sie einen Eintrag in der Liste aus\n"
+		                  "und klicken dann auf 'Hauptadresse'.", NULL, JUSTIFY_LEFT);
+		new FXLabel(page, "E-&Mail-Adressen:", NULL, JUSTIFY_LEFT);
+		FXPacker* lf = new FXPacker(page, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
+		addrList = new FXIconList(lf, NULL, 0, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		addrList->appendHeader("Typ", NULL, 70);
+		addrList->appendHeader("Adresse", NULL, 300);
+		FXHorizontalFrame* b = new FXHorizontalFrame(page, LAYOUT_FILL_X, 0,0,0,0, 0,0,2,2, 4,0);
+		const FXuint bs = BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK;
+		new FXButton(b, "&Neu...", NULL, this, ID_ADDR_NEW, bs, 0,0,0,0, 8,8,2,2);
+		new FXButton(b, "Bea&rbeiten...", NULL, this, ID_ADDR_EDIT, bs, 0,0,0,0, 8,8,2,2);
+		new FXButton(b, "&Entfernen", NULL, this, ID_ADDR_REMOVE, bs, 0,0,0,0, 8,8,2,2);
+		new FXButton(b, "&Hauptadresse", NULL, this, ID_ADDR_PRIMARY, bs | LAYOUT_RIGHT, 0,0,0,0, 8,8,2,2);
+		FXCheckButton* auto_ = new FXCheckButton(page, "E-Mail-A&dressen anhand Empfängerrichtlinie automatisch aktualisieren");
+		auto_->setCheck(TRUE);
+		auto_->disable();
+	}
+
+	// ---- Exchange-Features -------------------------------------------
+	void buildFeaturesTab(FXTabBook* tabs) {
+		new FXTabItem(tabs, "Exchange-Features", NULL);
+		FXVerticalFrame* page = new FXVerticalFrame(tabs, FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10, 0,5);
+		new FXLabel(page, "&Features:", NULL, JUSTIFY_LEFT);
+		FXPacker* lf = new FXPacker(page, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,120, 0,0,0,0);
+		featList = new FXIconList(lf, NULL, 0, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		featList->appendHeader("Features", NULL, 220);
+		featList->appendHeader("Status", NULL, 120);
+		FXHorizontalFrame* b = new FXHorizontalFrame(page, LAYOUT_FILL_X, 0,0,0,0, 0,0,2,2, 4,0);
+		const FXuint bs = BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK;
+		new FXButton(b, "&Aktivieren", NULL, this, ID_IM_ENABLE, bs, 0,0,0,0, 8,8,2,2);
+		new FXButton(b, "&Deaktivieren", NULL, this, ID_IM_DISABLE, bs, 0,0,0,0, 8,8,2,2);
+		new FXButton(b, "&Eigenschaften", NULL, this, ID_IM_PROPS, bs | LAYOUT_RIGHT, 0,0,0,0, 8,8,2,2);
+		FXGroupBox* g = new FXGroupBox(page, "Beschreibung", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,8,4,8);
+		featDesc = new FXLabel(g, "", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
+	}
+
+	void refreshExchange() {
+		if (!addrList) return;
+		FXIcon* mailIcon = sharedPngIcon(resico_exch_mail);
+		addrList->clearItems();
+		for (auto& s : proxies()) {
+			exch::Proxy px = exch::parseProxy(s);
+			addrList->appendItem(FXString(px.primary ? px.type.c_str() : exch::lower(px.type).c_str()) + "\t" + px.address.c_str(), mailIcon, mailIcon);
+		}
+		// Die primäre SMTP-Adresse ist auch das Feld "E-Mail" auf "Allgemein"
+		std::string prim = exch::primarySmtp(proxies());
+		if (mailField && !prim.empty() && prim != mailField->getText().text()) mailField->setText(prim.c_str());
+		FXIcon* imIcon = sharedPngIcon(resico_exch_im);
+		std::string im = exch::imAddress(proxies());
+		featList->clearItems();
+		featList->appendItem(FXString("Instant Messaging\t") + (im.empty() ? "Deaktiviert" : "Aktiviert"), imIcon, imIcon);
+		featList->setCurrentItem(0);
+		featList->selectItem(0);
+		std::string d = "Instant Messaging: Nachrichten in Echtzeit austauschen und sehen, wer\n"
+		                "gerade online ist (XMPP, z.B. mit Pidgin).\n\n";
+		if (im.empty()) d += "Für diesen Benutzer ist Instant Messaging deaktiviert.";
+		else d += "Instant Messaging-Adresse: " + im + "\nAnmeldung mit dem Windows-Kennwort.";
+		featDesc->setText(d.c_str());
+	}
+
+	// Ist die Adresse schon bei einem anderen Empfänger? (Text 4839)
+	bool addressTaken(const std::string& type, const std::string& addr) {
+		DomainInfo di = domain;
+		auto recs = exch::ldapiSearch(exchRun, di.baseDN.text(), "(proxyAddresses=" + type + ":" + addr + ")", { "dn" });
+		for (auto& r : recs) if (lowerCopy(exch::first(r, "dn")) != lowerCopy(userFullDN.text())) return true;
+		return false;
+	}
+
+	long onAddrNew(FXObject*, FXSelector, void*) {
+		NewAddressTypeDialog t(this);
+		if (!t.execute(PLACEMENT_OWNER)) return 1;
+		AddressPropsDialog d(this, t.smtp(), "", "");
+		if (!d.execute(PLACEMENT_OWNER)) return 1;
+		if (exch::containsAddress(proxies(), d.type(), d.address()) || addressTaken(d.type(), d.address())) {
+			ice2kui::error(this, MBOX_OK, "Active Directory", "Diese E-Mail-Adresse ist in dieser Organisation bereits vorhanden.");
+			return 1;
+		}
+		bool firstOfType = true;
+		for (auto& s : proxies()) if (exch::parseProxy(s).type == d.type()) firstOfType = false;
+		exch::Proxy px;
+		px.type = d.type();
+		px.address = d.address();
+		px.primary = firstOfType;
+		proxies().push_back(exch::renderProxy(px));
+		refreshExchange();
+		if (firstOfType && px.type == "SMTP")
+			ice2kui::information(this, MBOX_OK, "Active Directory",
+				"Mit der ersten SMTP-Adresse erhält der Benutzer ein Postfach. Weitere\n"
+				"Adressen nach den Empfängerrichtlinien ergänzt der\n"
+				"Empfängeraktualisierungsdienst nach dem Speichern.");
+		return 1;
+	}
+
+	long onAddrEdit(FXObject*, FXSelector, void*) {
+		int i = addrList->getCurrentItem();
+		if (i < 0 || i >= (int)proxies().size()) return 1;
+		exch::Proxy px = exch::parseProxy(proxies()[i]);
+		AddressPropsDialog d(this, px.type == "SMTP", px.address, px.type);
+		if (!d.execute(PLACEMENT_OWNER)) return 1;
+		if (lowerCopy(d.address()) != lowerCopy(px.address) && addressTaken(d.type(), d.address())) {
+			ice2kui::error(this, MBOX_OK, "Active Directory", "Diese E-Mail-Adresse ist in dieser Organisation bereits vorhanden.");
+			return 1;
+		}
+		px.address = d.address();
+		px.type = d.type();
+		proxies()[i] = exch::renderProxy(px);
+		refreshExchange();
+		return 1;
+	}
+
+	long onAddrRemove(FXObject*, FXSelector, void*) {
+		int i = addrList->getCurrentItem();
+		if (i < 0 || i >= (int)proxies().size()) return 1;
+		exch::Proxy px = exch::parseProxy(proxies()[i]);
+		if (px.type == "SMTP" && px.primary) {
+			int smtp = 0;
+			for (auto& s : proxies()) if (exch::parseProxy(s).type == "SMTP") smtp++;
+			if (smtp > 1) {
+				ice2kui::error(this, MBOX_OK, "Active Directory",
+					"Diese E-Mail-Adresse ist die primäre SMTP-Adresse dieses Empfängers und kann nicht entfernt werden.");
+				return 1;
+			}
+			if (ice2kui::question(this, MBOX_YES_NO, "Active Directory",
+				"Das ist die letzte SMTP-Adresse. Ohne sie hat der Benutzer kein Postfach mehr;\n"
+				"bereits empfangene Nachrichten bleiben auf dem Server erhalten.\n\nMöchten Sie sie wirklich entfernen?") != MBOX_CLICKED_YES)
+				return 1;
+		}
+		proxies().erase(proxies().begin() + i);
+		refreshExchange();
+		return 1;
+	}
+
+	long onAddrPrimary(FXObject*, FXSelector, void*) {
+		int i = addrList->getCurrentItem();
+		if (i < 0 || i >= (int)proxies().size()) return 1;
+		exch::Proxy px = exch::parseProxy(proxies()[i]);
+		exch::setPrimary(proxies(), px.type, px.address);
+		refreshExchange();
+		return 1;
+	}
+
+	long onImEnable(FXObject*, FXSelector, void*) {
+		std::vector<exch::ImHome> homes;
+		for (auto& h : exch::listImHomes(exchRun)) if (h.ad) homes.push_back(h);
+		if (homes.empty()) {
+			ice2kui::error(this, MBOX_OK, "Instant Messaging",
+				"Es gibt keinen virtuellen Instant Messaging-Server, der Benutzerkonten aus\n"
+				"Active Directory führt.\n\n"
+				"Legen Sie im Exchange System-Manager unter \"Protokolle\" -> \"Instant Messaging (RVP)\"\n"
+				"einen an (Option \"Benutzerkonten aus Active Directory verwenden\").");
+			return 1;
+		}
+		ImEnableDialog d(this, homes, accountName.text());
+		if (!d.execute(PLACEMENT_OWNER) || d.address().empty()) return 1;
+		auto& px = proxies();
+		px.erase(std::remove_if(px.begin(), px.end(), [](const std::string& s) { return exch::parseProxy(s).type == "XMPP"; }), px.end());
+		px.push_back("XMPP:" + d.address());
+		refreshExchange();
+		return 1;
+	}
+
+	long onImDisable(FXObject*, FXSelector, void*) {
+		auto& px = proxies();
+		if (exch::imAddress(px).empty()) return 1;
+		if (ice2kui::question(this, MBOX_YES_NO, "Instant Messaging",
+			"Möchten Sie Instant Messaging für diesen Benutzer deaktivieren?") != MBOX_CLICKED_YES) return 1;
+		px.erase(std::remove_if(px.begin(), px.end(), [](const std::string& s) { return exch::parseProxy(s).type == "XMPP"; }), px.end());
+		refreshExchange();
+		return 1;
+	}
+
+	long onImProps(FXObject*, FXSelector, void*) {
+		std::string im = exch::imAddress(proxies());
+		if (im.empty()) {
+			ice2kui::information(this, MBOX_OK, "Instant Messaging", "Instant Messaging ist für diesen Benutzer deaktiviert.");
+			return 1;
+		}
+		std::string dom = im.substr(im.find('@') + 1), name = dom;
+		for (auto& h : exch::listImHomes(exchRun)) if (h.domain == dom) name = h.name;
+		ice2kui::information(this, MBOX_OK, "Instant Messaging",
+			"Stammserver: %s (%s)\nInstant Messaging-Adresse: %s\n\n"
+			"Anmeldung mit dem Windows-Benutzernamen und -Kennwort, z.B. in Pidgin\n"
+			"(Protokoll XMPP, Benutzer %s, Domain %s).",
+			name.c_str(), dom.c_str(), im.c_str(), im.substr(0, im.find('@')).c_str(), dom.c_str());
+		return 1;
+	}
+
 	// ---- Mitglied von ------------------------------------------------
 	void buildMemberOfTab(FXTabBook* tabs) {
 		new FXTabItem(tabs, "Mitglied von", NULL);
@@ -3715,6 +4058,7 @@ public:
 			ldif += "-\n";
 		}
 		ldif += extraLdif();
+		const bool proxyChanged = multiValues["proxyAddresses"] != origMultiValues["proxyAddresses"];
 		if (!ldif.empty()) {
 			ldif = "dn: " + std::string(userFullDN.text()) + "\nchangetype: modify\n" + ldif;
 			std::string log;
@@ -3730,6 +4074,10 @@ public:
 			origManagerDn = managerDn;
 			origMultiValues = multiValues;
 			origLogonHours = logonHours;
+			// Postfach/Adressen geändert: Empfängeraktualisierungsdienst gleich
+			// laufen lassen statt auf den Zeitplan (5 Minuten) zu warten.
+			if (proxyChanged) runAsRoot({ FXString("systemctl"), FXString("start"), FXString("--no-block"),
+			                              FXString("ice2k-exchange-rus.service") });
 			origWorkstations = workstations;
 		}
 
@@ -3875,6 +4223,13 @@ FXDEFMAP(UserPropertiesDialog) UserPropertiesDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, UserPropertiesDialog::ID_MANAGER_CLEAR, UserPropertiesDialog::onManagerClear),
 	FXMAPFUNC(SEL_UPDATE, UserPropertiesDialog::ID_MANAGER_CLEAR, UserPropertiesDialog::onUpdManagerButtons),
 	FXMAPFUNC(SEL_COMMAND, UserPropertiesDialog::ID_MANAGER_SHOW, UserPropertiesDialog::onManagerShow),
+	FXMAPFUNC(SEL_COMMAND, UserPropertiesDialog::ID_ADDR_NEW, UserPropertiesDialog::onAddrNew),
+	FXMAPFUNC(SEL_COMMAND, UserPropertiesDialog::ID_ADDR_EDIT, UserPropertiesDialog::onAddrEdit),
+	FXMAPFUNC(SEL_COMMAND, UserPropertiesDialog::ID_ADDR_REMOVE, UserPropertiesDialog::onAddrRemove),
+	FXMAPFUNC(SEL_COMMAND, UserPropertiesDialog::ID_ADDR_PRIMARY, UserPropertiesDialog::onAddrPrimary),
+	FXMAPFUNC(SEL_COMMAND, UserPropertiesDialog::ID_IM_ENABLE, UserPropertiesDialog::onImEnable),
+	FXMAPFUNC(SEL_COMMAND, UserPropertiesDialog::ID_IM_DISABLE, UserPropertiesDialog::onImDisable),
+	FXMAPFUNC(SEL_COMMAND, UserPropertiesDialog::ID_IM_PROPS, UserPropertiesDialog::onImProps),
 	FXMAPFUNC(SEL_UPDATE, UserPropertiesDialog::ID_MANAGER_SHOW, UserPropertiesDialog::onUpdManagerButtons),
 };
 FXIMPLEMENT(UserPropertiesDialog, FXDialogBox, UserPropertiesDialogMap, ARRAYNUMBER(UserPropertiesDialogMap))
