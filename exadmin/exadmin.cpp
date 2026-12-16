@@ -737,6 +737,8 @@ void ExAdminWindow::reload() {
 // Baum wie im Original (Bildschirmfoto des deutschen Exchange 2000):
 // Texte aus exadmin.dll.
 void ExAdminWindow::buildTree() {
+	std::vector<NodeRef> expanded;
+	for (auto& n : nodes) if (n.first->isExpanded()) expanded.push_back(n.second);
 	tree->clearItems();
 	nodes.clear();
 	auto add = [&](FXTreeItem* parent, const FXString& text, const char* icon, NodeKind k, const std::string& key = "") {
@@ -773,16 +775,13 @@ void ExAdminWindow::buildTree() {
 			add(vs, "Exchange", "vdir", NK_VDIR, "Exchange");
 			add(vs, "public", "vdir", NK_VDIR, "public");
 		}
-		tree->expandTree(pf);
 		if (proto == "SMTP") {
 			// Instant Messaging (RVP) steht im Original zwischen SMTP und X.400.
 			FXTreeItem* im = add(protos, "Instant Messaging (RVP)", "imcontainer", NK_IM);
 			for (auto& v : imServers)
 				add(im, FXString(v.displayName.c_str()) + (v.enabled ? "" : " (Beendet)"), "imvs", NK_IMVS, v.domain);
-			tree->expandTree(im);
 			FXTreeItem* x400 = add(protos, "X.400", "x400", NK_X400);
 			add(x400, "Warteschlangen", "queues", NK_QUEUES);
-			tree->expandTree(x400);
 		}
 	}
 	FXTreeItem* sg = add(srv, "Erste Speichergruppe", "storagegroup", NK_SG);
@@ -797,7 +796,11 @@ void ExAdminWindow::buildTree() {
 	FXTreeItem* folders = add(root, "Ordner", "folders", NK_FOLDERS);
 	add(folders, "Öffentliche Ordner", "publicfolders", NK_PUBFOLDERS);
 
-	for (FXTreeItem* it : { root, global, recip, servers, srv, protos, tools, folders }) tree->expandTree(it);
+	// Wie im Original: nur der Stamm ist aufgeklappt; beim Neuaufbau
+	// (Aktualisieren) bleibt aufgeklappt, was der Benutzer aufgeklappt hat.
+	tree->expandTree(root);
+	for (auto& n : nodes)
+		if (std::find(expanded.begin(), expanded.end(), n.second) != expanded.end()) tree->expandTree(n.first);
 }
 
 NodeRef ExAdminWindow::current() {
