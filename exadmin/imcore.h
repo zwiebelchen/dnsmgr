@@ -30,6 +30,9 @@ struct Paths {
 	std::string certDir = "/etc/prosody/certs";
 	std::string dataDir = "/var/lib/prosody";
 	std::string caDir = "/etc/ice2k/ca";      // Zertifizierungsstelle von certsrv
+	// Messenger-Kennwörter für mod_msnp (MSN Messenger Service), Zeilen
+	// "benutzer@domäne:kennwort", root:prosody 0640
+	std::string msnPasswordFile = "/etc/prosody/ice2k-msnp.passwd";
 	bool reloadService = true;                // im Test: kein systemctl
 };
 
@@ -40,6 +43,10 @@ struct VirtualServer {
 	bool web = true;             // über die Standardwebsite (BOSH/WebSocket) erreichbar
 	bool enabled = true;         // gestartet
 	bool managed = true;         // von ice2k angelegt (sonst nur Anzeige)
+	// Anmeldung mit dem originalen "MSN Messenger Service" aus Windows 2000
+	// (mod_msnp, MSNP2/3 auf Anschluss 1863). Braucht ein Messenger-Kennwort
+	// je Benutzer (MD5-Anmeldung), siehe setMsnPassword.
+	bool msn = false;
 	std::string file;            // Konfigurationsdatei
 	// Benutzerkonten aus Active Directory statt eigener Konten: angemeldet
 	// wird mit dem Windows-Konto; zugelassen ist, wer in proxyAddresses
@@ -58,6 +65,7 @@ struct Account {
 // Port für Clients (c2s) und für die Website (BOSH/WebSocket).
 const int CLIENT_PORT = 5222;
 const int WEB_PORT = 5280;
+const int MSN_PORT = 1863;
 
 bool validDomain(const std::string& d);
 bool validUser(const std::string& u);
@@ -94,6 +102,16 @@ std::vector<Account> listAccounts(const Runner& root, const Paths& p, const std:
 bool addAccount(const Runner& root, const std::string& user, const std::string& domain, const std::string& password, std::string& error);
 bool setPassword(const Runner& root, const std::string& user, const std::string& domain, const std::string& password, std::string& error);
 bool deleteAccount(const Runner& root, const std::string& user, const std::string& domain, std::string& error);
+
+// Messenger-Kennwörter (mod_msnp). Der MSN Messenger meldet sich mit
+// md5(challenge + kennwort) an, der Server braucht das Kennwort also im
+// Klartext -- deshalb eine eigene Datei statt Prosodys SCRAM-Hash.
+// Leeres Kennwort: Eintrag entfernen.
+bool setMsnPassword(const Runner& root, const Paths& p, const std::string& jid, const std::string& password, std::string& error);
+// Alle Einträge einer Domäne bzw. eines Kontos entfernen
+bool removeMsnPasswords(const Runner& root, const Paths& p, const std::string& domainOrJid, std::string& error);
+// Konten mit Messenger-Kennwort (JIDs)
+std::vector<std::string> msnAccounts(const Runner& root, const Paths& p);
 
 // Prosodys Kodierung von Dateinamen: alles außer Buchstaben/Ziffern als %xx
 std::string encodeStoreName(const std::string& s);

@@ -24,6 +24,7 @@
 #include "imcore.h"
 #include "excore.h"
 
+#include <set>
 #include <string>
 #include <vector>
 #include <map>
@@ -395,6 +396,7 @@ private:
 	FXListBox* siteBox = nullptr;
 	FXCheckButton* homeCheck = nullptr;
 	FXCheckButton* adCheck = nullptr;
+	FXCheckButton* msnCheck = nullptr;
 	FXLabel* certLabel = nullptr;
 	FXIcon* bigIcon = nullptr;
 	imcore::VirtualServer vs;
@@ -402,7 +404,7 @@ private:
 protected:
 	ImServerProps() {}
 public:
-	enum { ID_OK = FXDialogBox::ID_LAST, ID_RENEW };
+	enum { ID_OK = FXDialogBox::ID_LAST, ID_RENEW, ID_HOME, ID_MSN };
 	ImServerProps(FXWindow* owner, const imcore::VirtualServer& v, bool dc)
 		: FXDialogBox(owner, FXString("Eigenschaften von ") + v.displayName.c_str(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,470,0), vs(v) {
 		bigIcon = new FXPNGIcon(getApp(), resico_ex_imvs32, IMAGE_NEAREST);
@@ -430,13 +432,17 @@ public:
 		siteBox->setCurrentItem(vs.web ? 0 : 1);
 		new FXLabel(m, "Status:", NULL, JUSTIFY_LEFT);
 		new FXLabel(m, vs.enabled ? "Wird ausgeführt" : "Beendet", NULL, JUSTIFY_LEFT);
-		homeCheck = new FXCheckButton(g, "Das &Führen von Benutzerkonten für diesen Server zulassen.");
+		homeCheck = new FXCheckButton(g, "Das &Führen von Benutzerkonten für diesen Server zulassen.", this, ID_HOME);
 		homeCheck->setCheck(vs.home);
 		if (dc || vs.ad) {
 			adCheck = new FXCheckButton(g, "Benutzerkonten aus &Active Directory verwenden (Exchange-Features)", NULL, 0,
 			                            CHECKBUTTON_NORMAL, 0,0,0,0, 20,0,0,0);
 			adCheck->setCheck(vs.ad);
 		}
+		msnCheck = new FXCheckButton(g, FXString("Anmeldung mit dem &MSN Messenger Service (Windows 2000) zulassen\n(Anschluss ")
+		                                + FXStringVal(imcore::MSN_PORT) + ", unverschlüsselt -- nur im lokalen Netz)", this, ID_MSN);
+		msnCheck->setCheck(vs.msn && vs.home);
+		if (!vs.home) msnCheck->disable();
 		FXGroupBox* cg = new FXGroupBox(g, "Zertifikat", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_FILL_X, 0,0,0,0, 8,8,4,8);
 		certLabel = new FXLabel(cg, FXString("/etc/prosody/certs/") + vs.domain.c_str() + ".crt", NULL, JUSTIFY_LEFT);
 		new FXButton(cg, "Zertifikat &neu ausstellen", NULL, this, ID_RENEW, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_RIGHT, 0,0,0,0, 10,10,3,3);
@@ -453,6 +459,11 @@ public:
 		}
 		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
 	}
+	long onHome(FXObject*, FXSelector, void*) {
+		if (homeCheck->getCheck()) msnCheck->enable(); else { msnCheck->setCheck(false); msnCheck->disable(); }
+		return 1;
+	}
+	long onMsn(FXObject*, FXSelector, void*) { return 1; }
 	long onRenew(FXObject*, FXSelector, void*) {
 		renewCert = true;
 		certLabel->setText(FXString("/etc/prosody/certs/") + vs.domain.c_str() + ".crt (wird mit OK neu ausgestellt)");
@@ -464,6 +475,7 @@ public:
 		r.web = siteBox->getCurrentItem() == 0;
 		r.home = homeCheck->getCheck();
 		r.ad = r.home && adCheck && adCheck->getCheck();
+		r.msn = r.home && msnCheck->getCheck();
 		return r;
 	}
 	bool renew() const { return renewCert; }
@@ -472,6 +484,8 @@ public:
 FXDEFMAP(ImServerProps) ImServerPropsMap[] = {
 	FXMAPFUNC(SEL_COMMAND, ImServerProps::ID_OK, ImServerProps::onOk),
 	FXMAPFUNC(SEL_COMMAND, ImServerProps::ID_RENEW, ImServerProps::onRenew),
+	FXMAPFUNC(SEL_COMMAND, ImServerProps::ID_HOME, ImServerProps::onHome),
+	FXMAPFUNC(SEL_COMMAND, ImServerProps::ID_MSN, ImServerProps::onMsn),
 };
 FXIMPLEMENT(ImServerProps, FXDialogBox, ImServerPropsMap, ARRAYNUMBER(ImServerPropsMap))
 
@@ -484,11 +498,14 @@ protected:
 	AccountDialog() {}
 public:
 	enum { ID_OK = FXDialogBox::ID_LAST };
-	AccountDialog(FXWindow* owner, const std::string& domain, const std::string& user)
-		: FXDialogBox(owner, user.empty() ? "Neues Benutzerkonto" : "Kennwort festlegen", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,380,0) {
+	AccountDialog(FXWindow* owner, const std::string& domain, const std::string& user, bool messenger = false)
+		: FXDialogBox(owner, user.empty() ? "Neues Benutzerkonto" : messenger ? "Messenger-Kennwort festlegen" : "Kennwort festlegen",
+		              DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,380,0) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,12, 0,8);
 		new FXLabel(main, user.empty()
 			? FXString("Benutzerkonto für Instant Messaging auf ") + domain.c_str() + ":"
+			: messenger
+			? FXString("Kennwort, mit dem sich ") + user.c_str() + "@" + domain.c_str() + "\nim MSN Messenger Service anmeldet:"
 			: FXString("Neues Kennwort für ") + user.c_str() + "@" + domain.c_str() + ":", NULL, JUSTIFY_LEFT);
 		FXMatrix* m = new FXMatrix(main, 2, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 12,6);
 		new FXLabel(m, "&Benutzername:", NULL, JUSTIFY_LEFT);
@@ -598,7 +615,7 @@ public:
 	enum {
 		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_BACK, ID_FORWARD, ID_UP, ID_TOGGLETREE,
 		ID_PROPERTIES, ID_REFRESH, ID_EXPORT, ID_HELP, ID_ABOUT, ID_QUIT,
-		ID_NEW_IMVS, ID_START, ID_STOP, ID_DELETE, ID_NEW_ACCOUNT, ID_SET_PASSWORD, ID_DEL_ACCOUNT,
+		ID_NEW_IMVS, ID_START, ID_STOP, ID_DELETE, ID_NEW_ACCOUNT, ID_SET_PASSWORD, ID_DEL_ACCOUNT, ID_SET_MSN_PASSWORD,
 		ID_VIEW_BIG, ID_VIEW_SMALL, ID_VIEW_LIST, ID_VIEW_DETAILS, ID_ACTIONMENU,
 		ID_MAIL_SETUP, ID_MAIL_START, ID_MAIL_STOP, ID_QUEUE_FLUSH, ID_QUEUE_RETRY, ID_QUEUE_DELETE,
 		ID_POLICY_NEW, ID_POLICY_APPLY, ID_POLICY_UP, ID_POLICY_DOWN, ID_POLICY_DELETE, ID_RUS_NOW
@@ -624,6 +641,7 @@ public:
 	long onNewAccount(FXObject*, FXSelector, void*);
 	long onSetPassword(FXObject*, FXSelector, void*);
 	long onDelAccount(FXObject*, FXSelector, void*);
+	long onSetMsnPassword(FXObject*, FXSelector, void*);
 	long onView(FXObject*, FXSelector, void*);
 	long onActionMenu(FXObject*, FXSelector, void*);
 
@@ -679,6 +697,7 @@ FXDEFMAP(ExAdminWindow) ExAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_NEW_ACCOUNT, ExAdminWindow::onNewAccount),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_SET_PASSWORD, ExAdminWindow::onSetPassword),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_DEL_ACCOUNT, ExAdminWindow::onDelAccount),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_SET_MSN_PASSWORD, ExAdminWindow::onSetMsnPassword),
 	FXMAPFUNCS(SEL_COMMAND, ExAdminWindow::ID_VIEW_BIG, ExAdminWindow::ID_VIEW_DETAILS, ExAdminWindow::onView),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_ACTIONMENU, ExAdminWindow::onActionMenu),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_MAIL_SETUP, ExAdminWindow::onMailSetup),
@@ -948,6 +967,7 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 		const imcore::VirtualServer* v = imServer(r.key);
 		list->appendHeader("Benutzerkonto", NULL, 200);
 		list->appendHeader("Instant Messaging-Adresse", NULL, 300);
+		if (v && v->msn) list->appendHeader("MSN Messenger", NULL, 160);
 		if (!v) return;
 		if (!v->home) {
 			setStatus(FXString(v->domain.c_str()) + " ist kein Stammserver und führt keine Benutzerkonten (nur Gastzugänge).",
@@ -971,9 +991,13 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 		}
 		getApp()->beginWaitCursor();
 		shownAccounts = imcore::listAccounts(rootRunner, paths, v->domain);
+		std::set<std::string> msn;
+		if (v->msn) for (auto& j : imcore::msnAccounts(rootRunner, paths)) msn.insert(j);
 		getApp()->endWaitCursor();
 		for (auto& a : shownAccounts)
-			list->appendItem(FXString(a.user.c_str()) + "\t" + a.jid.c_str(), ico("user"), ico("user"));
+			list->appendItem(FXString(a.user.c_str()) + "\t" + a.jid.c_str() +
+			                 (v->msn ? (msn.count(lowerStr(a.jid)) ? "\tKennwort festgelegt" : "\t(kein Messenger-Kennwort)") : ""),
+			                 ico("user"), ico("user"));
 		setStatus(FXString(v->domain.c_str()) + ", Anschluss " + FXStringVal(imcore::CLIENT_PORT) +
 		          (v->enabled ? "" : " -- beendet") + ",  " + FXStringVal((FXint)shownAccounts.size()) + " Benutzerkonto/-konten",
 		          FXString(" Prosody: ") + serviceStateText("prosody"));
@@ -1200,6 +1224,8 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 	}
 	if (accountSelected) {
 		new FXMenuCommand(pane, "&Kennwort festlegen...", NULL, this, ID_SET_PASSWORD);
+		const imcore::VirtualServer* msv = imServer(current().key);
+		if (msv && msv->msn) new FXMenuCommand(pane, "&Messenger-Kennwort festlegen...", NULL, this, ID_SET_MSN_PASSWORD);
 		new FXMenuSeparator(pane);
 		new FXMenuCommand(pane, "&Löschen", NULL, this, ID_DEL_ACCOUNT);
 		new FXMenuSeparator(pane);
@@ -1472,7 +1498,17 @@ long ExAdminWindow::onProperties(FXObject*, FXSelector, void*) {
 	if (ok && dlg.renew()) ok = imcore::ensureCertificate(rootRunner, paths, v->domain, true, source, error);
 	getApp()->endWaitCursor();
 	if (!ok) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
-	else if (dlg.renew()) {
+	else if (dlg.result().msn && !v->msn)
+		ice2kui::information(this, MBOX_OK, CAPTION,
+			"MSN Messenger-Clients können sich jetzt an %s anmelden (Anschluss %d).\n\n"
+			"Der MSN Messenger Service meldet sich mit einem eigenen Messenger-Kennwort an.\n"
+			"Legen Sie es je Benutzerkonto fest: Rechtsklick auf das Konto ->\n"
+			"\"Messenger-Kennwort festlegen...\". Neue Konten und neue Kennwörter\n"
+			"übernehmen es automatisch.\n\n"
+			"Der Client verbindet sich fest mit messenger.hotmail.com. Legen Sie dafür\n"
+			"in der DNS-Verwaltung eine Zone \"messenger.hotmail.com\" mit einem\n"
+			"A-Eintrag auf diesen Server an.", v->domain.c_str(), imcore::MSN_PORT);
+	if (ok && dlg.renew()) {
 		std::string out;
 		rootRunner({ "systemctl", "reload", "prosody" }, out);
 		ice2kui::information(this, MBOX_OK, CAPTION, "Das Zertifikat für %s wurde neu ausgestellt (%s).", v->domain.c_str(), source.c_str());
@@ -1491,6 +1527,8 @@ long ExAdminWindow::onNewAccount(FXObject*, FXSelector, void*) {
 	std::string error;
 	getApp()->beginWaitCursor();
 	bool ok = imcore::addAccount(rootRunner, dlg.user(), domain, dlg.password(), error);
+	// MSN Messenger: gleiches Kennwort auch als Messenger-Kennwort
+	if (ok && v->msn && !v->ad) ok = imcore::setMsnPassword(rootRunner, paths, dlg.user() + "@" + domain, dlg.password(), error);
 	getApp()->endWaitCursor();
 	if (!ok) ice2kui::error(this, MBOX_OK, "Neues Benutzerkonto", "%s", error.c_str());
 	select(NodeRef{ NK_IMVS, domain });
@@ -1505,7 +1543,10 @@ long ExAdminWindow::onSetPassword(FXObject*, FXSelector, void*) {
 	AccountDialog dlg(this, r.key, a.user);
 	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
 	std::string error;
-	if (!imcore::setPassword(rootRunner, a.user, r.key, dlg.password(), error))
+	const imcore::VirtualServer* v = imServer(r.key);
+	bool ok = imcore::setPassword(rootRunner, a.user, r.key, dlg.password(), error);
+	if (ok && v && v->msn && !v->ad) ok = imcore::setMsnPassword(rootRunner, paths, a.jid, dlg.password(), error);
+	if (!ok)
 		ice2kui::error(this, MBOX_OK, "Kennwort festlegen", "%s", error.c_str());
 	else
 		ice2kui::information(this, MBOX_OK, "Kennwort festlegen", "Das Kennwort für %s wurde geändert.", a.jid.c_str());
@@ -1521,6 +1562,24 @@ long ExAdminWindow::onDelAccount(FXObject*, FXSelector, void*) {
 		return 1;
 	std::string error;
 	if (!imcore::deleteAccount(rootRunner, a.user, r.key, error)) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	else imcore::removeMsnPasswords(rootRunner, paths, a.jid, error);
+	select(r);
+	return 1;
+}
+
+// Nur das Kennwort für den MSN Messenger Service (mod_msnp). Bei Konten aus
+// Active Directory der einzige Weg, denn das AD-Kennwort kennt der Server
+// nicht im Klartext.
+long ExAdminWindow::onSetMsnPassword(FXObject*, FXSelector, void*) {
+	NodeRef r = current();
+	int idx = list->getCurrentItem();
+	if (r.kind != NK_IMVS || idx < 0 || idx >= (int)shownAccounts.size() || !requireRoot()) return 1;
+	imcore::Account a = shownAccounts[idx];
+	AccountDialog dlg(this, r.key, a.user, true);
+	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+	std::string error;
+	if (!imcore::setMsnPassword(rootRunner, paths, a.jid, dlg.password(), error))
+		ice2kui::error(this, MBOX_OK, "Messenger-Kennwort festlegen", "%s", error.c_str());
 	select(r);
 	return 1;
 }

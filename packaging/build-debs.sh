@@ -245,6 +245,10 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 			make -C "$ROOT/dcpromo" -s install-boot DESTDIR="$stage" PREFIX=/usr \
 				SYSTEMDDIR=/usr/lib/systemd/system >/dev/null
 		fi
+		if [ "$prog" = exadmin ]; then
+			# Prosody-Modul für den MSN Messenger Service (Windows 2000)
+			install -D -m 644 "$ROOT/exadmin/prosody/mod_msnp.lua" "$stage/usr/lib/prosody/modules/mod_msnp.lua"
+		fi
 		deps=$(shlibdeps "$stage")
 		write_control "$stage" "$pkg" "$desc" "$deps" "$recommends"
 		for s in postinst postrm; do

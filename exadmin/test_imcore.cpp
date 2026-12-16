@@ -38,6 +38,17 @@ int main() {
 	assert(back.domain == vs.domain && back.displayName == vs.displayName);
 	assert(!back.home && back.web && !back.enabled && back.managed);
 	std::cout << text;
+	// MSN Messenger (mod_msnp) nur bei Stammserver
+	VirtualServer m;
+	m.domain = "im.example.org"; m.msn = true; m.web = true;
+	std::string mt = renderConfig(m);
+	assert(mt.find("modules_enabled = { \"bosh\"; \"websocket\"; \"msnp\"; }") != std::string::npos);
+	VirtualServer mb;
+	assert(parseConfig(mt, mb) && mb.msn && mb.web);
+	m.web = false; mt = renderConfig(m);
+	assert(mt.find("modules_enabled = { \"msnp\"; }") != std::string::npos);
+	m.home = false; mt = renderConfig(m);
+	assert(mt.find("msnp") == std::string::npos);
 	std::cout << "reine Tests: OK\n";
 
 	std::string out;
@@ -61,6 +72,19 @@ int main() {
 	auto acc = listAccounts(run, p, s.domain);
 	assert(acc.size() == 1 && acc[0].jid == "lars@" + s.domain);
 	assert(setPassword(run, "lars", s.domain, "Anders456", err) || (std::cout << err << "\n", false));
+	// Messenger-Kennwörter
+	p.msnPasswordFile = "/tmp/ice2k-test-msnp.passwd";
+	unlink(p.msnPasswordFile.c_str());
+	assert(setMsnPassword(run, p, "Lars@" + s.domain, "Geheim:123", err) || (std::cout << err << "\n", false));
+	assert(setMsnPassword(run, p, "anna@" + s.domain, "x", err));
+	assert(setMsnPassword(run, p, "lars@" + s.domain, "Neu:456", err));
+	assert(!setMsnPassword(run, p, "lars@" + s.domain, "a\nb", err));
+	auto ma = msnAccounts(run, p);
+	assert(ma.size() == 2 && ma[0] == "lars@" + s.domain);
+	{ std::string f; run({ "cat", p.msnPasswordFile }, f); assert(f.find("lars@" + s.domain + ":Neu:456\n") != std::string::npos); }
+	assert(removeMsnPasswords(run, p, "lars@" + s.domain, err) && msnAccounts(run, p).size() == 1);
+	assert(removeMsnPasswords(run, p, s.domain, err) && msnAccounts(run, p).empty());
+	unlink(p.msnPasswordFile.c_str());
 	assert(deleteAccount(run, "lars", s.domain, err) || (std::cout << err << "\n", false));
 	assert(listAccounts(run, p, s.domain).empty());
 	assert(deleteServer(run, p, list[0].domain == s.domain ? list[0] : s, true, err));

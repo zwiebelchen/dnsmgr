@@ -128,9 +128,15 @@ std::string renderConfig(const VirtualServer& vs) {
 		o << "\t-- kein Stammserver: keine eigenen Benutzerkonten, nur Gastzugänge\n";
 		o << "\tauthentication = \"anonymous\"\n";
 	}
-	if (vs.web) {
+	if (vs.web)
 		o << "\t-- Standardwebsite: Prosodys HTTP-Dienst (Port " << WEB_PORT << ", /http-bind und /xmpp-websocket)\n";
-		o << "\tmodules_enabled = { \"bosh\"; \"websocket\"; }\n";
+	if (vs.msn && vs.home)
+		o << "\t-- MSN Messenger Service (Windows 2000): mod_msnp auf Anschluss " << MSN_PORT << "\n";
+	if (vs.web || (vs.msn && vs.home)) {
+		o << "\tmodules_enabled = {";
+		if (vs.web) o << " \"bosh\"; \"websocket\";";
+		if (vs.msn && vs.home) o << " \"msnp\";";
+		o << " }\n";
 	}
 	return o.str();
 }
@@ -169,6 +175,7 @@ bool parseConfig(const std::string& text, VirtualServer& vs) {
 		if (nospace == "enabled=false") vs.enabled = false;
 		if (nospace == "authentication=\"anonymous\"") vs.home = false;
 		if (nospace == "authentication=\"ldap\"") vs.ad = true;
+		if (nospace.compare(0, 16, "modules_enabled=") == 0 && nospace.find("\"msnp\"") != std::string::npos) vs.msn = true;
 		if (nospace.compare(0, 10, "ldap_base=") == 0 && nospace.size() > 12) vs.adBase = nospace.substr(11, nospace.size() - 12);
 	}
 	if (vs.displayName.empty()) vs.displayName = vs.domain;
@@ -381,8 +388,11 @@ bool deleteServer(const Runner& root, const Paths& p, const VirtualServer& vs, b
 		error = "Die Konfigurationsdatei konnte nicht gelöscht werden:\n" + trim(out);
 		return false;
 	}
-	if (deleteAccounts && validDomain(vs.domain))
+	if (deleteAccounts && validDomain(vs.domain)) {
 		root({ "rm", "-rf", p.dataDir + "/" + encodeStoreName(vs.domain) }, out);
+		std::string ignore;
+		removeMsnPasswords(root, p, vs.domain, ignore);
+	}
 	if (p.reloadService && prosodyRunning(root)) root({ "systemctl", "reload", "prosody" }, out);
 	return true;
 }
@@ -454,6 +464,71 @@ bool setPassword(const Runner& root, const std::string& user, const std::string&
 		return false;
 	}
 	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Messenger-Kennwörter (mod_msnp)
+
+static std::vector<std::pair<std::string, std::string>> readMsnFile(const Runner& root, const Paths& p) {
+	std::vector<std::pair<std::string, std::string>> out;
+	std::string text;
+	if (!sh(root, "cat " + q(p.msnPasswordFile) + " 2>/dev/null", text)) return out;
+	for (auto& l : lines(text)) {
+		if (l.empty() || l[0] == '#') continue;
+		size_t c = l.find(':');
+		if (c == std::string::npos) continue;
+		out.push_back({ lower(l.substr(0, c)), l.substr(c + 1) });
+	}
+	return out;
+}
+
+static bool writeMsnFile(const Runner& root, const Paths& p, const std::vector<std::pair<std::string, std::string>>& entries, std::string& error) {
+	std::string text = "# Messenger-Kennwörter für mod_msnp (MSN Messenger Service), verwaltet von\n"
+	                   "# ice2k (Exchange System-Manager). Format: benutzer@domäne:kennwort\n";
+	for (auto& e : entries) text += e.first + ":" + e.second + "\n";
+	return writeAsRoot(root, p.msnPasswordFile, text, error, "640", "prosody");
+}
+
+bool setMsnPassword(const Runner& root, const Paths& p, const std::string& jid, const std::string& password, std::string& error) {
+	std::string j = lower(jid);
+	size_t at = j.find('@');
+	if (at == std::string::npos || !validUser(j.substr(0, at)) || !validDomain(j.substr(at + 1))) {
+		error = "Ungültige Instant Messaging-Adresse: " + jid;
+		return false;
+	}
+	if (password.find_first_of("\r\n") != std::string::npos) { error = "Das Kennwort darf keinen Zeilenumbruch enthalten."; return false; }
+	auto entries = readMsnFile(root, p);
+	bool done = false;
+	for (auto it = entries.begin(); it != entries.end();) {
+		if (it->first == j) {
+			if (password.empty() || done) { it = entries.erase(it); continue; }
+			it->second = password;
+			done = true;
+		}
+		++it;
+	}
+	if (!done && !password.empty()) entries.push_back({ j, password });
+	return writeMsnFile(root, p, entries, error);
+}
+
+bool removeMsnPasswords(const Runner& root, const Paths& p, const std::string& domainOrJid, std::string& error) {
+	std::string key = lower(domainOrJid);
+	bool isJid = key.find('@') != std::string::npos;
+	auto entries = readMsnFile(root, p);
+	size_t before = entries.size();
+	for (auto it = entries.begin(); it != entries.end();) {
+		bool match = isJid ? it->first == key
+		                   : (it->first.size() > key.size() + 1 && it->first.compare(it->first.size() - key.size() - 1, std::string::npos, "@" + key) == 0);
+		if (match) it = entries.erase(it); else ++it;
+	}
+	if (entries.size() == before) return true;
+	return writeMsnFile(root, p, entries, error);
+}
+
+std::vector<std::string> msnAccounts(const Runner& root, const Paths& p) {
+	std::vector<std::string> out;
+	for (auto& e : readMsnFile(root, p)) out.push_back(e.first);
+	return out;
 }
 
 bool deleteAccount(const Runner& root, const std::string& user, const std::string& domain, std::string& error) {

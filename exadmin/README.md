@@ -6,7 +6,7 @@ Dienste statt Exchange:
 
 | Exchange 2000 | hier | Stand |
 |---|---|---|
-| Instant Messaging (RVP) | **Prosody** (XMPP) | **umgesetzt**: virtuelle Server anlegen, starten/beenden, Eigenschaften, löschen; Benutzerkonten eigen oder aus Active Directory |
+| Instant Messaging (RVP) | **Prosody** (XMPP) | **umgesetzt**: virtuelle Server anlegen, starten/beenden, Eigenschaften, löschen; Benutzerkonten eigen oder aus Active Directory; Anmeldung mit dem MSN Messenger Service aus Windows 2000 ([unten](#msn-messenger-service-windows-2000)) |
 | SMTP | **Postfix** | **umgesetzt**: einrichten, starten/beenden, Eigenschaften (Allgemein, Zugriff, Nachrichten, Übermittlung), Warteschlangen |
 | POP3, IMAP4 | **Dovecot** (2.3 und 2.4) | **umgesetzt**: aktivieren/deaktivieren, Klartextanmeldung nur über TLS, Zertifikat |
 | Postfachspeicher | Maildir unter `/var/vmail` | Liste der Postfächer mit Größe |
@@ -170,6 +170,70 @@ wählen). Für die Suche legt exadmin ein Dienstkonto `ice2k-exchange` im
 AD an (Kennwort in `/etc/ice2k/exchange-service.conf`, nur root). Die
 Liste des virtuellen Servers zeigt dann die freigeschalteten Benutzer.
 
+## MSN Messenger Service (Windows 2000)
+
+Der Messenger, der Windows 2000 beiliegt ("MSN Messenger Service" 1.x/2.x,
+Protokoll MSNP2/MSNP3), meldet sich über das Prosody-Modul
+[`prosody/mod_msnp.lua`](prosody/mod_msnp.lua) an. Es läuft in Prosody
+selbst: Jeder MSN-Client ist dort eine gewöhnliche XMPP-Sitzung (Ressource
+"MSN Messenger"). MSN- und XMPP-Benutzer (Pidgin ...) sehen sich deshalb
+gegenseitig, schreiben sich und teilen dieselbe Kontaktliste.
+
+**Einschalten**: Eigenschaften des virtuellen Servers → "Anmeldung mit dem
+MSN Messenger Service (Windows 2000) zulassen". Das trägt `"msnp"` in
+`modules_enabled` des VirtualHosts ein; das Modul öffnet Anschluss 1863
+(einmal für alle Server). Nur für Stammserver.
+
+**Messenger-Kennwort**: Der Client meldet sich mit
+`md5(challenge + kennwort)` an. Prüfen kann das nur, wer das Kennwort im
+Klartext kennt -- Prosody speichert aber nur einen SCRAM-Hash bzw. fragt
+Active Directory. Darum steht das Messenger-Kennwort in
+`/etc/prosody/ice2k-msnp.passwd` (`benutzer@domäne:kennwort`,
+`root:prosody`, 0640). Der System-Manager pflegt die Datei:
+
+- neues Konto bzw. "Kennwort festlegen": dasselbe Kennwort wird auch
+  Messenger-Kennwort (eigene Konten),
+- Rechtsklick → **Messenger-Kennwort festlegen...**: nur das
+  Messenger-Kennwort (der einzige Weg bei Konten aus Active Directory),
+- die Liste zeigt in der Spalte "MSN Messenger", wer eins hat,
+- Konto/Server löschen entfernt die Einträge.
+
+**Client einrichten**: MSN Messenger verbindet sich fest mit
+`messenger.hotmail.com:1863`. In der [DNS-Verwaltung](../dnsmgr/README.md)
+eine Forward-Lookupzone `messenger.hotmail.com` mit einem A-Eintrag (ohne
+Namen) auf diesen Server anlegen -- oder auf dem Client in
+`%SystemRoot%\system32\drivers\etc\hosts` eintragen. Anmelden mit der
+Instant Messaging-Adresse (`name@<domäne>`) und dem Messenger-Kennwort.
+
+Abbildung:
+
+| MSN Messenger | XMPP |
+|---|---|
+| Kontaktliste (FL) | Roster, Abonnement "to"/"both" |
+| Zugelassen (AL) / Gesperrt (BL) | Abonnement "from" erteilt / verweigert |
+| "x hat Sie hinzugefügt" (RL) | Abonnement-Anfrage |
+| Online, Beschäftigt, Bin gleich zurück, Abwesend, Telefoniere, Zum Essen | Presence mit `show` (dnd, away) und Statustext |
+| Unsichtbar | abgemeldet (Kontakte sehen einen offline; deren Status kommt dann auch nicht) |
+| Anzeigename | XEP-0172 (Nick) in der Presence |
+| Unterhaltungsfenster (Switchboard) | `<message type="chat"/>`, "schreibt gerade" als Chat-State |
+
+Nicht abgebildet: Dateiübertragung und Einladungen (NetMeeting ...),
+Hotmail-Posteingang. Mehrere Kontakte in einem Fenster gehen, jeder
+bekommt die Nachrichten einzeln. Das Protokoll ist unverschlüsselt (wie
+1999) -- nur im lokalen Netz verwenden; Anschluss 1863 nicht ins Internet
+freigeben.
+
+Optionen (global in `prosody.cfg.lua`, alle optional):
+`msnp_ports = { 1863 }`, `msnp_password_file = "..."`,
+`msnp_switchboard_address = "192.168.1.10"` (sonst die Adresse, über die
+der Client kam), `msnp_auth = "ctp"` (Klartext-Anmeldung von MSNP2 mit
+dem normalen XMPP-Kennwort, auch aus AD -- nur falls der Client sie
+beherrscht; ungetestet).
+
+Test gegen ein laufendes Prosody (nachgebildeter MSN Messenger 2.2 plus
+XMPP-Client): [`prosody/test_msnp.py`](prosody/test_msnp.py)
+(`pip install slixmpp`).
+
 ## Abgleich mit dem Original
 
 - Texte des Baums, der Spalten und Zustände aus der deutschen
@@ -192,6 +256,9 @@ make test        # Kern (imcore) -- als root mit Prosody zusätzlich gegen ein e
 
 Laufzeit: `prosody`, `openssl`; für Mail `postfix`, `dovecot-*`, `ldap-utils`,
 `ldb-tools`; für IM mit AD-Konten `lua-ldap`. Root-Rechte über `i2ksudo`.
+Das Paket `ice2k-exadmin` legt `mod_msnp.lua` (MSN Messenger Service) nach
+`/usr/lib/prosody/modules`; aus dem Quellbaum:
+`cp prosody/mod_msnp.lua /usr/lib/prosody/modules/`.
 
 ## Weiter geplant
 
