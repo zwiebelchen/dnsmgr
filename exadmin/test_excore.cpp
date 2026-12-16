@@ -41,6 +41,13 @@ int main() {
 	assert(policyFor(back, { "CN=Vertrieb,CN=Users,DC=test,DC=lan" }) == &back[0]);
 	assert(policyFor(back, {})->isDefault());
 	assert(excore::timeValue("5d", 'd') == 5 && excore::timeValue("300s", 'm') == 5 && excore::timeValue("4h", 'h') == 4);
+	{
+		// Dovecot 2.4: passdb ldap braucht einen Filter ("No passdb_ldap_filter given")
+		AdInfo t; t.isDC = true; t.realm = "TEST.LAN"; t.baseDN = "DC=test,DC=lan";
+		excore::MailConfig mc; mc.mailDomain = "test.lan";
+		std::string d24 = excore::renderDovecot(mc, t, 24, "1000");
+		assert(d24.find("ldap_filter = (&(objectClass=user)(sAMAccountName=%{user|username}))") != std::string::npos);
+	}
 	std::cout << "reine Tests: OK\n";
 
 	std::string conf;
