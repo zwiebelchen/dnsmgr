@@ -7,7 +7,7 @@ gleich den Index für ein eigenes APT-Repository.
 
 | Paket | Inhalt |
 |---|---|
-| `ice2k-certsrv`, `ice2k-compmgmt`, `ice2k-dcpromo`, `ice2k-dfs`, `ice2k-dhcpmgr`, `ice2k-diskmgmt`, `ice2k-dnsmgr`, `ice2k-domadmin`, `ice2k-dsadmin`, `ice2k-dssite`, `ice2k-eventvwr`, `ice2k-rras`, `ice2k-secpol`, `ice2k-services`, `ice2k-srvcfg`, `ice2k-termsvc` | je ein Programm nach `/usr/bin` |
+| `ice2k-certsrv`, `ice2k-compmgmt`, `ice2k-dcpromo`, `ice2k-dfs`, `ice2k-dhcpmgr`, `ice2k-diskmgmt`, `ice2k-dnsmgr`, `ice2k-domadmin`, `ice2k-dsadmin`, `ice2k-dssite`, `ice2k-eventvwr`, `ice2k-exadmin`, `ice2k-rras`, `ice2k-secpol`, `ice2k-services`, `ice2k-srvcfg`, `ice2k-termsvc` | je ein Programm nach `/usr/bin` |
 | `ice2k-logon` | Anmeldebildschirm: Greeter, LightDM-Einträge, Sitzung `ice2k`, Banner aus `msgina.dll`, Mauszeiger, Symbolthemen und die `/etc/skel`-Vorlage aus ice2k |
 | `ice2k-plymouth` | Startbildschirm als Plymouth-Theme (`Architecture: all`); richtet bei der Erstinstallation den stillen Start ein (GRUB ohne Menü und Meldungen), setzt das Theme und baut das initramfs neu |
 | `ice2k-server-tools` | Metapaket, zieht alle anderen |

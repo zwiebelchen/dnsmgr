@@ -39,3 +39,7 @@ debs/
 
 # Erzeugte Theme-Dateien (plymouth/Makefile)
 plymouth/build/
+
+# exadmin
+exadmin/exadmin
+exadmin/test_imcore

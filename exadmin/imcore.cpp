@@ -1,0 +1,368 @@
+// imcore.cpp -- siehe imcore.h
+#include "imcore.h"
+
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <unistd.h>
+
+namespace imcore {
+
+static const char* MARK = "-- ice2k-im-";
+
+static std::string trim(const std::string& s) {
+	size_t a = s.find_first_not_of(" \t\r\n");
+	if (a == std::string::npos) return "";
+	size_t b = s.find_last_not_of(" \t\r\n");
+	return s.substr(a, b - a + 1);
+}
+
+static std::vector<std::string> lines(const std::string& s) {
+	std::vector<std::string> out;
+	std::istringstream in(s);
+	std::string l;
+	while (std::getline(in, l)) {
+		if (!l.empty() && l.back() == '\r') l.pop_back();
+		out.push_back(l);
+	}
+	return out;
+}
+
+// Einfache Anführungszeichen für sh -c
+static std::string q(const std::string& s) {
+	std::string r = "'";
+	for (char c : s) { if (c == '\'') r += "'\\''"; else r += c; }
+	return r + "'";
+}
+
+static bool sh(const Runner& root, const std::string& script, std::string& out) {
+	return root({ "sh", "-c", script }, out) == 0;
+}
+
+static std::string lower(std::string s) {
+	for (auto& c : s) c = (char)std::tolower((unsigned char)c);
+	return s;
+}
+
+bool validDomain(const std::string& d) {
+	if (d.empty() || d.size() > 253 || d.front() == '.' || d.back() == '.' || d.find("..") != std::string::npos) return false;
+	for (char c : d)
+		if (!(std::islower((unsigned char)c) || std::isdigit((unsigned char)c) || c == '.' || c == '-')) return false;
+	return true;
+}
+
+bool validUser(const std::string& u) {
+	if (u.empty() || u.size() > 64) return false;
+	for (char c : u)
+		if (!(std::isalnum((unsigned char)c) || c == '.' || c == '-' || c == '_')) return false;
+	return true;
+}
+
+std::string fileFor(const Paths& p, const std::string& domain) {
+	return p.confDir + "/ice2k-im-" + domain + ".cfg.lua";
+}
+
+std::string encodeStoreName(const std::string& s) {
+	std::string out;
+	char buf[8];
+	for (unsigned char c : s) {
+		if (std::isalnum(c)) out += (char)c;
+		else { snprintf(buf, sizeof(buf), "%%%02x", c); out += buf; }
+	}
+	return out;
+}
+
+std::string decodeStoreName(const std::string& s) {
+	std::string out;
+	for (size_t i = 0; i < s.size(); i++) {
+		if (s[i] == '%' && i + 2 < s.size()) {
+			out += (char)strtol(s.substr(i + 1, 2).c_str(), nullptr, 16);
+			i += 2;
+		} else out += s[i];
+	}
+	return out;
+}
+
+// Ein Anzeigename landet in einer Kommentarzeile: keine Zeilenumbrüche.
+static std::string oneLine(const std::string& s) {
+	std::string r;
+	for (char c : s) r += (c == '\n' || c == '\r') ? ' ' : c;
+	return trim(r);
+}
+
+std::string renderConfig(const VirtualServer& vs) {
+	std::ostringstream o;
+	o << "-- Virtueller Instant Messaging-Server, verwaltet von ice2k (Exchange System-Manager).\n"
+	     "-- Bitte dort ändern: Die Datei wird beim Speichern neu geschrieben.\n";
+	o << MARK << "name: " << oneLine(vs.displayName) << "\n";
+	o << MARK << "web: " << (vs.web ? 1 : 0) << "\n";
+	o << "\nVirtualHost \"" << vs.domain << "\"\n";
+	o << "\tenabled = " << (vs.enabled ? "true" : "false") << "\n";
+	if (vs.home) {
+		o << "\t-- Stammserver: führt die Benutzerkonten selbst\n";
+		o << "\tauthentication = \"internal_hashed\"\n";
+	} else {
+		o << "\t-- kein Stammserver: keine eigenen Benutzerkonten, nur Gastzugänge\n";
+		o << "\tauthentication = \"anonymous\"\n";
+	}
+	if (vs.web) {
+		o << "\t-- Standardwebsite: Prosodys HTTP-Dienst (Port " << WEB_PORT << ", /http-bind und /xmpp-websocket)\n";
+		o << "\tmodules_enabled = { \"bosh\"; \"websocket\"; }\n";
+	}
+	return o.str();
+}
+
+static bool virtualHostLine(const std::string& line, std::string& domain) {
+	std::string t = trim(line);
+	if (t.compare(0, 11, "VirtualHost") != 0) return false;
+	size_t a = t.find_first_of("\"'", 11);
+	if (a == std::string::npos) return false;
+	size_t b = t.find(t[a], a + 1);
+	if (b == std::string::npos) return false;
+	domain = t.substr(a + 1, b - a - 1);
+	return true;
+}
+
+bool parseConfig(const std::string& text, VirtualServer& vs) {
+	bool marked = false, haveHost = false;
+	vs.home = true; vs.web = false; vs.enabled = true;
+	for (auto& l : lines(text)) {
+		std::string t = trim(l);
+		if (t.compare(0, strlen(MARK), MARK) == 0) {
+			marked = true;
+			std::string rest = t.substr(strlen(MARK));
+			size_t c = rest.find(':');
+			if (c == std::string::npos) continue;
+			std::string k = trim(rest.substr(0, c)), v = trim(rest.substr(c + 1));
+			if (k == "name") vs.displayName = v;
+			else if (k == "web") vs.web = (v == "1");
+			continue;
+		}
+		if (t.compare(0, 2, "--") == 0) continue;
+		std::string d;
+		if (virtualHostLine(t, d)) { vs.domain = d; haveHost = true; continue; }
+		std::string nospace;
+		for (char c : t) if (c != ' ' && c != '\t') nospace += c;
+		if (nospace == "enabled=false") vs.enabled = false;
+		if (nospace == "authentication=\"anonymous\"") vs.home = false;
+	}
+	if (vs.displayName.empty()) vs.displayName = vs.domain;
+	vs.managed = marked;
+	return haveHost;
+}
+
+std::vector<VirtualServer> listServers(const Runner& root, const Paths& p) {
+	std::vector<VirtualServer> out;
+	std::set<std::string> seen;
+	std::string ls;
+	sh(root, "ls -1 " + q(p.confDir) + " 2>/dev/null", ls);
+	std::vector<std::pair<std::string, std::string>> files;   // Datei, Inhalt
+	for (auto& name : lines(ls)) {
+		if (name.size() < 9 || name.compare(name.size() - 8, 8, ".cfg.lua") != 0) continue;
+		std::string path = p.confDir + "/" + name, text;
+		root({ "cat", path }, text);
+		files.push_back({ path, text });
+	}
+	// Eigene Dateien zuerst, damit sie bei doppelter Domäne gewinnen.
+	for (auto& f : files) {
+		if (f.first.find("/ice2k-im-") == std::string::npos) continue;
+		VirtualServer vs;
+		if (!parseConfig(f.second, vs) || !vs.managed) continue;
+		vs.file = f.first;
+		if (seen.insert(vs.domain).second) out.push_back(vs);
+	}
+	std::string mainText;
+	root({ "cat", p.mainConf }, mainText);
+	files.push_back({ p.mainConf, mainText });
+	for (auto& f : files) {
+		for (auto& l : lines(f.second)) {
+			std::string d;
+			if (!virtualHostLine(l, d) || !seen.insert(d).second) continue;
+			VirtualServer vs;
+			vs.domain = d; vs.displayName = d; vs.managed = false; vs.file = f.first; vs.web = false;
+			out.push_back(vs);
+		}
+	}
+	return out;
+}
+
+static bool writeAsRoot(const Runner& root, const std::string& path, const std::string& content, std::string& error) {
+	char tmpl[] = "/tmp/ice2k-exadmin-XXXXXX";
+	int fd = mkstemp(tmpl);
+	if (fd < 0) { error = "Temporäre Datei konnte nicht angelegt werden."; return false; }
+	close(fd);
+	{
+		std::ofstream o(tmpl, std::ios::binary);
+		o << content;
+	}
+	std::string out;
+	int rc = root({ "install", "-D", "-m", "644", tmpl, path }, out);
+	unlink(tmpl);
+	if (rc != 0) { error = "Die Datei konnte nicht geschrieben werden:\n" + path + "\n\n" + trim(out); return false; }
+	return true;
+}
+
+// "prosodyctl check config": 0 = in Ordnung. Ausgabe für die Fehlermeldung.
+static int checkConfig(const Runner& root, std::string& out) {
+	return root({ "prosodyctl", "check", "config" }, out);
+}
+
+static void reload(const Runner& root, const Paths& p) {
+	if (!p.reloadService) return;
+	std::string out;
+	if (root({ "systemctl", "is-active", "--quiet", "prosody" }, out) == 0)
+		root({ "systemctl", "reload", "prosody" }, out);
+}
+
+bool ensureCertificate(const Runner& root, const Paths& p, const std::string& domain, bool force,
+                       std::string& source, std::string& error) {
+	std::string crt = p.certDir + "/" + domain + ".crt", key = p.certDir + "/" + domain + ".key", out;
+	if (!force && root({ "test", "-s", crt }, out) == 0 && root({ "test", "-s", key }, out) == 0) {
+		source = "vorhanden";
+		return true;
+	}
+	bool haveCa = root({ "test", "-f", p.caDir + "/ca.crt" }, out) == 0 &&
+	              root({ "test", "-f", p.caDir + "/openssl.cnf" }, out) == 0;
+	std::string script =
+		"set -e\numask 077\nT=$(mktemp -d)\ntrap 'rm -rf \"$T\"' EXIT\n"
+		"mkdir -p " + q(p.certDir) + "\n";
+	if (haveCa) {
+		// Server- und Clientauthentifizierung (Server-zu-Server), Name im SAN.
+		script +=
+			"printf '%s\\n' '[ ice2k_xmpp ]' 'basicConstraints = CA:FALSE' "
+			"'keyUsage = digitalSignature, keyEncipherment' "
+			"'extendedKeyUsage = serverAuth, clientAuth' "
+			"'subjectAltName = DNS:" + domain + ", DNS:*." + domain + "' > \"$T/ext\"\n"
+			"openssl req -newkey rsa:2048 -nodes -keyout \"$T/key\" -out \"$T/csr\" -subj " + q("/CN=" + domain) + " 2>&1\n"
+			"openssl ca -batch -notext -config " + q(p.caDir + "/openssl.cnf") +
+			" -extfile \"$T/ext\" -extensions ice2k_xmpp -days 730 -in \"$T/csr\" -out \"$T/crt\" 2>&1\n"
+			"cat " + q(p.caDir + "/ca.crt") + " >> \"$T/crt\"\n";
+		source = "ice2k-Zertifizierungsstelle";
+	} else {
+		script +=
+			"openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout \"$T/key\" -out \"$T/crt\" "
+			"-subj " + q("/CN=" + domain) + " -addext " + q("subjectAltName=DNS:" + domain + ",DNS:*." + domain) +
+			" -addext 'extendedKeyUsage=serverAuth,clientAuth' 2>&1\n";
+		source = "selbstsigniert";
+	}
+	script +=
+		"install -m 644 \"$T/crt\" " + q(crt) + "\n"
+		"install -m 640 \"$T/key\" " + q(key) + "\n"
+		"chgrp prosody " + q(key) + " 2>/dev/null || true\n";
+	if (!sh(root, script, out)) {
+		error = "Das Zertifikat für " + domain + " konnte nicht erstellt werden:\n" + trim(out);
+		return false;
+	}
+	return true;
+}
+
+bool saveServer(const Runner& root, const Paths& p, const VirtualServer& vs, std::string& error) {
+	if (!validDomain(vs.domain)) {
+		error = "Der DNS-Domänenname \"" + vs.domain + "\" ist ungültig. Erlaubt sind Kleinbuchstaben,\n"
+		        "Ziffern, Bindestriche und Punkte.";
+		return false;
+	}
+	std::string path = fileFor(p, vs.domain), oldText, out;
+	bool existed = root({ "test", "-f", path }, out) == 0;
+	if (existed) root({ "cat", path }, oldText);
+	std::string before;
+	int rcBefore = checkConfig(root, before);
+	if (!writeAsRoot(root, path, renderConfig(vs), error)) return false;
+	std::string source;
+	if (!ensureCertificate(root, p, vs.domain, false, source, error)) {
+		// Ohne Zertifikat lehnt Prosody verschlüsselte Anmeldungen ab -- der
+		// Server bleibt angelegt, die Meldung sagt es.
+		error = "Der virtuelle Server wurde angelegt, aber:\n\n" + error;
+		reload(root, p);
+		return false;
+	}
+	std::string after;
+	if (rcBefore == 0 && checkConfig(root, after) != 0) {
+		std::string ignore;
+		if (existed) writeAsRoot(root, path, oldText, ignore);
+		else root({ "rm", "-f", path }, ignore);
+		error = "Prosody lehnt die neue Konfiguration ab; die Änderung wurde zurückgenommen.\n\n" + trim(after);
+		return false;
+	}
+	reload(root, p);
+	return true;
+}
+
+bool deleteServer(const Runner& root, const Paths& p, const VirtualServer& vs, bool deleteAccounts, std::string& error) {
+	if (!vs.managed) { error = "Dieser virtuelle Server wurde nicht mit ice2k angelegt und kann hier nicht gelöscht werden."; return false; }
+	std::string out;
+	if (root({ "rm", "-f", vs.file.empty() ? fileFor(p, vs.domain) : vs.file }, out) != 0) {
+		error = "Die Konfigurationsdatei konnte nicht gelöscht werden:\n" + trim(out);
+		return false;
+	}
+	if (deleteAccounts && validDomain(vs.domain))
+		root({ "rm", "-rf", p.dataDir + "/" + encodeStoreName(vs.domain) }, out);
+	reload(root, p);
+	return true;
+}
+
+std::vector<Account> listAccounts(const Runner& root, const Paths& p, const std::string& domain) {
+	std::vector<Account> out;
+	std::string ls;
+	sh(root, "ls -1 " + q(p.dataDir + "/" + encodeStoreName(domain) + "/accounts") + " 2>/dev/null", ls);
+	for (auto& f : lines(ls)) {
+		if (f.size() < 5 || f.compare(f.size() - 4, 4, ".dat") != 0) continue;
+		Account a;
+		a.user = decodeStoreName(f.substr(0, f.size() - 4));
+		a.jid = a.user + "@" + domain;
+		out.push_back(a);
+	}
+	return out;
+}
+
+// prosodyctl liest das Kennwort zweimal von der Standardeingabe. Es geht
+// über eine Datei (nur für den Benutzer lesbar), nicht über die
+// Befehlszeile, wo jeder es in "ps" sähe.
+static bool prosodyctlWithPassword(const Runner& root, const std::string& cmd, const std::string& jid,
+                                   const std::string& password, std::string& out) {
+	char tmpl[] = "/tmp/ice2k-exadmin-pw-XXXXXX";
+	int fd = mkstemp(tmpl);
+	if (fd < 0) { out = "Temporäre Datei konnte nicht angelegt werden."; return false; }
+	std::string twice = password + "\n" + password + "\n";
+	bool ok = write(fd, twice.data(), twice.size()) == (ssize_t)twice.size();
+	close(fd);
+	if (ok) ok = root({ "sh", "-c", "prosodyctl \"$1\" \"$2\" < \"$3\" 2>&1", "sh", cmd, jid, tmpl }, out) == 0;
+	unlink(tmpl);
+	return ok;
+}
+
+bool addAccount(const Runner& root, const std::string& user, const std::string& domain, const std::string& password, std::string& error) {
+	if (!validUser(user)) { error = "Der Benutzername darf nur Buchstaben, Ziffern, Punkt, Bindestrich und Unterstrich enthalten."; return false; }
+	if (password.empty()) { error = "Geben Sie ein Kennwort ein."; return false; }
+	std::string out;
+	if (!prosodyctlWithPassword(root, "adduser", lower(user) + "@" + domain, password, out)) {
+		error = "Das Benutzerkonto konnte nicht angelegt werden:\n" + trim(out);
+		return false;
+	}
+	return true;
+}
+
+bool setPassword(const Runner& root, const std::string& user, const std::string& domain, const std::string& password, std::string& error) {
+	if (password.empty()) { error = "Geben Sie ein Kennwort ein."; return false; }
+	std::string out;
+	if (!prosodyctlWithPassword(root, "passwd", user + "@" + domain, password, out)) {
+		error = "Das Kennwort konnte nicht festgelegt werden:\n" + trim(out);
+		return false;
+	}
+	return true;
+}
+
+bool deleteAccount(const Runner& root, const std::string& user, const std::string& domain, std::string& error) {
+	std::string out;
+	if (root({ "prosodyctl", "deluser", user + "@" + domain }, out) != 0) {
+		error = "Das Benutzerkonto konnte nicht gelöscht werden:\n" + trim(out);
+		return false;
+	}
+	return true;
+}
+
+} // namespace imcore

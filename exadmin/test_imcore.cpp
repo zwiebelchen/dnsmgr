@@ -1,0 +1,69 @@
+// Unit-Test für imcore gegen ein echtes Prosody in einem Testverzeichnis:
+//   g++ -std=c++17 test_imcore.cpp imcore.cpp -o test_imcore && ./test_imcore
+// Ohne Prosody laufen nur die reinen Tests (Rendern, Parsen, Kodierung).
+#include "imcore.h"
+#include <cassert>
+#include <cstdio>
+#include <iostream>
+#include <unistd.h>
+#include <sys/wait.h>
+
+static int run(const std::vector<std::string>& args, std::string& out) {
+	std::vector<char*> argv;
+	for (auto& a : args) argv.push_back((char*)a.c_str());
+	argv.push_back(nullptr);
+	int fd[2]; if (pipe(fd)) return -1;
+	pid_t pid = fork();
+	if (pid == 0) { dup2(fd[1], 1); dup2(fd[1], 2); close(fd[0]); close(fd[1]); execvp(argv[0], argv.data()); _exit(127); }
+	close(fd[1]);
+	char buf[4096]; ssize_t n;
+	while ((n = read(fd[0], buf, sizeof(buf))) > 0) out.append(buf, n);
+	close(fd[0]);
+	int st = 0; waitpid(pid, &st, 0);
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+int main() {
+	using namespace imcore;
+	assert(validDomain("win2k-server.zwiebelchen.org"));
+	assert(!validDomain("Win2k.org") && !validDomain("a..b") && !validDomain("x;rm"));
+	assert(encodeStoreName("win2k-server.example.org") == "win2k%2dserver%2eexample%2eorg");
+	assert(decodeStoreName("lars%2ew") == "lars.w");
+
+	VirtualServer vs;
+	vs.domain = "im.example.org"; vs.displayName = "Lars Messaging Server"; vs.home = false; vs.web = true; vs.enabled = false;
+	std::string text = renderConfig(vs);
+	VirtualServer back;
+	assert(parseConfig(text, back));
+	assert(back.domain == vs.domain && back.displayName == vs.displayName);
+	assert(!back.home && back.web && !back.enabled && back.managed);
+	std::cout << text;
+	std::cout << "reine Tests: OK\n";
+
+	std::string out;
+	if (run({ "sh", "-c", "command -v prosodyctl" }, out) != 0 || geteuid() != 0) {
+		std::cout << "prosodyctl fehlt oder kein root -- Integrationstest übersprungen\n";
+		return 0;
+	}
+	Paths p;
+	p.reloadService = false;
+	VirtualServer s;
+	s.domain = "ice2k-test.example.org"; s.displayName = "Testserver";
+	std::string err;
+	bool ok = saveServer(run, p, s, err);
+	if (!ok) std::cout << err << "\n";
+	assert(ok);
+	auto list = listServers(run, p);
+	bool found = false;
+	for (auto& v : list) { std::cout << "  " << v.domain << " [" << v.displayName << "] " << (v.managed ? "ice2k" : "fremd") << "\n"; if (v.domain == s.domain && v.managed) found = true; }
+	assert(found);
+	assert(addAccount(run, "lars", s.domain, "Geheim123", err) || (std::cout << err << "\n", false));
+	auto acc = listAccounts(run, p, s.domain);
+	assert(acc.size() == 1 && acc[0].jid == "lars@" + s.domain);
+	assert(setPassword(run, "lars", s.domain, "Anders456", err) || (std::cout << err << "\n", false));
+	assert(deleteAccount(run, "lars", s.domain, err) || (std::cout << err << "\n", false));
+	assert(listAccounts(run, p, s.domain).empty());
+	assert(deleteServer(run, p, list[0].domain == s.domain ? list[0] : s, true, err));
+	std::cout << "Integrationstest: OK\n";
+	return 0;
+}

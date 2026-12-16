@@ -120,6 +120,7 @@ domadmin|Active Directory-Domänen und -Vertrauensstellungen|samba, ldb-tools, l
 dsadmin|Active Directory-Benutzer und -Computer mit Gruppenrichtlinienobjekt-Editor|samba, ldb-tools, ldap-utils
 dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils
 eventvwr|Ereignisanzeige (systemd-Journal)|
+exadmin|Exchange System-Manager (Instant Messaging über Prosody/XMPP)|prosody, openssl
 rras|Routing und RAS (nftables, WireGuard/OpenVPN/strongSwan)|iproute2, nftables, wireguard-tools, openssl
 secpol|Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller)|samba, ldb-tools, ldap-utils
 services|Dienste (systemd)|

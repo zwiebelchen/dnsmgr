@@ -24,6 +24,7 @@ jeweiligen Unterordner.
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt vollständigem Gruppenrichtlinienobjekt-Editor |
 | [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie |
 | [`eventvwr/`](eventvwr/README.md) | Ereignisanzeige | systemd-Journal, ersatzweise `/var/log` | drei Protokolle, Eigenschaften, Filter |
+| [`exadmin/`](exadmin/README.md) | Exchange System-Manager | Prosody (XMPP), später Postfix, Dovecot, SOGo | Baum wie in Exchange 2000; virtuelle Instant Messaging-Server samt Benutzerkonten |
 | [`logon/`](logon/README.md) | Windows-Anmeldung (LightDM-Greeter) | LightDM (`liblightdm-gobject`), PAM/winbind | Strg+Alt+Entf, Anmeldedialog mit "Anmelden an:", Herunterfahren |
 | [`plymouth/`](plymouth/README.md) | Startbildschirm (Plymouth-Theme) | Plymouth (Script-Plugin) | Startbildschirm aus `ntoskrnl.exe`, drehendes Farbband, Fortschrittsbalken, Kennwortabfrage |
 | [`rras/`](rras/README.md) | Routing und RAS | Kernel-Routing, nftables, WireGuard/OpenVPN/strongSwan | Routingschnittstellen, statische Routen, Paketfilter, VPN-Server mit Clientverwaltung |
@@ -91,6 +92,7 @@ Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 | Datenträgerverwaltung (`diskmgmt.msc`, sonst in der Computerverwaltung) | [`diskmgmt/`](diskmgmt/README.md) | **umgesetzt**: Basisdatenträger (Signatur, Partitionsassistent, löschen, formatieren mit allen Dateisystemen von gparted, Mountpunkt, aktiv, Partition erweitern/verkleinern), dynamische Datenträger über LVM (umwandeln, einfach/übergreifend/Stripeset/gespiegelt/RAID-5, erweitern, Spiegelungen, reparieren), Eigenschaften; Texte aus `dmdskres.dll`. Jede Änderung mit Befehlsvorschau. LVM-Volumes sind wegen fehlenden Device-Mappers in der Testumgebung nur bis zur Befehlsvorschau getestet |
 | Windows-Anmeldung (`msgina.dll`, als LightDM-Greeter) | [`logon/`](logon/README.md) | **umgesetzt**: "Willkommen bei Windows" mit Strg+Alt+Entf, Anmeldedialog mit "Optionen", "Anmelden an:" (lokal/Domäne aus smb.conf, auf einem DC nur die Domäne), Sprachkennung, "Windows herunterfahren" (Herunterfahren, Neu starten, Standby, Ruhezustand), PAM-Meldungen und Folgeabfragen; Original-Banner per `extract-msgina.sh` aus `msgina.dll`, sonst eigener Platzhalter. Offen: eigener "Kennwort ändern"-Dialog, vertraute Domänen automatisch |
 | Startbildschirm (`ntoskrnl.exe`, als Plymouth-Theme) | [`plymouth/`](plymouth/README.md) | **umgesetzt**: Original-Startbildschirm (Serverfamilie, wahlweise Professional/Windows Powered) bildschirmfüllend ohne schwarzen Rand, drehendes Farbband, Fortschrittsbalken "Startvorgang..." in der Kernel-Farbe, Kennwortabfrage (LUKS) als Dialogfeld; stiller Start (GRUB ohne Menü und Meldungen, Kernel ohne Textmodus); Bitmaps per `extract-ntoskrnl.sh` aus `ntoskrnl.exe`. Herunterfahren: schwarz wie im Original. Offen: "Welcome to GRUB!" (nur mit selbst gebautem GRUB) |
+| Exchange System-Manager (Exchange 2000, `exadmin.dll`) | [`exadmin/`](exadmin/README.md) | **teilweise**: Baum, Menüs und Symbole wie im Original; *Instant Messaging (RVP)* über Prosody (XMPP): Assistent für neue virtuelle Server (Texte und Bilder des Originals), Starten/Beenden, Eigenschaften, Löschen, Zertifikat aus der eigenen Zertifizierungsstelle, Benutzerkonten. Offen: SMTP (Postfix), POP3/IMAP4 (Dovecot), HTTP (SOGo), NNTP, Empfängerrichtlinien, Speichergruppe |
 | Gruppenrichtlinienobjekt-Editor (aus AD-Benutzer und -Computer heraus) | [`dsadmin/`](dsadmin/README.md) | **umgesetzt**: Softwareinstallation, Skripts, Sicherheitseinstellungen (Kennwort-, Kontosperrungs-, Kerberos-, Überwachungs- und Ereignisprotokoll-Richtlinien, Benutzerrechte, Sicherheitsoptionen, eingeschränkte Gruppen, Systemdienste, Registrierung, Dateisystem), Administrative Vorlagen, Ordnerumleitung. Offen: Richtlinien öffentlicher Schlüssel, IP-Sicherheitsrichtlinien, Internet Explorer-Wartung, Remoteinstallationsdienste |
 
 Geräte-Manager, Systemeigenschaften und ähnliche Systemsteuerungs-
@@ -138,7 +140,7 @@ Alle Programme teilen sich denselben Grundaufbau:
 Wo es geht, sind Beschriftungen, Meldungen, Dialogaufbau und Symbole
 wortgleich aus den Ressourcen der deutschen Windows-2000-Server-DLLs
 (SP4) übernommen -- etwa `dsprop.dll`, `mprsnap.dll`, `dmdskres.dll`,
-`certmmc.dll`, `dfsgui.dll`, `domadmin.dll`, `els.dll`, `srvwiz.dll`.
+`certmmc.dll`, `dfsgui.dll`, `domadmin.dll`, `els.dll`, `srvwiz.dll`, `exadmin.dll` (Exchange 2000).
 Die jeweilige README eines Programms nennt, was woher stammt, und wo
 eigene Beschriftungen stehen, weil die passende Datei nicht vorlag. Die
 DLLs selbst liegen **nicht** im Repository; übernommen sind nur einzelne
@@ -165,6 +167,7 @@ cd dssite && make && ./dssite
 cd certsrv && make && ./certsrv
 cd domadmin && make && ./domadmin
 cd diskmgmt && make && ./diskmgmt
+cd exadmin && make && ./exadmin
 cd logon && make && ./ice2k-logon --demo
 ```
 
@@ -180,6 +183,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | diskmgmt, compmgmt | `parted`, `util-linux`, `lvm2`, `e2fsprogs`, `dosfstools` (optional `xfsprogs`, `btrfs-progs`, `ntfs-3g`) |
 | rras | `iproute2`, `nftables`, `wireguard-tools` (optional `openvpn`, `strongswan`), `openssl` |
 | certsrv | `openssl` |
+| exadmin | `prosody`, `openssl` |
 | dfs | `samba` |
 | termsvc | `xrdp` |
 | logon | `lightdm`, `polkitd`, `liblightdm-gobject-dev` (zum Bauen); für die Original-Banner `icoutils`, `imagemagick` |

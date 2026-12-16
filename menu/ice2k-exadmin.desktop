@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Exchange System Manager
+Name[de]=Exchange System-Manager
+Comment=Exchange System Manager (ice2k)
+Comment[de]=Exchange System-Manager (ice2k)
+Exec=exadmin
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-exadmin.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true
