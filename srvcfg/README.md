@@ -33,7 +33,7 @@ Die Verweise starten die Programme dieses Projekts:
 | DHCP | `dhcpmgr` |
 | DNS | `dnsmgr` |
 | Remotezugriff, Routing | `rras` |
-| Terminaldienste | `termsvc` |
+| Terminaldienste | `termsvc`, `tsadmin` |
 | Computerverwaltung | `compmgmt`, `services` |
 | Sicherheitsrichtlinien | `secpol --local`, `--domain`, `--dc` |
 

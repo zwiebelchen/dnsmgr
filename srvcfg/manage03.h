@@ -44,7 +44,7 @@ static const Role ROLES[] = {
 	{ "Terminalserver", "Terminalserver",
 	  "Terminalserver lassen Benutzer auf\ndiesem Server arbeiten, als säßen sie\ndavor (xrdp).",
 	  [](const ServerFacts& f) { return f.xrdp; }, "termsvc",
-	  "Die Terminaldienste (xrdp) auf diesem Computer einrichten", "Terminaldienstekonfiguration öffnen", NULL },
+	  "Die Terminaldienste (xrdp) auf diesem Computer einrichten", "Terminaldienstekonfiguration öffnen", "Terminaldiensteverwaltung öffnen|tsadmin" },
 	{ "RAS/VPN-Server", "RAS/VPN-Server",
 	  "RAS/VPN-Server verbinden entfernte\nBenutzer und Netzwerke mit dem\ninternen Netzwerk.",
 	  [](const ServerFacts& f) { return f.rras; }, "rras",

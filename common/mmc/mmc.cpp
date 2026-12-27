@@ -113,6 +113,12 @@ int List::currentRow() const {
 	return static_cast<Item*>(getItem(i))->row;
 }
 
+std::vector<int> List::selectedRows() const {
+	std::vector<int> v;
+	if (!autoSelected) for (FXint i = 0; i < getNumItems(); i++) if (isItemSelected(i)) v.push_back(static_cast<Item*>(getItem(i))->row);
+	return v;
+}
+
 void List::selectRow(int row) {
 	int i = indexOf(row);
 	if (i < 0) return;
@@ -120,6 +126,13 @@ void List::selectRow(int row) {
 	setCurrentItem(i);
 	selectItem(i);
 	makeItemVisible(i);
+}
+
+void List::markRow(int row) {
+	int i = indexOf(row);
+	if (i < 0) return;
+	autoSelected = false;
+	selectItem(i);
 }
 
 void List::deselect() { autoSelected = false; killSelection(); }
@@ -356,6 +369,8 @@ public:
 		return FXMenuPane::handle(s, sel, p);
 	}
 };
+
+FXMenuPane* newMenuPane(FXWindow* owner) { return new Pane(owner); }
 
 class DynamicPane : public Pane {
 	Console* con;

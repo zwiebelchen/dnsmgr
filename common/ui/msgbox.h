@@ -29,7 +29,24 @@ inline FXuint showBox(FXWindow* owner, FXuint opts, const FXString& title, const
 	FXHorizontalFrame* btns = new FXHorizontalFrame(main, LAYOUT_CENTER_X | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 8,0);
 	const FXuint style = BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK;
 	// "Ja" bzw. "OK" bestätigen den Dialog, "Nein"/"Abbrechen" brechen ihn ab.
-	if (opts == MBOX_YES_NO || opts == MBOX_YES_NO_CANCEL) {
+	if (opts == MBOX_YES_NO_CANCEL) {
+		// Drei Antworten: "Nein" merkt sich der Datenwert, den Dialog beendet es wie "OK".
+		struct No : FXObject {
+			FXDialogBox* d; bool clicked = false;
+			virtual long handle(FXObject*, FXSelector sel, void*) {
+				if (FXSELTYPE(sel) != SEL_COMMAND) return 0;
+				clicked = true;
+				return d->handle(this, FXSEL(SEL_COMMAND, FXDialogBox::ID_ACCEPT), NULL);
+			}
+		} no;
+		no.d = &dlg;
+		new FXButton(btns, "&Ja", NULL, &dlg, FXDialogBox::ID_ACCEPT, style | BUTTON_DEFAULT | BUTTON_INITIAL, 0,0,0,0, 16,16,3,3);
+		new FXButton(btns, "&Nein", NULL, &no, 1, style, 0,0,0,0, 16,16,3,3);
+		new FXButton(btns, "Abbrechen", NULL, &dlg, FXDialogBox::ID_CANCEL, style, 0,0,0,0, 16,16,3,3);
+		if (!dlg.execute(PLACEMENT_OWNER)) return MBOX_CLICKED_CANCEL;
+		return no.clicked ? MBOX_CLICKED_NO : MBOX_CLICKED_YES;
+	}
+	if (opts == MBOX_YES_NO) {
 		new FXButton(btns, "&Ja", NULL, &dlg, FXDialogBox::ID_ACCEPT, style | BUTTON_DEFAULT | BUTTON_INITIAL, 0,0,0,0, 16,16,3,3);
 		new FXButton(btns, "&Nein", NULL, &dlg, FXDialogBox::ID_CANCEL, style, 0,0,0,0, 16,16,3,3);
 		return dlg.execute(PLACEMENT_OWNER) ? MBOX_CLICKED_YES : MBOX_CLICKED_NO;

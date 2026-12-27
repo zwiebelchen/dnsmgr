@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Terminal Services Manager
+Name[de]=Terminaldiensteverwaltung
+Comment=Terminal Services Manager (ice2k)
+Comment[de]=Terminaldiensteverwaltung (ice2k)
+Exec=tsadmin
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-tsadmin.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

@@ -25,6 +25,9 @@
 
 namespace mmc {
 
+// Menü, in dem der unterstrichene Buchstabe ohne Alt genügt.
+FXMenuPane* newMenuPane(FXWindow* owner);
+
 class List : public FXIconList {
 public:
 	enum ViewMode { BIG_ICONS, SMALL_ICONS, LIST, DETAILS };
@@ -33,7 +36,10 @@ public:
 
 	int rowAt(FXint x, FXint y) const;        // Datensatz unter der Maus, sonst -1
 	int currentRow() const;                   // markierter Datensatz, sonst -1
+	void setMultiSelect(bool on) { setListStyle((getListStyle() & ~ICONLIST_BROWSESELECT) | (on ? ICONLIST_EXTENDEDSELECT : ICONLIST_BROWSESELECT)); }
+	std::vector<int> selectedRows() const;    // bei Mehrfachauswahl alle markierten
 	void selectRow(int row);                  // markieren und sichtbar machen
+	void markRow(int row);                    // zusätzlich markieren
 	void deselect();
 	std::vector<int> displayedRows() const;   // Datensätze in der angezeigten Reihenfolge
 	FXString rowText(int row) const;          // alle Spalten, mit Tabulatoren

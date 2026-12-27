@@ -424,9 +424,7 @@ Page SrvCfgWindow::makePage(int id) {
 				           : FXString("Auf diesem Server sind die Terminaldienste (xrdp) nicht eingerichtet."),
 				"Wählen Sie aus folgenden Verwaltungsfunktionen, um mit den\n"
 				"Terminaldiensten zu starten:" };
-			p.links = { { "Konfiguration des Terminaldienstes", "termsvc", "" } };
-			p.after = { "Der Terminaldienste-Manager (angemeldete Sitzungen) ist noch nicht\n"
-			            "umgesetzt." };
+			p.links = { { "Konfiguration des Terminaldienstes", "termsvc", "" }, { "Terminaldiensteverwaltung", "tsadmin", "" } };
 			break;
 		case PG_DATABASE:
 			p.title = "Datenbankserver";
@@ -494,7 +492,7 @@ void SrvCfgWindow::buildPage(int id, const Page& p) {
 		// MMC-Symbol.
 		bool console = link.program == "dsadmin" || link.program == "compmgmt" || link.program == "services" ||
 		               link.program == "dnsmgr" || link.program == "dhcpmgr" || link.program == "rras" ||
-		               link.program == "secpol" || link.program == "termsvc";
+		               link.program == "secpol" || link.program == "termsvc" || link.program == "tsadmin";
 		FXLabel* ic = new FXLabel(row, "", console ? icoConsole : icoLink, LAYOUT_CENTER_Y);
 		ic->setBackColor(PAGE_BG);
 		// Verweise wie im Original: blau und anklickbar.

@@ -33,6 +33,7 @@ jeweiligen Unterordner.
 | [`services/`](services/README.md) | Dienste | systemd | auflisten, starten/beenden, Starttyp, Konto, Wiederherstellung, Abhängigkeiten |
 | [`srvcfg/`](srvcfg/README.md) | Konfiguration des Servers | Zustand aus smb.conf, systemd und `/etc/ice2k` | Startseite mit Verweisen auf die übrigen Programme |
 | [`termsvc/`](termsvc/README.md) | Terminaldienstekonfiguration | xrdp, PAM/winbind | Terminaldienste einrichten |
+| [`tsadmin/`](tsadmin/README.md) | Terminaldiensteverwaltung | xrdp, logind, weston-rail | Sitzungen anzeigen, trennen, abmelden, Nachrichten senden |
 
 Alle Programme holen sich Root-Rechte über `i2ksudo` (siehe unten).
 
@@ -88,7 +89,7 @@ aber es fehlen noch Befehle -- welche, steht im
 | 20 | Terminaldienste-Clientinstallation | -- | nicht geplant (verteilte die Windows-Clientdateien) |
 | 21 | Terminaldienstekonfiguration | [`termsvc/`](termsvc/README.md) | **teilweise**: Terminaldienste einrichten (xrdp, Authentifizierung lokal/AD, Win2k-Anmeldebildschirm, Dienste starten). Offen: Verbindungseigenschaften, Sitzungsgrenzen, Berechtigungen |
 | 22 | Terminaldienstelizenzierung | -- | nicht geplant |
-| 23 | Terminaldiensteverwaltung | -- | offen (angemeldete Sitzungen anzeigen/trennen) |
+| 23 | Terminaldiensteverwaltung | [`tsadmin/`](tsadmin/README.md) | **teilweise**: Benutzer, Sitzungen und Prozesse dieses Servers (RDP über xrdp, RemoteApp über weston-rail, Konsole, SSH); Trennen, Abmelden, Zurücksetzen, Nachricht senden, Status, Prozess beenden; Texte und Symbole aus `tsadmin.exe`. Offen: Remoteüberwachung, Verbinden, weitere Server |
 | 24 | Verbindungs-Manager-Verwaltungskit | -- | nicht geplant |
 | 25 | Verteiltes Dateisystem (DFS) | [`dfs/`](dfs/README.md) | **teilweise**: eigenständige DFS-Stämme, Verknüpfungen und Replikate über Samba `msdfs` (Freigabe mit `msdfs root = yes`, Symlinks `msdfs:server\freigabe`); Texte und Symbole aus `dfsgui.dll`. Offen: domänenbasierte Stämme, Replikation der Inhalte, Status überprüfen |
 | 26 | WINS | -- | offen (Backend: Sambas WINS-Server `nmbd`) |
@@ -100,8 +101,8 @@ aber es fehlen noch Befehle -- welche, steht im
 | 32 | Sicherheitsrichtlinie für Domänen | [`secpol/`](secpol/README.md) `--domain` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Policy |
 | 33 | Sicherheitsrichtlinie für Domänencontroller | [`secpol/`](secpol/README.md) `--dc` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Controllers Policy |
 
-**Zusammen:** 5 umgesetzt, 11 teilweise, 5 offen (Systemmonitor,
-Terminaldiensteverwaltung, WINS, Internetauthentifizierungsdienst,
+**Zusammen:** 5 umgesetzt, 12 teilweise, 4 offen (Systemmonitor,
+WINS, Internetauthentifizierungsdienst,
 Internetdienste-Manager), 12 nicht geplant.
 
 Nicht im Verwaltungsmenü, aber Teil dieses Repos:

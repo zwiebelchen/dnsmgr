@@ -126,6 +126,7 @@ secpol|Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller)|samba, ldb-to
 services|Dienste (systemd)|
 srvcfg|Konfiguration des Servers|
 termsvc|Terminaldienstekonfiguration (xrdp)|xrdp, xorgxrdp, libpam-winbind, libnss-winbind
+tsadmin|Terminaldiensteverwaltung (Sitzungen von xrdp, RemoteApp, Konsole und SSH)|iproute2, xrdp
 logon|Windows-2000-Anmeldung als LightDM-Greeter|icoutils, imagemagick, python3
 plymouth|Windows-2000-Startbildschirm als Plymouth-Theme|plymouth-label
 owa|Outlook Web Access 2000 (Weboberfläche für Mail, Kalender und Kontakte)|sogo, apache2, python3-dateutil

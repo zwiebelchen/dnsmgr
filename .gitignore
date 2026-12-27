@@ -54,3 +54,5 @@ __pycache__/
 common/edition/test_edition
 dhcpmgr/test_dhcpcore
 common/evt/test_evtcore
+tsadmin/tsadmin
+tsadmin/test_tscore
