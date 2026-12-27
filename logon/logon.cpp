@@ -1,6 +1,7 @@
 // logon.cpp
 //
-// ice2k-logon -- LightDM-Greeter im Aussehen der Windows-2000-Anmeldung
+// ice2k-logon -- LightDM-Greeter im Aussehen der Windows-2000-Anmeldung,
+// umschaltbar auf Windows Server 2003 (windows=srv03)
 // (msgina.dll): "Willkommen bei Windows" mit Strg+Alt+Entf, das
 // Dialogfeld "Windows-Anmeldung" mit "Optionen <<"/">>" und
 // "Anmelden an:", dazu "Windows herunterfahren".
@@ -25,6 +26,7 @@
 #include <FXGIFImage.h>
 #include "res/foxres.h"
 #include "../common/ui/msgicons.h"
+#include "../common/edition/edition.h"
 
 #include <X11/Xlib.h>
 #include <X11/cursorfont.h>
@@ -92,6 +94,11 @@ static const char* T_SESSION_FAIL   = "Die Sitzung konnte nicht gestartet werden
 static const char* T_POWER_FAIL     = "Der Vorgang konnte nicht ausgeführt werden.";
 static const char* T_NO_DAEMON      = "Verbindung zu LightDM fehlgeschlagen";
 
+// Abweichende Texte von Windows Server 2003 (R2, deutsch), abgelesen aus
+// Bildschirmfotos des Originals.
+static const char* T03_WELCOME_INFO = "Durch diese Tastenkombination wird der Computer bei der Anmeldung\ngeschützt. Klicken Sie auf \"Hilfe\", um weitere Informationen zu erhalten.";
+static const char* T03_SHUTDOWN_BTN = "&Herunterfahren...";
+
 // Farben des klassischen Windows-2000-Schemas ("Windows-Standard").
 static const FXColor C_FACE     = FXRGB(212,208,200);
 static const FXColor C_HILITE   = FXRGB(255,255,255);
@@ -101,6 +108,8 @@ static const FXColor C_CAPTION1 = FXRGB(10,36,106);
 static const FXColor C_CAPTION2 = FXRGB(166,202,240);
 static const FXColor C_BANNERBG = FXRGB(252,252,250);
 static const FXColor C_DESKTOP  = FXRGB(58,110,165);
+static const FXColor C03_DESKTOP = FXRGB(102,111,116);  // Server 2003
+static const FXColor C03_LINK    = FXRGB(0,0,128);
 
 // Maße der Originalbanner (aus Bildschirmfotos ausgemessen), für die
 // Platzhalter, falls keine Banner aus msgina.dll vorliegen.
@@ -111,12 +120,20 @@ static const int BAND_H   = 5;
 // 88 Pixel hohen Banner aus msgina.dll.
 static const int TAGLINE_RIGHT = 358, TAGLINE_BASE = 81;
 
+// Server 2003, ausgemessen aus Bildschirmfotos (Koordinaten ab der linken
+// oberen Ecke unter dem Farbband): Dialogfelder innen 411 bzw. 426 breit.
+static const int W03_WELCOME = 411, H03_WELCOME = 94;
+static const int W03_LOGON = 426;
+static const int H03_CLOSED = 116, H03_OPEN = 142;   // ohne "Anmelden an:"
+static const int ROW03 = 27;                         // Zeilenabstand
+
 static const char* CONFIG_FILE = "/etc/lightdm/ice2k-logon.conf";
 
 // ---------------------------------------------------------------------
 // Einstellungen (/etc/lightdm/ice2k-logon.conf, Abschnitt [greeter])
 // ---------------------------------------------------------------------
 struct Config {
+	bool srv03 = false;               // Aussehen von Server 2003 statt Windows 2000
 	bool requireSAS = true;           // "Strg+Alt+Entf" vor der Anmeldung verlangen
 	bool allowShutdown = true;        // "Herunterfahren..." auf dem Anmeldedialog
 	bool allowSleep = true;           // Standby/Ruhezustand anbieten, falls möglich
@@ -124,7 +141,7 @@ struct Config {
 	bool detectDomain = true;         // Domäne aus smb.conf ermitteln
 	std::string banner, bannerShort, band;
 	std::string edition = "Server";   // Ausgabe: Banner aus msgina.dll bzw. Platzhalter-Zeile
-	std::string msginaDir = "/usr/share/ice2k-logon/msgina"; // von extract-msgina.sh
+	std::string msginaDir;            // von extract-msgina.sh; leer = je nach Version
 	bool tagline = true;              // "Auf NT-Technologie basierend" auf das Banner
 	std::string font = "Tahoma,80";
 	FXColor background = C_DESKTOP;
@@ -169,7 +186,7 @@ static bool parseColor(const std::string& s, FXColor& out) {
 	return false;
 }
 
-static void loadConfig(const char* path, Config& c) {
+static void readConfigFile(const char* path, Config& c, bool& haveBackground) {
 	GKeyFile* kf = g_key_file_new();
 	if (!g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, NULL)) {
 		g_key_file_free(kf);
@@ -206,9 +223,12 @@ static void loadConfig(const char* path, Config& c) {
 	GError* ce = NULL;
 	int cs = g_key_file_get_integer(kf, "greeter", "cursor-size", &ce);
 	if (!ce) c.cursorSize = cs; else g_error_free(ce);
+	std::string win;
+	str("windows", win);
+	if (!win.empty()) c.srv03 = ice2kedition::isServer2003(lower(win));
 	std::string bg;
 	str("background", bg);
-	if (!bg.empty()) parseColor(bg, c.background);
+	if (!bg.empty()) haveBackground = parseColor(bg, c.background);
 	std::string doms;
 	str("domains", doms);
 	size_t pos = 0;
@@ -220,6 +240,17 @@ static void loadConfig(const char* path, Config& c) {
 		pos = e + 1;
 	}
 	g_key_file_free(kf);
+}
+
+// Version: windows= in der Konfiguration geht vor, sonst gilt die
+// systemweite Einstellung in /etc/ice2k/edition.
+static void loadConfig(const char* path, Config& c) {
+	bool haveBackground = false;
+	c.srv03 = ice2kedition::isServer2003(lower(ice2kedition::readWindows()));
+	readConfigFile(path, c, haveBackground);
+	if (!haveBackground) c.background = c.srv03 ? C03_DESKTOP : C_DESKTOP;
+	if (c.msginaDir.empty())
+		c.msginaDir = c.srv03 ? "/usr/share/ice2k-logon/msgina-srv03" : "/usr/share/ice2k-logon/msgina";
 }
 
 // ---------------------------------------------------------------------
@@ -564,6 +595,56 @@ static FXImage* makePlaceholderBanner(FXApp* app, int w, int h, const std::strin
 		dc.setFont(&small);
 		int tw = small.getTextWidth(t, strlen(t));
 		dc.drawText(w - tw - 24, base + 26, t, strlen(t));
+	}
+	return img;
+}
+
+// Platzhalter in den Farben von Server 2003: dunkles Blaugrau mit einem
+// hellen Schein rechts der Mitte. Eigenes Material, kein Windows-Logo.
+static FXImage* makePlaceholderBanner03(FXApp* app, int w, int h, const std::string& edition) {
+	FXFont big(app, "Arial", 27, FXFont::Bold);
+	FXFont mid(app, "Arial", 11);
+	big.create();
+	mid.create();
+	FXImage* img = new FXImage(app, NULL, IMAGE_KEEP | IMAGE_OWNED | IMAGE_SHMI | IMAGE_SHMP, w, h);
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			double dx = (x - w * 0.70) / (w * 0.42), dy = (y - h * 0.40) / (h * 1.10);
+			double g = exp(-2.0 * (dx * dx + dy * dy));
+			img->setPixel(x, y, FXRGB((int)(86 + 72 * g), (int)(96 + 68 * g), (int)(104 + 64 * g)));
+		}
+	}
+	img->create();
+	FXDCWindow dc(img);
+	const int cx = w / 2 - 110, cy = h / 2 - 2, r = h / 2 - 16;
+	dc.setLineCap(CAP_ROUND);
+	dc.setForeground(FXRGB(214,232,246));
+	dc.setLineWidth(3);
+	for (int i = 0; i < 6; i++) {
+		double a = i * 3.14159265 / 3 + 3.14159265 / 6;
+		dc.drawLine(cx, cy, cx + (int)(r * cos(a)), cy + (int)(r * sin(a)));
+		int mx = cx + (int)(r * 0.6 * cos(a)), my = cy + (int)(r * 0.6 * sin(a)), b = r / 3;
+		dc.drawLine(mx, my, mx + (int)(b * cos(a + 0.8)), my + (int)(b * sin(a + 0.8)));
+		dc.drawLine(mx, my, mx + (int)(b * cos(a - 0.8)), my + (int)(b * sin(a - 0.8)));
+	}
+	dc.setForeground(FXRGB(255,255,255));
+	dc.setFont(&big);
+	dc.drawText(cx + r + 16, h / 2 + 2, "ice2k", 5);
+	dc.setFont(&mid);
+	dc.drawText(cx + r + 18, h / 2 + 22, edition.c_str(), edition.size());
+	return img;
+}
+
+// Farbband von Server 2003: Blau -> Orange -> Blau.
+static FXImage* makePlaceholderBand03(FXApp* app, int w) {
+	FXImage* img = new FXImage(app, NULL, 0, w, BAND_H);
+	img->create();
+	FXDCWindow dc(img);
+	for (int x = 0; x < w; x++) {
+		double t = 1.0 - fabs(2.0 * x / std::max(1, w - 1) - 1.0);   // 0 außen, 1 Mitte
+		t = std::min(1.0, std::max(0.0, (t - 0.08) / 0.62));
+		dc.setForeground(FXRGB((int)(109 + (244 - 109) * t), (int)(140 + (150 - 140) * t), (int)(225 + (58 - 225) * t)));
+		dc.drawLine(x, 0, x, BAND_H - 1);
 	}
 	return img;
 }
@@ -1085,6 +1166,8 @@ class LogonWindow : public FXMainWindow {
 
 	std::vector<DlgFrame*> stack;     // sichtbare Dialoge, oberster zuletzt
 	bool optionsOpen = false;
+	FXPacker* body03 = NULL;          // Server 2003: Bereich unter dem Banner
+	FXButton* cancelBtn = NULL;
 	bool busy = false;
 	bool passwordSent = false;
 	std::string pendingPassword;
@@ -1139,6 +1222,10 @@ public:
 
 		// Banner: ausdrücklich angegebene Datei, sonst die der Ausgabe aus
 		// msgina.dll (extract-msgina.sh), sonst der eigene Platzhalter.
+		if (cfg.srv03) {
+			buildAll03(a);
+			return;
+		}
 		MsginaIds ids = msginaIds(cfg.edition);
 		std::string dir = cfg.msginaDir + "/msgina_";
 		FXImage* banner = loadImageFile(a, cfg.banner);
@@ -1159,6 +1246,27 @@ public:
 		buildWelcome(banner, band);
 		buildLogon(banner, band);
 		buildShutdown(shortBanner, band);
+		buildCommon();
+	}
+
+	// Server 2003: eigene Banner je Dialogfeld, weil "Willkommen" (411)
+	// und "Windows-Anmeldung" (426) verschieden breit sind und das Bild
+	// jeweils die volle Breite füllt.
+	void buildAll03(FXApp* a) {
+		FXImage* given = loadImageFile(a, cfg.banner);
+		FXImage* givenShort = loadImageFile(a, cfg.bannerShort);
+		FXImage* givenBand = loadImageFile(a, cfg.band);
+		auto banner = [&](int w) { return given ? given : makePlaceholderBanner03(a, w, BANNER_H, cfg.edition); };
+		auto band = [&](int w) { return givenBand ? givenBand : makePlaceholderBand03(a, w); };
+		helpAnim = loadAnimation(a, cfg.msginaDir + "/msgina_avi_2413");
+		if (!helpAnim) helpAnim = loadAnimation(a, "/usr/share/ice2k-logon/msgina/msgina_avi_2413");
+		buildWelcome03(banner(W03_WELCOME), band(W03_WELCOME));
+		buildLogon03(banner(W03_LOGON), band(W03_LOGON));
+		buildShutdown(givenShort ? givenShort : makePlaceholderBanner03(a, SHORT_W, SHORT_H, cfg.edition), band(SHORT_W));
+		buildCommon();
+	}
+
+	void buildCommon() {
 		buildMsgBox();
 		buildPrompt();
 		buildHelp();
@@ -1206,6 +1314,75 @@ public:
 		help->setBackColor(FXRGB(255,255,255));
 	}
 
+	static const FXuint EXPL = LAYOUT_EXPLICIT;
+
+	void buildWelcome03(FXImage* banner, FXImage* band) {
+		const FXColor white = FXRGB(255,255,255);
+		welcome = newDialog(T_WELCOME_TITLE);
+		new Banner(welcome, banner, band, W03_WELCOME);
+		FXPacker* body = new FXPacker(welcome, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,W03_WELCOME,H03_WELCOME, 0,0,0,0, 0,0);
+		body->setBackColor(white);
+		FXLabel* icon = new FXLabel(body, "", new FXPNGIcon(getApp(), resico_logon_keyboard), EXPL, 10,6,34,28, 0,0,0,0);
+		icon->setBackColor(white);
+		FXLabel* press = new FXLabel(body, T_WELCOME_PRESS, NULL, EXPL | JUSTIFY_LEFT, 52,11,340,18, 0,0,0,0);
+		press->setBackColor(white);
+		press->setFont(makeFont(getApp(), "Tahoma", 85, false));
+		FXLabel* info = new FXLabel(body, T03_WELCOME_INFO, NULL, EXPL | JUSTIFY_LEFT, 10,46,365,30, 0,0,0,0);
+		info->setBackColor(white);
+		LinkLabel* help = new LinkLabel(body, T_HELP_LINK, this, ID_HELP, EXPL);
+		help->setBackColor(white);
+		help->setTextColor(C03_LINK);
+		help->position(374, 69, 26, 15);
+	}
+
+	void buildLogon03(FXImage* banner, FXImage* band) {
+		logon = newDialog(T_LOGON_TITLE);
+		new Banner(logon, banner, band, W03_LOGON);
+		body03 = new FXPacker(logon, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,W03_LOGON,H03_CLOSED, 0,0,0,0, 0,0);
+		auto row = [&](const char* label, int y) {
+			FXHorizontalFrame* r = new FXHorizontalFrame(body03, EXPL, 0,y,W03_LOGON,20, 0,0,0,0, 0,0);
+			new FXLabel(r, label, NULL, LAYOUT_FIX_WIDTH | LAYOUT_CENTER_Y | JUSTIFY_LEFT, 0,0,96,0, 9,0,0,0);
+			return r;
+		};
+		const FXuint field = FRAME_SUNKEN | FRAME_THICK | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT;
+		FXHorizontalFrame* r = row(T_USER, 19);
+		userField = new FXTextField(r, 30, this, ID_LOGON_OK, TEXTFIELD_ENTER_ONLY | field, 0,0,266,20, 3,2,1,1);
+		r = row(T_PASSWORD, 19 + ROW03);
+		passField = new FXTextField(r, 30, this, ID_LOGON_OK, TEXTFIELD_PASSWD | TEXTFIELD_ENTER_ONLY | field, 0,0,266,20, 3,2,1,1);
+		domainRow = row(T_DOMAIN, 19 + 2 * ROW03);
+		domainBox = new FXListBox(domainRow, NULL, 0, field, 0,0,266,20, 1,1,0,0);
+
+		langHolder = new FXHorizontalFrame(body03, EXPL, 9,0,40,16, 0,0,0,0, 0,0);
+		std::string lang = backend->layout();
+		langBox = new LangBox(langHolder, lang.empty() ? "DE" : lang.c_str());
+		okBtn = mkButton(body03, T_OK, this, ID_LOGON_OK, 75, BUTTON_DEFAULT | BUTTON_INITIAL | EXPL);
+		cancelBtn = mkButton(body03, T_CANCEL, this, ID_LOGON_CANCEL, 75, EXPL);
+		shutdownBtn = mkButton(body03, T03_SHUTDOWN_BTN, this, ID_SHUTDOWN, 96, EXPL);
+		optionsBtn = mkButton(body03, T_OPTIONS_MORE, this, ID_OPTIONS, 75, EXPL);
+		fillLogon();
+	}
+
+	// "Optionen" bei Server 2003: ohne Domäne kommen nur Sprachkennung und
+	// "Herunterfahren..." dazu, "Anmelden an:" erst mit einer Domäne. Darf
+	// man nicht herunterfahren, ist der Knopf grau statt versteckt.
+	void applyOptions03() {
+		const bool dm = optionsOpen && !dom.domains.empty();
+		const int shift = dm ? ROW03 : 0;
+		const int h = (optionsOpen ? H03_OPEN : H03_CLOSED) + shift;
+		const int by = h - 34;
+		if (dm) domainRow->show(); else domainRow->hide();
+		if (optionsOpen) { langHolder->show(); shutdownBtn->show(); }
+		else { langHolder->hide(); shutdownBtn->hide(); }
+		langHolder->position(9, by - 9, 40, 16);
+		okBtn->position(optionsOpen ? 86 : 186, by, 75, 23);
+		cancelBtn->position(optionsOpen ? 165 : 265, by, 75, 23);
+		shutdownBtn->position(245, by, 96, 23);
+		optionsBtn->position(345, by, 75, 23);
+		if (!cfg.allowShutdown) shutdownBtn->disable();
+		body03->setHeight(h);
+		body03->recalc();
+	}
+
 	void buildLogon(FXImage* banner, FXImage* band) {
 		logon = newDialog(T_LOGON_TITLE);
 		new Banner(logon, banner, band, 419, withTagline);
@@ -1236,7 +1413,11 @@ public:
 		mkButton(btns, T_CANCEL, this, ID_LOGON_CANCEL, 69);
 		shutdownBtn = mkButton(btns, T_SHUTDOWN_BTN, this, ID_SHUTDOWN, 101);
 		optionsBtn = mkButton(btns, T_OPTIONS_MORE, this, ID_OPTIONS, 74);
+		fillLogon();
+	}
 
+	// Auswahlliste und zuletzt benutzte Werte (beide Versionen)
+	void fillLogon() {
 		// "Anmelden an:" -- dieser Computer (lokale Linux-Konten), dann die
 		// Domänen. Auf einem DC fehlt der Computer nur mit
 		// local-logon-on-dc=false, wie bei Windows 2000.
@@ -1416,7 +1597,9 @@ public:
 
 	void applyOptions() {
 		optionsBtn->setText(optionsOpen ? T_OPTIONS_LESS : T_OPTIONS_MORE);
-		if (optionsOpen) {
+		if (cfg.srv03) {
+			applyOptions03();
+		} else if (optionsOpen) {
 			domainRow->show();
 			dialupRow->show();
 			langHolder->show();
@@ -1438,7 +1621,8 @@ public:
 		busy = b;
 		setBranchEnabled(logon, !b);
 		if (!b) {
-			dialupCheck->disable();
+			if (dialupCheck) dialupCheck->disable();
+			if (cfg.srv03 && !cfg.allowShutdown) shutdownBtn->disable();
 			if (dom.domains.empty()) domainBox->disable();
 		}
 		setWaitCursor(b);

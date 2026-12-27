@@ -55,6 +55,27 @@ unten); ohne sie zeigt der Greeter einen eigenen Platzhalter.
   des LightDM-Benutzers).
 - Die Dialogfelder lassen sich an der Titelleiste verschieben.
 
+## Windows Server 2003
+
+Mit `windows=srv03` zeigt der Greeter die Anmeldung von Windows Server
+2003 -- systemweit in `/etc/ice2k/edition` oder nur für den Greeter in
+`ice2k-logon.conf` (geht vor). Ohne beides bleibt es bei Windows 2000.
+
+![Willkommen (2003)](../docs/logon/screenshots/srv03-willkommen.png)
+![Anmeldung (2003)](../docs/logon/screenshots/srv03-anmeldung.png)
+![Anmeldung mit Optionen (2003)](../docs/logon/screenshots/srv03-anmeldung-optionen.png)
+
+Unterschiede zu 2000: Hintergrund `#666F74`, Text zu Strg+Alt+Entf,
+Maße der Dialogfelder (aus Bildschirmfotos eines deutschen 2003 R2
+ausgemessen), kein "Auf NT-Technologie basierend", keine
+DFÜ-Zeile, "Anmelden an:" nur mit Domäne; mit `allow-shutdown=false`
+ist "Herunterfahren..." grau statt versteckt.
+
+Offen: Banner, Farbband und Tastatursymbol aus der `msgina.dll` von
+2003. Bis dahin erscheint ein eigener Platzhalter; einzelne Bilder gehen
+über `banner=`, `banner-short=` und `band=`. "Anmelden an:" (Domäne) und
+"Windows herunterfahren" sind noch nicht mit dem Original verglichen.
+
 ## Aufbau
 
 LightDM startet den Greeter auf einem eigenen X-Server **ohne
@@ -151,6 +172,7 @@ Einstellungen. Die wichtigsten:
 
 | Schlüssel | Vorgabe | Bedeutung |
 |---|---|---|
+| `windows` | `/etc/ice2k/edition`, sonst `2k` | Aussehen: `2k` oder `srv03` |
 | `require-ctrl-alt-del` | `true` | "Willkommen" mit Strg+Alt+Entf vorschalten |
 | `allow-shutdown` | `true` | "Herunterfahren..." im Anmeldedialog (Windows 2000 Server: aus) |
 | `remember-last-user` | `true` | letzten Benutzer und Domäne vorbelegen |
