@@ -225,7 +225,8 @@ static void readConfigFile(const char* path, Config& c, bool& haveBackground) {
 	if (!ce) c.cursorSize = cs; else g_error_free(ce);
 	std::string win;
 	str("windows", win);
-	if (!win.empty()) c.srv03 = ice2kedition::isServer2003(lower(win));
+	ice2kedition::Version v;
+	if (!win.empty() && ice2kedition::parse(win, v)) c.srv03 = v >= ice2kedition::Srv03;
 	std::string bg;
 	str("background", bg);
 	if (!bg.empty()) haveBackground = parseColor(bg, c.background);
@@ -246,7 +247,7 @@ static void readConfigFile(const char* path, Config& c, bool& haveBackground) {
 // systemweite Einstellung in /etc/ice2k/edition.
 static void loadConfig(const char* path, Config& c) {
 	bool haveBackground = false;
-	c.srv03 = ice2kedition::isServer2003(lower(ice2kedition::readWindows()));
+	c.srv03 = ice2kedition::windows() >= ice2kedition::Srv03;
 	readConfigFile(path, c, haveBackground);
 	if (!haveBackground) c.background = c.srv03 ? C03_DESKTOP : C_DESKTOP;
 	if (c.msginaDir.empty())

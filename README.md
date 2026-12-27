@@ -36,6 +36,23 @@ jeweiligen Unterordner.
 
 Alle Programme holen sich Root-Rechte über `i2ksudo` (siehe unten).
 
+## Versionsschalter
+
+`/etc/ice2k/edition` legt fest, welcher Windows-Version die Programme
+folgen; ohne die Datei gilt Windows 2000:
+
+```
+windows=srv03       # Aussehen (Anmeldung ...)
+tools=srv03r2       # Funktionsumfang der Verwaltungsprogramme (Vorgabe: wie windows)
+```
+
+Werte: `2k`, `srv03`, `srv03r2`, `srv08`, `srv08r2`, `srv12`, `srv12r2`,
+`srv16`, `srv19`, `srv22`. Zum Ausprobieren gehen die Umgebungsvariablen
+`ICE2K_WINDOWS` und `ICE2K_TOOLS` vor, z.B. `ICE2K_TOOLS=srv03 dnsmgr`.
+Im Code heißt es immer "mindestens Version X" -- eine Funktion gilt damit
+auch für alle späteren Versionen. Umgesetzt sind bisher 2000 und Teile
+von 2003.
+
 ## Stand gegenüber "Start → Programme → Verwaltung"
 
 Alle Einträge des Verwaltungsmenüs eines Windows 2000 Servers, in der
@@ -56,7 +73,7 @@ nicht im vollen Umfang des Originals.
 | 7 | Datenquellen (ODBC) | -- | nicht geplant |
 | 8 | DHCP | [`dhcpmgr/`](dhcpmgr/README.md) | **umgesetzt**: Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen (Kea DHCP) |
 | 9 | Dienste | [`services/`](services/README.md) | **umgesetzt**: auflisten, starten/beenden/neu starten, Starttyp, Konto, Wiederherstellung, Abhängigkeiten (systemd) |
-| 10 | DNS | [`dnsmgr/`](dnsmgr/README.md) | **umgesetzt**: Forward-/Reverse-Zonen als Zonendatei (BIND9) und Active Directory-integriert (`samba-tool dns`), gängige Datensatztypen |
+| 10 | DNS | [`dnsmgr/`](dnsmgr/README.md) | **umgesetzt**: Forward-/Reverse-Zonen als Zonendatei (BIND9) und Active Directory-integriert (`samba-tool dns`), sekundäre Zonen, Weiterleitungen, gängige Datensatztypen; ab 2003: bedingte Weiterleitungen, Stubzonen, Replikationsbereich. Offen: Alterung/Aufräumen |
 | 11 | Ereignisanzeige | [`eventvwr/`](eventvwr/README.md) | **umgesetzt**: Protokolle Anwendung, Sicherheit und System aus dem systemd-Journal (ersatzweise aus `/var/log`), Liste mit den Spalten des Originals, Ereigniseigenschaften mit Blättern und Kopieren, Filter; Symbole aus `els.dll`. Offen: Protokolleigenschaften, Speichern unter, Sortieren, Suchen |
 | 12 | Komponentendienste | -- | nicht geplant (COM+ hat unter Linux keine Entsprechung) |
 | 13 | Konfiguration des Servers | [`srvcfg/`](srvcfg/README.md) | **umgesetzt**: Original-Banner und -Symbole aus `srvwiz.dll`, Navigationsleiste und Inhaltsseiten wie im Original; jede Seite zeigt den Zustand des Dienstes und startet das passende Programm. Für Dienste ohne eigenes Programm (Druck, Web, Medien, Datenbank, E-Mail) nennt sie die Linux-Gegenstücke |
@@ -111,7 +128,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/disk/`](common/disk/) | Datenträger: GUI-freier Kern (`diskcore`: lsblk, parted, blkid, LVM), geplante Änderungen mit Sicherheitsprüfungen (`diskops`), Unit-Test (`test_diskcore`) plus Volumeliste, grafische Ansicht, Assistenten und Eigenschaften (`diskpanel`) | `diskmgmt`, `compmgmt` |
 | [`common/ui/`](common/ui/) | Meldungsfenster mit deutscher Beschriftung ("Ja", "Nein", "Abbrechen") samt eigenen Symbolen -- Ersatz für `FXMessageBox`, dessen Knöpfe fest englisch sind | alle |
 | [`common/exchange/`](common/exchange/) | Exchange-Daten im AD: Proxyadressen (`SMTP:`, `XMPP:`), Empfängerrichtlinien samt Adressvorlagen, virtuelle IM-Server -- GUI-frei, header-only | `exadmin`, `dsadmin` |
-| [`common/edition/`](common/edition/) | Systemweiter Schalter Windows 2000/Server 2003 (`/etc/ice2k/edition`, `windows=srv03`) -- header-only | `logon` |
+| [`common/edition/`](common/edition/) | Versionsschalter Windows 2000 bis Server 2022 (`/etc/ice2k/edition`) -- header-only, mit Test | `logon`, `dnsmgr`, `srvcfg`, `dcpromo` |
 | [`common/svcprobe/`](common/svcprobe/) | Prüfung, ob der verwaltete Dienst läuft, samt einheitlichem Meldungstext (`svcprobe`); Rückfrage "installieren?" bzw. "starten?", wenn er fehlt oder steht (`svcprompt`) | `dnsmgr`, `dhcpmgr`, `compmgmt`, `rras` |
 
 Alle Programme teilen sich denselben Grundaufbau:

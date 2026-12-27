@@ -172,7 +172,7 @@ Einstellungen. Die wichtigsten:
 
 | Schlüssel | Vorgabe | Bedeutung |
 |---|---|---|
-| `windows` | `/etc/ice2k/edition`, sonst `2k` | Aussehen: `2k` oder `srv03` |
+| `windows` | `/etc/ice2k/edition`, sonst `2k` | Aussehen: `2k` oder `srv03` (spätere Versionen zeigen vorerst 2003) |
 | `require-ctrl-alt-del` | `true` | "Willkommen" mit Strg+Alt+Entf vorschalten |
 | `allow-shutdown` | `true` | "Herunterfahren..." im Anmeldedialog (Windows 2000 Server: aus) |
 | `remember-last-user` | `true` | letzten Benutzer und Domäne vorbelegen |

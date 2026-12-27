@@ -1,7 +1,8 @@
 // dnsmgr.cpp
 //
 // DNS-Manager fuer ice2k -- Nachbau des Windows 2000 "DNS"-MMC-Snapins.
-// Liest/schreibt echte BIND9-Zonen (named.conf.local + Zonendateien).
+// Diese Datei ist nur die Oberfläche; alles, was BIND und Samba betrifft,
+// steht ohne FOX in dnscore.cpp.
 //
 // Baut auf demselben Muster wie mmc/devmgmt aus dem ice2k-Repo auf:
 // FXTreeList links, Detailansicht rechts, MMC-Toolbar-Icons.
@@ -27,11 +28,19 @@
 #include "../common/svcprobe/svcprobe.h"
 #include "../common/svcprobe/svcprompt.h"
 #include "../common/ui/msgbox.h"
+#include "../common/edition/edition.h"
+#include "dnscore.h"
 
 FXApp* app;
 
 // Ob wir beim Start erfolgreich Root-Rechte erlangt haben (siehe main()).
 static bool g_haveRoot = false;
+
+// Funktionsumfang nach Windows-Version (common/edition/edition.h)
+static const ice2kedition::Version TOOLS = ice2kedition::tools();
+
+static FXString F(const std::string& s) { return FXString(s.c_str()); }
+static std::string S(const FXString& s) { return s.text(); }
 
 // ---------------------------------------------------------------------
 // Root-Rechte ueber i2ksudo -- exakt dasselbe Muster wie in
@@ -102,574 +111,52 @@ static svcprobe::Runner rootRunner() {
 	};
 }
 
-// Schreibt "content" als root nach "path": erst unprivilegiert in eine
-// Temp-Datei, dann per i2ksudo/"cp" an den eigentlichen Zielort kopieren.
-// So braucht keine root-Instanz des Programms selbst zu laufen -- nur die
-// einzelnen privilegierten Schreibzugriffe.
-static bool writeFileAsRoot(const FXString& path, const FXString& content) {
-	char tmpname[] = "/tmp/dnsmgr_XXXXXX";
-	int fd = mkstemp(tmpname);
-	if (fd < 0) return false;
-	FILE* f = fdopen(fd, "w");
-	if (!f) { close(fd); unlink(tmpname); return false; }
-	fwrite(content.text(), 1, content.length(), f);
-	fclose(f);
-
-	int rc = runAsRoot({ FXString("cp"), FXString(tmpname), path });
-	unlink(tmpname);
-	if (rc != 0) return false;
-	runAsRoot({ FXString("chmod"), FXString("644"), path });
-	return true;
+// Der DNS-Kern: ohne Root-Rechte wird gar nicht erst gefragt.
+static dns::Server& server() {
+	static dns::Server s([](const std::vector<std::string>& args, std::string& out) {
+		return g_haveRoot ? rootRunner()(args, out) : -1;
+	});
+	return s;
 }
-
-// ---------------------------------------------------------------------
-// Sehr einfacher BIND9-Parser: liest /etc/bind/named.conf.local nach
-// "zone "NAME" { ... file "PFAD"; ... };" Bloecken.
-// Kein vollstaendiger Parser -- reicht fuer master-Zonen im ueblichen Format.
-// ---------------------------------------------------------------------
-
-struct ZoneInfo {
-	FXString name;
-	FXString file;
-	bool isReverse = false;
-	bool adIntegrated = false;   // liegt in Active Directory, verwaltet über samba-tool dns
-	bool isDemo = false;         // Beispieldaten nur im Speicher
-};
-
-struct ResourceRecord {
-	FXString name;    // Anzeigename, z.B. "(identisch mit übergeordnetem...)" oder "www"
-	FXString rawName; // Rohname wie in der Zonendatei ("@" oder "www") -- fuer Bearbeiten/Loeschen
-	FXString type;   // SOA / NS / A / CNAME / MX ...
-	FXString data;   // Anzeigetext fuer die Datenspalte
-	FXString rawIp;  // bei A-Records: reine IP, fuer den Eigenschaften-Dialog
-	FXString rawType, rawData;   // AD-Zonen: Typ und Daten in der Schreibweise von samba-tool
-	bool isFolder = false;       // AD-Zonen: Unterdomäne (_tcp, _msdcs ...)
-};
 
 static const char* NAMED_CONF_LOCAL = "/etc/bind/named.conf.local";
 
-static std::vector<ZoneInfo> parseNamedConfLocal() {
-	std::vector<ZoneInfo> zones;
-	std::ifstream in(NAMED_CONF_LOCAL);
-	if (!in.is_open()) return zones;
+static std::string hostName() {
+	char hn[256] = {0};
+	gethostname(hn, sizeof(hn) - 1);
+	return hn[0] ? hn : "win2k-server";
+}
 
-	std::string line, block;
-	bool inZone = false;
-	FXString curName;
-
-	while (std::getline(in, line)) {
-		// Kommentare grob entfernen
-		size_t c = line.find("//");
-		if (c != std::string::npos) line = line.substr(0, c);
-
-		if (!inZone) {
-			size_t p = line.find("zone");
-			if (p != std::string::npos) {
-				size_t q1 = line.find('"', p);
-				size_t q2 = (q1 != std::string::npos) ? line.find('"', q1 + 1) : std::string::npos;
-				if (q1 != std::string::npos && q2 != std::string::npos) {
-					curName = line.substr(q1 + 1, q2 - q1 - 1).c_str();
-					inZone = true;
-					block.clear();
-				}
-			}
-		} else {
-			block += line + "\n";
-			if (line.find("};") != std::string::npos) {
-				// file "..." suchen
-				size_t fp = block.find("file");
-				FXString file;
-				if (fp != std::string::npos) {
-					size_t q1 = block.find('"', fp);
-					size_t q2 = (q1 != std::string::npos) ? block.find('"', q1 + 1) : std::string::npos;
-					if (q1 != std::string::npos && q2 != std::string::npos)
-						file = block.substr(q1 + 1, q2 - q1 - 1).c_str();
-				}
-				ZoneInfo zi;
-				zi.name = curName;
-				zi.file = file;
-				zi.isReverse = curName.find("in-addr.arpa") >= 0;
-				zones.push_back(zi);
-				inZone = false;
-			}
-		}
+static FXString zoneTypeText(const dns::Zone& z) {
+	if (z.adIntegrated) return "Active Directory-integriert";
+	switch (z.type) {
+	case dns::ZoneType::Primary:   return "Primär (Standard)";
+	case dns::ZoneType::Secondary: return "Sekundär (Standard)";
+	case dns::ZoneType::Stub:      return "Stub";
+	default:                       return "Andere";
 	}
-	return zones;
 }
 
-// Sehr einfacher Zonendatei-Parser fuer SOA/NS/A-Records.
-static std::vector<ResourceRecord> parseZoneFile(const FXString& path, const FXString& origin) {
-	std::vector<ResourceRecord> recs;
-	std::ifstream in(path.text());
-	if (!in.is_open()) return recs;
-
-	std::string line;
-	FXString lastName = "@";
-	std::string soaBuf;
-	bool inSoa = false;
-
-	while (std::getline(in, line)) {
-		size_t c = line.find(';');
-		if (c != std::string::npos) line = line.substr(0, c);
-		if (line.find_first_not_of(" \t\r\n") == std::string::npos) continue;
-		if (line[0] == '$') continue; // $TTL, $ORIGIN
-
-		if (inSoa) {
-			soaBuf += " " + line;
-			if (line.find(')') != std::string::npos) {
-				inSoa = false;
-				// grober Serial-Extract: erste Zahl nach der Klammer
-				std::istringstream iss(soaBuf);
-				std::string tok; std::string serial;
-				while (iss >> tok) {
-					bool allDigit = !tok.empty();
-					for (char ch : tok) if (!isdigit((unsigned char)ch)) { allDigit = false; break; }
-					if (allDigit) { serial = tok; break; }
-				}
-				ResourceRecord rr;
-				rr.name = "(identisch mit übergeordnetem Ordnerobjekt)";
-				rr.rawName = "@";
-				rr.type = "Autoritätsursprung";
-				rr.data = "[" + FXString(serial.c_str()) + "], " + origin + ".";
-				recs.push_back(rr);
-			}
-			continue;
-		}
-
-		std::istringstream iss(line);
-		std::vector<std::string> tok;
-		std::string t;
-		while (iss >> t) tok.push_back(t);
-		if (tok.empty()) continue;
-
-		size_t idx = 0;
-		FXString name = lastName;
-		if (tok[0] != "IN" && tok[0] != "in") {
-			name = tok[0].c_str();
-			lastName = name;
-			idx = 1;
-		}
-		if (idx < tok.size() && (tok[idx] == "IN" || tok[idx] == "in")) idx++;
-		if (idx >= tok.size()) continue;
-
-		std::string type = tok[idx]; idx++;
-		std::transform(type.begin(), type.end(), type.begin(), ::toupper);
-
-		FXString dispName = (name == "@") ? "(identisch mit übergeordnetem Ordnerobjekt)" : name;
-
-		if (type == "SOA") {
-			inSoa = (line.find(')') == std::string::npos);
-			soaBuf = line;
-			if (!inSoa) {
-				ResourceRecord rr;
-				rr.name = dispName; rr.rawName = name;
-				rr.type = "Autoritätsursprung";
-				rr.data = origin + ".";
-				recs.push_back(rr);
-			}
-		} else if (type == "NS") {
-			ResourceRecord rr;
-			rr.name = dispName; rr.rawName = name;
-			rr.type = "Namenserver";
-			rr.data = (idx < tok.size()) ? tok[idx].c_str() : "";
-			recs.push_back(rr);
-		} else if (type == "A") {
-			ResourceRecord rr;
-			rr.name = (name == "@") ? origin : name; rr.rawName = name;
-			rr.type = "Host";
-			rr.data = (idx < tok.size()) ? tok[idx].c_str() : "";
-			rr.rawIp = rr.data;
-			recs.push_back(rr);
-		} else if (type == "AAAA") {
-			ResourceRecord rr;
-			rr.name = (name == "@") ? origin : name; rr.rawName = name;
-			rr.type = "IPv6-Host";
-			rr.data = (idx < tok.size()) ? tok[idx].c_str() : "";
-			recs.push_back(rr);
-		} else if (type == "CNAME") {
-			ResourceRecord rr;
-			rr.name = dispName; rr.rawName = name;
-			rr.type = "Alias";
-			rr.data = (idx < tok.size()) ? tok[idx].c_str() : "";
-			recs.push_back(rr);
-		} else if (type == "MX") {
-			ResourceRecord rr;
-			rr.name = dispName; rr.rawName = name;
-			rr.type = "Mailaustausch";
-			if (idx + 1 < tok.size()) rr.data = FXString("[") + tok[idx].c_str() + "] " + tok[idx+1].c_str();
-			recs.push_back(rr);
-		} else if (type == "PTR") {
-			ResourceRecord rr;
-			rr.name = dispName; rr.rawName = name;
-			rr.type = "Zeiger";
-			rr.data = (idx < tok.size()) ? tok[idx].c_str() : "";
-			recs.push_back(rr);
-		} else if (type == "SRV") {
-			ResourceRecord rr;
-			rr.name = dispName; rr.rawName = name;
-			rr.type = "Dienst";
-			if (idx + 3 < tok.size())
-				rr.data = FXString("[") + tok[idx].c_str() + "][" + tok[idx+1].c_str() + "][" + tok[idx+2].c_str() + "] " + tok[idx+3].c_str();
-			recs.push_back(rr);
-		} else if (type == "TXT") {
-			// Text-Inhalt kann Leerzeichen enthalten -- direkt aus der
-			// Originalzeile nach dem Schluesselwort TXT herausschneiden,
-			// statt sich auf die whitespace-getrennten Tokens zu verlassen.
-			size_t tpos = line.find("TXT");
-			std::string raw = (tpos != std::string::npos) ? line.substr(tpos + 3) : "";
-			size_t b = raw.find_first_not_of(" \t");
-			std::string display = (b != std::string::npos) ? raw.substr(b) : raw;
-			if (!display.empty() && display.front() == '"') {
-				display.erase(0, 1);
-				size_t endq = display.find('"');
-				if (endq != std::string::npos) display = display.substr(0, endq);
-			}
-			ResourceRecord rr;
-			rr.name = dispName; rr.rawName = name;
-			rr.type = "Text";
-			rr.data = display.c_str();
-			recs.push_back(rr);
-		}
-	}
-	return recs;
-}
-
-// Liest die 5 SOA-Zahlenwerte (Serial, Refresh, Retry, Expire, Minimum)
-// roh aus einer Zonendatei -- fuer den Eigenschaften-Dialog einer Zone.
-// Bildet unsere deutschen Anzeige-Typnamen auf die BIND-Schluesselwoerter
-// in der Zonendatei ab -- fuer generisches Bearbeiten/Loeschen.
-static FXString typeKeywordFor(const FXString& displayType) {
-	if (displayType == "Host") return "A";
-	if (displayType == "IPv6-Host") return "AAAA";
-	if (displayType == "Alias") return "CNAME";
-	if (displayType == "Mailaustausch") return "MX";
-	if (displayType == "Zeiger") return "PTR";
-	if (displayType == "Namenserver") return "NS";
-	if (displayType == "Text") return "TXT";
-	if (displayType == "Dienst") return "SRV";
-	return "";
-}
-
-// ---------------------------------------------------------------------
-// Active Directory-integrierte Zonen
-//
-// Im Domänencontroller-Betrieb liegt die AD-Zone nicht in einer
-// Zonendatei, sondern in der Samba-Datenbank -- beim Windows-2000-
-// kompatiblen Modus bedient Sambas eigener DNS-Server sie, im modernen
-// Modus BIND über DLZ. In beiden Fällen ist "samba-tool dns" der Weg
-// hinein. Als root genügt das Maschinenkonto (-P); eine Kennwortabfrage
-// entfällt.
-// ---------------------------------------------------------------------
-static std::string g_adRealm;   // kleingeschrieben, leer = kein Domänencontroller
-
-static bool adDcPresent() {
-	std::ifstream in("/etc/samba/smb.conf");
-	if (!in.is_open()) return false;
-	std::string line;
-	bool dc = false;
-	std::string realm;
-	while (std::getline(in, line)) {
-		size_t eq = line.find('=');
-		if (eq == std::string::npos) continue;
-		std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-		auto trim = [](std::string x) { size_t a = x.find_first_not_of(" \t"); size_t b = x.find_last_not_of(" \t\r"); return a == std::string::npos ? std::string() : x.substr(a, b - a + 1); };
-		k = trim(k); v = trim(v);
-		std::transform(k.begin(), k.end(), k.begin(), ::tolower);
-		if (k == "server role" && v.find("domain controller") != std::string::npos) dc = true;
-		if (k == "realm") { realm = v; std::transform(realm.begin(), realm.end(), realm.begin(), ::tolower); }
-	}
-	g_adRealm = dc ? realm : "";
-	return dc;
-}
-
-static int sambaDns(std::vector<FXString> args, std::string& out) {
-	std::vector<FXString> full = { FXString("timeout"), FXString("30"), FXString("samba-tool"), FXString("dns") };
-	for (auto& a : args) full.push_back(a);
-	full.push_back(FXString("-P"));
-	return runAsRootCaptured(full, out);
-}
-
-// Letzte aussagekräftige Zeile einer samba-tool-Fehlermeldung.
-static FXString sambaError(const std::string& out) {
-	std::string last;
-	std::istringstream iss(out);
-	std::string l;
-	while (std::getline(iss, l)) if (l.find_first_not_of(" \t") != std::string::npos) last = l;
-	return last.c_str();
-}
-
-static std::vector<FXString> listAdZones() {
-	std::vector<FXString> out;
-	std::string raw;
-	if (sambaDns({ FXString("zonelist"), FXString("localhost") }, raw) != 0) return out;
-	std::istringstream iss(raw);
-	std::string line;
-	while (std::getline(iss, line)) {
-		size_t p = line.find("pszZoneName");
-		if (p == std::string::npos) continue;
-		size_t c = line.find(':', p);
-		if (c == std::string::npos) continue;
-		std::string name = line.substr(c + 1);
-		name.erase(0, name.find_first_not_of(" \t"));
-		while (!name.empty() && (name.back() == ' ' || name.back() == '\r')) name.pop_back();
-		// Die Wurzelhinweis-Zone ".." und RootDNSServers zeigt das Original nicht.
-		if (name.empty() || name == ".." || name == "RootDNSServers") continue;
-		out.push_back(name.c_str());
-	}
-	return out;
-}
-
-static FXString displayTypeFor(const std::string& kw) {
-	if (kw == "SOA") return "Autoritätsursprung";
-	if (kw == "A") return "Host";
-	if (kw == "AAAA") return "IPv6-Host";
-	if (kw == "CNAME") return "Alias";
-	if (kw == "MX") return "Mailaustausch";
-	if (kw == "PTR") return "Zeiger";
-	if (kw == "NS") return "Namenserver";
-	if (kw == "TXT") return "Text";
-	if (kw == "SRV") return "Dienst";
-	return kw.c_str();
-}
-
-// "samba-tool dns query localhost ZONE @ ALL":
-//   Name=vm, Records=1, Children=0
-//     A: 192.0.2.2 (flags=f0, serial=1, ttl=900)
-// path = Unterdomäne relativ zur Zone ("" = Zone selbst, "_tcp", "_ldap._tcp" ...).
-// samba-tool liefert die Namen relativ zum abgefragten Knoten; rawName ist
-// immer relativ zur Zone, damit Anlegen, Ändern und Löschen stimmen.
-static std::vector<ResourceRecord> queryAdZone(const FXString& zone, const std::string& path = "") {
-	std::vector<ResourceRecord> recs;
-	std::string raw;
-	if (sambaDns({ FXString("query"), FXString("localhost"), zone, FXString(path.empty() ? "@" : path.c_str()), FXString("ALL") }, raw) != 0) return recs;
-	auto full = [&](const std::string& rel) { return rel.empty() ? (path.empty() ? std::string("@") : path) : (path.empty() ? rel : rel + "." + path); };
-	std::istringstream iss(raw);
-	std::string line, curName;
-	while (std::getline(iss, line)) {
-		size_t np = line.find("Name=");
-		if (np != std::string::npos && line.find("Records=") != std::string::npos) {
-			curName = line.substr(np + 5, line.find(',', np) - np - 5);
-			size_t cp = line.find("Children=");
-			int children = cp == std::string::npos ? 0 : atoi(line.c_str() + cp + 9);
-			if (children > 0 && !curName.empty()) {
-				ResourceRecord f;
-				f.name = curName.c_str(); f.rawName = full(curName).c_str();
-				f.type = "(Unterdomäne)"; f.data = ""; f.isFolder = true;
-				recs.push_back(f);
-			}
-			continue;
-		}
-		size_t colon = line.find(':');
-		if (colon == std::string::npos) continue;
-		std::string kw = line.substr(0, colon);
-		kw.erase(0, kw.find_first_not_of(" \t"));
-		if (kw.empty() || kw.find(' ') != std::string::npos) continue;
-		std::string data = line.substr(colon + 1);
-		data.erase(0, data.find_first_not_of(" \t"));
-		size_t fl = data.find(" (flags=");
-		if (fl != std::string::npos) data = data.substr(0, fl);
-
-		ResourceRecord r;
-		r.rawName = full(curName).c_str();
-		r.name = curName.empty() ? FXString("(identisch mit übergeordnetem...)") : FXString(curName.c_str());
-		r.type = displayTypeFor(kw);
-		r.rawType = kw.c_str();
-		r.rawData = data.c_str();
-		r.data = data.c_str();
-		if (kw == "A") r.rawIp = data.c_str();
-		if (kw == "SOA") {
-			// "serial=1, refresh=..., ns=vm..., email=hostmaster..." -> "[1], vm..., hostmaster..."
-			auto field = [&](const char* k) { size_t p = data.find(std::string(k) + "="); if (p == std::string::npos) return std::string(); p += strlen(k) + 1; return data.substr(p, data.find(',', p) - p); };
-			r.data = FXString("[") + field("serial").c_str() + "], " + field("ns").c_str() + ", " + field("email").c_str();
-		} else if (kw == "MX") {
-			// "mail.example.org. (10)" -> "[10] mail.example.org."; zum Löschen "ziel 10"
-			size_t lp = data.rfind(" ("), rp = data.rfind(')');
-			if (lp != std::string::npos && rp != std::string::npos && rp > lp) {
-				std::string target = data.substr(0, lp), prio = data.substr(lp + 2, rp - lp - 2);
-				r.data = FXString("[") + prio.c_str() + "] " + target.c_str();
-				r.rawData = (target + " " + prio).c_str();
-			}
-		} else if (kw == "SRV") {
-			// "vm.example.org. (389, 0, 100)" -> "[0][100][389] vm.example.org."; zum Löschen "ziel port prio gewicht"
-			size_t lp = data.rfind(" ("), rp = data.rfind(')');
-			if (lp != std::string::npos && rp != std::string::npos && rp > lp) {
-				std::string target = data.substr(0, lp);
-				std::istringstream nums(data.substr(lp + 2, rp - lp - 2));
-				std::string port, prio, weight;
-				std::getline(nums, port, ','); std::getline(nums, prio, ','); std::getline(nums, weight, ',');
-				auto t = [](std::string x) { x.erase(0, x.find_first_not_of(' ')); return x; };
-				r.data = FXString("[") + t(prio).c_str() + "][" + t(weight).c_str() + "][" + t(port).c_str() + "] " + target.c_str();
-				r.rawData = (target + " " + t(port) + " " + t(prio) + " " + t(weight)).c_str();
-			}
-		}
-		recs.push_back(r);
-	}
-	return recs;
-}
-
-static bool adAddRecord(const FXString& zone, const FXString& name, const FXString& type, const FXString& data, FXString& err) {
-	std::string out;
-	if (sambaDns({ FXString("add"), FXString("localhost"), zone, name, type, data }, out) != 0) { err = sambaError(out); return false; }
-	return true;
-}
-
-static bool adDeleteRecord(const FXString& zone, const FXString& name, const FXString& type, const FXString& data, FXString& err) {
-	std::string out;
-	if (sambaDns({ FXString("delete"), FXString("localhost"), zone, name, type, data }, out) != 0) { err = sambaError(out); return false; }
-	return true;
-}
-
-static bool adUpdateRecord(const FXString& zone, const FXString& name, const FXString& type,
-                           const FXString& oldData, const FXString& newData, FXString& err) {
-	std::string out;
-	if (sambaDns({ FXString("update"), FXString("localhost"), zone, name, type, oldData, newData }, out) != 0) { err = sambaError(out); return false; }
-	return true;
-}
-
-// Eine Zeile im Zonendatei-Format ("name IN TYPE daten") in den Aufruf von
-// samba-tool übersetzen -- so funktionieren alle vorhandenen Dialoge
-// (Host, Alias, Mailaustausch, weitere Typen) auch für AD-Zonen.
-// Neuer Wert in der Schreibweise von samba-tool aus einer Zonendatei-Zeile.
-static bool zoneLineToSamba(const FXString& fullLine, std::string& name, std::string& type, std::string& data, FXString& err) {
-	std::istringstream iss(fullLine.text());
-	std::vector<std::string> tok;
-	std::string t;
-	while (iss >> t) tok.push_back(t);
-	if (tok.size() < 3) { err = "Ungültiger Datensatz."; return false; }
-	size_t i = 1;
-	if (tok[i] == "IN" || tok[i] == "in") i++;
-	if (i >= tok.size()) { err = "Ungültiger Datensatz."; return false; }
-	name = tok[0];
-	type = tok[i];
-	std::transform(type.begin(), type.end(), type.begin(), ::toupper);
-	std::vector<std::string> rest(tok.begin() + i + 1, tok.end());
-	data.clear();
-	if (type == "MX" && rest.size() >= 2) data = rest[1] + " " + rest[0];
-	else if (type == "SRV" && rest.size() >= 4) data = rest[3] + " " + rest[2] + " " + rest[0] + " " + rest[1];
-	else {
-		for (size_t k = 0; k < rest.size(); k++) data += (k ? " " : "") + rest[k];
-		if (type == "TXT" && data.size() >= 2 && data.front() == '"' && data.back() == '"') data = data.substr(1, data.size() - 2);
-	}
-	return true;
-}
-
-static bool adAddFromZoneLine(const FXString& zone, const FXString& fullLine, FXString& err, const std::string& path);
-static bool adAddFromZoneLine(const FXString& zone, const FXString& fullLine, FXString& err) { return adAddFromZoneLine(zone, fullLine, err, ""); }
-static bool adAddFromZoneLine(const FXString& zone, const FXString& fullLine, FXString& err, const std::string& path) {
-	std::string name, type, data;
-	if (!zoneLineToSamba(fullLine, name, type, data, err)) return false;
-	if (!path.empty()) name = (name == "@") ? path : name + "." + path;
-	return adAddRecord(zone, name.c_str(), type.c_str(), data.c_str(), err);
-}
-
-
-static bool parseSoaFields(const FXString& path, long& serial, long& refresh, long& retry, long& expire, long& minimum) {
-	std::ifstream in(path.text());
-	if (!in.is_open()) return false;
-
-	std::string line;
-	bool inSoa = false;
-	std::vector<long> nums;
-	while (std::getline(in, line)) {
-		size_t c = line.find(';');
-		if (c != std::string::npos) line = line.substr(0, c);
-
-		if (!inSoa) {
-			if (line.find("SOA") == std::string::npos) continue;
-			inSoa = true;
-		}
-
-		std::string digits;
-		for (size_t i = 0; i <= line.size(); ++i) {
-			if (i < line.size() && isdigit((unsigned char)line[i])) {
-				digits += line[i];
-			} else if (!digits.empty()) {
-				nums.push_back(atol(digits.c_str()));
-				digits.clear();
-			}
-		}
-		if (line.find(')') != std::string::npos) break;
-	}
-	if (nums.size() < 5) return false;
-	size_t n = nums.size();
-	serial = nums[n-5]; refresh = nums[n-4]; retry = nums[n-3]; expire = nums[n-2]; minimum = nums[n-1];
-	return true;
-}
-
-// Schreibt eine geaenderte IP fuer einen A-Record best-effort in die Zonendatei
-// (als root via writeFileAsRoot) und stoesst danach "rndc reload <zone>" an.
-static bool updateARecord(const FXString& zoneFile, const FXString& hostName,
-                           const FXString& oldIp, const FXString& newIp, const FXString& zoneName) {
-	std::ifstream in(zoneFile.text());
-	if (!in.is_open()) return false;
-	std::vector<std::string> lines;
-	std::string line;
-	bool changed = false;
-	while (std::getline(in, line)) {
-		if (!changed && line.find(hostName.text()) != std::string::npos &&
-		    line.find(" A ") != std::string::npos &&
-		    line.find(oldIp.text()) != std::string::npos) {
-			size_t p = line.find(oldIp.text());
-			line.replace(p, strlen(oldIp.text()), newIp.text());
-			changed = true;
-		}
-		lines.push_back(line);
-	}
-	in.close();
-	if (!changed) return false;
-
-	std::string newContent;
-	for (auto& l : lines) newContent += l + "\n";
-	if (!writeFileAsRoot(zoneFile, newContent.c_str())) return false;
-
-	runAsRoot({ FXString("rndc"), FXString("reload"), zoneName });
-	return true;
-}
-
-// Prueft, ob named.conf.local fehlt oder eine "Dummy"-Datei ohne jede
-// Zonendefinition ist (z.B. eine frisch von BIND9 mitgelieferte Leerdatei).
 // Nur wenn die Datei gar nicht existiert. Früher galt eine Datei ohne das
 // Wort "zone" als Platzhalter und wurde durch eine Beispielzone ersetzt --
 // damit hätte dnsmgr auf einem Domänencontroller die DLZ-Einbindung von
 // Samba überschreiben und die AD-Zone aus dem DNS nehmen können.
-static bool namedConfLocalIsMissingOrDummy() {
-	if (adDcPresent()) return false;
-	return access(NAMED_CONF_LOCAL, F_OK) != 0;
+static bool namedConfLocalIsMissing() {
+	return !server().isDc() && access(NAMED_CONF_LOCAL, F_OK) != 0;
 }
 
-// Legt eine Demo-Zone (analog zum Original-Screenshot) direkt auf der
-// Platte an, wenn named.conf.local fehlt oder nur eine Dummy-Datei ist.
-// Braucht Root-Rechte (siehe g_haveRoot / runAsRoot).
+// Legt eine Demo-Zone (analog zum Original-Screenshot) an, wenn
+// named.conf.local fehlt.
 static bool seedDemoZoneOnDisk() {
-	char hn[256] = {0};
-	gethostname(hn, sizeof(hn));
-	FXString hostnameStr = (hn[0] != '\0') ? FXString(hn) : FXString("win2k-server");
-
-	FXString confContent =
-		"// Von DNS-Manager (ice2k) automatisch angelegt, da unter\n"
-		"// /etc/bind/named.conf.local keine echte Zonenkonfiguration\n"
-		"// gefunden wurde.\n\n"
-		"zone \"zwiebelchen.org\" {\n"
-		"\ttype master;\n"
-		"\tfile \"/etc/bind/db.zwiebelchen.org\";\n"
-		"};\n";
-
-	FXString zoneContent =
-		FXString("$TTL\t604800\n") +
-		"@\tIN\tSOA\t" + hostnameStr + ". admin.zwiebelchen.org. (\n" +
-		"\t\t\t      1\t\t; Serial\n" +
-		"\t\t\t 604800\t\t; Refresh\n" +
-		"\t\t\t  86400\t\t; Retry\n" +
-		"\t\t\t2419200\t\t; Expire\n" +
-		"\t\t\t 604800 )\t; Negative Cache TTL\n" +
-		"@\tIN\tNS\t" + hostnameStr + ".\n" +
-		hostnameStr + "\tIN\tA\t10.10.10.91\n";
-
+	std::string err;
 	runAsRoot({ FXString("mkdir"), FXString("-p"), FXString("/etc/bind") });
-	bool ok = writeFileAsRoot(NAMED_CONF_LOCAL, confContent) &&
-	          writeFileAsRoot("/etc/bind/db.zwiebelchen.org", zoneContent);
-	if (ok) runAsRoot({ FXString("rndc"), FXString("reconfig") });
-	return ok;
+	if (!server().writeFile(NAMED_CONF_LOCAL,
+		"// Von DNS-Manager (ice2k) automatisch angelegt, da unter\n"
+		"// /etc/bind/named.conf.local keine Zonenkonfiguration gefunden wurde.\n")) return false;
+	if (!server().createPrimary("zwiebelchen.org", hostName(), err)) return false;
+	for (auto& z : server().fileZones())
+		if (z.name == "zwiebelchen.org") return server().addRecord(z, "", hostName() + "\tIN\tA\t10.10.10.91", err);
+	return false;
 }
 
 // ---------------------------------------------------------------------
@@ -682,15 +169,15 @@ private:
 	FXTextField *domainField, *hostField;
 	FXTextField *ip1, *ip2, *ip3, *ip4;
 	FXCheckButton *ptrCheck;
-	FXString zoneFile, zoneName, hostName, oldIp;
+	FXString hostName, oldIp;
 protected:
 	HostPropertiesDialog() {}
 public:
-	HostPropertiesDialog(FXWindow* owner, const FXString& zone, const FXString& file,
+	HostPropertiesDialog(FXWindow* owner, const FXString& zone,
 	                      const FXString& host, const FXString& ip)
 		: FXDialogBox(owner, "Eigenschaften von " + host, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE,
 		              0, 0, 400, 0, 0, 0, 0, 0),
-		  zoneFile(file), zoneName(zone), hostName(host), oldIp(ip) {
+		  hostName(host), oldIp(ip) {
 
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,8,8,8);
 
@@ -706,6 +193,7 @@ public:
 		new FXLabel(tabframe, "Host (bei Nichtangabe wird übergeordneter Domänenname verwendet):");
 		hostField = new FXTextField(tabframe, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
 		hostField->setText(host);
+		hostField->disable();   // Umbenennen geht nur über Löschen und Neuanlegen
 
 		new FXLabel(tabframe, "IP-Adresse:");
 		FXHorizontalFrame* ipf = new FXHorizontalFrame(tabframe, 0,0,0,0,0, 0,0,0,0, 1,1);
@@ -742,33 +230,137 @@ public:
 	FXString getNewIp() const {
 		return ip1->getText() + "." + ip2->getText() + "." + ip3->getText() + "." + ip4->getText();
 	}
-	FXString getZoneFile() const { return zoneFile; }
-	FXString getZoneName() const { return zoneName; }
 	FXString getHostName() const { return hostField->getText(); }
 	FXString getOldIp() const { return oldIp; }
+	bool updatePtr() const { return ptrCheck->getCheck() != 0; }
 
 	virtual ~HostPropertiesDialog() {}
 };
 FXIMPLEMENT(HostPropertiesDialog, FXDialogBox, NULL, 0)
 
 // ---------------------------------------------------------------------
-// Assistent fuer "Neue Zone" -- angelehnt an den Original-Zonen-Assistenten:
-// Zonentyp (nur Primär/Standard wird unterstuetzt), dann Auswahl
-// Forward-/Reverse-Lookupzone, je nachdem Domänenname oder Netzwerk-ID.
+// Liste von IP-Adressen mit Hinzufügen/Entfernen/Nach oben/Nach unten --
+// für Masterserver und Weiterleitungen, wie im Original.
 // ---------------------------------------------------------------------
+class AddressList : public FXVerticalFrame {
+	FXDECLARE(AddressList)
+private:
+	FXTextField* field = NULL;
+	FXList* items = NULL;
+	FXButton *btnAdd = NULL, *btnDel = NULL, *btnUp = NULL, *btnDown = NULL;
+protected:
+	AddressList() {}
+public:
+	enum { ID_ADD = FXVerticalFrame::ID_LAST, ID_DEL, ID_UP, ID_DOWN, ID_LAST };
 
+	AddressList(FXComposite* p, const FXString& label)
+		: FXVerticalFrame(p, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 0,3) {
+		new FXLabel(this, label, NULL, JUSTIFY_LEFT, 0,0,0,0, 0,0,0,0);
+		const FXuint bs = BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X;
+		FXHorizontalFrame* row = new FXHorizontalFrame(this, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 8,0);
+		FXVerticalFrame* left = new FXVerticalFrame(row, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 0,4);
+		field = new FXTextField(left, 24, this, ID_ADD, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		FXPacker* lf = new FXPacker(left, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,76, 0,0,0,0);
+		items = new FXList(lf, NULL, 0, LIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		FXVerticalFrame* right = new FXVerticalFrame(row, PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 0,4);
+		btnAdd  = new FXButton(right, "&Hinzufügen", NULL, this, ID_ADD, bs, 0,0,0,0, 8,8,2,2);
+		btnDel  = new FXButton(right, "Entfer&nen", NULL, this, ID_DEL, bs, 0,0,0,0, 8,8,2,2);
+		btnUp   = new FXButton(right, "Nach &oben", NULL, this, ID_UP, bs, 0,0,0,0, 8,8,2,2);
+		btnDown = new FXButton(right, "Nach &unten", NULL, this, ID_DOWN, bs, 0,0,0,0, 8,8,2,2);
+	}
+	// Übernimmt eine noch im Eingabefeld stehende Adresse; false = ungültig.
+	bool addField() {
+		FXString t = field->getText();
+		t.trim();
+		if (t.empty()) return true;
+		if (!dns::validAddress(t.text())) {
+			ice2kui::error(this, MBOX_OK, "DNS", "\"%s\" ist keine gültige IP-Adresse.", t.text());
+			return false;
+		}
+		if (items->findItem(t) < 0) items->appendItem(t);
+		items->setCurrentItem(items->getNumItems() - 1);
+		field->setText("");
+		return true;
+	}
+	long onAdd(FXObject*, FXSelector, void*) { addField(); return 1; }
+	long onDel(FXObject*, FXSelector, void*) {
+		int i = items->getCurrentItem();
+		if (i < 0) return 1;
+		field->setText(items->getItemText(i));   // zum Ändern wieder ins Feld
+		items->removeItem(i);
+		return 1;
+	}
+	long onMove(FXObject*, FXSelector sel, void*) {
+		int i = items->getCurrentItem(), j = FXSELID(sel) == ID_UP ? i - 1 : i + 1;
+		if (i < 0 || j < 0 || j >= items->getNumItems()) return 1;
+		items->moveItem(j, i);
+		items->setCurrentItem(j);
+		items->selectItem(j);
+		return 1;
+	}
+	std::vector<std::string> get() const {
+		std::vector<std::string> v;
+		for (int i = 0; i < items->getNumItems(); i++) v.push_back(items->getItemText(i).text());
+		// Noch nicht hinzugefügte Eingabe zählt mit -- auch eine ungültige,
+		// damit sie beim Speichern gemeldet statt still verworfen wird.
+		const std::string rest = field->getText().trim().text();
+		if (!rest.empty() && std::find(v.begin(), v.end(), rest) == v.end()) v.push_back(rest);
+		return v;
+	}
+	void set(const std::vector<std::string>& v) {
+		items->clearItems();
+		for (auto& a : v) items->appendItem(F(a));
+		field->setText("");
+	}
+	virtual void enable()  { FXVerticalFrame::enable();  each(true); }
+	virtual void disable() { FXVerticalFrame::disable(); each(false); }
+private:
+	void each(bool on) {
+		FXWindow* w[] = { field, items, btnAdd, btnDel, btnUp, btnDown };
+		for (auto x : w) if (x) { if (on) x->enable(); else x->disable(); }
+		if (items) items->setBackColor(on ? getApp()->getBackColor() : getApp()->getBaseColor());
+		if (field) field->setBackColor(on ? getApp()->getBackColor() : getApp()->getBaseColor());
+	}
+};
+FXDEFMAP(AddressList) AddressListMap[] = {
+	FXMAPFUNC(SEL_COMMAND, AddressList::ID_ADD, AddressList::onAdd),
+	FXMAPFUNC(SEL_COMMAND, AddressList::ID_DEL, AddressList::onDel),
+	FXMAPFUNCS(SEL_COMMAND, AddressList::ID_UP, AddressList::ID_DOWN, AddressList::onMove),
+};
+FXIMPLEMENT(AddressList, FXVerticalFrame, AddressListMap, ARRAYNUMBER(AddressListMap))
+
+static void okCancel(FXComposite* main, FXDialogBox* dlg, const char* ok = "OK") {
+	FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X | LAYOUT_SIDE_BOTTOM, 0,0,0,0, 0,0,10,0);
+	new FXFrame(btnf, LAYOUT_FILL_X);
+	new FXButton(btnf, ok, NULL, dlg, FXDialogBox::ID_ACCEPT,
+	             BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
+	new FXButton(btnf, "&Abbrechen", NULL, dlg, FXDialogBox::ID_CANCEL,
+	             BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
+}
+
+// ---------------------------------------------------------------------
+// Assistent für "Neue Zone": Zonentyp, Speicherort, Forward/Reverse, Name.
+//   Windows 2000:  Active Directory-integriert / Primär / Sekundär
+//   ab 2003:       Primär / Sekundär / Stub, "In Active Directory
+//                  speichern" als Häkchen, dazu der Replikationsbereich
+// ---------------------------------------------------------------------
 class NewZoneWizardDialog : public FXDialogBox {
 	FXDECLARE(NewZoneWizardDialog)
 private:
+	bool v2003 = false, dc = false;
+	FXRadioButton* rbType[3] = { NULL, NULL, NULL };
+	FXCheckButton* storeAd = NULL;
+	FXListBox* scopeBox = NULL;
 	FXRadioButton *rbForward, *rbReverse;
-	FXSwitcher *switcher;
-	FXTextField *domainField;
+	FXSwitcher* switcher;
+	FXTextField* domainField;
 	FXTextField *net1, *net2, *net3;
-	FXLabel *reverseNamePreview;
+	FXLabel* reverseNamePreview;
+	AddressList* masters;
 protected:
 	NewZoneWizardDialog() {}
 public:
-	enum { ID_FWD = FXDialogBox::ID_LAST, ID_REV, ID_NETOCT };
+	enum { ID_FWD = FXDialogBox::ID_LAST, ID_REV, ID_NETOCT, ID_TYPE, ID_STORE };
 
 	long onScope(FXObject* sender, FXSelector, void*) {
 		bool rev = (sender == rbReverse);
@@ -778,66 +370,236 @@ public:
 		return 1;
 	}
 	long onNetOct(FXObject*, FXSelector, void*) {
-		reverseNamePreview->setText("Zonenname: " + getReverseZoneName() + ".in-addr.arpa");
+		reverseNamePreview->setText("Zonenname: " + getReverseZoneName());
 		return 1;
 	}
+	long onType(FXObject* sender, FXSelector, void*) {
+		for (auto r : rbType) r->setCheck(sender == r);
+		sync();
+		return 1;
+	}
+	long onStore(FXObject*, FXSelector, void*) { sync(); return 1; }
 
-	NewZoneWizardDialog(FXWindow* owner)
-		: FXDialogBox(owner, "Assistent für neue Zone", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,440,0, 0,0,0,0) {
+	void sync() {
+		if (needsMasters()) masters->enable(); else masters->disable();
+		if (storeAd) { if (dc && rbType[0]->getCheck()) storeAd->enable(); else storeAd->disable(); }
+		if (scopeBox) { if (isAd()) scopeBox->enable(); else scopeBox->disable(); }
+	}
 
+	NewZoneWizardDialog(FXWindow* owner, bool reverse, bool isDc, const std::string& realm)
+		: FXDialogBox(owner, "Assistent für neue Zone", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,460,0, 0,0,0,0),
+		  v2003(TOOLS >= ice2kedition::Srv03), dc(isDc) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 
-		new FXLabel(main,
-			"Dieser Assistent legt eine neue DNS-Zone an.\n"
-			"Zonentyp: Primäre Zone (Standard) -- Active-Directory-Integration\n"
-			"wird von diesem Prototyp nicht unterstützt.",
-			NULL, JUSTIFY_LEFT);
+		FXGroupBox* typeBox = new FXGroupBox(main, "Zonentyp", FRAME_GROOVE | LAYOUT_FILL_X);
+		const char* t2000[] = { "&Active Directory-integriert", "&Primär (Standard)", "&Sekundär (Standard)" };
+		const char* t2003[] = { "&Primäre Zone", "&Sekundäre Zone", "S&tubzone (nur Namenserver-, SOA- und Host-Einträge)" };
+		for (int i = 0; i < 3; i++) rbType[i] = new FXRadioButton(typeBox, v2003 ? t2003[i] : t2000[i], this, ID_TYPE);
+		if (v2003) {
+			storeAd = new FXCheckButton(typeBox, "Zone in Active Directory s&peichern (nur auf einem Domänencontroller)", this, ID_STORE);
+			storeAd->setCheck(dc);
+			new FXLabel(typeBox, "Zonendaten replizieren:", NULL, JUSTIFY_LEFT, 0,0,0,0, 0,0,4,0);
+			scopeBox = new FXListBox(typeBox, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+			const FXString d = F(realm.empty() ? std::string("...") : realm);
+			scopeBox->appendItem("Auf allen DNS-Servern in der Active Directory-Domäne " + d);
+			scopeBox->appendItem("Auf allen DNS-Servern in der Active Directory-Gesamtstruktur " + d);
+			scopeBox->setNumVisible(2);
+			rbType[0]->setCheck(TRUE);
+		} else {
+			if (!dc) rbType[0]->disable();
+			rbType[dc ? 0 : 1]->setCheck(TRUE);
+		}
 
-		FXGroupBox* scopeBox = new FXGroupBox(main, "Zone", FRAME_GROOVE | LAYOUT_FILL_X);
-		FXVerticalFrame* scopeFrame = new FXVerticalFrame(scopeBox, LAYOUT_FILL_X, 0,0,0,0, 6,6,6,6);
-		rbForward = new FXRadioButton(scopeFrame, "&Forward-Lookupzone", this, ID_FWD);
-		rbReverse = new FXRadioButton(scopeFrame, "&Reverse-Lookupzone", this, ID_REV);
-		rbForward->setCheck(TRUE);
+		FXGroupBox* dir = new FXGroupBox(main, "Zone", FRAME_GROOVE | LAYOUT_FILL_X);
+		rbForward = new FXRadioButton(dir, "&Forward-Lookupzone", this, ID_FWD);
+		rbReverse = new FXRadioButton(dir, "&Reverse-Lookupzone", this, ID_REV);
+		rbForward->setCheck(!reverse);
+		rbReverse->setCheck(reverse);
 
-		switcher = new FXSwitcher(main, LAYOUT_FILL_X);
-
+		switcher = new FXSwitcher(dir, LAYOUT_FILL_X);
 		FXVerticalFrame* fwdPage = new FXVerticalFrame(switcher, LAYOUT_FILL_X, 0,0,0,0, 0,0,4,4);
 		new FXLabel(fwdPage, "Zonenname (z.B. beispiel.org):");
-		domainField = new FXTextField(fwdPage, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		domainField = new FXTextField(fwdPage, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 
 		FXVerticalFrame* revPage = new FXVerticalFrame(switcher, LAYOUT_FILL_X, 0,0,0,0, 0,0,4,4);
 		new FXLabel(revPage, "Netzwerk-ID (die ersten drei Oktette, z.B. 10.10.10):");
 		FXHorizontalFrame* netf = new FXHorizontalFrame(revPage, 0,0,0,0,0, 0,0,0,0, 1,1);
-		net1 = new FXTextField(netf, 3, this, ID_NETOCT, FRAME_SUNKEN | JUSTIFY_CENTER_X); net1->setText("10");
-		new FXLabel(netf, ".");
-		net2 = new FXTextField(netf, 3, this, ID_NETOCT, FRAME_SUNKEN | JUSTIFY_CENTER_X); net2->setText("10");
-		new FXLabel(netf, ".");
-		net3 = new FXTextField(netf, 3, this, ID_NETOCT, FRAME_SUNKEN | JUSTIFY_CENTER_X); net3->setText("10");
-		new FXLabel(netf, ".x");
-		reverseNamePreview = new FXLabel(revPage, "Zonenname: 10.10.10.in-addr.arpa");
+		FXTextField** nets[] = { &net1, &net2, &net3 };
+		for (int i = 0; i < 3; i++) {
+			*nets[i] = new FXTextField(netf, 3, this, ID_NETOCT, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X);
+			(*nets[i])->setText("10");
+			new FXLabel(netf, i < 2 ? "." : ".x");
+		}
+		reverseNamePreview = new FXLabel(revPage, "Zonenname: " + getReverseZoneName());
+		switcher->setCurrent(reverse ? 1 : 0);
 
-		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
-		new FXFrame(btnf, LAYOUT_FILL_X);
-		new FXButton(btnf, "&Fertig stellen", NULL, this, FXDialogBox::ID_ACCEPT,
-		             BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
-		new FXButton(btnf, "&Abbrechen", NULL, this, FXDialogBox::ID_CANCEL,
-		             BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
+		masters = new AddressList(main, "IP-Adressen der Masterserver (nur sekundäre Zone und Stubzone):");
+		okCancel(main, this, "&Fertig stellen");
+		sync();
 	}
 
-	FXbool isReverse() const { return rbReverse->getCheck(); }
-	FXString getDomainName() const { return domainField->getText().trim(); }
+	bool isReverse() const { return rbReverse->getCheck(); }
+	bool isAd() const { return v2003 ? dc && rbType[0]->getCheck() && storeAd->getCheck() : rbType[0]->getCheck() != 0; }
+	bool isStub() const { return v2003 && rbType[2]->getCheck(); }
+	bool isSecondary() const { return (v2003 ? rbType[1] : rbType[2])->getCheck() != 0; }
+	bool needsMasters() const { return isStub() || isSecondary(); }
+	dns::Scope scope() const { return scopeBox && scopeBox->getCurrentItem() == 1 ? dns::Scope::Forest : dns::Scope::Domain; }
+	std::vector<std::string> getMasters() { return masters->get(); }
+	FXString getZoneName() const { return isReverse() ? getReverseZoneName() : domainField->getText().trim(); }
 	FXString getReverseZoneName() const {
 		return net3->getText() + "." + net2->getText() + "." + net1->getText() + ".in-addr.arpa";
 	}
-
 	virtual ~NewZoneWizardDialog() {}
 };
 FXDEFMAP(NewZoneWizardDialog) NewZoneWizardDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, NewZoneWizardDialog::ID_FWD, NewZoneWizardDialog::onScope),
 	FXMAPFUNC(SEL_COMMAND, NewZoneWizardDialog::ID_REV, NewZoneWizardDialog::onScope),
 	FXMAPFUNC(SEL_CHANGED, NewZoneWizardDialog::ID_NETOCT, NewZoneWizardDialog::onNetOct),
+	FXMAPFUNC(SEL_COMMAND, NewZoneWizardDialog::ID_TYPE, NewZoneWizardDialog::onType),
+	FXMAPFUNC(SEL_COMMAND, NewZoneWizardDialog::ID_STORE, NewZoneWizardDialog::onStore),
 };
 FXIMPLEMENT(NewZoneWizardDialog, FXDialogBox, NewZoneWizardDialogMap, ARRAYNUMBER(NewZoneWizardDialogMap))
+
+// ---------------------------------------------------------------------
+// "Eigenschaften von SERVER", Registerkarte "Weiterleitungen".
+//   Windows 2000:  eine Liste für alles
+//   ab 2003:       je DNS-Domäne eine eigene Liste (bedingte
+//                  Weiterleitung), "Alle anderen DNS-Domänen" zuerst
+// ---------------------------------------------------------------------
+class ServerPropertiesDialog : public FXDialogBox {
+	FXDECLARE(ServerPropertiesDialog)
+private:
+	bool v2003 = false;
+	FXCheckButton* enableFwd = NULL;
+	FXList* domains = NULL;
+	AddressList* addrs = NULL;
+	FXCheckButton* noRecursion = NULL;
+	std::vector<dns::Zone> entries;   // [0] = alle anderen Domänen
+	int cur = 0;
+
+	void store() {
+		entries[cur].masters = addrs->get();
+		entries[cur].forwardOnly = noRecursion->getCheck() != 0;
+	}
+	void load(int i) {
+		cur = i;
+		addrs->set(entries[i].masters);
+		noRecursion->setCheck(entries[i].forwardOnly);
+	}
+protected:
+	ServerPropertiesDialog() {}
+public:
+	enum { ID_DOMAIN = FXDialogBox::ID_LAST, ID_NEWDOMAIN, ID_DELDOMAIN, ID_ENABLE };
+
+	ServerPropertiesDialog(FXWindow* owner, const FXString& server, const dns::Forwarders& f, const std::vector<dns::Zone>& cond)
+		: FXDialogBox(owner, "Eigenschaften von " + server, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,430,0, 0,0,0,0),
+		  v2003(TOOLS >= ice2kedition::Srv03) {
+		dns::Zone all;
+		all.masters = f.servers;
+		all.forwardOnly = f.only;
+		entries.push_back(all);
+		entries.insert(entries.end(), cond.begin(), cond.end());
+
+		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,8,8,8);
+		FXTabBook* tabs = new FXTabBook(main, NULL, 0, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		new FXTabItem(tabs, "Weiterleitungen", NULL);
+		FXVerticalFrame* t = new FXVerticalFrame(tabs, FRAME_THICK | FRAME_RAISED, 0,0,0,0, 12,12,12,12, 0,8);
+		new FXLabel(t, "Weiterleitungen sind Server, die DNS-Abfragen auflösen können, die von\n"
+		               "diesem Server nicht beantwortet werden.", NULL, JUSTIFY_LEFT, 0,0,0,0, 0,0,0,0);
+		if (v2003) {
+			new FXLabel(t, "DNS-&Domäne:", NULL, JUSTIFY_LEFT, 0,0,0,0, 0,0,0,0);
+			FXHorizontalFrame* row = new FXHorizontalFrame(t, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 8,0);
+			FXPacker* lf = new FXPacker(row, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,76, 0,0,0,0);
+			domains = new FXList(lf, this, ID_DOMAIN, LIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+			FXVerticalFrame* b = new FXVerticalFrame(row, PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 0,4);
+			const FXuint bs = BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X;
+			new FXButton(b, "&Neu...", NULL, this, ID_NEWDOMAIN, bs, 0,0,0,0, 8,8,2,2);
+			new FXButton(b, "&Entfernen", NULL, this, ID_DELDOMAIN, bs, 0,0,0,0, 8,8,2,2);
+			domains->appendItem("Alle anderen DNS-Domänen");
+			for (size_t i = 1; i < entries.size(); i++) domains->appendItem(F(entries[i].name));
+			domains->selectItem(0);
+		} else {
+			enableFwd = new FXCheckButton(t, "&Weiterleitung aktivieren", this, ID_ENABLE);
+			enableFwd->setCheck(!f.servers.empty());
+		}
+		addrs = new AddressList(t, v2003 ? "IP-Adressenliste der Weiterleitungen für die ausgewählte Domäne:" : "IP-Adresse:");
+		noRecursion = new FXCheckButton(t, v2003 ? "&Keine Rekursion für diese Domäne verwenden" : "&Keine Rekursion verwenden");
+		load(0);
+		if (enableFwd && !enableFwd->getCheck()) { addrs->disable(); noRecursion->disable(); }
+		okCancel(main, this);
+	}
+
+	long onDomain(FXObject*, FXSelector, void*) {
+		int i = domains->getCurrentItem();
+		if (i < 0 || i == cur) return 1;
+		store();
+		load(i);
+		return 1;
+	}
+	long onNewDomain(FXObject*, FXSelector, void*) {
+		FXDialogBox d(this, "Neue Weiterleitung", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,320,0, 0,0,0,0);
+		FXVerticalFrame* m = new FXVerticalFrame(&d, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
+		new FXLabel(m, "DNS-Domäne:");
+		FXTextField* tf = new FXTextField(m, 30, &d, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		okCancel(m, &d);
+		d.create();        // setFocus() vor create() bricht FOX mit fxerror ab
+		tf->setFocus();
+		if (!d.execute(PLACEMENT_OWNER)) return 1;
+		std::string n = tf->getText().trim().text();
+		if (!n.empty() && n.back() == '.') n.pop_back();
+		if (!dns::validZoneName(n)) {
+			ice2kui::error(this, MBOX_OK, "DNS", "\"%s\" ist kein gültiger Domänenname.", n.c_str());
+			return 1;
+		}
+		for (size_t i = 1; i < entries.size(); i++)
+			if (comparecase(F(entries[i].name), F(n)) == 0) {
+				ice2kui::error(this, MBOX_OK, "DNS", "Für \"%s\" besteht bereits eine Weiterleitung.", n.c_str());
+				return 1;
+			}
+		store();
+		dns::Zone z;
+		z.name = n;
+		z.type = dns::ZoneType::Forward;
+		entries.push_back(z);
+		int i = domains->appendItem(F(n));
+		domains->setCurrentItem(i);
+		domains->selectItem(i);
+		load(i);
+		return 1;
+	}
+	long onDelDomain(FXObject*, FXSelector, void*) {
+		if (cur == 0) {
+			ice2kui::information(this, MBOX_OK, "DNS", "\"Alle anderen DNS-Domänen\" lässt sich nicht entfernen.");
+			return 1;
+		}
+		entries.erase(entries.begin() + cur);
+		domains->removeItem(cur);
+		domains->setCurrentItem(0);
+		domains->selectItem(0);
+		load(0);
+		return 1;
+	}
+	long onEnable(FXObject*, FXSelector, void*) {
+		if (enableFwd->getCheck()) { addrs->enable(); noRecursion->enable(); }
+		else { addrs->disable(); noRecursion->disable(); }
+		return 1;
+	}
+	dns::Forwarders getForwarders() {
+		store();
+		dns::Forwarders f;
+		if (!enableFwd || enableFwd->getCheck()) { f.servers = entries[0].masters; f.only = entries[0].forwardOnly; }
+		return f;
+	}
+	std::vector<dns::Zone> getConditional() { store(); return std::vector<dns::Zone>(entries.begin() + 1, entries.end()); }
+	virtual ~ServerPropertiesDialog() {}
+};
+FXDEFMAP(ServerPropertiesDialog) ServerPropertiesDialogMap[] = {
+	FXMAPFUNC(SEL_CHANGED, ServerPropertiesDialog::ID_DOMAIN, ServerPropertiesDialog::onDomain),
+	FXMAPFUNC(SEL_COMMAND, ServerPropertiesDialog::ID_NEWDOMAIN, ServerPropertiesDialog::onNewDomain),
+	FXMAPFUNC(SEL_COMMAND, ServerPropertiesDialog::ID_DELDOMAIN, ServerPropertiesDialog::onDelDomain),
+	FXMAPFUNC(SEL_COMMAND, ServerPropertiesDialog::ID_ENABLE, ServerPropertiesDialog::onEnable),
+};
+FXIMPLEMENT(ServerPropertiesDialog, FXDialogBox, ServerPropertiesDialogMap, ARRAYNUMBER(ServerPropertiesDialogMap))
 
 // ---------------------------------------------------------------------
 // Dialog "Neuer Host" -- Kontextmenue auf einer Zone.
@@ -1054,45 +816,56 @@ FXIMPLEMENT(NewPtrDialog, FXDialogBox, NewPtrDialogMap, ARRAYNUMBER(NewPtrDialog
 
 // ---------------------------------------------------------------------
 // Dialog "Eigenschaften" einer Zone -- angelehnt an den "Allgemein"-Tab
-// der Original-Zoneneigenschaften (reine Anzeige in diesem Prototyp).
+// der Original-Zoneneigenschaften. Bei sekundären Zonen und Stubzonen
+// lassen sich die Masterserver ändern, der Rest ist Anzeige.
 // ---------------------------------------------------------------------
 
 class ZonePropertiesDialog : public FXDialogBox {
 	FXDECLARE(ZonePropertiesDialog)
+private:
+	AddressList* masters = NULL;
 protected:
 	ZonePropertiesDialog() {}
 public:
-	ZonePropertiesDialog(FXWindow* owner, const FXString& zoneName, const FXString& zoneFile,
-	                      long serial, long refresh, long retry, long expire, long minimum, bool soaOk,
-	                      bool isReverse, const FXString& networkId)
-		: FXDialogBox(owner, "Eigenschaften von " + zoneName, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,380,0, 0,0,0,0) {
-
+	ZonePropertiesDialog(FXWindow* owner, const dns::Zone& z, const dns::Soa* soa, const FXString& networkId)
+		: FXDialogBox(owner, "Eigenschaften von " + F(z.name), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,440,0, 0,0,0,0) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
-
 		FXMatrix* grid = new FXMatrix(main, 2, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 4,2);
 		auto addRow = [&](const char* label, const FXString& value) {
 			new FXLabel(grid, label);
-			FXTextField* tf = new FXTextField(grid, 24, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+			FXTextField* tf = new FXTextField(grid, 34, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X | LAYOUT_FILL_COLUMN);
 			tf->setText(value);
 			tf->disable();
 		};
-		addRow("Zonenname:", zoneName);
-		addRow("Zonentyp:", isReverse ? "Primär (Standard) -- Reverse-Lookupzone"
-		                              : "Primär (Standard) -- Forward-Lookupzone");
-		if (isReverse) addRow("Netzwerk-ID:", networkId);
-		addRow("Zonendatei:", zoneFile.empty() ? FXString("(keine -- Demo-Modus)") : zoneFile);
-		if (soaOk) {
-			addRow("Seriennummer:", FXString(std::to_string(serial).c_str()));
-			addRow("Aktualisierungsintervall:", FXString(std::to_string(refresh).c_str()) + " s");
-			addRow("Wiederholungsintervall:", FXString(std::to_string(retry).c_str()) + " s");
-			addRow("Ablaufintervall:", FXString(std::to_string(expire).c_str()) + " s");
-			addRow("Minimum (Negative-Cache-TTL):", FXString(std::to_string(minimum).c_str()) + " s");
+		addRow("Zonenname:", F(z.name));
+		addRow("Zonentyp:", zoneTypeText(z) + (z.isReverse ? " -- Reverse-Lookupzone" : " -- Forward-Lookupzone"));
+		if (z.isReverse) addRow("Netzwerk-ID:", networkId);
+		if (!z.adIntegrated) addRow("Zonendatei:", z.file.empty() ? FXString("(keine)") : F(z.file));
+		if (z.adIntegrated && TOOLS >= ice2kedition::Srv03) {
+			const char* s = z.scope == dns::Scope::Forest ? "Alle DNS-Server in der Gesamtstruktur"
+			              : z.scope == dns::Scope::Domain ? "Alle DNS-Server in der Active Directory-Domäne"
+			              : z.scope == dns::Scope::Legacy ? "Alle Domänencontroller in der Domäne"
+			              : z.scope == dns::Scope::Custom ? "Eigene Anwendungsverzeichnispartition" : "(unbekannt)";
+			addRow("Replikation:", s);
+			if (!z.partition.empty()) addRow("Verzeichnispartition:", F(z.partition));
 		}
-
-		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
-		new FXFrame(btnf, LAYOUT_FILL_X);
-		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT,
-		             BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
+		if (soa) {
+			addRow("Seriennummer:", F(std::to_string(soa->serial)));
+			addRow("Primärer Server:", F(soa->mname));
+			addRow("Aktualisierungsintervall:", F(std::to_string(soa->refresh)) + " s");
+			addRow("Wiederholungsintervall:", F(std::to_string(soa->retry)) + " s");
+			addRow("Ablaufintervall:", F(std::to_string(soa->expire)) + " s");
+			addRow("Minimum (Negative-Cache-TTL):", F(std::to_string(soa->minimum)) + " s");
+		}
+		if (z.type == dns::ZoneType::Secondary || z.type == dns::ZoneType::Stub) {
+			masters = new AddressList(main, "IP-Adressen der Masterserver:");
+			masters->set(z.masters);
+		}
+		okCancel(main, this);
+	}
+	std::vector<std::string> getMasters() {
+		if (!masters) return {};
+		return masters->get();
 	}
 	virtual ~ZonePropertiesDialog() {}
 };
@@ -1208,12 +981,16 @@ private:
 	// AD-Zonen: Baumknoten der Unterdomänen -> (Zone, Pfad relativ zur Zone),
 	// und je Zone der gerade angezeigte Pfad.
 	std::map<FXTreeItem*, std::pair<int, std::string>> adSubItems;
-	FXString adEditOldData;   // alter Wert beim Bearbeiten eines AD-Eintrags
 	std::vector<std::string> adPath;
 	void addAdSubItems(FXTreeItem* parent, int zoneIdx);
 	void showAdPath(int zoneIdx, const std::string& path);
-	std::vector<ZoneInfo> zones;
-	std::vector<std::vector<ResourceRecord> > zoneRecords;
+	std::vector<dns::Zone> zones;
+	std::vector<std::vector<dns::Record> > zoneRecords;
+	bool demoData = false;    // nur Beispieldaten im Speicher
+	bool isDc = false;
+	bool canEdit(int zoneIdx, const char* what);
+	bool setPtr(const std::string& oldIp, const std::string& newIp, const std::string& fqdn, std::string& err);
+	void showZoneList(bool reverse);
 
 	FXIcon *icoRoot, *icoServer, *icoFolder;
 	FXIcon *icoBack, *icoForward, *icoUp, *icoContree, *icoProperties, *icoRefresh, *icoHelp, *icoDelete;
@@ -1227,7 +1004,7 @@ protected:
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT, ID_NEWZONE, ID_NEWHOST,
 	       ID_DELETEZONE, ID_DELETERECORD, ID_PROPERTIES, ID_NEWCNAME, ID_NEWMX, ID_ZONEPROPS, ID_NEWPTR,
-	       ID_NEWOTHER , ID_SERVICECHECK };
+	       ID_NEWOTHER, ID_SERVICECHECK, ID_SERVERPROPS, ID_FLUSH, ID_TRANSFER };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -1243,6 +1020,9 @@ public:
 	long onNewOther(FXObject*, FXSelector, void*);
 	long onZoneProperties(FXObject*, FXSelector, void*);
 	long onDeleteZone(FXObject*, FXSelector, void*);
+	long onServerProperties(FXObject*, FXSelector, void*);
+	long onFlushCache(FXObject*, FXSelector, void*);
+	long onTransfer(FXObject*, FXSelector, void*);
 	long onDeleteRecord(FXObject*, FXSelector, void*);
 	long onProperties(FXObject*, FXSelector, void*);
 
@@ -1256,8 +1036,7 @@ public:
 	bool createCnameRecord(int zoneIdx, const FXString& alias, const FXString& target, FXString& errorMsg);
 	bool createMxRecord(int zoneIdx, const FXString& name, const FXString& target, int priority, FXString& errorMsg);
 	bool createPtrRecord(int zoneIdx, const FXString& lastOctet, const FXString& hostFqdn, FXString& errorMsg);
-	bool modifyRecordLine(int zoneIdx, const FXString& rawName, const FXString& typeKeyword,
-	                       const FXString& newFullLine, FXString& errorMsg);
+	bool modifyRecord(int zoneIdx, const dns::Record& old, const FXString& newFullLine, FXString& errorMsg);
 	virtual void create();
 	bool checkService();
 	long onServiceCheck(FXObject*, FXSelector, void*);
@@ -1281,6 +1060,9 @@ FXDEFMAP(DnsManager) DnsManagerMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_NEWOTHER, DnsManager::onNewOther),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_ZONEPROPS, DnsManager::onZoneProperties),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_DELETEZONE, DnsManager::onDeleteZone),
+	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_SERVERPROPS, DnsManager::onServerProperties),
+	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_FLUSH, DnsManager::onFlushCache),
+	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_TRANSFER, DnsManager::onTransfer),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_DELETERECORD, DnsManager::onDeleteRecord),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_PROPERTIES, DnsManager::onProperties),
 };
@@ -1364,18 +1146,15 @@ DnsManager::DnsManager(FXApp* a)
 	list = new FXIconList(listframe, this, ID_LIST,
 	                       ICONLIST_DETAILED|ICONLIST_BROWSESELECT|LAYOUT_FILL_X|LAYOUT_FILL_Y|FRAME_NORMAL);
 	list->appendHeader("Name", NULL, 260);
-	list->appendHeader("Typ", NULL, 140);
+	list->appendHeader("Typ", NULL, 170);
 	list->appendHeader("Daten", NULL, 260);
 
 	icoRoot = new FXPNGIcon(getApp(), resico_network, IMAGE_NEAREST); icoRoot->create();
 	icoServer = new FXPNGIcon(getApp(), resico_server, IMAGE_NEAREST); icoServer->create();
 	icoFolder = new FXPNGIcon(getApp(), resico_folder, IMAGE_NEAREST); icoFolder->create();
 
-	char hostname[256];
-	gethostname(hostname, sizeof(hostname));
-
 	rootItem = tree->appendItem(0, "DNS", icoRoot, icoRoot);
-	serverItem = tree->appendItem(rootItem, hostname, icoServer, icoServer);
+	serverItem = tree->appendItem(rootItem, F(hostName()), icoServer, icoServer);
 	fwdItem = tree->appendItem(serverItem, "Forward-Lookupzonen", icoFolder, icoFolder);
 	revItem = tree->appendItem(serverItem, "Reverse-Lookupzonen", icoFolder, icoFolder);
 	tree->expandTree(rootItem);
@@ -1392,77 +1171,60 @@ void DnsManager::loadZones() {
 	loop = revItem->getFirst();
 	while (loop) { FXTreeItem* n = loop->getNext(); tree->removeItem(loop); loop = n; }
 
-	// Wenn named.conf.local fehlt oder nur eine Dummy-Datei ohne Zonen ist,
-	// UND wir Root-Rechte haben: gleich eine echte Demo-Zone auf die Platte
-	// schreiben, statt nur im Speicher zu simulieren.
-	if (g_haveRoot && namedConfLocalIsMissingOrDummy()) {
-		if (seedDemoZoneOnDisk()) {
-			statuslbl->setText("Keine Konfiguration gefunden -- Demo-Zone nach /etc/bind/ geschrieben.");
-		} else {
-			statuslbl->setText("Demo-Zone konnte nicht nach /etc/bind/ geschrieben werden.");
-		}
+	// Fehlt named.conf.local ganz und haben wir Root-Rechte: gleich eine
+	// echte Demo-Zone auf die Platte schreiben.
+	if (g_haveRoot && namedConfLocalIsMissing()) {
+		statuslbl->setText(seedDemoZoneOnDisk()
+			? "Keine Konfiguration gefunden -- Demo-Zone nach /etc/bind/ geschrieben."
+			: "Demo-Zone konnte nicht nach /etc/bind/ geschrieben werden.");
 	}
 
-	zones = parseNamedConfLocal();
+	zones.clear();
 	zoneRecords.clear();
 	zoneItems.clear();
 	adSubItems.clear();
+	demoData = false;
+	isDc = server().isDc();
+
+	// Bedingte Weiterleitungen stehen in den Servereigenschaften, nicht im Baum.
+	for (auto& z : server().fileZones())
+		if (z.type != dns::ZoneType::Forward) zones.push_back(z);
 
 	// AD-integrierte Zonen des Domänencontrollers
-	size_t fileZones = zones.size();
-	if (g_haveRoot && adDcPresent()) {
-		for (auto& name : listAdZones()) {
+	size_t fileCount = zones.size();
+	if (g_haveRoot && isDc) {
+		std::string err;
+		for (auto& z : server().adZones(err)) {
 			bool dup = false;
-			for (auto& z : zones) if (z.name == name) dup = true;
-			if (dup) continue;
-			ZoneInfo zi;
-			zi.name = name;
-			zi.isReverse = name.find("in-addr.arpa") >= 0 || name.find("ip6.arpa") >= 0;
-			zi.adIntegrated = true;
-			zones.push_back(zi);
+			for (auto& o : zones) if (o.name == z.name) dup = true;
+			if (!dup) zones.push_back(z);
 		}
 	}
 
-	if (zones.empty() && adDcPresent()) {
+	if (zones.empty() && isDc) {
 		statuslbl->setText(g_haveRoot
 			? "Die Active Directory-Zonen konnten nicht gelesen werden (samba-tool dns)."
 			: "Keine Root-Rechte -- die Active Directory-Zonen lassen sich nicht lesen.");
 	} else if (zones.empty()) {
-		// Fallback, falls wir keine Root-Rechte haben (oder das Schreiben
-		// trotzdem fehlgeschlagen ist): Demo nur im Speicher, wie bisher.
 		statuslbl->setText(g_haveRoot
 			? "Konnte keine Zonen laden -- zeige Demo-Daten nur im Speicher."
 			: "Keine Root-Rechte -- zeige Demo-Daten nur im Speicher (nichts wird geschrieben).");
-
-		ZoneInfo demo;
+		demoData = true;
+		dns::Zone demo;
 		demo.name = "zwiebelchen.org";
-		demo.file = "";
-		demo.isReverse = false;
-		demo.isDemo = true;
 		zones.push_back(demo);
-
-		std::vector<ResourceRecord> recs;
-		ResourceRecord r1; r1.name = "(identisch mit übergeordnetem...)"; r1.rawName = "@"; r1.type = "Autoritätsursprung"; r1.data = "[1], win2k-server., admin.";
-		ResourceRecord r2; r2.name = "(identisch mit übergeordnetem...)"; r2.rawName = "@"; r2.type = "Namenserver"; r2.data = "win2k-server.";
-		ResourceRecord r3; r3.name = "win2k-server"; r3.rawName = "win2k-server"; r3.type = "Host"; r3.data = "10.10.10.91"; r3.rawIp = "10.10.10.91";
-		recs.push_back(r1); recs.push_back(r2); recs.push_back(r3);
-		zoneRecords.push_back(recs);
+		zoneRecords.push_back(dns::parseZoneText(
+			"@ IN SOA win2k-server. admin. 1 604800 86400 2419200 604800\n@ IN NS win2k-server.\nwin2k-server IN A 10.10.10.91\n", demo.name));
 	} else {
-		for (auto& z : zones) {
-			std::vector<ResourceRecord> recs = z.adIntegrated ? queryAdZone(z.name)
-			                                 : z.file.empty() ? std::vector<ResourceRecord>() : parseZoneFile(z.file, z.name);
-			zoneRecords.push_back(recs);
-		}
-		if (zones.size() > fileZones)
-			statuslbl->setText(FXString(std::to_string(zones.size() - fileZones).c_str()) + " Active Directory-integrierte Zone(n) geladen.");
+		for (auto& z : zones) zoneRecords.push_back(server().records(z));
+		if (zones.size() > fileCount)
+			statuslbl->setText(F(std::to_string(zones.size() - fileCount)) + " Active Directory-integrierte Zone(n) geladen.");
 	}
 
 	for (auto& z : zones) {
 		FXTreeItem* parent = z.isReverse ? revItem : fwdItem;
 		// Beispieldaten deutlich kennzeichnen, damit sie niemand für echt hält.
-		FXString label = z.isDemo ? z.name + " (Beispieldaten)" : z.name;
-		FXTreeItem* item = tree->appendItem(parent, label, icoFolder, icoFolder);
-		zoneItems.push_back(item);
+		zoneItems.push_back(tree->appendItem(parent, F(z.name) + (demoData ? " (Beispieldaten)" : ""), icoFolder, icoFolder));
 	}
 	adPath.assign(zones.size(), std::string());
 	// Unterdomänen der AD-Zonen als Unterordner im Baum, wie im Original.
@@ -1470,11 +1232,23 @@ void DnsManager::loadZones() {
 		if (zones[i].adIntegrated) addAdSubItems(zoneItems[i], (int)i);
 }
 
+// Rechts die Zonen mit ihrem Typ, wenn links "Forward-" oder
+// "Reverse-Lookupzonen" gewählt ist.
+void DnsManager::showZoneList(bool reverse) {
+	list->clearItems();
+	for (auto& z : zones) {
+		if (z.isReverse != reverse) continue;
+		FXString from;
+		for (auto& m : z.masters) from += (from.empty() ? "Masterserver: " : ", ") + F(m);
+		list->appendItem(F(z.name) + "\t" + zoneTypeText(z) + "\t" + from, icoFolder, icoFolder);
+	}
+}
+
 void DnsManager::showZoneRecords(int idx) {
 	list->clearItems();
 	if (idx < 0 || idx >= (int)zoneRecords.size()) return;
 	for (auto& r : zoneRecords[idx]) {
-		FXString txt = r.name + "\t" + r.type + "\t" + r.data;
+		FXString txt = F(r.name) + "\t" + F(r.type) + "\t" + F(r.data);
 		list->appendItem(txt, icoFolder, icoFolder);
 	}
 }
@@ -1484,15 +1258,15 @@ void DnsManager::addAdSubItems(FXTreeItem* parent, int zoneIdx) {
 	if (parent->getFirst()) return;   // schon aufgebaut
 	for (auto& r : zoneRecords[zoneIdx]) {
 		if (!r.isFolder) continue;
-		FXTreeItem* child = tree->appendItem(parent, r.name, icoFolder, icoFolder);
-		adSubItems[child] = { zoneIdx, std::string(r.rawName.text()) };
+		FXTreeItem* child = tree->appendItem(parent, F(r.name), icoFolder, icoFolder);
+		adSubItems[child] = { zoneIdx, r.rawName };
 	}
 }
 
 // Einträge eines Knotens einer AD-Zone laden und anzeigen.
 void DnsManager::showAdPath(int zoneIdx, const std::string& path) {
 	getApp()->beginWaitCursor();
-	zoneRecords[zoneIdx] = queryAdZone(zones[zoneIdx].name, path);
+	zoneRecords[zoneIdx] = server().records(zones[zoneIdx], path);
 	getApp()->endWaitCursor();
 	adPath[zoneIdx] = path;
 	showZoneRecords(zoneIdx);
@@ -1514,7 +1288,8 @@ long DnsManager::onTreeChanged(FXObject*, FXSelector, void*) {
 		addAdSubItems(cur, sub->second.first);   // nächste Ebene erst bei Bedarf
 		return 1;
 	}
-	list->clearItems();
+	if (cur == fwdItem || cur == revItem) showZoneList(cur == revItem);
+	else list->clearItems();
 	return 1;
 }
 
@@ -1537,7 +1312,21 @@ long DnsManager::onTreeRightClick(FXObject*, FXSelector, void* ptr) {
 	}
 
 	FXMenuPane menu(this);
-	if (item == fwdItem || item == revItem) {
+	if (item == serverItem) {
+		new FXMenuCommand(&menu, "&Neue Zone...", NULL, this, ID_NEWZONE);
+		new FXMenuCommand(&menu, "&Cache löschen", NULL, this, ID_FLUSH);
+		new FXMenuSeparator(&menu);
+		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
+		new FXMenuCommand(&menu, "E&igenschaften", NULL, this, ID_SERVERPROPS);
+	} else if (contextZoneIdx >= 0 && !zones[contextZoneIdx].adIntegrated && zones[contextZoneIdx].type != dns::ZoneType::Primary) {
+		// Kopie einer fremden Zone: Einträge ändert man auf dem Master.
+		new FXMenuCommand(&menu, "Ü&bertragung vom Master", NULL, this, ID_TRANSFER);
+		new FXMenuSeparator(&menu);
+		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
+		new FXMenuCommand(&menu, "E&igenschaften", NULL, this, ID_ZONEPROPS);
+		new FXMenuSeparator(&menu);
+		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETEZONE);
+	} else if (item == fwdItem || item == revItem) {
 		new FXMenuCommand(&menu, "&Neue Zone...", NULL, this, ID_NEWZONE);
 		new FXMenuSeparator(&menu);
 		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
@@ -1576,145 +1365,126 @@ long DnsManager::onNewZone(FXObject*, FXSelector, void*) {
 		return 1;
 	}
 
-	NewZoneWizardDialog dlg(this);
+	NewZoneWizardDialog dlg(this, tree->getCurrentItem() == revItem, isDc, server().realm());
 	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
-
-	FXbool reverse = dlg.isReverse();
-	FXString zoneName = reverse ? dlg.getReverseZoneName() : dlg.getDomainName();
-	zoneName = zoneName.trim();
-	if (zoneName.empty()) return 1;
-
-	for (auto& z : zones) {
-		if (z.name == zoneName) {
-			ice2kui::error(this, MBOX_OK, "Zone existiert bereits",
-				"Die Zone \"%s\" ist schon vorhanden.", zoneName.text());
+	const std::string name = S(dlg.getZoneName());
+	if (name.empty()) return 1;
+	for (auto& z : zones)
+		if (!demoData && comparecase(F(z.name), F(name)) == 0) {
+			ice2kui::error(this, MBOX_OK, "Zone existiert bereits", "Die Zone \"%s\" ist schon vorhanden.", name.c_str());
 			return 1;
 		}
-	}
 
-	// Auf einem Domänencontroller wie im Original als Active Directory-
-	// integrierte Zone -- beim Windows-2000-kompatiblen Modus würde eine
-	// Zonendatei in BIND von den Clients gar nicht gefragt, weil dort Sambas
-	// eigener DNS-Server auf Port 53 antwortet.
-	if (adDcPresent()) {
-		std::string out;
-		if (sambaDns({ FXString("zonecreate"), FXString("localhost"), zoneName }, out) != 0) {
-			ice2kui::error(this, MBOX_OK, "Neue Zone", "Die Zone konnte nicht angelegt werden:\n\n%s", sambaError(out).text());
-			return 1;
-		}
-		onRefresh(NULL, 0, NULL);
-		statuslbl->setText("Active Directory-integrierte Zone " + zoneName + " angelegt.");
+	// AD-integriert: in die Samba-Datenbank. Alles andere liegt in BIND --
+	// im Windows-2000-kompatiblen Modus reicht Sambas DNS-Server Anfragen
+	// für fremde Zonen dorthin weiter.
+	std::string err;
+	getApp()->beginWaitCursor();
+	bool ok = dlg.isAd()        ? server().createAd(name, dlg.scope(), err)
+	        : dlg.isSecondary() ? server().createSecondary(name, dlg.getMasters(), err)
+	        : dlg.isStub()      ? server().createStub(name, dlg.getMasters(), err)
+	                            : server().createPrimary(name, hostName(), err);
+	getApp()->endWaitCursor();
+	if (!ok) {
+		ice2kui::error(this, MBOX_OK, "Neue Zone", "Die Zone konnte nicht angelegt werden:\n\n%s", err.c_str());
 		return 1;
 	}
+	onRefresh(NULL, 0, NULL);
+	statuslbl->setText("Zone " + F(name) + " angelegt.");
+	return 1;
+}
 
-	FXString zoneFile = "/etc/bind/db." + zoneName;
-	char hn[256] = {0}; gethostname(hn, sizeof(hn));
-	FXString hostnameStr = (hn[0] != '\0') ? FXString(hn) : FXString("win2k-server");
+// Darf man in dieser Zone Einträge anlegen? Meldet sonst, warum nicht.
+bool DnsManager::canEdit(int zoneIdx, const char* what) {
+	if (zoneIdx < 0 || zoneIdx >= (int)zones.size()) return false;
+	if (demoData) {
+		ice2kui::error(this, MBOX_OK, "Keine Zonendatei",
+			"Das sind nur Beispieldaten, die im Speicher angezeigt werden -- es wurde\n"
+			"keine Zone gefunden. Legen Sie über \"Neue Zone...\" eine Zone an.");
+		return false;
+	}
+	if (!zones[zoneIdx].editable()) {
+		ice2kui::error(this, MBOX_OK, "DNS", "Die Zone \"%s\" ist eine Kopie und lässt sich nur auf dem Masterserver ändern.", zones[zoneIdx].name.c_str());
+		return false;
+	}
+	if (!g_haveRoot) {
+		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann kein %s angelegt werden.", what);
+		return false;
+	}
+	return true;
+}
 
-	FXString confBlock =
-		"\nzone \"" + zoneName + "\" {\n"
-		"\ttype master;\n"
-		"\tfile \"" + zoneFile + "\";\n"
-		"};\n";
-
-	std::ifstream in(NAMED_CONF_LOCAL);
-	std::string existing((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-	in.close();
-	FXString newConf = FXString(existing.c_str()) + confBlock;
-
-	// Reverse-Zonen bekommen nur SOA+NS (keine A-Records); Forward-Zonen
-	// zusaetzlich einen A-Record fuer den eigenen Host, wie im Original
-	// bei der ersten Zone ueblich.
-	FXString zoneContent =
-		FXString("$TTL\t604800\n") +
-		"@\tIN\tSOA\t" + hostnameStr + ". admin." + zoneName + ". (\n" +
-		"\t\t\t      1\t\t; Serial\n" +
-		"\t\t\t 604800\t\t; Refresh\n" +
-		"\t\t\t  86400\t\t; Retry\n" +
-		"\t\t\t2419200\t\t; Expire\n" +
-		"\t\t\t 604800 )\t; Negative Cache TTL\n" +
-		"@\tIN\tNS\t" + hostnameStr + ".\n";
-
-	bool ok = writeFileAsRoot(NAMED_CONF_LOCAL, newConf) && writeFileAsRoot(zoneFile, zoneContent);
-	if (ok) {
-		runAsRoot({ FXString("rndc"), FXString("reconfig") });
-		onRefresh(NULL, 0, NULL);
-		statuslbl->setText("Zone " + zoneName + " angelegt.");
-	} else {
-		statuslbl->setText("Fehler beim Anlegen der Zone " + zoneName + ".");
+// --- Servereigenschaften: Weiterleitungen, bedingte Weiterleitungen ------
+long DnsManager::onServerProperties(FXObject*, FXSelector, void*) {
+	if (!g_haveRoot) {
+		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte lassen sich die Servereigenschaften nicht bearbeiten.");
+		return 1;
+	}
+	const dns::Forwarders oldF = server().forwarders();
+	const std::vector<dns::Zone> oldC = server().conditionalForwarders();
+	ServerPropertiesDialog dlg(this, F(hostName()), oldF, oldC);
+	while (dlg.execute(PLACEMENT_OWNER)) {
+		const dns::Forwarders f = dlg.getForwarders();
+		std::string err;
+		bool ok = (f.servers == oldF.servers && (f.only == oldF.only || f.servers.empty())) || server().setForwarders(f, err);
+		// Bei Windows 2000 gibt es keine bedingten Weiterleitungen im
+		// Dialog; vorhandene bleiben unangetastet.
+		if (ok && TOOLS >= ice2kedition::Srv03) ok = server().setConditionalForwarders(dlg.getConditional(), err);
+		if (ok) { statuslbl->setText("Weiterleitungen gespeichert."); break; }
+		ice2kui::error(this, MBOX_OK, "DNS", "Die Weiterleitungen konnten nicht gespeichert werden:\n\n%s", err.c_str());
 	}
 	return 1;
 }
 
-long DnsManager::onNewHost(FXObject*, FXSelector, void*) {
-	if (contextZoneIdx < 0 || contextZoneIdx >= (int)zones.size()) return 1;
-	ZoneInfo z = zones[contextZoneIdx];
+long DnsManager::onFlushCache(FXObject*, FXSelector, void*) {
+	std::string err;
+	if (server().flushCache(err)) statuslbl->setText("Der Cache wurde gelöscht.");
+	else ice2kui::error(this, MBOX_OK, "DNS", "Der Cache konnte nicht gelöscht werden:\n\n%s", err.c_str());
+	return 1;
+}
 
-	if (z.file.empty() && !z.adIntegrated) {
-		ice2kui::error(this, MBOX_OK, "Keine Zonendatei",
-			z.isDemo ? "Das sind nur Beispieldaten, die im Speicher angezeigt werden -- es wurde\n"
-			           "keine Zone gefunden. Legen Sie über \"Neue Zone...\" eine Zone an."
-			         : "Für diese Zone ist keine Zonendatei bekannt.");
-		return 1;
-	}
-	if (!g_haveRoot) {
-		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte",
-			"Ohne Root-Rechte kann kein Host angelegt werden.");
-		return 1;
-	}
+long DnsManager::onTransfer(FXObject*, FXSelector, void*) {
+	if (contextZoneIdx < 0 || contextZoneIdx >= (int)zones.size()) return 1;
+	std::string err;
+	if (server().retransfer(zones[contextZoneIdx], err))
+		statuslbl->setText("Übertragung angestoßen -- \"Aktualisieren\" zeigt das Ergebnis.");
+	else
+		ice2kui::error(this, MBOX_OK, "DNS", "Die Übertragung konnte nicht gestartet werden:\n\n%s", err.c_str());
+	return 1;
+}
+
+long DnsManager::onNewHost(FXObject*, FXSelector, void*) {
+	if (!canEdit(contextZoneIdx, "Host")) return 1;
+	const dns::Zone& z = zones[contextZoneIdx];
 
 	// Der Dialog bleibt offen und legt bei jedem Klick auf "Host hinzufügen"
 	// sofort einen weiteren Host an -- genau wie im Original-Assistenten.
-	NewHostDialog dlg(this, this, contextZoneIdx, z.name);
+	NewHostDialog dlg(this, this, contextZoneIdx, F(z.name));
 	dlg.execute(PLACEMENT_OWNER);
 	return 1;
 }
 
 long DnsManager::onNewCname(FXObject*, FXSelector, void*) {
-	if (contextZoneIdx < 0 || contextZoneIdx >= (int)zones.size()) return 1;
-	ZoneInfo z = zones[contextZoneIdx];
-	if (z.file.empty() && !z.adIntegrated) {
-		ice2kui::error(this, MBOX_OK, "Keine Zonendatei", "Für diese Zone ist keine Zonendatei bekannt.");
-		return 1;
-	}
-	if (!g_haveRoot) {
-		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann kein Alias angelegt werden.");
-		return 1;
-	}
-	NewAliasDialog dlg(this, this, contextZoneIdx, z.name);
+	if (!canEdit(contextZoneIdx, "Alias")) return 1;
+	const dns::Zone& z = zones[contextZoneIdx];
+	NewAliasDialog dlg(this, this, contextZoneIdx, F(z.name));
 	dlg.execute(PLACEMENT_OWNER);
 	return 1;
 }
 
 long DnsManager::onNewMx(FXObject*, FXSelector, void*) {
-	if (contextZoneIdx < 0 || contextZoneIdx >= (int)zones.size()) return 1;
-	ZoneInfo z = zones[contextZoneIdx];
-	if (z.file.empty() && !z.adIntegrated) {
-		ice2kui::error(this, MBOX_OK, "Keine Zonendatei", "Für diese Zone ist keine Zonendatei bekannt.");
-		return 1;
-	}
-	if (!g_haveRoot) {
-		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann kein Mailserver angelegt werden.");
-		return 1;
-	}
-	NewMxDialog dlg(this, this, contextZoneIdx, z.name);
+	if (!canEdit(contextZoneIdx, "Mailserver")) return 1;
+	const dns::Zone& z = zones[contextZoneIdx];
+	NewMxDialog dlg(this, this, contextZoneIdx, F(z.name));
 	dlg.execute(PLACEMENT_OWNER);
 	return 1;
 }
 
 long DnsManager::onNewPtr(FXObject*, FXSelector, void*) {
-	if (contextZoneIdx < 0 || contextZoneIdx >= (int)zones.size()) return 1;
-	ZoneInfo z = zones[contextZoneIdx];
-	if (z.file.empty() && !z.adIntegrated) {
-		ice2kui::error(this, MBOX_OK, "Keine Zonendatei", "Für diese Zone ist keine Zonendatei bekannt.");
-		return 1;
-	}
-	if (!g_haveRoot) {
-		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann kein Zeiger angelegt werden.");
-		return 1;
-	}
+	if (!canEdit(contextZoneIdx, "Zeiger")) return 1;
+	const dns::Zone& z = zones[contextZoneIdx];
 	// Netzwerk-Praefix aus dem Zonennamen ableiten: "c.b.a.in-addr.arpa" -> "a.b.c"
-	FXString netPrefix = z.name;
+	FXString netPrefix = F(z.name);
 	int p = netPrefix.find(".in-addr.arpa");
 	if (p >= 0) netPrefix = netPrefix.left(p);
 	std::vector<std::string> octs;
@@ -1724,27 +1494,19 @@ long DnsManager::onNewPtr(FXObject*, FXSelector, void*) {
 	FXString displayPrefix = netPrefix;
 	if (octs.size() == 3) displayPrefix = FXString(octs[2].c_str()) + "." + octs[1].c_str() + "." + octs[0].c_str();
 
-	NewPtrDialog dlg(this, this, contextZoneIdx, z.name, displayPrefix);
+	NewPtrDialog dlg(this, this, contextZoneIdx, F(z.name), displayPrefix);
 	dlg.execute(PLACEMENT_OWNER);
 	return 1;
 }
 
 long DnsManager::onNewOther(FXObject*, FXSelector, void*) {
-	if (contextZoneIdx < 0 || contextZoneIdx >= (int)zones.size()) return 1;
-	ZoneInfo z = zones[contextZoneIdx];
-	if (z.file.empty() && !z.adIntegrated) {
-		ice2kui::error(this, MBOX_OK, "Keine Zonendatei", "Für diese Zone ist keine Zonendatei bekannt.");
-		return 1;
-	}
-	if (!g_haveRoot) {
-		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann kein Datensatz angelegt werden.");
-		return 1;
-	}
+	if (!canEdit(contextZoneIdx, "Datensatz")) return 1;
+	const dns::Zone& z = zones[contextZoneIdx];
 
 	OtherRecordTypeDialog typeDlg(this);
 	if (!typeDlg.execute(PLACEMENT_OWNER)) return 1;
 	int sel = typeDlg.getSelected();
-	FXString zoneName = z.name;
+	FXString zoneName = F(z.name);
 	FXString err;
 
 	if (sel == 0) { // Namenserver (NS)
@@ -1822,95 +1584,60 @@ long DnsManager::onNewOther(FXObject*, FXSelector, void*) {
 
 long DnsManager::onZoneProperties(FXObject*, FXSelector, void*) {
 	if (contextZoneIdx < 0 || contextZoneIdx >= (int)zones.size()) return 1;
-	ZoneInfo z = zones[contextZoneIdx];
+	const dns::Zone z = zones[contextZoneIdx];
+	dns::Soa soa;
+	const bool soaOk = !demoData && server().soa(z, soa);
 
-	long serial = 0, refresh = 0, retry = 0, expire = 0, minimum = 0;
-	bool soaOk = !z.file.empty() && parseSoaFields(z.file, serial, refresh, retry, expire, minimum);
+	FXString networkId = F(z.name);
+	std::vector<std::string> octs;
+	std::istringstream iss(z.name.substr(0, z.name.find(".in-addr.arpa")));
+	std::string o;
+	while (std::getline(iss, o, '.')) octs.push_back(o);
+	if (z.isReverse && octs.size() == 3) networkId = F(octs[2] + "." + octs[1] + "." + octs[0] + ".0/24");
 
-	FXString networkId;
-	if (z.isReverse) {
-		FXString netPrefix = z.name;
-		int p = netPrefix.find(".in-addr.arpa");
-		if (p >= 0) netPrefix = netPrefix.left(p);
-		std::vector<std::string> octs;
-		std::istringstream iss(std::string(netPrefix.text()));
-		std::string o;
-		while (std::getline(iss, o, '.')) octs.push_back(o);
-		networkId = (octs.size() == 3)
-			? FXString(octs[2].c_str()) + "." + octs[1].c_str() + "." + octs[0].c_str() + ".0/24"
-			: netPrefix;
-	}
-
-	// AD-Zone: SOA-Werte aus samba-tool, statt Zonendatei der Speicherort
-	FXString where = z.file;
-	if (z.adIntegrated) {
-		where = "Active Directory-integriert";
-		for (auto& r : zoneRecords[contextZoneIdx]) {
-			if (r.rawType != "SOA") continue;
-			std::string d = r.rawData.text();
-			auto num = [&](const char* k) { size_t p = d.find(std::string(k) + "="); return p == std::string::npos ? 0L : atol(d.c_str() + p + strlen(k) + 1); };
-			serial = num("serial"); refresh = num("refresh"); retry = num("retry"); expire = num("expire"); minimum = num("minttl");
-			soaOk = true;
+	ZonePropertiesDialog dlg(this, z, soaOk ? &soa : NULL, networkId);
+	while (dlg.execute(PLACEMENT_OWNER)) {
+		const std::vector<std::string> m = dlg.getMasters();
+		if (z.adIntegrated || z.type == dns::ZoneType::Primary || z.type == dns::ZoneType::Other || m == z.masters) break;
+		std::string err;
+		if (server().setMasters(z, m, err)) {
+			onRefresh(NULL, 0, NULL);
+			statuslbl->setText("Masterserver für " + F(z.name) + " gespeichert.");
+			break;
 		}
+		ice2kui::error(this, MBOX_OK, "DNS", "Die Masterserver konnten nicht gespeichert werden:\n\n%s", err.c_str());
 	}
-	ZonePropertiesDialog dlg(this, z.name, where, serial, refresh, retry, expire, minimum, soaOk, z.isReverse, networkId);
-	dlg.execute(PLACEMENT_OWNER);
 	return 1;
 }
 
-// Gemeinsame Kern-Logik zum Anhaengen eines Ressourcendatensatzes: liest die
-// Zonendatei, erhoeht die SOA-Serial um 1, haengt "fullLine" an, schreibt
-// als root zurueck und stoesst "rndc reload" an. Wird von
-// createHostRecord/createCnameRecord/createMxRecord genutzt.
+// Hängt einen Datensatz an und zeigt die Zone neu an.
 bool DnsManager::appendZoneRecord(int zoneIdx, const FXString& fullLine, FXString& errorMsg) {
 	if (zoneIdx < 0 || zoneIdx >= (int)zones.size()) { errorMsg = "Ungültige Zone."; return false; }
-	ZoneInfo z = zones[zoneIdx];
-	if (z.adIntegrated) {
-		// AD-Zone: dieselbe Zeile über samba-tool statt in eine Datei --
-		// in der gerade gewählten Unterdomäne.
-		if (!adAddFromZoneLine(z.name, fullLine, errorMsg, adPath[zoneIdx])) return false;
-		showAdPath(zoneIdx, adPath[zoneIdx]);
-		return true;
+	std::string err;
+	// AD-Zone: in der gerade gewählten Unterdomäne
+	if (!server().addRecord(zones[zoneIdx], adPath[zoneIdx], S(fullLine), err)) { errorMsg = F(err); return false; }
+	if (zones[zoneIdx].adIntegrated) showAdPath(zoneIdx, adPath[zoneIdx]);
+	else onRefresh(NULL, 0, NULL);
+	return true;
+}
+
+// Zeiger auf fqdn von oldIp nach newIp umziehen (oldIp leer = nur anlegen).
+// Ohne passende /24-Reverse-Zone passiert nichts -- wie im Original.
+bool DnsManager::setPtr(const std::string& oldIp, const std::string& newIp, const std::string& fqdn, std::string& err) {
+	std::string last;
+	const std::string target = fqdn + ".";
+	const std::vector<dns::Zone> all = zones;
+	if (!oldIp.empty()) {
+		const std::string rev = dns::reverseZoneFor(oldIp, last);
+		for (auto& z : all)
+			if (z.name == rev && z.editable())
+				for (auto& r : server().records(z))
+					if (r.rawType == "PTR" && r.rawName == last && comparecase(F(r.rawData), F(target)) == 0 && !server().deleteRecord(z, r, err)) return false;
 	}
-	if (z.file.empty()) { errorMsg = "Für diese Zone ist keine Zonendatei bekannt."; return false; }
-
-	std::ifstream in(z.file.text());
-	std::vector<std::string> lines;
-	std::string line;
-	bool bumped = false;
-	while (std::getline(in, line)) {
-		if (!bumped && line.find("Serial") != std::string::npos) {
-			std::string digits;
-			size_t dpos = std::string::npos;
-			for (size_t i = 0; i < line.size(); ++i) {
-				if (isdigit((unsigned char)line[i])) {
-					if (digits.empty()) dpos = i;
-					digits += line[i];
-				} else if (!digits.empty()) {
-					break;
-				}
-			}
-			if (!digits.empty()) {
-				long val = atol(digits.c_str()) + 1;
-				line.replace(dpos, digits.size(), std::to_string(val));
-				bumped = true;
-			}
-		}
-		lines.push_back(line);
-	}
-	in.close();
-
-	std::string newContent;
-	for (auto& l : lines) newContent += l + "\n";
-	newContent += std::string(fullLine.text()) + "\n";
-
-	if (!writeFileAsRoot(z.file, newContent.c_str())) {
-		errorMsg = "Fehler beim Schreiben der Zonendatei.";
-		return false;
-	}
-
-	runAsRoot({ FXString("rndc"), FXString("reload"), z.name });
-	onRefresh(NULL, 0, NULL);
+	const std::string rev = dns::reverseZoneFor(newIp, last);
+	for (auto& z : all)
+		if (!rev.empty() && z.name == rev && z.editable())
+			return server().addRecord(z, "", last + "\tIN\tPTR\t" + target, err);
 	return true;
 }
 
@@ -1918,38 +1645,15 @@ bool DnsManager::appendZoneRecord(int zoneIdx, const FXString& fullLine, FXStrin
 // Wird von NewHostDialog::onAddHost aufgerufen (siehe unten).
 bool DnsManager::createHostRecord(int zoneIdx, const FXString& host, const FXString& ip, bool wantPtr, FXString& errorMsg) {
 	if (zoneIdx < 0 || zoneIdx >= (int)zones.size()) { errorMsg = "Ungültige Zone."; return false; }
-	FXString zoneName = zones[zoneIdx].name;
+	FXString zoneName = F(zones[zoneIdx].name);
 
 	FXString fullLine = host + "\tIN\tA\t" + ip;
 	if (!appendZoneRecord(zoneIdx, fullLine, errorMsg)) return false;
 
-	// PTR-Eintrag best-effort: nur falls gewuenscht und eine passende
-	// klassische /24-Reverse-Zone (c.b.a.in-addr.arpa) bereits existiert.
-	if (wantPtr) {
-		std::vector<std::string> octs;
-		std::istringstream iss(std::string(ip.text()));
-		std::string o;
-		while (std::getline(iss, o, '.')) octs.push_back(o);
-		if (octs.size() == 4) {
-			FXString revZoneName = FXString(octs[2].c_str()) + "." + octs[1].c_str() + "." + octs[0].c_str() + ".in-addr.arpa";
-			for (auto& zi : zones) {
-				if (zi.name == revZoneName && zi.adIntegrated) {
-					FXString e;
-					adAddRecord(zi.name, octs[3].c_str(), "PTR", host + "." + zoneName + ".", e);
-					break;
-				}
-				if (zi.name == revZoneName && !zi.file.empty()) {
-					std::ifstream rin(zi.file.text());
-					std::string rcontent((std::istreambuf_iterator<char>(rin)), std::istreambuf_iterator<char>());
-					rin.close();
-					FXString ptrLine = FXString(octs[3].c_str()) + "\tIN\tPTR\t" + host + "." + zoneName + ".\n";
-					FXString newRevContent = FXString(rcontent.c_str()) + ptrLine;
-					writeFileAsRoot(zi.file, newRevContent);
-					runAsRoot({ FXString("rndc"), FXString("reload"), zi.name });
-					break;
-				}
-			}
-		}
+	std::string err;
+	if (wantPtr && !setPtr("", S(ip), S(host == "@" ? zoneName : host + "." + zoneName), err)) {
+		errorMsg = "Der Host wurde angelegt, der PTR-Eintrag nicht:\n\n" + F(err);
+		return false;
 	}
 
 	statuslbl->setText("Host " + host + " (" + ip + ") in Zone " + zoneName + " angelegt.");
@@ -1959,7 +1663,7 @@ bool DnsManager::createHostRecord(int zoneIdx, const FXString& host, const FXStr
 // Legt einen CNAME-Alias an. Aufgerufen von NewAliasDialog::onAddAlias.
 bool DnsManager::createCnameRecord(int zoneIdx, const FXString& alias, const FXString& target, FXString& errorMsg) {
 	if (zoneIdx < 0 || zoneIdx >= (int)zones.size()) { errorMsg = "Ungültige Zone."; return false; }
-	FXString zoneName = zones[zoneIdx].name;
+	FXString zoneName = F(zones[zoneIdx].name);
 
 	FXString aliasName = alias.empty() ? FXString("@") : alias;
 	FXString targetFqdn = target;
@@ -1976,7 +1680,7 @@ bool DnsManager::createCnameRecord(int zoneIdx, const FXString& alias, const FXS
 // Legt einen MX-Eintrag an. Aufgerufen von NewMxDialog::onAddMx.
 bool DnsManager::createMxRecord(int zoneIdx, const FXString& name, const FXString& target, int priority, FXString& errorMsg) {
 	if (zoneIdx < 0 || zoneIdx >= (int)zones.size()) { errorMsg = "Ungültige Zone."; return false; }
-	FXString zoneName = zones[zoneIdx].name;
+	FXString zoneName = F(zones[zoneIdx].name);
 
 	FXString rname = name.empty() ? FXString("@") : name;
 	FXString targetFqdn = target;
@@ -1994,7 +1698,7 @@ bool DnsManager::createMxRecord(int zoneIdx, const FXString& name, const FXStrin
 // NewPtrDialog::onAddPtr.
 bool DnsManager::createPtrRecord(int zoneIdx, const FXString& lastOctet, const FXString& hostFqdn, FXString& errorMsg) {
 	if (zoneIdx < 0 || zoneIdx >= (int)zones.size()) { errorMsg = "Ungültige Zone."; return false; }
-	FXString zoneName = zones[zoneIdx].name;
+	FXString zoneName = F(zones[zoneIdx].name);
 
 	if (lastOctet.empty()) { errorMsg = "Bitte die Host-IP-Nummer angeben."; return false; }
 	FXString targetFqdn = hostFqdn;
@@ -2100,45 +1804,37 @@ int DnsManager::currentZoneIdxFromTree() {
 void DnsManager::openHostProperties(int zoneIdx, int recIdx) {
 	if (zoneIdx < 0 || zoneIdx >= (int)zoneRecords.size()) return;
 	if (recIdx < 0 || recIdx >= (int)zoneRecords[zoneIdx].size()) return;
-	ResourceRecord rr = zoneRecords[zoneIdx][recIdx];
-	if (rr.type == "Autoritätsursprung") return; // SOA nicht editierbar in diesem Prototyp
+	const dns::Record rec = zoneRecords[zoneIdx][recIdx];
+	if (rec.rawType == "SOA" || rec.isFolder) return; // SOA nicht editierbar in diesem Prototyp
+	if (!demoData && !zones[zoneIdx].editable()) {
+		statuslbl->setText("Kopie einer fremden Zone -- Einträge lassen sich nur auf dem Masterserver ändern.");
+		return;
+	}
+	struct { FXString type, data, rawName; } rr = { F(rec.type), F(rec.data), F(rec.rawName) };
 
-	FXString zoneName = zones[zoneIdx].name;
-	FXString zoneFile = zones[zoneIdx].file;
+	FXString zoneName = F(zones[zoneIdx].name);
 	FXString hostDisplay = (rr.rawName == "@") ? zoneName : rr.rawName;
 
 	if (rr.type == "Host") {
-		HostPropertiesDialog dlg(this, zoneName, zoneFile, hostDisplay, rr.rawIp);
-		if (dlg.execute(PLACEMENT_OWNER)) {
-			FXString newIp = dlg.getNewIp();
-			if (newIp != rr.rawIp && zones[zoneIdx].adIntegrated) {
-				FXString err;
-				if (adUpdateRecord(zoneName, rr.rawName, "A", rr.rawIp, newIp, err)) {
-					showAdPath(zoneIdx, adPath[zoneIdx]);
-					statuslbl->setText("Host " + hostDisplay + " aktualisiert auf " + newIp);
-				} else {
-					ice2kui::error(this, MBOX_OK, "DNS", "Der Eintrag konnte nicht geändert werden:\n\n%s", err.text());
-				}
-				return;
-			}
-			if (newIp != rr.rawIp && !zoneFile.empty()) {
-				if (updateARecord(zoneFile, hostDisplay, rr.rawIp, newIp, zoneName)) {
-					loadZones();
-					showZoneRecords(zoneIdx);
-					statuslbl->setText("Host " + hostDisplay + " aktualisiert auf " + newIp);
-				} else {
-					statuslbl->setText("Konnte A-Record nicht in der Zonendatei finden/ändern.");
-				}
-			}
+		HostPropertiesDialog dlg(this, zoneName, hostDisplay, rr.data);
+		if (!dlg.execute(PLACEMENT_OWNER)) return;
+		FXString newIp = dlg.getNewIp(), err;
+		if (newIp == rr.data || demoData) return;
+		if (!dns::validAddress(S(newIp))) {
+			ice2kui::error(this, MBOX_OK, "DNS", "\"%s\" ist keine gültige IP-Adresse.", newIp.text());
+			return;
+		}
+		if (modifyRecord(zoneIdx, rec, rr.rawName + "\tIN\tA\t" + newIp, err)) {
+			std::string perr;
+			if (dlg.updatePtr() && !setPtr(rec.rawData, S(newIp), rec.rawName == "@" ? S(zoneName) : rec.rawName + "." + S(zoneName), perr))
+				ice2kui::error(this, MBOX_OK, "DNS", "Der Host wurde geändert, der PTR-Eintrag nicht:\n\n%s", perr.c_str());
+			statuslbl->setText("Host " + hostDisplay + " aktualisiert auf " + newIp);
 		}
 		return;
 	}
 
-	FXString typeKeyword = typeKeywordFor(rr.type);
-	if (typeKeyword.empty()) return; // unbekannter Typ
-
-	// AD-Zonen: modifyRecordLine braucht den bisherigen Wert für "update".
-	adEditOldData = rr.rawData;
+	const FXString typeKeyword = F(rec.rawType);
+	if (rec.type == rec.rawType) return; // Typ ohne eigenen Dialog
 
 	FXString info = "Eigenschaften von " + hostDisplay + " (" + rr.type + ") in Zone " + zoneName;
 
@@ -2156,7 +1852,7 @@ void DnsManager::openHostProperties(int zoneIdx, int recIdx) {
 		if (!newTarget.empty() && newTarget[newTarget.length()-1] != '.') newTarget += ".";
 		FXString fullLine = rr.rawName + "\tIN\tMX\t" + dlg.getValue(0).trim() + "\t" + newTarget;
 		FXString err;
-		if (modifyRecordLine(zoneIdx, rr.rawName, typeKeyword, fullLine, err)) {
+		if (modifyRecord(zoneIdx, rec, fullLine, err)) {
 			showZoneRecords(zoneIdx);
 			statuslbl->setText("Mailserver für " + hostDisplay + " aktualisiert.");
 		} else statuslbl->setText(err);
@@ -2184,7 +1880,7 @@ void DnsManager::openHostProperties(int zoneIdx, int recIdx) {
 		if (!newTarget.empty() && newTarget[newTarget.length()-1] != '.') newTarget += ".";
 		FXString fullLine = rr.rawName + "\tIN\tSRV\t" + dlg.getValue(0).trim() + "\t" + dlg.getValue(1).trim() + "\t" + dlg.getValue(2).trim() + "\t" + newTarget;
 		FXString err;
-		if (modifyRecordLine(zoneIdx, rr.rawName, typeKeyword, fullLine, err)) {
+		if (modifyRecord(zoneIdx, rec, fullLine, err)) {
 			showZoneRecords(zoneIdx);
 			statuslbl->setText("Dienstdatensatz für " + hostDisplay + " aktualisiert.");
 		} else statuslbl->setText(err);
@@ -2205,111 +1901,32 @@ void DnsManager::openHostProperties(int zoneIdx, int recIdx) {
 		if (rr.type == "Text") {
 			fullLine = rr.rawName + "\tIN\tTXT\t\"" + dlg.getValue(0) + "\"";
 		} else {
-			if (!newVal.empty() && newVal[newVal.length()-1] != '.') newVal += ".";
+			// Eine IPv6-Adresse bekommt keinen Schlusspunkt.
+			if (rr.type != "IPv6-Host" && !newVal.empty() && newVal[newVal.length()-1] != '.') newVal += ".";
 			fullLine = rr.rawName + "\tIN\t" + typeKeyword + "\t" + newVal;
 		}
 		FXString err;
-		if (modifyRecordLine(zoneIdx, rr.rawName, typeKeyword, fullLine, err)) {
+		if (modifyRecord(zoneIdx, rec, fullLine, err)) {
 			showZoneRecords(zoneIdx);
 			statuslbl->setText(rr.type + "-Eintrag für " + hostDisplay + " aktualisiert.");
 		} else statuslbl->setText(err);
 	}
 }
 
-// Generisches Bearbeiten eines Ressourcendatensatzes: findet die Zeile
-// anhand von Rohname + Typ-Schluesselwort (robust ueber einen Mini-Parser,
-// der die Zonendatei wie parseZoneFile() durchgeht -- nicht per simplem
-// Substring-Suchen, damit z.B. SRV/TXT mit Sonderzeichen sicher matchen),
-// ersetzt die Zeile durch "newFullLine", erhoeht die SOA-Serial und
-// schreibt als root zurueck.
-bool DnsManager::modifyRecordLine(int zoneIdx, const FXString& rawName, const FXString& typeKeyword,
-                                   const FXString& newFullLine, FXString& errorMsg) {
-	if (zoneIdx < 0 || zoneIdx >= (int)zones.size()) { errorMsg = "Ungültige Zone."; return false; }
-	ZoneInfo z = zones[zoneIdx];
-	if (z.adIntegrated) {
-		// Alter und neuer Wert in einem Schritt: samba-tool dns update
-		std::string name, type, data;
-		if (!zoneLineToSamba(newFullLine, name, type, data, errorMsg)) return false;
-		if (!adUpdateRecord(z.name, rawName, typeKeyword, adEditOldData, data.c_str(), errorMsg)) {
-			ice2kui::error(this, MBOX_OK, "DNS", "Der Eintrag konnte nicht geändert werden:\n\n%s", errorMsg.text());
-			return false;
-		}
-		showAdPath(zoneIdx, adPath[zoneIdx]);
-		return true;
+// Ersetzt genau diesen Datensatz und zeigt die Zone neu an.
+bool DnsManager::modifyRecord(int zoneIdx, const dns::Record& old, const FXString& newFullLine, FXString& errorMsg) {
+	std::string err;
+	if (demoData) { errorMsg = "Beispieldaten lassen sich nicht ändern."; return false; }
+	if (!server().modifyRecord(zones[zoneIdx], old, S(newFullLine), err)) {
+		errorMsg = F(err);
+		ice2kui::error(this, MBOX_OK, "DNS", "Der Eintrag konnte nicht geändert werden:\n\n%s", err.c_str());
+		return false;
 	}
-	if (z.file.empty()) { errorMsg = "Für diese Zone ist keine Zonendatei bekannt."; return false; }
-
-	std::ifstream in(z.file.text());
-	std::vector<std::string> lines;
-	std::string line;
-	std::string lastName = "@";
-	bool changed = false, bumped = false, inSoa = false;
-
-	while (std::getline(in, line)) {
-		if (!bumped) {
-			size_t sp = line.find("Serial");
-			if (sp != std::string::npos) {
-				std::string digits; size_t dpos = std::string::npos;
-				for (size_t i = 0; i < line.size(); ++i) {
-					if (isdigit((unsigned char)line[i])) { if (digits.empty()) dpos = i; digits += line[i]; }
-					else if (!digits.empty()) break;
-				}
-				if (!digits.empty()) {
-					long val = atol(digits.c_str()) + 1;
-					line.replace(dpos, digits.size(), std::to_string(val));
-					bumped = true;
-				}
-			}
-		}
-
-		std::string codeOnly = line;
-		size_t sc = codeOnly.find(';');
-		if (sc != std::string::npos) codeOnly = codeOnly.substr(0, sc);
-
-		if (inSoa) {
-			if (codeOnly.find(')') != std::string::npos) inSoa = false;
-			lines.push_back(line);
-			continue;
-		}
-		if (codeOnly.find_first_not_of(" \t\r\n") == std::string::npos || (!codeOnly.empty() && codeOnly[0] == '$')) {
-			lines.push_back(line);
-			continue;
-		}
-
-		std::istringstream iss(codeOnly);
-		std::vector<std::string> tok;
-		std::string t;
-		while (iss >> t) tok.push_back(t);
-
-		bool thisLineChanged = false;
-		if (!tok.empty()) {
-			size_t idx = 0;
-			std::string curName = lastName;
-			if (tok[0] != "IN" && tok[0] != "in") { curName = tok[0]; lastName = curName; idx = 1; }
-			if (idx < tok.size() && (tok[idx] == "IN" || tok[idx] == "in")) idx++;
-			if (idx < tok.size()) {
-				std::string typ = tok[idx];
-				std::transform(typ.begin(), typ.end(), typ.begin(), ::toupper);
-				if (typ == "SOA" && codeOnly.find(')') == std::string::npos) inSoa = true;
-				if (!changed && curName == std::string(rawName.text()) && typ == std::string(typeKeyword.text())) {
-					lines.push_back(std::string(newFullLine.text()));
-					changed = true;
-					thisLineChanged = true;
-				}
-			}
-		}
-		if (!thisLineChanged) lines.push_back(line);
+	if (zones[zoneIdx].adIntegrated) showAdPath(zoneIdx, adPath[zoneIdx]);
+	else {
+		loadZones();
+		showZoneRecords(zoneIdx);
 	}
-	in.close();
-
-	if (!changed) { errorMsg = "Konnte den Eintrag nicht in der Zonendatei finden."; return false; }
-
-	std::string newContent;
-	for (auto& l : lines) newContent += l + "\n";
-	if (!writeFileAsRoot(z.file, newContent.c_str())) { errorMsg = "Fehler beim Schreiben der Zonendatei."; return false; }
-
-	runAsRoot({ FXString("rndc"), FXString("reload"), z.name });
-	onRefresh(NULL, 0, NULL);
 	return true;
 }
 
@@ -2319,7 +1936,7 @@ long DnsManager::onListDouble(FXObject*, FXSelector, void*) {
 	int sel = list->getCurrentItem();
 	if (sel >= 0 && sel < (int)zoneRecords[zoneIdx].size() && zoneRecords[zoneIdx][sel].isFolder) {
 		// Wie im Original: Doppelklick auf einen Ordner öffnet ihn im Baum.
-		std::string target = zoneRecords[zoneIdx][sel].rawName.text();
+		std::string target = zoneRecords[zoneIdx][sel].rawName;
 		FXTreeItem* cur = tree->getCurrentItem();
 		if (cur) {
 			addAdSubItems(cur, zoneIdx);
@@ -2357,7 +1974,8 @@ long DnsManager::onListRightClick(FXObject*, FXSelector, void* ptr) {
 	list->setCurrentItem(idx);
 	list->selectItem(idx);
 
-	ResourceRecord& rr = zoneRecords[zoneIdx][idx];
+	const dns::Record& rr = zoneRecords[zoneIdx][idx];
+	if (!zones[zoneIdx].editable() && !demoData) return 1;
 
 	FXMenuPane menu(this);
 	if (rr.type != "Autoritätsursprung") {
@@ -2373,184 +1991,62 @@ long DnsManager::onListRightClick(FXObject*, FXSelector, void* ptr) {
 
 long DnsManager::onDeleteRecord(FXObject*, FXSelector, void*) {
 	int zoneIdx = currentZoneIdxFromTree();
-	if (zoneIdx < 0) return 1;
+	if (zoneIdx < 0 || demoData) return 1;
 	int sel = list->getCurrentItem();
 	if (sel < 0 || sel >= (int)zoneRecords[zoneIdx].size()) return 1;
 
-	ResourceRecord rr = zoneRecords[zoneIdx][sel];
-	if (rr.type == "Autoritätsursprung") return 1; // SOA nicht loeschbar
-
-	ZoneInfo z = zones[zoneIdx];
+	const dns::Record rr = zoneRecords[zoneIdx][sel];
+	const dns::Zone z = zones[zoneIdx];
+	if (rr.rawType == "SOA" || !z.editable()) return 1;
 	if (!g_haveRoot) {
 		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts gelöscht werden.");
 		return 1;
 	}
-	if (z.adIntegrated) {
-		if (rr.isFolder) {
-			ice2kui::information(this, MBOX_OK, "DNS", "Unterdomänen wie \"%s\" werden hier nicht gelöscht.", rr.rawName.text());
-			return 1;
-		}
-		if (ice2kui::question(this, MBOX_YES_NO, "Löschen bestätigen",
-		        "%s-Eintrag \"%s\" wirklich löschen?", rr.type.text(), rr.rawName.text()) != MBOX_CLICKED_YES) return 1;
-		FXString err;
-		if (adDeleteRecord(z.name, rr.rawName, rr.rawType, rr.rawData, err)) {
-			showAdPath(zoneIdx, adPath[zoneIdx]);
-			statuslbl->setText(rr.type + "-Eintrag \"" + rr.rawName + "\" gelöscht.");
-		} else {
-			ice2kui::error(this, MBOX_OK, "DNS", "Der Eintrag konnte nicht gelöscht werden:\n\n%s", err.text());
-		}
+	if (rr.isFolder) {
+		ice2kui::information(this, MBOX_OK, "DNS", "Unterdomänen wie \"%s\" werden hier nicht gelöscht.", rr.rawName.c_str());
 		return 1;
 	}
-	if (z.file.empty()) return 1;
-
-	FXString hostDisplay = rr.rawName;
-	if (ice2kui::question(this, MBOX_YES_NO, "Löschen bestätigen",
-	        "%s-Eintrag \"%s\" wirklich löschen?", rr.type.text(), hostDisplay.text()) != MBOX_CLICKED_YES) {
+	if (ice2kui::question(this, MBOX_YES_NO, "Löschen bestätigen", "%s-Eintrag \"%s\" (%s) wirklich löschen?",
+	        rr.type.c_str(), rr.rawName.c_str(), rr.data.c_str()) != MBOX_CLICKED_YES) return 1;
+	std::string err;
+	if (!server().deleteRecord(z, rr, err)) {
+		ice2kui::error(this, MBOX_OK, "DNS", "Der Eintrag konnte nicht gelöscht werden:\n\n%s", err.c_str());
 		return 1;
 	}
-
-	FXString typeKeyword = typeKeywordFor(rr.type);
-	FXString errorMsg;
-	// Robustes, token-basiertes Loeschen (wie modifyRecordLine, aber die
-	// gefundene Zeile wird weggelassen statt ersetzt): identisch aufgebaut,
-	// damit auch Datensaetze mit Sonderzeichen (TXT/SRV) sicher matchen.
-	std::ifstream in(z.file.text());
-	std::vector<std::string> lines;
-	std::string line;
-	std::string lastName = "@";
-	bool removed = false, bumped = false, inSoa = false;
-
-	while (std::getline(in, line)) {
-		if (!bumped) {
-			size_t sp = line.find("Serial");
-			if (sp != std::string::npos) {
-				std::string digits; size_t dpos = std::string::npos;
-				for (size_t i = 0; i < line.size(); ++i) {
-					if (isdigit((unsigned char)line[i])) { if (digits.empty()) dpos = i; digits += line[i]; }
-					else if (!digits.empty()) break;
-				}
-				if (!digits.empty()) {
-					long val = atol(digits.c_str()) + 1;
-					line.replace(dpos, digits.size(), std::to_string(val));
-					bumped = true;
-				}
-			}
-		}
-
-		std::string codeOnly = line;
-		size_t sc = codeOnly.find(';');
-		if (sc != std::string::npos) codeOnly = codeOnly.substr(0, sc);
-
-		if (inSoa) {
-			if (codeOnly.find(')') != std::string::npos) inSoa = false;
-			lines.push_back(line);
-			continue;
-		}
-		if (codeOnly.find_first_not_of(" \t\r\n") == std::string::npos || (!codeOnly.empty() && codeOnly[0] == '$')) {
-			lines.push_back(line);
-			continue;
-		}
-
-		std::istringstream iss(codeOnly);
-		std::vector<std::string> tok;
-		std::string t;
-		while (iss >> t) tok.push_back(t);
-
-		bool skipThisLine = false;
-		if (!tok.empty()) {
-			size_t idx = 0;
-			std::string curName = lastName;
-			if (tok[0] != "IN" && tok[0] != "in") { curName = tok[0]; lastName = curName; idx = 1; }
-			if (idx < tok.size() && (tok[idx] == "IN" || tok[idx] == "in")) idx++;
-			if (idx < tok.size()) {
-				std::string typ = tok[idx];
-				std::transform(typ.begin(), typ.end(), typ.begin(), ::toupper);
-				if (typ == "SOA" && codeOnly.find(')') == std::string::npos) inSoa = true;
-				if (!removed && curName == std::string(hostDisplay.text()) && typ == std::string(typeKeyword.text())) {
-					removed = true;
-					skipThisLine = true;
-				}
-			}
-		}
-		if (!skipThisLine) lines.push_back(line);
-	}
-	in.close();
-
-	if (!removed) {
-		statuslbl->setText("Konnte den Eintrag nicht in der Zonendatei finden.");
-		return 1;
-	}
-
-	std::string newContent;
-	for (auto& l : lines) newContent += l + "\n";
-
-	if (writeFileAsRoot(z.file, newContent.c_str())) {
-		runAsRoot({ FXString("rndc"), FXString("reload"), z.name });
+	if (z.adIntegrated) showAdPath(zoneIdx, adPath[zoneIdx]);
+	else {
 		loadZones();
+		tree->setCurrentItem(zoneItems[zoneIdx]);
+		tree->selectItem(zoneItems[zoneIdx]);
 		showZoneRecords(zoneIdx);
-		statuslbl->setText(rr.type + "-Eintrag \"" + hostDisplay + "\" gelöscht.");
-	} else {
-		statuslbl->setText("Fehler beim Löschen des Eintrags.");
 	}
+	statuslbl->setText(F(rr.type) + "-Eintrag \"" + F(rr.rawName) + "\" gelöscht.");
 	return 1;
 }
 
 long DnsManager::onDeleteZone(FXObject*, FXSelector, void*) {
-	if (contextZoneIdx < 0 || contextZoneIdx >= (int)zones.size()) return 1;
-	ZoneInfo z = zones[contextZoneIdx];
-
+	if (contextZoneIdx < 0 || contextZoneIdx >= (int)zones.size() || demoData) return 1;
+	const dns::Zone z = zones[contextZoneIdx];
 	if (!g_haveRoot) {
 		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann keine Zone gelöscht werden.");
 		return 1;
 	}
-	if (z.adIntegrated) {
-		std::string nm = z.name.text();
-		std::transform(nm.begin(), nm.end(), nm.begin(), ::tolower);
-		if (!g_adRealm.empty() && (nm == g_adRealm || nm == "_msdcs." + g_adRealm)) {
-			ice2kui::error(this, MBOX_OK, "Zone löschen",
-				"Die Zone \"%s\" gehört zur Domäne und wird für Active Directory benötigt.\n"
-				"Sie lässt sich nicht löschen.", z.name.text());
-			return 1;
-		}
-		if (ice2kui::question(this, MBOX_YES_NO, "Zone löschen",
-		        "Active Directory-integrierte Zone \"%s\" wirklich löschen?", z.name.text()) != MBOX_CLICKED_YES) return 1;
-		std::string out;
-		if (sambaDns({ FXString("zonedelete"), FXString("localhost"), z.name }, out) != 0)
-			ice2kui::error(this, MBOX_OK, "Zone löschen", "Die Zone konnte nicht gelöscht werden:\n\n%s", sambaError(out).text());
-		onRefresh(NULL, 0, NULL);
+	const std::string& realm = server().realm();
+	if (z.adIntegrated && !realm.empty() &&
+	    (comparecase(F(z.name), F(realm)) == 0 || comparecase(F(z.name), F("_msdcs." + realm)) == 0)) {
+		ice2kui::error(this, MBOX_OK, "Zone löschen",
+			"Die Zone \"%s\" gehört zur Domäne und wird für Active Directory benötigt.\n"
+			"Sie lässt sich nicht löschen.", z.name.c_str());
 		return 1;
 	}
 	if (ice2kui::question(this, MBOX_YES_NO, "Zone löschen",
-	        "Zone \"%s\" wirklich löschen? Die Zonendatei wird ebenfalls entfernt.", z.name.text())
-	        != MBOX_CLICKED_YES) {
-		return 1;
-	}
-
-	// Zugehoerigen "zone "NAME" { ... };"-Block aus named.conf.local entfernen
-	std::ifstream in(NAMED_CONF_LOCAL);
-	std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-	in.close();
-
-	FXString marker = "zone \"" + z.name + "\"";
-	int p = FXString(content.c_str()).find(marker);
-	FXString newConf = content.c_str();
-	if (p >= 0) {
-		int blockEnd = newConf.find("};", p);
-		if (blockEnd >= 0) {
-			blockEnd += 2;
-			newConf = newConf.left(p) + newConf.mid(blockEnd, newConf.length() - blockEnd);
-		}
-	}
-
-	bool ok = writeFileAsRoot(NAMED_CONF_LOCAL, newConf);
-	if (ok && !z.file.empty()) runAsRoot({ FXString("rm"), FXString("-f"), z.file });
-	if (ok) {
-		runAsRoot({ FXString("rndc"), FXString("reconfig") });
-		onRefresh(NULL, 0, NULL);
-		statuslbl->setText("Zone " + z.name + " gelöscht.");
-	} else {
-		statuslbl->setText("Fehler beim Löschen der Zone " + z.name + ".");
-	}
+	        z.adIntegrated ? "Active Directory-integrierte Zone \"%s\" wirklich löschen?"
+	                       : "Zone \"%s\" wirklich löschen? Die Zonendatei wird ebenfalls entfernt.", z.name.c_str()) != MBOX_CLICKED_YES) return 1;
+	std::string err;
+	const bool ok = server().deleteZone(z, err);
+	onRefresh(NULL, 0, NULL);
+	if (ok) statuslbl->setText("Zone " + F(z.name) + " gelöscht.");
+	else ice2kui::error(this, MBOX_OK, "Zone löschen", "Die Zone konnte nicht gelöscht werden:\n\n%s", err.c_str());
 	return 1;
 }
 
@@ -2567,8 +2063,9 @@ long DnsManager::onRefresh(FXObject*, FXSelector, void*) {
 long DnsManager::onAbout(FXObject*, FXSelector, void*) {
 	ice2kui::information(this, MBOX_OK, "Über DNS",
 		"DNS-Manager für ice2k\n\n"
-		"Ein Nachbau des Windows 2000 DNS-Manager-Snapins.\n"
-		"Liest/schreibt BIND9-Zonen aus /etc/bind/.");
+		"Ein Nachbau des DNS-Manager-Snapins von Windows Server.\n"
+		"Funktionsumfang: %s\n\n"
+		"Verwaltet BIND9 (/etc/bind) und die Active Directory-Zonen von Samba.", ice2kedition::name(TOOLS));
 	return 1;
 }
 
@@ -2585,11 +2082,8 @@ bool DnsManager::checkService() {
 	// DNS-Server die AD-Zonen; BIND läuft dort nur für die Dateizonen und die
 	// Weiterleitung. Im modernen Modus (DLZ) und ohne Domänencontroller ist
 	// BIND der maßgebliche Dienst.
-	if (adDcPresent()) {
-		std::ifstream in(NAMED_CONF_LOCAL);
-		std::string ncl((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-		bool dlz = ncl.find("bind-dns/named.conf") != std::string::npos;
-		if (!dlz) {
+	if (server().isDc()) {
+		if (!server().usesDlz()) {
 			// Läuft Samba außerhalb von systemd (von Hand gestartet), zählt
 			// der Prozess.
 			auto sambaRunning = []() {

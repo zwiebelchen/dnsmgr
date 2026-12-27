@@ -55,9 +55,43 @@ FOX-Toolkit-Muster wie `mmc/devmgmt` im ice2k-Repo.
   IP-Änderungen werden in die Zonendatei geschrieben, `rndc reload`
 
 Alle privilegierten Schreib-/Löschaktionen laufen über `i2ksudo`
-(`runAsRoot()`/`writeFileAsRoot()` in `dnsmgr.cpp`) -- es läuft nie die
+(den Runner bekommt `dnscore` übergeben) -- es läuft nie die
 komplette GUI als root, nur die einzelnen Dateizugriffe.
 
+
+## Weiterleitungen, sekundäre Zonen, Stubzonen
+
+Der Funktionsumfang richtet sich nach dem Versionsschalter
+[`common/edition/`](../common/edition/) (`/etc/ice2k/edition`, `tools=`
+bzw. `windows=`):
+
+| | Windows 2000 | ab Server 2003 |
+|---|---|---|
+| Rechtsklick auf den Server → **Eigenschaften** → *Weiterleitungen* | eine Liste für alles | je DNS-Domäne eine Liste (**bedingte Weiterleitung**), "Alle anderen DNS-Domänen" |
+| **Neue Zone** | AD-integriert, Primär, Sekundär | Primär, Sekundär, **Stubzone**; "Zone in Active Directory speichern" |
+| Replikation einer AD-Zone | Domäne | Domäne oder **Gesamtstruktur**, sichtbar in den Zoneneigenschaften |
+
+![Bedingte Weiterleitung](../docs/dnsmgr/screenshots/srv03-weiterleitungen.png)
+
+- Weiterleitungen stehen in `named.conf.options` (`forwarders`,
+  `forward`), bedingte als `type forward` in `named.conf.local`. Auf
+  einem Domänencontroller im Windows-2000-kompatiblen Modus gibt Sambas
+  DNS-Server fremde Anfragen an BIND weiter, sie gelten dort also auch.
+- Interne Namen hinter einer bedingten Weiterleitung oder Stubzone
+  würden an `dnssec-validation auto` scheitern (SERVFAIL). Der
+  DNS-Manager führt sie deshalb in `validate-except`; eigene Einträge
+  dort bleiben stehen.
+- Vor jeder Übernahme prüft `named-checkconf` die Konfiguration. Lehnt
+  es ab, wird der alte Stand wiederhergestellt.
+- Kopien (sekundär, Stub) sind nur lesbar; "Übertragung vom Master" holt
+  sie neu, die Masterserver stehen in den Zoneneigenschaften.
+
+## Aufbau
+
+`dnsmgr.cpp` ist nur die FOX-Oberfläche. Alles, was BIND und Samba
+betrifft, steht ohne FOX in `dnscore.cpp`; root-Zugriffe laufen über
+einen übergebenen Runner. `make test` prüft den Kern ohne BIND und ohne
+root.
 
 ## Active Directory-integrierte Zonen
 
@@ -78,8 +112,8 @@ mit dem Maschinenkonto, `-P`, ohne Kennwortabfrage):
 - Einträge aller Typen bearbeiten (`samba-tool dns update` tauscht alten
   und neuen Wert in einem Schritt) und löschen. Neue Einträge landen in
   der gerade gewählten Unterdomäne.
-- Neue Zonen legt dnsmgr auf einem Domänencontroller als AD-integrierte
-  Zone an (`zonecreate`), wie im Original. Die Domänenzone und
+- Neue Zonen schlägt dnsmgr auf einem Domänencontroller als
+  AD-integrierte Zone vor (`zonecreate`), wie im Original. Die Domänenzone und
   `_msdcs.<Domäne>` lassen sich nicht löschen.
 - Zoneneigenschaften zeigen "Active Directory-integriert" und die
   SOA-Werte aus der Datenbank.
@@ -112,17 +146,18 @@ make
 - "Liste exportieren..." (Export der Zone/Ansicht) ist noch offen -- geplant.
 - "Neue Zone"/"Zone löschen" rufen `rndc reconfig` auf -- bei BIND9 mit
   AppArmor muss der Zonendatei-Ordner im `named`-Profil freigegeben sein.
-- PTR-Erstellung beim Anlegen eines Hosts (Checkbox im Host-Dialog) ist
-  weiterhin best-effort: nur klassische `/24`-Reverse-Zonen
-  (`c.b.a.in-addr.arpa`) werden automatisch erkannt; beim Löschen eines
-  Hosts wird der zugehörige PTR-Eintrag noch nicht automatisch
-  mitgelöscht. Manuelles Anlegen über "Neuer Zeiger (PTR)..." funktioniert
-  unabhängig davon immer.
+- Zeiger (PTR) werden beim Anlegen und Ändern eines Hosts nur in
+  klassischen `/24`-Reverse-Zonen (`c.b.a.in-addr.arpa`) mitgeführt; beim
+  Löschen eines Hosts bleibt der Zeiger stehen.
 - CNAME/MX-Zielhosts werden beim Speichern nicht auf Gültigkeit
   geprüft (keine FQDN-Validierung).
 - Zonen-Eigenschaften sind nur eine Anzeige (SOA-Werte lassen sich noch
   nicht direkt darin bearbeiten).
 - Kein Undo für Löschaktionen.
-- Bearbeiten/Löschen findet bei mehreren Records mit identischem
-  Name+Typ (z.B. zwei NS-Einträge für "@") immer nur den ersten
-  Treffer -- für Round-Robin-Konfigurationen mit Bedacht nutzen.
+- Offen aus Windows 2000: Alterung und Aufräumen, Zonenübertragungen
+  einschränken, Registerkarten "Schnittstellen", "Erweitert",
+  "Hinweise auf das Stammverzeichnis".
+- Sekundäre Zonen und Stubzonen lassen sich nicht in Active Directory
+  speichern (kann Samba nicht); die Replikation einer bestehenden AD-Zone
+  lässt sich nicht ändern.
+- Eine Zeitbegrenzung je Weiterleitung wie im Original kennt BIND nicht.

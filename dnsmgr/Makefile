@@ -1,15 +1,15 @@
-.PHONY: clean install uninstall
+.PHONY: clean test install uninstall
 
 CC = g++
 
 CFLAGS = -Wall -c -O2
-CPPFLAGS = -Wall -c -O2
+CPPFLAGS = -Wall -c -O2 -std=c++17
 LDFLAGS = `fox-config --libs`
 
 PREFIX = /usr/local
 
 ICONS = res/*/*.gif res/*/*.png res/*.gif
-SOURCES = dnsmgr.cpp ../common/ui/msgicons.cpp
+SOURCES = dnsmgr.cpp dnscore.cpp ../common/ui/msgicons.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 DEPS = $(OBJECTS:.o=.d)
 
@@ -36,8 +36,12 @@ res/foxres.h: $(ICONS)
 $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
 
+# Kern ohne Oberfläche prüfen (braucht weder FOX noch BIND noch root)
+test:
+	$(CC) -std=c++17 -Wall test_dnscore.cpp dnscore.cpp -o test_dnscore && ./test_dnscore
+
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE)
+	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_dnscore
 
 install:
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)

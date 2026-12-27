@@ -7,6 +7,7 @@
 
 # Gebaute Programme -- je Dienst gleich benannt wie sein Ordner
 dnsmgr/dnsmgr
+dnsmgr/test_dnscore
 dhcpmgr/dhcpmgr
 compmgmt/compmgmt
 dcpromo/dcpromo
@@ -50,3 +51,4 @@ exadmin/exsetup
 
 # Python
 __pycache__/
+common/edition/test_edition
