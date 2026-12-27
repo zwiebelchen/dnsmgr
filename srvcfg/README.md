@@ -29,6 +29,7 @@ Die Verweise starten die Programme dieses Projekts:
 |---|---|
 | Active Directory | `dsadmin`, `dcpromo`, `secpol --domain` |
 | Dateiserver | `compmgmt` |
+| Druckserver | `printmgr` |
 | Webserver | `inetmgr` |
 | Datenbankserver, E-Mail-Server | `services` |
 | DHCP | `dhcpmgr` |

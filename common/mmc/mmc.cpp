@@ -90,6 +90,10 @@ List::List(FXComposite* p, FXObject* tgt, FXSelector sel, FXuint opts)
 	: FXIconList(p, tgt, sel, opts | ICONLIST_DETAILED | ICONLIST_BROWSESELECT) {}
 
 FXIconItem* List::createItem(const FXString& text, FXIcon* big, FXIcon* mini, void* ptr) {
+	// FOX teilt beim Einfügen in eine Symbolansicht durch die Zeilenzahl; die ist
+	// vor dem ersten layout() und bei leerer Liste 0.
+	if (nrows < 1) nrows = 1;
+	if (ncols < 1) ncols = 1;
 	if (getNumItems() == 0) { nextRow = 0; autoSelected = true; }
 	unsorted = true;
 	changes++;
@@ -269,9 +273,9 @@ void List::layout() {
 void List::setViewMode(ViewMode m) {
 	mode = m;
 	FXuint style = getListStyle() & ~(ICONLIST_BIG_ICONS | ICONLIST_MINI_ICONS | ICONLIST_COLUMNS | ICONLIST_AUTOSIZE);
-	if (m == BIG_ICONS) style |= ICONLIST_BIG_ICONS;
-	if (m == SMALL_ICONS) style |= ICONLIST_MINI_ICONS | ICONLIST_AUTOSIZE;
-	if (m == LIST) style |= ICONLIST_MINI_ICONS | ICONLIST_COLUMNS | ICONLIST_AUTOSIZE;
+	if (m == BIG_ICONS) style |= ICONLIST_BIG_ICONS | ICONLIST_COLUMNS;
+	if (m == SMALL_ICONS) style |= ICONLIST_MINI_ICONS | ICONLIST_COLUMNS | ICONLIST_AUTOSIZE;
+	if (m == LIST) style |= ICONLIST_MINI_ICONS | ICONLIST_AUTOSIZE;
 	setListStyle(style);
 	recalc();
 }

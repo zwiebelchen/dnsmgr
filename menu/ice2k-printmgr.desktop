@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Printers
+Name[de]=Drucker
+Comment=Printers (ice2k)
+Comment[de]=Drucker (ice2k)
+Exec=printmgr
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-printmgr.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

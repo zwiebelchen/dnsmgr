@@ -34,6 +34,8 @@ Installation, Verwaltung, Sicherung und Fehlersuche:
 | [`exadmin/`](exadmin/README.md) | Exchange System-Manager, Exchange-Installation (`exsetup`) | Postfix, Dovecot, Prosody (XMPP), SOGo, Apache, Samba AD | Installations-Assistent mit ForestPrep/DomainPrep und Wahl der Weboberfläche; Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Warteschlangen; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
 | [`owa/`](owa/README.md) | Outlook Web Access 2000 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
 | [`inetmgr/`](inetmgr/README.md) | Internetdienste-Manager | Apache | Websites, virtuelle Verzeichnisse, SSL, Zugriff, Sicherungskopien |
+| [`ias/`](ias/README.md) | Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS, winbind | Clients, RAS-Richtlinien, Profile, Protokollierung |
+| [`printmgr/`](printmgr/README.md) | Druckserver | CUPS, Samba | Ordner "Drucker" mit Assistent, Warteschlangen, Freigaben; ab 2003 R2 "Druckverwaltung" |
 | [`logon/`](logon/README.md) | Windows-Anmeldung (LightDM-Greeter) | LightDM (`liblightdm-gobject`), PAM/winbind | Strg+Alt+Entf, Anmeldedialog mit "Anmelden an:", Herunterfahren |
 | [`plymouth/`](plymouth/README.md) | Startbildschirm (Plymouth-Theme) | Plymouth (Script-Plugin) | Startbildschirm aus `ntoskrnl.exe`, drehendes Farbband, Fortschrittsbalken, Kennwortabfrage |
 | [`remoteapp/`](remoteapp/README.md) | RemoteApp-Manager (Zusatz, bei Windows erst ab 2008) | weston-rail (`weston-mirror`, `weston-rail-web`) | einrichten, Port, Programme veröffentlichen, RDP-Dateien |
@@ -103,14 +105,14 @@ aber es fehlen noch Befehle -- welche, steht im
 | 25 | Verteiltes Dateisystem (DFS) | [`dfs/`](dfs/README.md) | **teilweise**: eigenständige DFS-Stämme, Verknüpfungen und Replikate über Samba `msdfs` (Freigabe mit `msdfs root = yes`, Symlinks `msdfs:server\freigabe`); Texte und Symbole aus `dfsgui.dll`. Offen: domänenbasierte Stämme, Replikation der Inhalte, Status überprüfen |
 | 26 | WINS | -- | nicht geplant (heute ohne Bedeutung) |
 | 27 | Zertifizierungsstelle | [`certsrv/`](certsrv/README.md) | **teilweise**: eigene openssl-CA einrichten, Zertifikate ausstellen (Server, Client, Benutzer), sperren mit Grund, Sperrliste erzeugen und exportieren; Texte und Symbole aus `certmmc.dll`. Offen: Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
-| 28 | Internetauthentifizierungsdienst | -- | offen (RADIUS, Backend: FreeRADIUS) |
+| 28 | Internetauthentifizierungsdienst | [`ias/`](ias/README.md) | **teilweise**: RADIUS über FreeRADIUS mit Clients, RAS-Richtlinien (Gruppen, Tageszeiten, Client- und Anschlussattribute), Profilen (Zeitgrenzen, VLAN, PEAP/MS-CHAP v2/PAP, eigene Attribute), Protokollierung, Zertifikat und Anzeige der letzten Anmeldungen. Offen: EAP-TLS, Einwählberechtigung im Benutzerkonto, RADIUS-Proxy |
 | 29 | Internetdienste-Manager | [`inetmgr/`](inetmgr/README.md) | **teilweise**: Websites und virtuelle Verzeichnisse von Apache mit Assistenten, Start/Stopp, Eigenschaften (Identität, SSL, Bandbreite, Umleitung, Standarddokumente, Anmeldung, IP-Beschränkung, Header, Fehlerseiten), Sicherungskopien; Texte und Symbole aus `inetmgr.dll`. Offen: FTP, SMTP, NNTP, Berechtigungs-Assistent, Kerberos-Anmeldung |
 | 30 | QoS-Zugangssteuerung | -- | nicht geplant |
 | 31 | Remotespeicher | -- | nicht geplant |
 | 32 | Sicherheitsrichtlinie für Domänen | [`secpol/`](secpol/README.md) `--domain` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Policy |
 | 33 | Sicherheitsrichtlinie für Domänencontroller | [`secpol/`](secpol/README.md) `--dc` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Controllers Policy |
 
-**Zusammen:** 5 umgesetzt, 14 teilweise, 1 offen (Internetauthentifizierungsdienst), 13 nicht geplant.
+**Zusammen:** 5 umgesetzt, 15 teilweise, 13 nicht geplant.
 
 Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 
@@ -120,6 +122,7 @@ Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 | Datenträgerverwaltung (`diskmgmt.msc`, sonst in der Computerverwaltung) | [`diskmgmt/`](diskmgmt/README.md) | **umgesetzt**: Basisdatenträger (Signatur, Partitionsassistent, löschen, formatieren mit allen Dateisystemen von gparted, Mountpunkt, aktiv, Partition erweitern/verkleinern), dynamische Datenträger über LVM (umwandeln, einfach/übergreifend/Stripeset/gespiegelt/RAID-5, erweitern, Spiegelungen, reparieren), Eigenschaften; Texte aus `dmdskres.dll`. Jede Änderung mit Befehlsvorschau. LVM-Volumes sind wegen fehlenden Device-Mappers in der Testumgebung nur bis zur Befehlsvorschau getestet |
 | Windows-Anmeldung (`msgina.dll`, als LightDM-Greeter) | [`logon/`](logon/README.md) | **umgesetzt**: "Willkommen bei Windows" mit Strg+Alt+Entf, Anmeldedialog mit "Optionen", "Anmelden an:" (lokal/Domäne aus smb.conf, auf einem DC nur die Domäne), Sprachkennung, "Windows herunterfahren" (Herunterfahren, Neu starten, Standby, Ruhezustand), PAM-Meldungen und Folgeabfragen; Original-Banner per `extract-msgina.sh` aus `msgina.dll`, sonst eigener Platzhalter. Umschaltbar auf Windows Server 2003 (`windows=srv03`), dort noch mit Platzhalter-Banner. Offen: eigener "Kennwort ändern"-Dialog, vertraute Domänen automatisch |
 | Startbildschirm (`ntoskrnl.exe`, als Plymouth-Theme) | [`plymouth/`](plymouth/README.md) | **umgesetzt**: Original-Startbildschirm (Serverfamilie, wahlweise Professional/Windows Powered) bildschirmfüllend ohne schwarzen Rand, drehendes Farbband, Fortschrittsbalken "Startvorgang..." in der Kernel-Farbe, Kennwortabfrage (LUKS) als Dialogfeld; stiller Start (GRUB ohne Menü und Meldungen, Kernel ohne Textmodus); Bitmaps per `extract-ntoskrnl.sh` aus `ntoskrnl.exe`. Herunterfahren: schwarz wie im Original. Offen: "Welcome to GRUB!" (nur mit selbst gebautem GRUB) |
+| Druckserver (Ordner "Drucker" bzw. "Drucker und Faxgeräte", ab 2003 R2 "Druckverwaltung") | [`printmgr/`](printmgr/README.md) | **teilweise**: Druckerinstallations-Assistent, Warteschlangen, Eigenschaften (Freigabe über Samba, Anschlüsse, Treiber, Trennseiten, Berechtigungen, Geräteeinstellungen), Servereigenschaften, Zusatz IPP-Freigabe. Offen: Treiberverteilung an Clients, Verfügbarkeitszeiten, Druckerpool, Veröffentlichung in AD |
 | Exchange System-Manager (Exchange 2000, `exadmin.dll`) | [`exadmin/`](exadmin/README.md) | **teilweise**: Installation über den *Exchange 2000-Installations-Assistenten* (`exsetup`, auch `/forestprep` und `/domainprep`: Organisation im Konfigurationscontainer des AD, Gruppen "Exchange Domain Servers"/"Exchange Enterprise Servers", Komponentenauswahl); Baum, Menüs und Symbole wie im Original; *SMTP* (Postfix) mit Eigenschaften und Warteschlangen, *POP3/IMAP4* (Dovecot 2.3/2.4), Anmeldung mit dem AD-Konto, Postfächer unter `/var/vmail`, *Empfängerrichtlinien* und *Empfängeraktualisierungsdienst* (Adressen in `proxyAddresses`), *Instant Messaging (RVP)* über Prosody (XMPP) mit Assistent des Originals, eigenen oder AD-Konten, Anmeldung mit dem MSN Messenger Service aus Windows 2000 (Prosody-Modul `mod_msnp`). *HTTP*: Outlook Web Access unter `/exchange` (eigene OWA-2000-Oberfläche, [`owa/`](owa/README.md)) mit SOGo im Hintergrund für Kalender, Kontakte und ActiveSync; Weboberfläche umschaltbar zwischen OWA 2000 und SOGos eigener Oberfläche. Offen: Roundcube-Skin "owa2000", NNTP, Connectors, Nachrichtenverfolgung |
 | Gruppenrichtlinienobjekt-Editor (aus AD-Benutzer und -Computer heraus) | [`dsadmin/`](dsadmin/README.md) | **umgesetzt**: Softwareinstallation, Skripts, Sicherheitseinstellungen (Kennwort-, Kontosperrungs-, Kerberos-, Überwachungs- und Ereignisprotokoll-Richtlinien, Benutzerrechte, Sicherheitsoptionen, eingeschränkte Gruppen, Systemdienste, Registrierung, Dateisystem), Administrative Vorlagen, Ordnerumleitung. Offen: Richtlinien öffentlicher Schlüssel, IP-Sicherheitsrichtlinien, Internet Explorer-Wartung, Remoteinstallationsdienste |
 | RemoteApp-Manager (Server 2008 und 2008 R2, `remoteprograms.msc`) | [`remoteapp/`](remoteapp/README.md) | **teilweise**, vorgezogen als Zusatz: weston-rail einrichten und aktualisieren, Port, Programme veröffentlichen, RDP-Dateien. Offen: siehe "Was noch fehlt" |
@@ -136,10 +139,8 @@ jeweiligen Programms.
 
 ### 1. Programme aus Windows 2000
 
-| Fehlt | Backend | Anmerkung |
-|---|---|---|
-| Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS | |
-| Druckserver (Ordner "Drucker", Servereigenschaften) | CUPS, Samba | in 2000 kein Eintrag unter "Verwaltung" |
+Alle geplanten Programme sind vorhanden; was ihnen noch fehlt, steht im
+nächsten Abschnitt.
 
 ### 2. Größere Lücken in vorhandenen Programmen
 
@@ -159,6 +160,8 @@ jeweiligen Programms.
 | Systemmonitor | Ablaufverfolgung, binäre Protokolle |
 | Terminaldienste | Verbindungseigenschaften, Sitzungsgrenzen, Berechtigungen, Remoteüberwachung |
 | Internetdienste | Eigenschaften und Assistenten nach `w3scfg.dll`, FTP-Sites, Kerberos-Anmeldung |
+| Internetauthentifizierungsdienst | Texte und Symbole des Originals (`iassnap.dll`, `rasuser.dll`), EAP-TLS (Smartcard, Zertifikat), Register "Einwählen" in `dsadmin`, RADIUS-Proxy, Protokoll in SQL |
+| Druckserver | Texte und Symbole des Originals (`printui.dll`, `pmcsnap.dll`), Treiberverteilung (`print$`), Verfügbarkeitszeiten, Druckerpool, eigene Formulare, Veröffentlichung in AD, Bereitstellung über Gruppenrichtlinien |
 | RemoteApp | Dialoge und RemoteApp-Assistent nach dem Original aus Server 2008 R2 (bisher eigene), fertige Debian-Pakete für weston-rail, Zertifikate, Kennwörter des Arbeitsbereichs, Trennen einer Sitzung (braucht einen Befehl im Broker) |
 | Exchange | Exchange-Aufgaben in `dsadmin`, Nachrichtenverfolgung, Connectors |
 
@@ -190,6 +193,8 @@ Rückmeldungen von echten Servern sind hier besonders nützlich.
 | alle | Dienste starten/beenden über ein laufendes systemd |
 | Terminaldiensteverwaltung | xrdp 0.10 (Debian 13), Konsolen- und SSH-Sitzungen über logind, Abmelden von RemoteApp-Sitzungen |
 | RemoteApp-Manager | Einrichtung unter Debian 13, Web Access |
+| Internetauthentifizierungsdienst | echte Zugangspunkte und Switches, Windows-Clients, Mitgliedsserver |
+| Druckserver | echte Drucker, Windows-Clients, Netzwerksuche |
 | Systemmonitor | Protokolle nach Zeitplan und über einen Neustart hinweg, Größenbegrenzung |
 | AD-Benutzer und -Computer | Konto zurücksetzen, Verschieben, Kontakte löschen |
 | DNS | Zone neu laden, Serverdatendateien aktualisieren |
@@ -209,6 +214,8 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/evt/`](common/evt/) | Ereignisse: GUI-freier Kern (`evtcore`, Journal bzw. /var/log) plus Ereignisliste mit Eigenschaften und Filter (`evtpanel`) | `eventvwr`, `compmgmt` |
 | [`common/disk/`](common/disk/) | Datenträger: GUI-freier Kern (`diskcore`: lsblk, parted, blkid, LVM), geplante Änderungen mit Sicherheitsprüfungen (`diskops`), Unit-Test (`test_diskcore`) plus Volumeliste, grafische Ansicht, Assistenten und Eigenschaften (`diskpanel`) | `diskmgmt`, `compmgmt` |
 | [`common/ui/`](common/ui/) | Meldungsfenster mit deutscher Beschriftung ("Ja", "Nein", "Abbrechen") samt eigenen Symbolen -- Ersatz für `FXMessageBox`, dessen Knöpfe fest englisch sind | alle |
+| [`common/ui/dlg.h`](common/ui/dlg.h), `wizard2k.h`, `certdlg.h`, `hours.h` | Dialoge mit Schaltflächen, Tastatur und Fehlermeldung, Assistent im Stil von Windows 2000, Zertifikatauswahl, Stundenraster | `inetmgr`, `ias`, `printmgr` |
+| [`common/sysrun/`](common/sysrun/) | Befehle als Benutzer oder root ausführen | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard03.h`](common/ui/wizard03.h) | Bausteine für Fenster und Assistenten im Stil von Server 2003: Kopfleiste, Verweise, Überschriften, laufender Balken | `srvcfg`, `dcpromo` |
 | [`common/exchange/`](common/exchange/) | Exchange-Daten im AD: Proxyadressen (`SMTP:`, `XMPP:`), Empfängerrichtlinien samt Adressvorlagen, virtuelle IM-Server -- GUI-frei, header-only | `exadmin`, `dsadmin` |
 | [`common/edition/`](common/edition/) | Versionsschalter Windows 2000 bis Server 2022 (`/etc/ice2k/edition`) -- header-only, mit Test | `logon`, `dnsmgr`, `srvcfg`, `dcpromo` |
@@ -274,6 +281,8 @@ cd exadmin && make && ./exadmin
 cd tsadmin && make && ./tsadmin
 cd remoteapp && make && ./remoteapp
 cd inetmgr && make && ./inetmgr
+cd ias && make && ./ias
+cd printmgr && make && ./printmgr
 cd perfmon && make && ./perfmon
 cd logon && make && ./ice2k-logon --demo
 ```
@@ -294,6 +303,8 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | dfs | `samba` |
 | termsvc, tsadmin | `xrdp`, `iproute2` |
 | inetmgr | `apache2`, `openssl` (optional `libapache2-mod-authnz-external`, `pwauth`) |
+| ias | `freeradius`, `openssl`; für Domänenkonten `winbind`, `libpam-winbind`, `libnss-winbind` |
+| printmgr | `cups`, `cups-client`, `cups-filters`, für Windows-Freigaben `samba`; zum Bauen `libcups2-dev` |
 | remoteapp | `git`, `iproute2`; alles Weitere holt die Einrichtung |
 | logon | `lightdm`, `polkitd`, `liblightdm-gobject-dev` (zum Bauen); für die Original-Banner `icoutils`, `imagemagick` |
 

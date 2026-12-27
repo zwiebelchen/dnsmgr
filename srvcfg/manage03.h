@@ -32,8 +32,9 @@ static const Role ROLES[] = {
 	  "SharePoint hat unter Linux kein\nGegenstück und lässt sich hier nicht\nhinzufügen.",
 	  [](const ServerFacts&) { return false; }, NULL, NULL, NULL, NULL },
 	{ "Druckserver", "Druckserver",
-	  "Druckserver stellen Drucker im\nNetzwerk bereit. Unter Linux\nübernimmt das CUPS; ein eigenes\nVerwaltungsprogramm gibt es hier\nnoch nicht.",
-	  [](const ServerFacts& f) { return f.cups; }, NULL, NULL, NULL, NULL },
+	  "Druckserver stellen Drucker im\nNetzwerk bereit (CUPS und Samba).",
+	  [](const ServerFacts& f) { return f.cups; }, "printmgr",
+	  "Die Druckerverwaltung öffnen, um Drucker einzurichten und freizugeben", "Drucker auf diesem Server verwalten", NULL },
 	{ "Anwendungsserver (IIS, ASP.NET)", "Anwendungsserver",
 	  "Anwendungsserver stellen Webseiten\nund Webanwendungen bereit. Unter\nLinux übernimmt das Apache.",
 	  [](const ServerFacts& f) { return f.web; }, "inetmgr",
@@ -53,7 +54,7 @@ static const Role ROLES[] = {
 	{ "RAS/VPN-Server", "RAS/VPN-Server",
 	  "RAS/VPN-Server verbinden entfernte\nBenutzer und Netzwerke mit dem\ninternen Netzwerk.",
 	  [](const ServerFacts& f) { return f.rras; }, "rras",
-	  "Routing und RAS öffnen, um Routing und VPN einzurichten", "Diesen RAS/VPN-Server verwalten", NULL },
+	  "Routing und RAS öffnen, um Routing und VPN einzurichten", "Diesen RAS/VPN-Server verwalten", "Internetauthentifizierungsdienst öffnen (RADIUS)|ias" },
 	{ "Domänencontroller (Active Directory)", "Domänencontroller (Active Directory)",
 	  "Domänencontroller speichern\nVerzeichnisdaten und verwalten\nBenutzeranmeldeprozesse und\nVerzeichnissuchen.",
 	  [](const ServerFacts& f) { return f.isDC; }, "dcpromo",
@@ -565,7 +566,7 @@ public:
 		} else if (t == "tools") {
 			popup(sender, { { "Active Directory-Benutzer und -Computer", "dsadmin" }, { "Active Directory-Domänen und -Vertrauensstellungen", "domadmin" },
 				{ "Active Directory-Standorte und -Dienste", "dssite" }, { "Computerverwaltung", "compmgmt" }, { "DHCP", "dhcpmgr" }, { "Dienste", "services" },
-				{ "DNS", "dnsmgr" }, { "Ereignisanzeige", "eventvwr" }, { "Internetinformationsdienste-Manager", "inetmgr" }, { "Lokale Sicherheitsrichtlinie", "secpol --local" }, { "Routing und RAS", "rras" },
+				{ "DNS", "dnsmgr" }, { "Druckserver", "printmgr" }, { "Ereignisanzeige", "eventvwr" }, { "Internetauthentifizierungsdienst", "ias" }, { "Internetinformationsdienste-Manager", "inetmgr" }, { "Lokale Sicherheitsrichtlinie", "secpol --local" }, { "Routing und RAS", "rras" },
 				{ "Systemmonitor", "perfmon" }, { "RemoteApp-Manager", "remoteapp" }, { "Terminaldienstekonfiguration", "termsvc" }, { "Terminaldiensteverwaltung", "tsadmin" }, { "Verteiltes Dateisystem (DFS)", "dfs" }, { "Zertifizierungsstelle", "certsrv" } });
 		} else if (t == "more") {
 			popup(sender, { { "Datenträgerverwaltung", "diskmgmt" }, { "Exchange System-Manager", "exadmin" }, { "Sicherheitsrichtlinie für Domänen", "secpol --domain" },

@@ -123,6 +123,8 @@ eventvwr|Ereignisanzeige (systemd-Journal)|
 exadmin|Exchange System-Manager und Installations-Assistent (SMTP/POP3/IMAP4 über Postfix und Dovecot, Instant Messaging über Prosody)|prosody, lua-ldap, postfix, dovecot-imapd, dovecot-pop3d, dovecot-lmtpd, dovecot-ldap, ldap-utils, ldb-tools, openssl
 perfmon|Systemmonitor (Leistungsindikatoren, Protokolle und Warnungen)|
 inetmgr|Internetdienste-Manager (Websites von Apache)|apache2, iproute2, openssl
+ias|Internetauthentifizierungsdienst (RADIUS mit FreeRADIUS)|freeradius, openssl, winbind, libpam-winbind, libnss-winbind
+printmgr|Druckserver: Ordner "Drucker" und Druckverwaltung (CUPS und Samba)|cups, cups-client, cups-filters, samba, smbclient
 remoteapp|RemoteApp-Manager (Einrichtung und Programme für weston-rail)|git, iproute2
 rras|Routing und RAS (nftables, WireGuard/OpenVPN/strongSwan)|iproute2, nftables, wireguard-tools, openssl
 secpol|Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller)|samba, ldb-tools, ldap-utils
@@ -266,6 +268,10 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 			# Dienst für Protokolle und Warnungen
 			install -D -m 755 "$ROOT/perfmon/perflogd" "$stage/usr/lib/ice2k/perflogd"
 			strip --strip-unneeded "$stage/usr/lib/ice2k/perflogd" 2>/dev/null || true
+		fi
+		if [ "$prog" = ias ]; then
+			# Gruppenprüfung, die FreeRADIUS aufruft
+			install -D -m 755 "$ROOT/ias/ias-ingroup" "$stage/usr/lib/ice2k/ias-ingroup"
 		fi
 		if [ "$prog" = exadmin ]; then
 			# Prosody-Modul für den MSN Messenger Service (Windows 2000)

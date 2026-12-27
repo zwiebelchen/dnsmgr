@@ -31,9 +31,11 @@ Some features of Windows Server 2003 are available as well. The edition switch t
 \prog{dnsmgr} & DNS & BIND 9, Samba DNS \\
 \prog{dhcpmgr} & DHCP & Kea \\
 \prog{rras} & Routing and Remote Access & kernel, nftables, WireGuard, OpenVPN, strongSwan \\
+\prog{ias} & Internet Authentication Service (RADIUS) & FreeRADIUS \\
 \prog{compmgmt} & Computer Management & Linux accounts, Samba, systemd \\
 \prog{diskmgmt} & Disk Management & parted, LVM \\
 \prog{dfs} & Distributed File System & Samba \\
+\prog{printmgr} & Print server & CUPS, Samba \\
 \prog{inetmgr} & Internet Services Manager & Apache \\
 \prog{certsrv} & Certification Authority & OpenSSL \\
 \prog{termsvc} & Terminal Services Configuration & xrdp \\
@@ -331,6 +333,34 @@ If you delete an OpenVPN client, a certificate already handed out remains valid,
 \subsection*{Packet filters and routes}
 \ui{Eingabefilter...} and \ui{Ausgabefilter...} \en{Input and Output Filters} on an interface determine which IPv4 packets may pass. Static routes are under \ui{IP-Routing}. The \prog{ice2k-rras} service loads both at every system start.
 
+\section{Internet Authentication Service (ias)}\label{sec:ias}
+\shot{ias}{Remote access policies in the Internet Authentication Service}
+RADIUS checks logons at network devices centrally: on the wireless network, on switch ports (802.1X), on the VPN or on a device's management interface. Users log on with their domain account.
+
+\subsection*{Wireless access with a domain account}
+\begin{enumerate}
+\item In \prog{dsadmin}, create a group such as \prog{WLAN-Benutzer} and add the users.
+\item In \prog{ias}, choose \ui{Clients\then Neu\then Client...} \en{Clients, New, Client}: enter the name and address of the access point and create the shared secret with \ui{Erzeugen...} \en{Generate}.
+\item \ui{RAS-Richtlinien\then Neu\then RAS-Richtlinie...} \en{Remote Access Policies, New}: choose \ui{Windows-Groups} with the group as the condition and grant permission.
+\item On the access point, set \emph{WPA2/WPA3-Enterprise}: address of this server, port 1812, the same secret.
+\item Distribute the CA certificate from \prog{certsrv} to the clients.
+\end{enumerate}
+When you save for the first time, the program asks whether it may switch off the configuration supplied with FreeRADIUS. On a domain controller it also offers to allow MS-CHAP v2 in Samba. Without this setting, PEAP and MS-CHAP v2 fail.
+\begin{achtung}
+Clients must verify the server certificate. Otherwise a rogue access point can pose as your network and capture logon data.
+\end{achtung}
+
+\subsection*{Policies and profiles}
+Policies apply in order and the first match decides. If none matches, access is denied. The profile holds time limits, the VLAN and the permitted methods:
+\begin{tab}{L{35mm}L{115mm}}{\textbf{Method} & \textbf{Use}}
+PEAP, EAP-TTLS & wireless networks and switch ports \\
+MS-CHAP v2 & VPN \\
+PAP & logon at network devices; only on a trusted network \\
+\end{tab}
+Local Linux accounts can log on only with PAP and EAP-TTLS/PAP.
+
+If someone was rejected, \ui{Letzte Anmeldungen} \en{Recent Logons} gives the reason.
+
 % =====================================================================
 \chapter{Files and disks}
 
@@ -355,6 +385,29 @@ Before every change the program shows the commands it is about to run. Read this
 
 \section{Distributed File System (dfs)}
 A DFS root combines shares of several servers under one name. \ui{Neuen DFS-Stamm...} \en{New DFS Root} creates it, \ui{Neue DFS-Verknüpfung...} \en{New DFS Link} adds a target such as \prog{\textbackslash\textbackslash srv2\textbackslash data}. \ui{Neues Replikat...} \en{New Replica} names a second target with the same content. You have to synchronise the content yourself, for example with \prog{rsync}.
+
+\section{Print server (printmgr)}\label{sec:printmgr}
+\shot{printmgr}{The Printers folder with the properties of a printer}
+In Windows 2000 and 2003 mode, \prog{printmgr} shows the folder \ui{Drucker} \en{Printers}, from \prog{tools=srv03r2} on the \ui{Druckverwaltung} \en{Print Management}.
+
+\subsection*{Set up a printer}
+\begin{enumerate}
+\item Double-click \ui{Neuer Drucker} \en{Add Printer}.
+\item Choose the port: a detected device or a new TCP/IP port.
+\item Choose the manufacturer and model. Recent network printers need no driver of their own: protocol IPP, then \ui{Generic} and \ui{IPP Everywhere}.
+\item Enter a name. It must not contain spaces; the share name may.
+\item If you like, share the printer and print a test page.
+\end{enumerate}
+
+\subsection*{Shares}
+Windows clients connect to \prog{\textbackslash\textbackslash srv1\textbackslash sharename} and use their own printer driver. If Samba has been sharing all printers through \prog{[printers]}, the program switches this off after asking. After that, you share each printer individually.
+
+A printer can also be shared over IPP, for example for Linux and macOS. This opens TCP port 631.
+
+Under \ui{Sicherheitseinstellungen} \en{Security} you define who may print. Groups start with \prog{@}; domain accounts are entered without the domain. Over IPP the client states its own user name, so the restriction is not reliable protection there.
+
+\subsection*{Print queue}
+Double-click a printer to open its queue. There you can hold, resume or cancel jobs and change their priority. If a job is stuck, the status bar often shows the reason.
 
 % =====================================================================
 \chapter{Websites and certificates}
@@ -568,7 +621,7 @@ Report bugs at \url{https://github.com/zwiebelchen/dnsmgr/issues}. Please includ
 \item \textbf{This server only:} no program can manage other servers.
 \item \textbf{One domain controller:} \prog{dcpromo} creates new domains only, no additional domain controllers and no child domains.
 \item \textbf{German user interface only.}
-\item \textbf{Not available yet:} RADIUS (Internet Authentication Service), print server, FTP sites, network address translation (NAT).
+\item \textbf{Not available yet:} FTP sites, network address translation (NAT).
 \item \textbf{The local security policy} is saved but not applied.
 \item \textbf{Not yet verified on real servers:} LVM volumes, Terminal Services Manager with xrdp 0.10, RemoteApp setup on Debian 13, scheduled performance logs, starting and stopping services in several programs.
 \end{itemize}
@@ -581,6 +634,7 @@ The complete and current list is in the project's \file{README.md} under \emph{W
 \begin{tab}{L{78mm}L{72mm}}{\textbf{File or folder} & \textbf{Contents}}
 \file{/etc/ice2k/edition} & edition switch \\
 \file{/etc/ice2k/ca/} & certification authority \\
+\file{/etc/ice2k/ias.conf} & RADIUS clients, shared secrets, policies \\
 \file{/etc/ice2k/rras.conf}, \file{rras-filters}, \file{rras-routes} & Routing and Remote Access \\
 \file{/etc/ice2k/perflogs/} & performance logs and alerts \\
 \file{/etc/ice2k/exchange.conf} & name of the Exchange organization \\
@@ -606,6 +660,8 @@ Terminal Services, RemoteApp & 3389 TCP, RemoteApp possibly 3390 \\
 SMTP, submission & 25, 587 TCP \\
 IMAP4, POP3 & 143, 993 and 110, 995 TCP \\
 Chat (XMPP, MSN Messenger) & 5222, 5280 and 1863 TCP \\
+RADIUS & 1812, 1813 UDP, older devices 1645, 1646 \\
+Printing over IPP & 631 TCP \\
 VPN & see the section on routing, VPN and packet filters \\
 \end{tab}
 \end{document}

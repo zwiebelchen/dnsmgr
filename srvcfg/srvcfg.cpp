@@ -324,9 +324,8 @@ Page SrvCfgWindow::makePage(int id) {
 				"Unter Linux übernimmt CUPS die Aufgaben des Druckservers: Drucker\n"
 				"einrichten, freigeben und im Netzwerk bekannt machen.",
 				facts.cups ? FXString("Der Druckdienst (CUPS) läuft auf diesem Server.")
-				           : FXString("Der Druckdienst (CUPS) läuft zurzeit nicht."),
-				"Eine eigene Druckerverwaltung im Windows-2000-Stil gibt es in diesem\n"
-				"Projekt noch nicht; bis dahin hilft die Weboberfläche von CUPS." };
+				           : FXString("Der Druckdienst (CUPS) läuft zurzeit nicht.") };
+			p.links = { { "Öffnen des Ordners \"Drucker\"", "printmgr", "--folder" } };
 			break;
 		case PG_WEBMEDIA:
 			p.title = "Web- und Mediaserver";
@@ -494,7 +493,7 @@ void SrvCfgWindow::buildPage(int id, const Page& p) {
 		// MMC-Symbol.
 		bool console = link.program == "dsadmin" || link.program == "compmgmt" || link.program == "services" ||
 		               link.program == "dnsmgr" || link.program == "dhcpmgr" || link.program == "rras" ||
-		               link.program == "secpol" || link.program == "termsvc" || link.program == "tsadmin" || link.program == "inetmgr" || link.program == "remoteapp";
+		               link.program == "secpol" || link.program == "termsvc" || link.program == "tsadmin" || link.program == "inetmgr" || link.program == "printmgr" || link.program == "remoteapp";
 		FXLabel* ic = new FXLabel(row, "", console ? icoConsole : icoLink, LAYOUT_CENTER_Y);
 		ic->setBackColor(PAGE_BG);
 		// Verweise wie im Original: blau und anklickbar.

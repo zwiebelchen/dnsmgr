@@ -63,6 +63,10 @@ remoteapp/remoteapp
 remoteapp/test_railcore
 inetmgr/inetmgr
 inetmgr/test_iiscore
+ias/ias
+ias/test_iascore
+printmgr/printmgr
+printmgr/test_prncore
 docs/handbuch/*.aux
 docs/handbuch/*.fdb_latexmk
 docs/handbuch/*.fls

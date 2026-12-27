@@ -31,9 +31,11 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \prog{dnsmgr} & DNS & BIND 9, Samba-DNS \\
 \prog{dhcpmgr} & DHCP & Kea \\
 \prog{rras} & Routing und RAS & Kernel, nftables, WireGuard, OpenVPN, strongSwan \\
+\prog{ias} & Internetauthentifizierungsdienst (RADIUS) & FreeRADIUS \\
 \prog{compmgmt} & Computerverwaltung & Linux-Konten, Samba, systemd \\
 \prog{diskmgmt} & Datenträgerverwaltung & parted, LVM \\
 \prog{dfs} & Verteiltes Dateisystem & Samba \\
+\prog{printmgr} & Druckserver & CUPS, Samba \\
 \prog{inetmgr} & Internetdienste-Manager & Apache \\
 \prog{certsrv} & Zertifizierungsstelle & OpenSSL \\
 \prog{termsvc} & Terminaldienstekonfiguration & xrdp \\
@@ -331,6 +333,34 @@ Wird ein OpenVPN-Client gelöscht, bleibt ein bereits ausgegebenes Zertifikat g�
 \subsection*{Paketfilter und Routen}
 \ui{Eingabefilter...} und \ui{Ausgabefilter...} an einer Schnittstelle legen fest, welche IPv4-Pakete durchgelassen werden. Statische Routen stehen unter \ui{IP-Routing}. Beides lädt der Dienst \prog{ice2k-rras} bei jedem Systemstart.
 
+\section{Internetauthentifizierungsdienst (ias)}\label{sec:ias}
+\shot{ias}{RAS-Richtlinien im Internetauthentifizierungsdienst}
+RADIUS prüft Anmeldungen an Netzwerkgeräten zentral: am WLAN, an Switchports (802.1X), am VPN oder an der Verwaltung eines Geräts. Die Benutzer verwenden ihr Domänenkonto.
+
+\subsection*{WLAN mit Domänenkonto}
+\begin{enumerate}
+\item In \prog{dsadmin} eine Gruppe anlegen, etwa \prog{WLAN-Benutzer}, und die Benutzer aufnehmen.
+\item In \prog{ias} \ui{Clients\then Neu\then Client...}: Name und Adresse des Zugangspunkts eingeben, den geheimen Schlüssel mit \ui{Erzeugen...} anlegen.
+\item \ui{RAS-Richtlinien\then Neu\then RAS-Richtlinie...}: als Bedingung \ui{Windows-Groups} mit der Gruppe wählen, Berechtigung erteilen.
+\item Am Zugangspunkt \emph{WPA2/WPA3-Enterprise} einstellen: Adresse dieses Servers, Port 1812, derselbe Schlüssel.
+\item Das CA-Zertifikat aus \prog{certsrv} an die Clients verteilen.
+\end{enumerate}
+Beim ersten Speichern fragt das Programm, ob es die mitgelieferte Konfiguration von FreeRADIUS abschalten darf. Auf einem Domänencontroller bietet es außerdem an, MS-CHAP v2 in Samba zuzulassen. Ohne diese Einstellung schlagen PEAP und MS-CHAP v2 fehl.
+\begin{achtung}
+Clients müssen das Serverzertifikat prüfen. Sonst kann sich ein fremder Zugangspunkt als Ihr Netz ausgeben und Anmeldedaten abfangen.
+\end{achtung}
+
+\subsection*{Richtlinien und Profile}
+Die Richtlinien gelten der Reihe nach, die erste zutreffende entscheidet. Trifft keine zu, wird abgelehnt. Im Profil stehen Zeitgrenzen, VLAN und die zugelassenen Methoden:
+\begin{tab}{L{35mm}L{115mm}}{\textbf{Methode} & \textbf{Verwendung}}
+PEAP, EAP-TTLS & WLAN und Switchports \\
+MS-CHAP v2 & VPN \\
+PAP & Anmeldung an Netzwerkgeräten; nur in einem vertrauenswürdigen Netz \\
+\end{tab}
+Lokale Linux-Konten können sich nur mit PAP und EAP-TTLS/PAP anmelden.
+
+Wurde jemand abgelehnt, nennt \ui{Letzte Anmeldungen} den Grund.
+
 % =====================================================================
 \chapter{Dateien und Datenträger}
 
@@ -355,6 +385,29 @@ Vor jeder Änderung zeigt das Programm die Befehle, die es ausführen wird. Lese
 
 \section{Verteiltes Dateisystem (dfs)}
 Ein DFS-Stamm fasst Freigaben mehrerer Server unter einem Namen zusammen. \ui{Neuen DFS-Stamm...} legt ihn an, \ui{Neue DFS-Verknüpfung...} ergänzt ein Ziel wie \prog{\textbackslash\textbackslash srv2\textbackslash daten}. \ui{Neues Replikat...} nennt ein zweites Ziel mit demselben Inhalt. Den Inhalt müssen Sie selbst abgleichen, etwa mit \prog{rsync}.
+
+\section{Druckserver (printmgr)}\label{sec:printmgr}
+\shot{printmgr}{Der Ordner \ui{Drucker} mit den Eigenschaften eines Druckers}
+Unter Windows 2000 und 2003 zeigt \prog{printmgr} den Ordner \ui{Drucker}, ab \prog{tools=srv03r2} die \ui{Druckverwaltung}.
+
+\subsection*{Drucker einrichten}
+\begin{enumerate}
+\item \ui{Neuer Drucker} doppelt anklicken.
+\item Anschluss wählen: ein gefundenes Gerät oder einen neuen TCP/IP-Anschluss.
+\item Hersteller und Modell wählen. Neuere Netzwerkdrucker brauchen keinen eigenen Treiber: Protokoll IPP, dann \ui{Generic} und \ui{IPP Everywhere}.
+\item Namen vergeben. Er darf keine Leerzeichen enthalten, der Freigabename schon.
+\item Auf Wunsch freigeben und eine Testseite drucken.
+\end{enumerate}
+
+\subsection*{Freigaben}
+Windows-Clients verbinden sich mit \prog{\textbackslash\textbackslash srv1\textbackslash Freigabename} und verwenden ihren eigenen Druckertreiber. Gibt Samba bisher über \prog{[printers]} alle Drucker frei, schaltet das Programm das nach Rückfrage ab. Danach geben Sie jeden Drucker einzeln frei.
+
+Zusätzlich lässt sich ein Drucker über IPP freigeben, etwa für Linux und macOS. Dafür öffnet sich der TCP-Anschluss 631.
+
+Unter \ui{Sicherheitseinstellungen} legen Sie fest, wer drucken darf. Gruppen beginnen mit \prog{@}, Domänenkonten stehen ohne Domäne. Über IPP nennt der Client seinen Benutzernamen selbst; dort ist die Beschränkung kein verlässlicher Schutz.
+
+\subsection*{Warteschlange}
+Ein Doppelklick auf den Drucker öffnet die Warteschlange. Dort halten Sie Aufträge an, setzen sie fort, brechen sie ab oder ändern ihre Priorität. Bleibt ein Auftrag stehen, zeigt die Statusleiste oft den Grund.
 
 % =====================================================================
 \chapter{Websites und Zertifikate}
@@ -568,7 +621,7 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \item \textbf{Nur dieser Server:} Kein Programm kann andere Server verwalten.
 \item \textbf{Ein Domänencontroller:} \prog{dcpromo} legt nur neue Domänen an, keine zusätzlichen Domänencontroller und keine Unterdomänen.
 \item \textbf{Oberfläche nur auf Deutsch.}
-\item \textbf{Noch nicht vorhanden:} RADIUS (Internetauthentifizierungsdienst), Druckserver, FTP-Sites, Adressumsetzung (NAT).
+\item \textbf{Noch nicht vorhanden:} FTP-Sites, Adressumsetzung (NAT).
 \item \textbf{Lokale Sicherheitsrichtlinie} wird gespeichert, aber nicht angewendet.
 \item \textbf{Noch nicht auf echten Servern geprüft:} LVM-Datenträger, Terminaldiensteverwaltung mit xrdp 0.10, RemoteApp-Einrichtung unter Debian 13, Leistungsprotokolle nach Zeitplan, das Starten und Beenden von Diensten in mehreren Programmen.
 \end{itemize}
@@ -581,6 +634,7 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \begin{tab}{L{78mm}L{72mm}}{\textbf{Datei oder Ordner} & \textbf{Inhalt}}
 \file{/etc/ice2k/edition} & Versionsschalter \\
 \file{/etc/ice2k/ca/} & Zertifizierungsstelle \\
+\file{/etc/ice2k/ias.conf} & RADIUS-Clients, geheime Schlüssel, Richtlinien \\
 \file{/etc/ice2k/rras.conf}, \file{rras-filters}, \file{rras-routes} & Routing und RAS \\
 \file{/etc/ice2k/perflogs/} & Leistungsprotokolle und Warnungen \\
 \file{/etc/ice2k/exchange.conf} & Name der Exchange-Organisation \\
@@ -606,6 +660,8 @@ Terminaldienste, RemoteApp & 3389 TCP, RemoteApp gegebenenfalls 3390 \\
 SMTP, Übermittlung & 25, 587 TCP \\
 IMAP4, POP3 & 143, 993 und 110, 995 TCP \\
 Chat (XMPP, MSN Messenger) & 5222, 5280 und 1863 TCP \\
+RADIUS & 1812, 1813 UDP, ältere Geräte 1645, 1646 \\
+Drucken über IPP & 631 TCP \\
 VPN & siehe Abschnitt Routing, VPN und Paketfilter \\
 \end{tab}
 \end{document}

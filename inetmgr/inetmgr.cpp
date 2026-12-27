@@ -13,13 +13,15 @@
 #include <FXGIFIcon.h>
 #include "res/foxres.h"
 #include "iiscore.h"
-#include "sysrun.h"
+#include "apply.h"
 #include "../common/edition/edition.h"
 #include "../common/mmc/ask.h"
 #include "../common/mmc/mmc.h"
 #include "../common/mmc/overlay.h"
 #include "../common/svcprobe/svcprompt.h"
-#include "../common/ui/msgbox.h"
+#include "../common/ui/dlg.h"
+#include "../common/ui/wizard2k.h"
+#include "../common/ui/certdlg.h"
 
 #include <algorithm>
 #include <cstring>
@@ -35,32 +37,15 @@
 #include <unistd.h>
 
 using iis::Strings;
+using namespace ice2kui;
 
 static const char* const ETC = "/etc/apache2";
 static const char* const BACKUPS = "/var/lib/ice2k/inetmgr";
-static const FXuint BUTTON = BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK;
-static const FXuint FIELD = FRAME_SUNKEN | FRAME_THICK;
 static bool g_haveRoot = false;
 
 static FXString programTitle() { return ice2kedition::tools() >= ice2kedition::Srv03 ? "Internetinformationsdienste-Manager" : "Internet-Informationsdienste"; }
 
-static std::string trimmed(const FXString& f) { FXString t = f; return t.trim().text(); }
-static FXString fx(const std::string& s) { return FXString(s.c_str()); }
 static bool isDir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
-
-static std::string joined(const Strings& v, const char* sep) {
-	std::string o;
-	for (auto& s : v) o += (o.empty() ? "" : sep) + s;
-	return o;
-}
-
-static Strings words(const std::string& s) {
-	Strings o;
-	std::string cur;
-	for (char c : s) if (strchr(" ,;\t\n", c)) { if (!cur.empty()) o.push_back(cur); cur.clear(); } else cur += c;
-	if (!cur.empty()) o.push_back(cur);
-	return o;
-}
 
 static Strings localAddresses() {
 	Strings o;
@@ -74,106 +59,6 @@ static Strings localAddresses() {
 	}
 	freeifaddrs(all);
 	return o;
-}
-
-// ---------------------------------------------------------------------
-// Dialoge: Schaltflächen und Felder rufen Funktionen auf
-// ---------------------------------------------------------------------
-class Act : public FXObject {
-	std::function<void()> f;
-	FXuint type;
-public:
-	Act(std::function<void()> fn, FXuint t) : f(fn), type(t) {}
-	virtual long handle(FXObject*, FXSelector sel, void*) { if (FXSELTYPE(sel) != type) return 0; f(); return 1; }
-};
-
-// Unterstrichene Buchstaben: FOX löst sie auch auf verdeckten Registern und
-// Assistentenseiten aus, wenn dort derselbe Buchstabe vorkommt. Hier zählen
-// nur sichtbare Elemente.
-struct HotKey : public FXLabel {
-	static FXLabel* find(FXWindow* w, FXHotKey key) {
-		for (FXWindow* c = w->getFirst(); c; c = c->getNext()) {
-			if (!c->shown()) continue;
-			FXLabel* l = dynamic_cast<FXLabel*>(c);
-			if (l && l->isEnabled() && l->*(&HotKey::hotkey) == key) return l;
-			if ((l = find(c, key))) return l;
-		}
-		return NULL;
-	}
-};
-
-class Dlg : public FXDialogBox {
-	std::vector<std::unique_ptr<Act> > acts;
-	FXWindow* first = NULL;
-protected:
-	std::function<void()> enter;
-public:
-	Dlg(FXWindow* owner, const FXString& title, FXint pad = 12) : FXDialogBox(owner, title, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,0,0, pad,pad,pad,pad, 0,8) {}
-	virtual void create() { FXDialogBox::create(); if (first) first->setFocus(); }
-	virtual long handle(FXObject* s, FXSelector sel, void* p) {
-		if (sel == FXSEL(SEL_KEYPRESS, 0)) {
-			const FXEvent* e = (const FXEvent*)p;
-			// Eingabetaste in einem Textfeld: wie die Standardschaltfläche
-			if ((e->code == KEY_Return || e->code == KEY_KP_Enter) && enter && dynamic_cast<FXTextField*>(getApp()->getFocusWindow())) { enter(); return 1; }
-			if ((e->state & (ALTMASK | CONTROLMASK)) == ALTMASK) if (FXLabel* l = HotKey::find(this, MKUINT(e->code, ALTMASK))) {
-				l->handle(this, FXSEL(SEL_KEYPRESS, ID_HOTKEY), p);
-				l->handle(this, FXSEL(SEL_KEYRELEASE, ID_HOTKEY), p);
-				return 1;
-			}
-		}
-		return FXDialogBox::handle(s, sel, p);
-	}
-	void focus(FXWindow* w) { first = w; }
-	Act* on(std::function<void()> f, FXuint type = SEL_COMMAND) { acts.emplace_back(new Act(f, type)); return acts.back().get(); }
-
-	FXHorizontalFrame* buttons() { return new FXHorizontalFrame(this, LAYOUT_SIDE_BOTTOM | LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,4,0, 6,0); }
-	FXButton* button(FXComposite* p, const char* text, std::function<void()> f, FXuint opts = 0) { return new FXButton(p, text, NULL, on(f), 0, BUTTON | opts, 0,0,0,0, 12,12,3,3); }
-	void okCancel(std::function<bool()> ok) {
-		FXHorizontalFrame* b = buttons();
-		enter = [this, ok] { if (ok()) finish(true); };
-		button(b, "OK", enter, BUTTON_DEFAULT | BUTTON_INITIAL);
-		button(b, "Abbrechen", [this] { finish(false); });
-	}
-	void finish(bool ok) { handle(this, FXSEL(SEL_COMMAND, ok ? ID_ACCEPT : ID_CANCEL), NULL); }
-	bool fail(const std::string& text) { if (!text.empty()) ice2kui::error(this, MBOX_OK, programTitle().text(), "%s", text.c_str()); return text.empty(); }
-
-	// Eine Auswahl aus mehreren Optionsfeldern
-	void radios(std::vector<FXRadioButton*> r, std::function<void()> changed = nullptr) {
-		for (FXRadioButton* b : r) {
-			b->setTarget(on([=] { for (FXRadioButton* x : r) x->setCheck(x == b); if (changed) changed(); }));
-			b->setSelector(0);
-		}
-	}
-};
-
-static FXHorizontalFrame* row(FXComposite* p, FXuint opts = LAYOUT_FILL_X) { return new FXHorizontalFrame(p, opts, 0,0,0,0, 0,0,0,0, 6,0); }
-static FXLabel* label(FXComposite* p, const FXString& t, FXint width = 0) {
-	return new FXLabel(p, t, NULL, JUSTIFY_LEFT | LAYOUT_CENTER_Y | (width ? LAYOUT_FIX_WIDTH : 0), 0,0,width,0, 0,0,1,1);
-}
-static FXLabel* text(FXComposite* p, const FXString& t) { return new FXLabel(p, t, NULL, JUSTIFY_LEFT, 0,0,0,0, 0,0,1,1); }
-static FXTextField* field(FXComposite* p, const std::string& v, FXint cols = 0) {
-	FXTextField* f = new FXTextField(p, cols ? cols : 20, NULL, 0, FIELD | (dynamic_cast<FXHorizontalFrame*>(p) ? LAYOUT_CENTER_Y : 0) | (cols ? 0 : LAYOUT_FILL_X));
-	f->setText(fx(v));
-	return f;
-}
-static FXVerticalFrame* group(FXComposite* p, const char* title, FXuint opts = LAYOUT_FILL_X) {
-	FXGroupBox* g = new FXGroupBox(p, title, GROUPBOX_TITLE_LEFT | FRAME_GROOVE | opts, 0,0,0,0, 8,8,4,8);
-	return new FXVerticalFrame(g, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,4);
-}
-static mmc::List* listBox(FXComposite* p, FXint height, std::vector<std::pair<const char*, int> > cols, FXuint opts = 0) {
-	FXPacker* f = new FXPacker(p, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | (height ? LAYOUT_FIX_HEIGHT : LAYOUT_FILL_Y) | opts, 0,0,0,height, 0,0,0,0);
-	mmc::List* l = new mmc::List(f, NULL, 0, LAYOUT_FILL_X | LAYOUT_FILL_Y);
-	for (auto& c : cols) l->appendHeader(c.first, NULL, c.second);
-	return l;
-}
-static void setOn(FXWindow* w, bool on) {
-	if (on) w->enable(); else w->disable();
-	for (FXWindow* c = w->getFirst(); c; c = c->getNext()) setOn(c, on);
-}
-static bool browseDir(FXWindow* owner, FXTextField* f) {
-	const FXString d = FXDirDialog::getOpenDirectory(owner, "Ordner suchen", f->getText().empty() ? FXString("/var/www") : f->getText());
-	if (!d.empty()) f->setText(d);
-	return !d.empty();
 }
 
 // ---------------------------------------------------------------------
@@ -287,37 +172,6 @@ static bool bindingDialog(FXWindow* owner, iis::Site& s) {
 	text(g, "Namen, auf die diese Site antwortet, durch Leerzeichen getrennt. Ohne Namen\nantwortet sie auf alle Anfragen, für die es keine andere Site gibt.");
 	hosts = field(g, joined(s.hosts, " "));
 	fill();
-	return dlg.execute(PLACEMENT_OWNER);
-}
-
-static bool certDialog(FXWindow* owner, std::string& cert, std::string& key) {
-	Dlg dlg(owner, "Serverzertifikat");
-	FXTextField *c, *k;
-	dlg.okCancel([&] {
-		const std::string cc = trimmed(c->getText()), kk = trimmed(k->getText());
-		if (!cc.empty()) {
-			std::string out;
-			// Schlüssel und Zertifikat müssen zusammengehören
-			const char* const test = "a=$(openssl x509 -noout -pubkey -in \"$1\") || exit 1; b=$(openssl pkey -pubout -in \"${2:-$1}\" -passin pass:) || exit 2; [ \"$a\" = \"$b\" ] || exit 3";
-			const int rc = sysrun::run({ "sh", "-c", test, "sh", cc, kk }, out, true);
-			if (rc != 0) return dlg.fail(rc == 1 ? "Das Zertifikat kann nicht gelesen werden." : rc == 2 ? "Der private Schlüssel kann nicht gelesen werden oder ist mit einem\nKennwort geschützt." : rc == 3 ? "Zertifikat und privater Schlüssel gehören nicht zusammen." : "Die Dateien konnten nicht geprüft werden.");
-		}
-		cert = cc;
-		key = kk;
-		return true;
-	});
-	text(&dlg, "Das Zertifikat stellt zum Beispiel die Zertifizierungsstelle dieses Servers aus\n(\"Zertifizierungsstelle\" unter Verwaltung). Beide Dateien im Format PEM.");
-	FXMatrix* m = new FXMatrix(&dlg, 3, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,6);
-	auto line = [&](const char* t, const std::string& v) {
-		label(m, t);
-		FXTextField* f = new FXTextField(m, 44, NULL, 0, FIELD);
-		f->setText(fx(v));
-		dlg.button(m, "...", [&dlg, f] { const FXString n = FXFileDialog::getOpenFilename(&dlg, "Datei wählen", f->getText().empty() ? FXString("/etc/ssl/") : f->getText()); if (!n.empty()) f->setText(n); });
-		return f;
-	};
-	c = line("&Zertifikat:", cert);
-	k = line("&Privater Schlüssel:", key);
-	dlg.focus(c);
 	return dlg.execute(PLACEMENT_OWNER);
 }
 
@@ -691,112 +545,17 @@ public:
 // ---------------------------------------------------------------------
 // Assistenten für neue Websites und virtuelle Verzeichnisse
 // ---------------------------------------------------------------------
-class Wizard : public Dlg {
+class SiteWizard : public ice2kui::Wizard {
 public:
 	struct Result { iis::Site site; std::string alias, path; bool anonymous = true, read = true, cgi = false, browse = false; };
 	typedef std::function<bool(FXWindow*, Result&)> Create;
 private:
-	const bool site;
-	Create createFn;
 	Result r;
-	FXSwitcher* pages;
-	FXButton *back, *next;
-	FXImage *mark, *head;
-	FXFont* bold;
 	FXTextField *name, *port = NULL, *host = NULL, *path;
 	FXComboBox* ip = NULL;
 	FXCheckButton *anon = NULL, *read, *cgi, *browse;
-	int page = 0, count = 0;
-
-	FXLabel* white(FXComposite* p, const char* t, FXFont* f = NULL) {
-		FXLabel* l = text(p, t);
-		l->setBackColor(FXRGB(255, 255, 255));
-		if (f) l->setFont(f);
-		return l;
-	}
-	void outer(const char* title, const char* body) {
-		FXHorizontalFrame* p = new FXHorizontalFrame(pages, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0);
-		p->setBackColor(FXRGB(255, 255, 255));
-		new FXImageFrame(p, mark, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,165,314, 0,0,0,0);
-		FXVerticalFrame* t = new FXVerticalFrame(p, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 14,10,16,0, 0,14);
-		t->setBackColor(FXRGB(255, 255, 255));
-		white(t, title, bold);
-		white(t, body);
-		count++;
-	}
-	FXVerticalFrame* inner(const char* title, const char* sub) {
-		FXVerticalFrame* p = new FXVerticalFrame(pages, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0);
-		FXHorizontalFrame* h = new FXHorizontalFrame(p, LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,59, 0,8,0,0, 0,0);
-		h->setBackColor(FXRGB(255, 255, 255));
-		FXVerticalFrame* t = new FXVerticalFrame(h, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 15,0,9,0, 0,2);
-		t->setBackColor(FXRGB(255, 255, 255));
-		white(t, title, bold);
-		white(t, sub)->setPadLeft(16);
-		new FXImageFrame(h, head, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT | LAYOUT_CENTER_Y | LAYOUT_RIGHT, 0,0,32,32, 0,0,0,0);
-		new FXHorizontalSeparator(p, SEPARATOR_GROOVE | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
-		count++;
-		return new FXVerticalFrame(p, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 40,40,16,0, 0,6);
-	}
-	void showPage(int n) {
-		page = n;
-		pages->setCurrent(n);
-		setOn(back, n > 0);
-		next->setText(n == count - 1 ? "&Fertig stellen" : "&Weiter >");
-		FXWindow* f = NULL;
-		if (n == 1) f = name; else if (site && n == 2) f = port; else if (n == (site ? 3 : 2)) f = path;
-		if (f && f->id()) f->setFocus(); else if (next->id()) next->setFocus();
-	}
-	bool leave() {
-		if (page == 1) {
-			const std::string v = trimmed(name->getText());
-			if (site) { r.site.description = v; return v.empty() ? fail("Geben Sie eine Beschreibung für die Website ein.") : true; }
-			r.alias = "/" + v.substr(std::min(v.find_first_not_of('/'), v.size()));
-			return fail(iis::checkAlias(r.alias));
-		}
-		if (site && page == 2) {
-			const std::string a = trimmed(ip->getText());
-			iis::Binding b;
-			b.ip = a.empty() || a[0] == '(' ? "*" : a;
-			b.port = FXIntVal(port->getText());
-			r.site.bindings = { b };
-			r.site.hosts = words(host->getText().text());
-			iis::Site t = r.site;
-			t.root = "/";
-			return fail(iis::checkSite(t));
-		}
-		if (page == (site ? 3 : 2)) {
-			r.path = iis::normalPath(trimmed(path->getText()));
-			if (r.path.empty() || r.path[0] != '/' || r.path == "/") return fail("Geben Sie einen vollständigen Pfad an, z.B. /var/www/intranet.");
-			r.site.root = r.path;
-			if (anon) r.anonymous = anon->getCheck();
-		}
-		if (page == count - 2) { r.read = read->getCheck(); r.cgi = cgi->getCheck(); r.browse = browse->getCheck(); return createFn(this, r); }
-		return true;
-	}
-
 public:
-	Wizard(FXWindow* owner, bool forSite, Create fn) : Dlg(owner, forSite ? "Assistent zum Erstellen neuer Websites" : "Assistent zum Erstellen virtueller Verzeichnisse", 0), site(forSite), createFn(fn) {
-		mark = new FXPNGImage(getApp(), resico_iis_wizard, IMAGE_NEAREST);
-		head = new FXPNGImage(getApp(), resico_iis_head, IMAGE_NEAREST);
-		FXFontDesc fd;
-		getApp()->getNormalFont()->getFontDesc(fd);
-		fd.weight = FXFont::Bold;
-		bold = new FXFont(getApp(), fd);
-		FXVerticalFrame* m = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0);
-		pages = new FXSwitcher(m, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,503,314, 0,0,0,0);
-		new FXHorizontalSeparator(m, SEPARATOR_GROOVE | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
-		FXHorizontalFrame* b = new FXHorizontalFrame(m, LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 10,10,10,10, 0,0);
-		back = button(b, "< &Zurück", [this] { showPage(page - 1); });
-		enter = [this] {
-			if (page == count - 1) { finish(true); return; }
-			if (!leave()) return;
-			showPage(page + 1);
-			if (page == count - 1) back->disable();
-		};
-		next = button(b, "&Weiter >", enter, BUTTON_DEFAULT | BUTTON_INITIAL);
-		new FXFrame(b, LAYOUT_FIX_WIDTH, 0,0,10,0);
-		button(b, "Abbrechen", [this] { finish(page == count - 1); });
-
+	SiteWizard(FXWindow* owner, bool site, Create create) : Wizard(owner, site ? "Assistent zum Erstellen neuer Websites" : "Assistent zum Erstellen virtueller Verzeichnisse", resico_iis_wizard, resico_iis_head) {
 		if (site) outer("Willkommen", "Dieser Assistent hilft Ihnen beim Erstellen einer neuen Website\nauf diesem Computer.\n\nKlicken Sie auf \"Weiter\", um den Vorgang fortzusetzen.");
 		else outer("Willkommen", "Dieser Assistent hilft Ihnen beim Erstellen eines neuen\nvirtuellen Verzeichnisses auf dieser Website.\n\nKlicken Sie auf \"Weiter\", um den Vorgang fortzusetzen.");
 		FXVerticalFrame* p;
@@ -805,6 +564,10 @@ public:
 			text(p, "Geben Sie eine Beschreibung der Website ein.");
 			text(p, "&Beschreibung:");
 			name = field(p, "");
+			leave([this] {
+				r.site.description = trimmed(name->getText());
+				return r.site.description.empty() ? fail("Geben Sie eine Beschreibung für die Website ein.") : true;
+			}, name);
 			p = inner("IP-Adress- und Anschlusseinstellungen", "Geben Sie eine IP-Adresse und einen Anschluss für die neue Website an.");
 			text(p, "&IP-Adresse für diese Website:");
 			ip = new FXComboBox(p, 30, NULL, 0, FIELD | COMBOBOX_NORMAL);
@@ -816,11 +579,27 @@ public:
 			text(p, "&Hostheader für diese Site (Standard: Keine):");
 			host = field(p, "");
 			text(p, "Ein SSL-Anschluss lässt sich danach in den Eigenschaften einrichten.");
+			leave([this] {
+				const std::string a = trimmed(ip->getText());
+				iis::Binding b;
+				b.ip = a.empty() || a[0] == '(' ? "*" : a;
+				b.port = FXIntVal(port->getText());
+				r.site.bindings = { b };
+				r.site.hosts = words(host->getText().text());
+				iis::Site t = r.site;
+				t.root = "/";
+				return fail(iis::checkSite(t));
+			}, port);
 		} else {
 			p = inner("Alias für virtuelles Verzeichnis", "Geben Sie dem virtuellen Verzeichnis einen Kurznamen (Alias).");
 			text(p, "Geben Sie den Alias ein, der für den Zugriff auf das virtuelle Verzeichnis\nverwendet werden soll. Es gelten die Benennungsregeln für Verzeichnisse.");
 			text(p, "&Alias:");
 			name = field(p, "");
+			leave([this] {
+				const std::string v = trimmed(name->getText());
+				r.alias = "/" + v.substr(std::min(v.find_first_not_of('/'), v.size()));
+				return fail(iis::checkAlias(r.alias));
+			}, name);
 		}
 		p = site ? inner("Basisverzeichnis der Website", "Das Basisverzeichnis ist der Stamm der Verzeichnisstruktur für den Webinhalt.")
 		         : inner("Verzeichnis für den Websiteinhalt", "Wo befindet sich der Inhalt, der auf der Website veröffentlicht werden soll?");
@@ -830,16 +609,22 @@ public:
 		path = field(h, "");
 		button(h, "&Durchsuchen...", [this] { browseDir(this, path); });
 		if (site) { anon = new FXCheckButton(p, "An&onymen Zugriff auf diese Website zulassen"); anon->setCheck(TRUE); }
+		leave([this] {
+			r.path = iis::normalPath(trimmed(path->getText()));
+			if (r.path.empty() || r.path[0] != '/' || r.path == "/") return fail("Geben Sie einen vollständigen Pfad an, z.B. /var/www/intranet.");
+			r.site.root = r.path;
+			if (anon) r.anonymous = anon->getCheck();
+			return true;
+		}, path);
 		p = inner("Zugriffsberechtigungen", site ? "Welche Zugriffsberechtigungen möchten Sie für das Basisverzeichnis festlegen?" : "Welche Zugriffsberechtigungen möchten Sie für das virtuelle Verzeichnis festlegen?");
 		text(p, "Folgendes zulassen:");
 		read = new FXCheckButton(p, "&Lesen");
 		read->setCheck(TRUE);
 		cgi = new FXCheckButton(p, "A&usführen (CGI-Programme mit der Endung .cgi oder .pl)");
 		browse = new FXCheckButton(p, "Durch&suchen");
+		leave([this, create] { r.read = read->getCheck(); r.cgi = cgi->getCheck(); r.browse = browse->getCheck(); return create(this, r); });
 		outer("Der Vorgang ist abgeschlossen", site ? "Die Website wurde erfolgreich erstellt.\n\nKlicken Sie auf \"Fertig stellen\"." : "Das virtuelle Verzeichnis wurde erfolgreich erstellt.\n\nKlicken Sie auf \"Fertig stellen\".");
-		showPage(0);
 	}
-	virtual ~Wizard() { delete mark; delete head; delete bold; }
 };
 
 // ---------------------------------------------------------------------
@@ -912,8 +697,8 @@ private:
 	bool ensureDir(FXWindow* owner, const std::string& path, sysrun::Change& c);
 	bool ensureAuth(FXWindow* owner);
 	bool saveTarget(FXWindow* owner, const Target& old, Target& neu);
-	bool createSite(FXWindow* owner, Wizard::Result& r);
-	bool createVdir(FXWindow* owner, int site, const std::string& base, Wizard::Result& r);
+	bool createSite(FXWindow* owner, SiteWizard::Result& r);
+	bool createVdir(FXWindow* owner, int site, const std::string& base, SiteWizard::Result& r);
 	bool allowed(FXWindow* owner) { if (!g_haveRoot) ice2kui::error(owner, MBOX_OK, programTitle().text(), "Ohne Root-Rechte kann nichts geändert werden."); return g_haveRoot; }
 	const iis::Site* clashWith(const iis::Site& s, const std::string& file, int index) const;
 	bool service(FXWindow* owner, const char* verb);
@@ -1407,7 +1192,7 @@ long InetMgr::onStartStop(FXObject*, FXSelector sel, void*) {
 	return 1;
 }
 
-bool InetMgr::createSite(FXWindow* owner, Wizard::Result& r) {
+bool InetMgr::createSite(FXWindow* owner, SiteWizard::Result& r) {
 	iis::Site& s = r.site;
 	sysrun::Change c;
 	if (!r.anonymous && !ensureAuth(owner)) return false;
@@ -1434,7 +1219,7 @@ bool InetMgr::createSite(FXWindow* owner, Wizard::Result& r) {
 	return true;
 }
 
-bool InetMgr::createVdir(FXWindow* owner, int site, const std::string& base, Wizard::Result& r) {
+bool InetMgr::createVdir(FXWindow* owner, int site, const std::string& base, SiteWizard::Result& r) {
 	const iis::Site& s = sites[site];
 	const std::string alias = iis::normalPath(base + r.alias);
 	for (auto& v : s.vdirs) if (v.alias == alias) { ice2kui::error(owner, MBOX_OK, programTitle().text(), "Ein virtuelles Verzeichnis mit diesem Namen ist bereits vorhanden."); return false; }
@@ -1450,7 +1235,7 @@ bool InetMgr::createVdir(FXWindow* owner, int site, const std::string& base, Wiz
 
 long InetMgr::onNewSite(FXObject*, FXSelector, void*) {
 	if (!allowed(this)) return 1;
-	Wizard w(this, true, [this](FXWindow* o, Wizard::Result& r) { return createSite(o, r); });
+	SiteWizard w(this, true, [this](FXWindow* o, SiteWizard::Result& r) { return createSite(o, r); });
 	w.execute(PLACEMENT_OWNER);
 	reload();
 	return 1;
@@ -1459,7 +1244,7 @@ long InetMgr::onNewSite(FXObject*, FXSelector, void*) {
 long InetMgr::onNewVdir(FXObject*, FXSelector, void*) {
 	const Node n = selected();
 	if (n.site < 0 || n.kind == Node::FILE || !allowed(this)) return 1;
-	Wizard w(this, false, [this, n](FXWindow* o, Wizard::Result& r) { return createVdir(o, n.site, n.url == "/" ? "" : n.url, r); });
+	SiteWizard w(this, false, [this, n](FXWindow* o, SiteWizard::Result& r) { return createVdir(o, n.site, n.url == "/" ? "" : n.url, r); });
 	w.execute(PLACEMENT_OWNER);
 	reload();
 	return 1;
@@ -1630,6 +1415,7 @@ long InetMgr::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char* argv[]) {
 	FXApp app("InetMgr", "Ice2KProj");
 	app.init(argc, argv);
+	dialogTitle() = programTitle();
 	g_haveRoot = sysrun::run({ "true" }, true) == 0;
 	InetMgr* w = new InetMgr(&app);
 	app.create();

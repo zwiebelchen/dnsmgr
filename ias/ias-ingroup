@@ -1,0 +1,43 @@
+#!/bin/sh
+# ias-ingroup NAME GRUPPE -- gehört der angemeldete Benutzer zur Gruppe?
+# Aufgerufen von FreeRADIUS (Modul ice2k_ingroup). Der Name kommt vom Client
+# und steht deshalb hexadezimal in der Befehlszeile. Antwort: "ja" oder "nein".
+#
+# Gibt es zu einem Namen ohne Domäne ein Konto auf diesem Computer UND eines
+# in der Domäne, müssen beide zur Gruppe gehören: Hier ist nicht bekannt,
+# welches sich angemeldet hat.
+# FreeRADIUS übergibt nur die Attribute, keinen Suchpfad
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C.UTF-8
+G=$2
+U=$(perl -e 'print pack("H*", $ARGV[0])' -- "$1")
+no() { echo nein; exit 0; }
+case $U in ''|-*|*[!-A-Za-z0-9._@\\\$äöüÄÖÜß\ ]*) no;; esac
+W=$(testparm -s --parameter-name=workgroup 2>/dev/null)
+domain=
+wbinfo --own-domain >/dev/null 2>&1 && domain=1
+
+gid() { getent group "$1" 2>/dev/null | cut -d: -f3; }
+case $G in
+*/*) GIDS=$(gid "$(printf '%s' "$G" | sed 's,/,\\,')");;
+*) GIDS="$(gid "$G") $([ -n "$domain" ] && gid "$W\\$G")";;
+esac
+[ -n "$(printf %s "$GIDS" | tr -d ' ')" ] || no
+
+member() {	# Konto
+	for i in $(id -G -- "$1" 2>/dev/null); do for g in $GIDS; do [ "$i" = "$g" ] && return 0; done; done
+	return 1
+}
+found=
+try() { id -u -- "$1" >/dev/null 2>&1 || return 0; member "$1" || no; found=1; }
+case $U in
+host/*) no;;
+*\\*) try "$U";;
+*@*) try "$U"; [ -n "$found" ] || try "$W\\${U%%@*}";;
+*)
+	[ -n "$domain" ] && try "$W\\$U"
+	# Konto dieses Computers: steht in /etc/passwd
+	grep -q "^$(printf '%s' "$U" | sed 's/[.$]/\\&/g'):" /etc/passwd && try "$U"
+	;;
+esac
+[ -n "$found" ] && echo ja || echo nein
