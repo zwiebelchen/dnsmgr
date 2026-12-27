@@ -561,7 +561,7 @@ public:
 			popup(sender, { { "Active Directory-Benutzer und -Computer", "dsadmin" }, { "Active Directory-Domänen und -Vertrauensstellungen", "domadmin" },
 				{ "Active Directory-Standorte und -Dienste", "dssite" }, { "Computerverwaltung", "compmgmt" }, { "DHCP", "dhcpmgr" }, { "Dienste", "services" },
 				{ "DNS", "dnsmgr" }, { "Ereignisanzeige", "eventvwr" }, { "Lokale Sicherheitsrichtlinie", "secpol --local" }, { "Routing und RAS", "rras" },
-				{ "Terminaldienstekonfiguration", "termsvc" }, { "Verteiltes Dateisystem (DFS)", "dfs" }, { "Zertifizierungsstelle", "certsrv" } });
+				{ "Systemmonitor", "perfmon" }, { "Terminaldienstekonfiguration", "termsvc" }, { "Terminaldiensteverwaltung", "tsadmin" }, { "Verteiltes Dateisystem (DFS)", "dfs" }, { "Zertifizierungsstelle", "certsrv" } });
 		} else if (t == "more") {
 			popup(sender, { { "Datenträgerverwaltung", "diskmgmt" }, { "Exchange System-Manager", "exadmin" }, { "Sicherheitsrichtlinie für Domänen", "secpol --domain" },
 				{ "Sicherheitsrichtlinie für Domänencontroller", "secpol --dc" }, { "Task-Manager", "taskmgr" } });

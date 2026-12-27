@@ -121,6 +121,7 @@ dsadmin|Active Directory-Benutzer und -Computer mit Gruppenrichtlinienobjekt-Edi
 dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils
 eventvwr|Ereignisanzeige (systemd-Journal)|
 exadmin|Exchange System-Manager und Installations-Assistent (SMTP/POP3/IMAP4 über Postfix und Dovecot, Instant Messaging über Prosody)|prosody, lua-ldap, postfix, dovecot-imapd, dovecot-pop3d, dovecot-lmtpd, dovecot-ldap, ldap-utils, ldb-tools, openssl
+perfmon|Systemmonitor (Leistungsindikatoren, Protokolle und Warnungen)|
 rras|Routing und RAS (nftables, WireGuard/OpenVPN/strongSwan)|iproute2, nftables, wireguard-tools, openssl
 secpol|Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller)|samba, ldb-tools, ldap-utils
 services|Dienste (systemd)|
@@ -258,6 +259,11 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 			# Skripte nach /usr/lib/ice2k, Drop-ins nach /usr/lib/systemd.
 			make -C "$ROOT/dcpromo" -s install-boot DESTDIR="$stage" PREFIX=/usr \
 				SYSTEMDDIR=/usr/lib/systemd/system >/dev/null
+		fi
+		if [ "$prog" = perfmon ]; then
+			# Dienst für Protokolle und Warnungen
+			install -D -m 755 "$ROOT/perfmon/perflogd" "$stage/usr/lib/ice2k/perflogd"
+			strip --strip-unneeded "$stage/usr/lib/ice2k/perflogd" 2>/dev/null || true
 		fi
 		if [ "$prog" = exadmin ]; then
 			# Prosody-Modul für den MSN Messenger Service (Windows 2000)

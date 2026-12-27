@@ -83,7 +83,7 @@ aber es fehlen noch Befehle -- welche, steht im
 | 14 | Lizenzierung | -- | nicht geplant |
 | 15 | Lokale Sicherheitsrichtlinie | [`secpol/`](secpol/README.md) `--local` | **umgesetzt**: bearbeitbar wie im Original, mit den Spalten "Lokale Einstellung" und "Effektive Einstellung" (lokale Werte, überschrieben von den wirksamen Gruppenrichtlinien). Lokale Werte werden gespeichert, aber noch nicht auf das Linux-System angewendet |
 | 16 | Routing und RAS | [`rras/`](rras/README.md) | **teilweise**: Serverstatus, Aktivieren/Deaktivieren, Eigenschaften, Routingschnittstellen, statische Routen, **VPN-Server** (WireGuard, OpenVPN samt eigener Zertifizierungsstelle, strongSwan) mit Client-/Benutzerverwaltung und **Paketfilter** je Schnittstelle über nftables, alles über die Unit `ice2k-rras.service` neustartfest; Texte und Symbole aus `mprsnap.dll`, `rtrfiltr.dll` und `ipsnap.dll`. Offen: Einwahl (Modem/ISDN), Adressumsetzung, Routingprotokolle |
-| 17 | Systemmonitor | -- | offen |
+| 17 | Systemmonitor | [`perfmon/`](perfmon/README.md) | **teilweise**: Diagramm, Histogramm und Bericht mit Legende, Wertleiste und den Symbolen aus `sysmon.ocx`; Leistungsindikatoren mit den Namen des Originals aus `/proc` und `/sys`; Leistungsindikatorenprotokolle (CSV/TSV) und Warnungen als systemd-Dienst, Texte aus `smlogcfg.dll`. Offen: Ablaufverfolgung, binäre Protokolle, andere Computer |
 | 18 | Telefonie | -- | nicht geplant |
 | 19 | Telnetserververwaltung | -- | nicht geplant |
 | 20 | Terminaldienste-Clientinstallation | -- | nicht geplant (verteilte die Windows-Clientdateien) |
@@ -101,8 +101,7 @@ aber es fehlen noch Befehle -- welche, steht im
 | 32 | Sicherheitsrichtlinie für Domänen | [`secpol/`](secpol/README.md) `--domain` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Policy |
 | 33 | Sicherheitsrichtlinie für Domänencontroller | [`secpol/`](secpol/README.md) `--dc` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Controllers Policy |
 
-**Zusammen:** 5 umgesetzt, 12 teilweise, 4 offen (Systemmonitor,
-WINS, Internetauthentifizierungsdienst,
+**Zusammen:** 5 umgesetzt, 13 teilweise, 3 offen (WINS, Internetauthentifizierungsdienst,
 Internetdienste-Manager), 12 nicht geplant.
 
 Nicht im Verwaltungsmenü, aber Teil dieses Repos:

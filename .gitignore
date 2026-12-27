@@ -56,3 +56,6 @@ dhcpmgr/test_dhcpcore
 common/evt/test_evtcore
 tsadmin/tsadmin
 tsadmin/test_tscore
+perfmon/perfmon
+perfmon/perflogd
+perfmon/test_pdcore

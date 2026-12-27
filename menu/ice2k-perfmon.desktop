@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Performance
+Name[de]=Systemmonitor
+Comment=Performance (ice2k)
+Comment[de]=Systemmonitor (ice2k)
+Exec=perfmon
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-perfmon.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

@@ -37,6 +37,7 @@ Zurück/Vorwärts/Nach oben, Konsolenstruktur ein-/ausblenden.
 | `dhcpmgr` (`dhcpsnap.dll`) | Server hinzufügen (501), Bereichsgruppierungen (502, 529, 530), Multicastbereiche (534), Abstimmen (527, 540), Vordefinierte Optionen (515), Klassen (536, 537); Autorisieren (541, 542) kennt Kea nicht |
 | `compmgmt` (`localsec.dll`, `filemgmt.dll`) | -- ("Geöffnete Datei schließen" trennt die ganze Freigabeverbindung des Benutzers, eine einzelne Datei kann Samba nicht schließen) |
 | `tsadmin` (`tsadmin.exe`) | Verbinden (32772), Remoteüberwachung (32775), alles für mehrere Server und Domänen (32818-32831), Register "Lizenzen" |
+| `perfmon` (`sysmon.ocx`, `smlogcfg.dll`) | Protokolle der Ablaufverfolgung (565, 721), Einstellungen als HTML speichern und laden (562, 566, 570, 576), binäre Protokolle (508, 509), Netzwerkmeldung bei Warnungen (704), Farben und Schriftarten der Steuerung, Leistungsindikatoren anderer Computer |
 | `services` (`filemgmt.dll`) | Anhalten/Fortsetzen (142, 143) -- kennt systemd nicht |
 | `eventvwr` (`els.dll`) | Protokolldatei öffnen (326), Neue Protokollansicht (328), Verbindung mit anderem Computer (303), Protokolleigenschaften; gespeichert wird als Text oder CSV, nicht als EVT |
 | `dfs` (`dfsgui.dll`) | Vorhandenen DFS-Stamm anzeigen (261), Neues Stammreplikat (301), Anzeige entfernen (302), Replikationsrichtlinie (304, 353), Status überprüfen (305, 354, 402), Öffnen (306, 355, 403), Replikat offline/online (401) |
