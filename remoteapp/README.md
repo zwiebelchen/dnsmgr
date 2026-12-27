@@ -38,6 +38,8 @@ Befehl, Eigenschaften, Entfernen, RDP-Datei erstellen.
 
 ## Was fehlt
 
+- Dialoge des Originals: RemoteApp-Manager und RemoteApp-Assistent aus Server
+  2008 R2, in jeder Schalterstellung (auch unter 2000 als Zusatz)
 - Debian-Pakete für weston-mirror und weston-rail-web -- bisher wird auf dem
   Server selbst gebaut
 - Deinstallieren
