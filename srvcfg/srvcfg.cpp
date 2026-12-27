@@ -342,9 +342,8 @@ Page SrvCfgWindow::makePage(int id) {
 				"Apache oder nginx. Damit stellen Sie Web- und Intranetseiten bereit.",
 				facts.web ? FXString("Auf diesem Server läuft bereits ein Webserver.")
 				          : FXString("Auf diesem Server läuft zurzeit kein Webserver."),
-				"Eine eigene Verwaltung im Windows-2000-Stil gibt es dafür noch nicht.\n"
-				"Dienst starten und beenden können Sie über \"Dienste\"." };
-			p.links = { { "Öffnen der Dienstverwaltung", "services", "" } };
+				"Websites von Apache verwalten Sie mit dem Internetdienste-Manager." };
+			p.links = { { "Öffnen des Internetdienste-Managers", "inetmgr", "" } };
 			break;
 		case PG_MEDIA:
 			p.title = "Medienserver";
@@ -495,7 +494,7 @@ void SrvCfgWindow::buildPage(int id, const Page& p) {
 		// MMC-Symbol.
 		bool console = link.program == "dsadmin" || link.program == "compmgmt" || link.program == "services" ||
 		               link.program == "dnsmgr" || link.program == "dhcpmgr" || link.program == "rras" ||
-		               link.program == "secpol" || link.program == "termsvc" || link.program == "tsadmin" || link.program == "remoteapp";
+		               link.program == "secpol" || link.program == "termsvc" || link.program == "tsadmin" || link.program == "inetmgr" || link.program == "remoteapp";
 		FXLabel* ic = new FXLabel(row, "", console ? icoConsole : icoLink, LAYOUT_CENTER_Y);
 		ic->setBackColor(PAGE_BG);
 		// Verweise wie im Original: blau und anklickbar.

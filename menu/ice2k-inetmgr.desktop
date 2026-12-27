@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Internet Services Manager
+Name[de]=Internetdienste-Manager
+Comment=Internet Services Manager (ice2k)
+Comment[de]=Internetdienste-Manager (ice2k)
+Exec=inetmgr
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-inetmgr.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

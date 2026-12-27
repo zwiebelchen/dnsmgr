@@ -61,3 +61,5 @@ perfmon/perflogd
 perfmon/test_pdcore
 remoteapp/remoteapp
 remoteapp/test_railcore
+inetmgr/inetmgr
+inetmgr/test_iiscore

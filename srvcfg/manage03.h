@@ -35,8 +35,9 @@ static const Role ROLES[] = {
 	  "Druckserver stellen Drucker im\nNetzwerk bereit. Unter Linux\nübernimmt das CUPS; ein eigenes\nVerwaltungsprogramm gibt es hier\nnoch nicht.",
 	  [](const ServerFacts& f) { return f.cups; }, NULL, NULL, NULL, NULL },
 	{ "Anwendungsserver (IIS, ASP.NET)", "Anwendungsserver",
-	  "Anwendungsserver stellen Webseiten\nund Webanwendungen bereit. Unter\nLinux übernehmen das Apache oder\nnginx; ein eigenes Verwaltungs-\nprogramm gibt es hier noch nicht.",
-	  [](const ServerFacts& f) { return f.web; }, NULL, NULL, NULL, NULL },
+	  "Anwendungsserver stellen Webseiten\nund Webanwendungen bereit. Unter\nLinux übernimmt das Apache.",
+	  [](const ServerFacts& f) { return f.web; }, "inetmgr",
+	  "Den Internetinformationsdienste-Manager öffnen, um Websites einzurichten", "Diesen Anwendungsserver verwalten", NULL },
 	{ "Mailserver (POP3, SMTP)", "Mailserver",
 	  "Mailserver nehmen E-Mail an, stellen\nsie zu und halten sie für die\nBenutzer bereit (Postfix, Dovecot).",
 	  [](const ServerFacts& f) { return f.mail; }, "exsetup",
@@ -564,7 +565,7 @@ public:
 		} else if (t == "tools") {
 			popup(sender, { { "Active Directory-Benutzer und -Computer", "dsadmin" }, { "Active Directory-Domänen und -Vertrauensstellungen", "domadmin" },
 				{ "Active Directory-Standorte und -Dienste", "dssite" }, { "Computerverwaltung", "compmgmt" }, { "DHCP", "dhcpmgr" }, { "Dienste", "services" },
-				{ "DNS", "dnsmgr" }, { "Ereignisanzeige", "eventvwr" }, { "Lokale Sicherheitsrichtlinie", "secpol --local" }, { "Routing und RAS", "rras" },
+				{ "DNS", "dnsmgr" }, { "Ereignisanzeige", "eventvwr" }, { "Internetinformationsdienste-Manager", "inetmgr" }, { "Lokale Sicherheitsrichtlinie", "secpol --local" }, { "Routing und RAS", "rras" },
 				{ "Systemmonitor", "perfmon" }, { "RemoteApp-Manager", "remoteapp" }, { "Terminaldienstekonfiguration", "termsvc" }, { "Terminaldiensteverwaltung", "tsadmin" }, { "Verteiltes Dateisystem (DFS)", "dfs" }, { "Zertifizierungsstelle", "certsrv" } });
 		} else if (t == "more") {
 			popup(sender, { { "Datenträgerverwaltung", "diskmgmt" }, { "Exchange System-Manager", "exadmin" }, { "Sicherheitsrichtlinie für Domänen", "secpol --domain" },

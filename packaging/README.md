@@ -7,7 +7,7 @@ gleich den Index für ein eigenes APT-Repository.
 
 | Paket | Inhalt |
 |---|---|
-| `ice2k-certsrv`, `ice2k-compmgmt`, `ice2k-dcpromo`, `ice2k-dfs`, `ice2k-dhcpmgr`, `ice2k-diskmgmt`, `ice2k-dnsmgr`, `ice2k-domadmin`, `ice2k-dsadmin`, `ice2k-dssite`, `ice2k-eventvwr`, `ice2k-exadmin`, `ice2k-perfmon`, `ice2k-remoteapp`, `ice2k-rras`, `ice2k-secpol`, `ice2k-services`, `ice2k-srvcfg`, `ice2k-termsvc`, `ice2k-tsadmin` | je ein Programm nach `/usr/bin` |
+| `ice2k-certsrv`, `ice2k-compmgmt`, `ice2k-dcpromo`, `ice2k-dfs`, `ice2k-dhcpmgr`, `ice2k-diskmgmt`, `ice2k-dnsmgr`, `ice2k-domadmin`, `ice2k-dsadmin`, `ice2k-dssite`, `ice2k-eventvwr`, `ice2k-exadmin`, `ice2k-inetmgr`, `ice2k-perfmon`, `ice2k-remoteapp`, `ice2k-rras`, `ice2k-secpol`, `ice2k-services`, `ice2k-srvcfg`, `ice2k-termsvc`, `ice2k-tsadmin` | je ein Programm nach `/usr/bin` |
 | `ice2k-logon` | Anmeldebildschirm: Greeter, LightDM-Einträge, Sitzung `ice2k`, Banner aus `msgina.dll`, Mauszeiger, Symbolthemen und die `/etc/skel`-Vorlage aus ice2k |
 | `ice2k-owa` | Outlook Web Access 2000 (Python, `Architecture: all`) nach `/usr/share/ice2k-owa`; eingerichtet von `exsetup` |
 | `ice2k-plymouth` | Startbildschirm als Plymouth-Theme (`Architecture: all`); richtet bei der Erstinstallation den stillen Start ein (GRUB ohne Menü und Meldungen), setzt das Theme und baut das initramfs neu |

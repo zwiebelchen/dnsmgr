@@ -122,6 +122,7 @@ dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils
 eventvwr|Ereignisanzeige (systemd-Journal)|
 exadmin|Exchange System-Manager und Installations-Assistent (SMTP/POP3/IMAP4 über Postfix und Dovecot, Instant Messaging über Prosody)|prosody, lua-ldap, postfix, dovecot-imapd, dovecot-pop3d, dovecot-lmtpd, dovecot-ldap, ldap-utils, ldb-tools, openssl
 perfmon|Systemmonitor (Leistungsindikatoren, Protokolle und Warnungen)|
+inetmgr|Internetdienste-Manager (Websites von Apache)|apache2, iproute2, openssl
 remoteapp|RemoteApp-Manager (Einrichtung und Programme für weston-rail)|git, iproute2
 rras|Routing und RAS (nftables, WireGuard/OpenVPN/strongSwan)|iproute2, nftables, wireguard-tools, openssl
 secpol|Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller)|samba, ldb-tools, ldap-utils

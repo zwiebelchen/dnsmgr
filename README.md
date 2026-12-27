@@ -26,6 +26,7 @@ jeweiligen Unterordner.
 | [`eventvwr/`](eventvwr/README.md) | Ereignisanzeige | systemd-Journal, ersatzweise `/var/log` | drei Protokolle, Eigenschaften, Filter |
 | [`exadmin/`](exadmin/README.md) | Exchange System-Manager, Exchange-Installation (`exsetup`) | Postfix, Dovecot, Prosody (XMPP), SOGo, Apache, Samba AD | Installations-Assistent mit ForestPrep/DomainPrep und Wahl der Weboberfläche; Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Warteschlangen; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
 | [`owa/`](owa/README.md) | Outlook Web Access 2000 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
+| [`inetmgr/`](inetmgr/README.md) | Internetdienste-Manager | Apache | Websites, virtuelle Verzeichnisse, SSL, Zugriff, Sicherungskopien |
 | [`logon/`](logon/README.md) | Windows-Anmeldung (LightDM-Greeter) | LightDM (`liblightdm-gobject`), PAM/winbind | Strg+Alt+Entf, Anmeldedialog mit "Anmelden an:", Herunterfahren |
 | [`plymouth/`](plymouth/README.md) | Startbildschirm (Plymouth-Theme) | Plymouth (Script-Plugin) | Startbildschirm aus `ntoskrnl.exe`, drehendes Farbband, Fortschrittsbalken, Kennwortabfrage |
 | [`remoteapp/`](remoteapp/README.md) | RemoteApp-Manager (Zusatz, bei Windows erst ab 2008) | weston-rail (`weston-mirror`, `weston-rail-web`) | einrichten, Port, Programme veröffentlichen, RDP-Dateien |
@@ -96,14 +97,13 @@ aber es fehlen noch Befehle -- welche, steht im
 | 26 | WINS | -- | offen (Backend: Sambas WINS-Server `nmbd`) |
 | 27 | Zertifizierungsstelle | [`certsrv/`](certsrv/README.md) | **teilweise**: eigene openssl-CA einrichten, Zertifikate ausstellen (Server, Client, Benutzer), sperren mit Grund, Sperrliste erzeugen und exportieren; Texte und Symbole aus `certmmc.dll`. Offen: Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | 28 | Internetauthentifizierungsdienst | -- | offen (RADIUS, Backend: FreeRADIUS) |
-| 29 | Internetdienste-Manager | -- | offen (Backend: Apache oder nginx) |
+| 29 | Internetdienste-Manager | [`inetmgr/`](inetmgr/README.md) | **teilweise**: Websites und virtuelle Verzeichnisse von Apache mit Assistenten, Start/Stopp, Eigenschaften (Identität, SSL, Bandbreite, Umleitung, Standarddokumente, Anmeldung, IP-Beschränkung, Header, Fehlerseiten), Sicherungskopien; Texte und Symbole aus `inetmgr.dll`. Offen: FTP, SMTP, NNTP, Berechtigungs-Assistent, Kerberos-Anmeldung |
 | 30 | QoS-Zugangssteuerung | -- | nicht geplant |
 | 31 | Remotespeicher | -- | nicht geplant |
 | 32 | Sicherheitsrichtlinie für Domänen | [`secpol/`](secpol/README.md) `--domain` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Policy |
 | 33 | Sicherheitsrichtlinie für Domänencontroller | [`secpol/`](secpol/README.md) `--dc` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Controllers Policy |
 
-**Zusammen:** 5 umgesetzt, 13 teilweise, 3 offen (WINS, Internetauthentifizierungsdienst,
-Internetdienste-Manager), 12 nicht geplant.
+**Zusammen:** 5 umgesetzt, 14 teilweise, 2 offen (WINS, Internetauthentifizierungsdienst), 12 nicht geplant.
 
 Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 
@@ -131,7 +131,6 @@ jeweiligen Programms.
 
 | Fehlt | Backend | Anmerkung |
 |---|---|---|
-| Internetdienste-Manager | Apache oder nginx | als Nächstes |
 | Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS | |
 | Druckserver (Ordner "Drucker", Servereigenschaften) | CUPS, Samba | in 2000 kein Eintrag unter "Verwaltung" |
 | WINS | Samba (`nmbd`) | |
@@ -153,6 +152,7 @@ jeweiligen Programms.
 | Ereignisanzeige | Protokolleigenschaften, gespeicherte Protokolle öffnen |
 | Systemmonitor | Ablaufverfolgung, binäre Protokolle |
 | Terminaldienste | Verbindungseigenschaften, Sitzungsgrenzen, Berechtigungen, Remoteüberwachung |
+| Internetdienste | Eigenschaften und Assistenten nach `w3scfg.dll`, FTP-Sites, Kerberos-Anmeldung |
 | RemoteApp | Dialoge und RemoteApp-Assistent nach dem Original aus Server 2008 R2 (bisher eigene), fertige Debian-Pakete für weston-rail, Zertifikate, Kennwörter des Arbeitsbereichs, Trennen einer Sitzung (braucht einen Befehl im Broker) |
 | Exchange | Exchange-Aufgaben in `dsadmin`, Nachrichtenverfolgung, Connectors |
 
@@ -163,6 +163,10 @@ jeweiligen Programms.
 - DHCP sichern und wiederherstellen
 - Original-Banner der 2003-Anmeldung
 - der ice2k-Desktop selbst liest `/etc/ice2k/edition` noch nicht
+
+- Exchange 2003 (Schalter `exchange=2003`): Outlook Web Access 2003 mit
+  Anmeldeseite, Absender-/Empfänger-/Verbindungsfilter, abfragebasierte
+  Verteilergruppen, Warteschlangen an einer Stelle
 
 ### 4. Ab Windows Server 2008
 
@@ -263,6 +267,7 @@ cd diskmgmt && make && ./diskmgmt
 cd exadmin && make && ./exadmin
 cd tsadmin && make && ./tsadmin
 cd remoteapp && make && ./remoteapp
+cd inetmgr && make && ./inetmgr
 cd perfmon && make && ./perfmon
 cd logon && make && ./ice2k-logon --demo
 ```
@@ -282,6 +287,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | exadmin | `prosody`, `lua-ldap`, `postfix`, `dovecot-imapd`, `dovecot-pop3d`, `dovecot-lmtpd`, `dovecot-ldap`, `ldap-utils`, `ldb-tools`, `openssl` |
 | dfs | `samba` |
 | termsvc, tsadmin | `xrdp`, `iproute2` |
+| inetmgr | `apache2`, `openssl` (optional `libapache2-mod-authnz-external`, `pwauth`) |
 | remoteapp | `git`, `iproute2`; alles Weitere holt die Einrichtung |
 | logon | `lightdm`, `polkitd`, `liblightdm-gobject-dev` (zum Bauen); für die Original-Banner `icoutils`, `imagemagick` |
 
