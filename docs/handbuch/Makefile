@@ -1,0 +1,9 @@
+# Handbuch bauen: make (braucht texlive-latex-extra, texlive-lang-german, latexmk)
+all: handbuch-de.pdf manual-en.pdf
+
+%.pdf: %.tex ice2kdoc.sty $(wildcard img/*.png)
+	latexmk -pdf -interaction=nonstopmode -halt-on-error $<
+
+clean:
+	latexmk -C
+.PHONY: all clean

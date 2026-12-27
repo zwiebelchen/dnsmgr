@@ -9,6 +9,13 @@ nachzubilden.
 Jeder Dienst ist ein eigenständiges Projekt mit eigenem Makefile im
 jeweiligen Unterordner.
 
+## Handbuch
+
+Installation, Verwaltung, Sicherung und Fehlersuche:
+[Deutsch](docs/handbuch/handbuch-de.pdf) ·
+[English](docs/handbuch/manual-en.pdf). Die LaTeX-Quellen liegen daneben,
+`make -C docs/handbuch` setzt beide neu.
+
 ## Dienste
 
 | Ordner | Dienst | Backend | Umfang |
@@ -94,7 +101,7 @@ aber es fehlen noch Befehle -- welche, steht im
 | 23 | Terminaldiensteverwaltung | [`tsadmin/`](tsadmin/README.md) | **teilweise**: Benutzer, Sitzungen und Prozesse dieses Servers (RDP über xrdp, RemoteApp über weston-rail, Konsole, SSH); Trennen, Abmelden, Zurücksetzen, Nachricht senden, Status, Prozess beenden; Texte und Symbole aus `tsadmin.exe`. Offen: Remoteüberwachung, Verbinden, weitere Server |
 | 24 | Verbindungs-Manager-Verwaltungskit | -- | nicht geplant |
 | 25 | Verteiltes Dateisystem (DFS) | [`dfs/`](dfs/README.md) | **teilweise**: eigenständige DFS-Stämme, Verknüpfungen und Replikate über Samba `msdfs` (Freigabe mit `msdfs root = yes`, Symlinks `msdfs:server\freigabe`); Texte und Symbole aus `dfsgui.dll`. Offen: domänenbasierte Stämme, Replikation der Inhalte, Status überprüfen |
-| 26 | WINS | -- | offen (Backend: Sambas WINS-Server `nmbd`) |
+| 26 | WINS | -- | nicht geplant (heute ohne Bedeutung) |
 | 27 | Zertifizierungsstelle | [`certsrv/`](certsrv/README.md) | **teilweise**: eigene openssl-CA einrichten, Zertifikate ausstellen (Server, Client, Benutzer), sperren mit Grund, Sperrliste erzeugen und exportieren; Texte und Symbole aus `certmmc.dll`. Offen: Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | 28 | Internetauthentifizierungsdienst | -- | offen (RADIUS, Backend: FreeRADIUS) |
 | 29 | Internetdienste-Manager | [`inetmgr/`](inetmgr/README.md) | **teilweise**: Websites und virtuelle Verzeichnisse von Apache mit Assistenten, Start/Stopp, Eigenschaften (Identität, SSL, Bandbreite, Umleitung, Standarddokumente, Anmeldung, IP-Beschränkung, Header, Fehlerseiten), Sicherungskopien; Texte und Symbole aus `inetmgr.dll`. Offen: FTP, SMTP, NNTP, Berechtigungs-Assistent, Kerberos-Anmeldung |
@@ -103,7 +110,7 @@ aber es fehlen noch Befehle -- welche, steht im
 | 32 | Sicherheitsrichtlinie für Domänen | [`secpol/`](secpol/README.md) `--domain` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Policy |
 | 33 | Sicherheitsrichtlinie für Domänencontroller | [`secpol/`](secpol/README.md) `--dc` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Controllers Policy |
 
-**Zusammen:** 5 umgesetzt, 14 teilweise, 2 offen (WINS, Internetauthentifizierungsdienst), 12 nicht geplant.
+**Zusammen:** 5 umgesetzt, 14 teilweise, 1 offen (Internetauthentifizierungsdienst), 13 nicht geplant.
 
 Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 
@@ -133,7 +140,6 @@ jeweiligen Programms.
 |---|---|---|
 | Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS | |
 | Druckserver (Ordner "Drucker", Servereigenschaften) | CUPS, Samba | in 2000 kein Eintrag unter "Verwaltung" |
-| WINS | Samba (`nmbd`) | |
 
 ### 2. Größere Lücken in vorhandenen Programmen
 

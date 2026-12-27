@@ -63,3 +63,9 @@ remoteapp/remoteapp
 remoteapp/test_railcore
 inetmgr/inetmgr
 inetmgr/test_iiscore
+docs/handbuch/*.aux
+docs/handbuch/*.fdb_latexmk
+docs/handbuch/*.fls
+docs/handbuch/*.log
+docs/handbuch/*.out
+docs/handbuch/*.toc

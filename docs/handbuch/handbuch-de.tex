@@ -1,0 +1,611 @@
+\documentclass[11pt,openany,oneside,numbers=noenddot]{scrbook}
+\usepackage[ngerman]{babel}
+\usepackage{ice2kdoc}
+\hypersetup{pdftitle={ice2k-Serververwaltung -- Handbuch},pdflang={de-DE}}
+\newenvironment{hinweis}{\begin{notebox}{Hinweis}}{\end{notebox}}
+\newenvironment{achtung}{\begin{warnbox}{Achtung}}{\end{warnbox}}
+\begin{document}
+\frontmatter
+\coverpage{ice2k-\\Serververwaltung}{Handbuch für Installation und Verwaltung}{Verwaltungsprogramme im Stil von Windows 2000 Server\\für Debian 13}{Stand: Dezember 2026\\\url{https://github.com/zwiebelchen/dnsmgr}}
+\tableofcontents
+\mainmatter
+
+% =====================================================================
+\chapter{Einführung}
+
+\section{Was ist das?}
+Die ice2k-Serververwaltung bildet die Verwaltungsprogramme von Windows 2000 Server auf Linux nach. Sie sehen aus und bedienen sich wie die Originale, arbeiten aber mit freien Diensten: Active Directory kommt von Samba, DNS von BIND, DHCP von Kea, Websites von Apache.
+
+Die Programme speichern fast nichts selbst. Sie lesen und schreiben die normalen Konfigurationsdateien der Dienste. Sie können also jederzeit zwischen Oberfläche und Kommandozeile wechseln.
+
+Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und lässt sich über den Versionsschalter aktivieren (Abschnitt~\ref{sec:edition}).
+
+\section{Die Programme im Überblick}
+\begin{longtab}{L{25mm}L{67mm}L{58mm}}{\textbf{Befehl} & \textbf{Programm} & \textbf{Unterbau}}
+\prog{srvcfg} & Konfiguration des Servers, ab 2003 Serververwaltung & startet die übrigen Programme \\
+\prog{dcpromo} & Assistent zum Installieren von Active Directory & Samba \\
+\prog{dsadmin} & Active Directory-Benutzer und -Computer & Samba, LDAP \\
+\prog{domadmin} & Active Directory-Domänen und -Vertrauensstellungen & Samba \\
+\prog{dssite} & Active Directory-Standorte und -Dienste & Samba \\
+\prog{secpol} & Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) & Gruppenrichtlinien \\
+\prog{dnsmgr} & DNS & BIND 9, Samba-DNS \\
+\prog{dhcpmgr} & DHCP & Kea \\
+\prog{rras} & Routing und RAS & Kernel, nftables, WireGuard, OpenVPN, strongSwan \\
+\prog{compmgmt} & Computerverwaltung & Linux-Konten, Samba, systemd \\
+\prog{diskmgmt} & Datenträgerverwaltung & parted, LVM \\
+\prog{dfs} & Verteiltes Dateisystem & Samba \\
+\prog{inetmgr} & Internetdienste-Manager & Apache \\
+\prog{certsrv} & Zertifizierungsstelle & OpenSSL \\
+\prog{termsvc} & Terminaldienstekonfiguration & xrdp \\
+\prog{tsadmin} & Terminaldiensteverwaltung & xrdp, logind, weston-rail \\
+\prog{remoteapp} & RemoteApp-Manager & weston-rail \\
+\prog{exsetup} & Exchange-Installations-Assistent & Postfix, Dovecot, SOGo, Prosody \\
+\prog{exadmin} & Exchange System-Manager & wie \prog{exsetup} \\
+\prog{services} & Dienste & systemd \\
+\prog{eventvwr} & Ereignisanzeige & systemd-Journal \\
+\prog{perfmon} & Systemmonitor & \file{/proc}, \file{/sys} \\
+\end{longtab}
+Dazu kommen der Anmeldebildschirm \prog{ice2k-logon}, der Startbildschirm \prog{ice2k-plymouth} und die Weboberfläche Outlook Web Access.
+
+\section{Schreibweisen}
+\begin{itemize}
+\item \ui{Fett ohne Serifen}: Beschriftungen in den Programmen. \ui{Vorgang\then Neu} heißt: erst das Menü \ui{Vorgang}, dann \ui{Neu}.
+\item \prog{Schreibmaschinenschrift}: Befehle, Dienste, Pakete und Dateien.
+\item In Beispielen heißt der Server \prog{srv1}, seine Adresse ist \prog{192.168.1.10} und die Domäne \prog{firma.example}. Setzen Sie Ihre eigenen Werte ein.
+\end{itemize}
+
+\begin{achtung}
+Das Projekt ist in Arbeit. Entwickelt und getestet wird überwiegend in einer Umgebung ohne systemd. Was noch nicht auf echten Servern geprüft ist, steht in Kapitel~\ref{ch:grenzen}. Probieren Sie neue Funktionen zuerst auf einem Testserver aus.
+\end{achtung}
+
+% =====================================================================
+\chapter{Installation}
+
+\section{Voraussetzungen}
+\begin{itemize}
+\item Debian 13, frisch installiert, ohne Desktopumgebung
+\item ein Benutzerkonto, das \prog{sudo} verwenden darf
+\item Internetzugang für die Paketinstallation
+\item für einen Domänencontroller: feste IP-Adresse und ein Rechnername mit höchstens 15 Zeichen
+\end{itemize}
+
+\section{Schritt 1: ice2k installieren}
+Die Programme brauchen den ice2k-Desktop. Von ihm stammen das FOX-Toolkit, das Aussehen und \prog{i2ksudo}, die Kennwortabfrage für Root-Rechte.
+\begin{lstlisting}
+sudo apt install git ca-certificates
+git clone https://github.com/zwiebelchen/ice2k ~/ice2k
+cd ~/ice2k
+./installer.sh
+\end{lstlisting}
+Das Skript aktualisiert auf Nachfrage das System, installiert die nötigen Pakete und übersetzt den Desktop. Lassen Sie den Ordner \file{~/ice2k} danach stehen: Der Paketbau übernimmt daraus Mauszeiger und die Vorlage für neue Benutzer.
+
+\section{Schritt 2: Pakete bauen und installieren}\label{sec:pakete}
+\begin{lstlisting}
+sudo apt install build-essential dpkg-dev apt-utils libboost-json-dev \
+                 liblightdm-gobject-dev pkgconf python3-pil
+git clone https://github.com/zwiebelchen/dnsmgr ~/dnsmgr
+cd ~/dnsmgr
+packaging/build-debs.sh -r
+sudo apt install ./debs/*.deb
+\end{lstlisting}
+\prog{apt} zieht die Dienste im Hintergrund (Samba, BIND, Kea usw.) als empfohlene Pakete mit. Wer nur einzelne Programme möchte, nennt sie beim Bauen:
+\begin{lstlisting}
+packaging/build-debs.sh dnsmgr dhcpmgr
+\end{lstlisting}
+
+\begin{tab}{L{22mm}L{130mm}}{\textbf{Option} & \textbf{Bedeutung}}
+\prog{-o ORDNER} & Ausgabeordner, Vorgabe \file{./debs} \\
+\prog{-v VERSION} & Paketversion, Vorgabe aus dem letzten Commit \\
+\prog{-i ORDNER} & Quellordner von ice2k, Vorgabe \file{~/ice2k} \\
+\prog{-r} & zusätzlich den Index für ein APT-Repository erzeugen \\
+\prog{-k} & ältere Pakete im Ausgabeordner behalten \\
+\end{tab}
+
+\begin{achtung}
+Sind alle Pakete installiert, ändert das auch den Systemstart: \prog{ice2k-logon} schaltet auf die grafische Anmeldung um, \prog{ice2k-plymouth} blendet das GRUB-Menü aus. Wer das nicht möchte, lässt diese beiden Pakete weg.
+\end{achtung}
+
+\section{Eigenes APT-Repository}
+Für mehrere Server lohnt sich ein eigenes Repository. Kopieren Sie den mit \prog{-r} gebauten Ordner \file{debs} auf einen Webserver und signieren Sie ihn mit Ihrem GPG-Schlüssel:
+\begin{lstlisting}
+cd debs
+gpg --default-key ice2k --clearsign -o InRelease Release
+gpg --default-key ice2k -abs -o Release.gpg Release
+gpg --export ice2k > ice2k.gpg
+\end{lstlisting}
+Auf den Servern legen Sie den öffentlichen Schlüssel nach \file{/etc/apt/keyrings/ice2k.gpg} und tragen die Quelle ein:
+\begin{lstlisting}
+echo "deb [signed-by=/etc/apt/keyrings/ice2k.gpg] https://repo.firma.example/ ./" \
+  | sudo tee /etc/apt/sources.list.d/ice2k.list
+sudo apt update
+sudo apt install ice2k-server-tools
+\end{lstlisting}
+\prog{ice2k-server-tools} ist ein Metapaket, das alle Programme zieht.
+
+\section{Ohne Pakete}
+Jedes Programm lässt sich einzeln übersetzen und starten, zum Beispiel zum Ausprobieren:
+\begin{lstlisting}
+cd ~/dnsmgr/dnsmgr
+make
+./dnsmgr
+\end{lstlisting}
+\prog{sudo make install} kopiert es nach \file{/usr/local/bin}. Diese Fassung hat im Suchpfad Vorrang vor der aus dem Paket. Entfernen Sie sie mit \prog{sudo make uninstall}, bevor Sie auf Pakete umsteigen.
+
+\section{Der Anmeldebildschirm}
+\shot[0.5]{logon}{Anmeldung mit aufgeklappten Optionen}
+\prog{ice2k-logon} ersetzt die Anmeldung durch die von Windows 2000: \ui{Strg+Alt+Entf}, dann Benutzername, Kennwort und unter \ui{Anmelden an} der Rechner oder die Domäne. Die Einstellungen stehen in \file{/etc/lightdm/ice2k-logon.conf}, Abschnitt \prog{[greeter]}:
+\begin{tab}{L{42mm}L{20mm}L{88mm}}{\textbf{Schlüssel} & \textbf{Vorgabe} & \textbf{Bedeutung}}
+\prog{require-ctrl-alt-del} & \prog{true} & \ui{Strg+Alt+Entf} verlangen \\
+\prog{allow-shutdown} & \prog{true} & \ui{Herunterfahren...} anbieten \\
+\prog{remember-last-user} & \prog{true} & letzten Benutzer vorbelegen \\
+\prog{local-logon-on-dc} & \prog{true} & lokale Konten auch auf einem Domänencontroller \\
+\prog{domains} & -- & weitere Domänen für \ui{Anmelden an} \\
+\prog{edition} & \prog{Server} & Banner: \prog{Professional}, \prog{Server}, \prog{Advanced Server}, \prog{Datacenter Server} \\
+\end{tab}
+
+\section{Versionsschalter}\label{sec:edition}
+Die Datei \file{/etc/ice2k/edition} legt fest, welcher Windows-Version die Programme folgen. Ohne sie gilt Windows 2000.
+\begin{lstlisting}
+windows=srv03
+tools=srv03r2
+\end{lstlisting}
+\prog{windows} bestimmt das Aussehen (etwa der Anmeldung), \prog{tools} den Funktionsumfang der Verwaltungsprogramme. Fehlt \prog{tools}, gilt der Wert von \prog{windows}. Gültig sind \prog{2k}, \prog{srv03}, \prog{srv03r2}, \prog{srv08}, \prog{srv08r2}, \prog{srv12}, \prog{srv12r2}, \prog{srv16}, \prog{srv19} und \prog{srv22}. Umgesetzt sind bisher 2000 und Teile von 2003.
+
+Zum Ausprobieren genügt eine Umgebungsvariable:
+\begin{lstlisting}
+ICE2K_TOOLS=srv03 dnsmgr
+\end{lstlisting}
+
+\section{Aktualisieren und entfernen}
+Mit eigenem Repository genügt \prog{sudo apt update \&\& sudo apt upgrade}. Ohne Repository:
+\begin{lstlisting}
+cd ~/dnsmgr && git pull
+packaging/build-debs.sh -r
+sudo apt install ./debs/*.deb
+\end{lstlisting}
+Zum Entfernen dient \prog{sudo apt remove}, gefolgt vom Paketnamen, etwa \prog{ice2k-dnsmgr}. Die Dienste und ihre Konfiguration bleiben dabei erhalten.
+
+% =====================================================================
+\chapter{Erste Schritte}
+
+\section{Die Konsole bedienen}
+Fast alle Programme haben denselben Aufbau: links der Baum, rechts die Liste, oben Menü und Symbolleiste. Was Sie mit einem Element tun können, steht im Kontextmenü (rechte Maustaste) und gleichlautend im Menü \ui{Vorgang}.
+\begin{tab}{L{38mm}L{112mm}}{\textbf{Taste} & \textbf{Wirkung}}
+\key{F5} & aktualisieren \\
+\key{F2} & umbenennen \\
+\key{Entf} & löschen \\
+\key{Alt+Eingabe} & Eigenschaften \\
+\key{Rücktaste} & eine Ebene nach oben \\
+\key{Strg+W} & neues Fenster \\
+\key{Alt} + Buchstabe & unterstrichener Befehl \\
+\end{tab}
+Ein Klick auf einen Spaltenkopf sortiert die Liste, ein zweiter kehrt die Reihenfolge um. Im Menü \ui{Ansicht} wählen Sie Spalten und Darstellung. \ui{Liste exportieren} speichert die sichtbaren Spalten als Datei.
+
+\section{Root-Rechte}
+Kein Programm läuft selbst als root. Beim Start fragt \prog{i2ksudo} einmal nach Ihrem Kennwort; danach werden nur einzelne Befehle mit Root-Rechten ausgeführt. Lehnen Sie ab, können Sie sich in den meisten Programmen trotzdem umsehen, aber nichts ändern. \prog{services} und \prog{perfmon} fragen erst, wenn Sie etwas ändern.
+
+\section{Fehlende oder beendete Dienste}
+Fehlt der Dienst zu einem Programm, bietet es an, ihn zu installieren. Ist er beendet, bietet es den Start an. Die Statuszeile sagt, wenn ein Dienst nicht läuft: Angezeigt wird dann der Stand der Konfigurationsdateien.
+
+\section{Konfiguration des Servers}
+\shot{srvcfg}{Startseite für alle Aufgaben: Konfiguration des Servers}
+\prog{srvcfg} ist der beste Einstieg. Links stehen die Aufgaben, rechts der Zustand des Dienstes und die Verweise auf das passende Programm.
+
+Mit \prog{tools=srv03} erscheint stattdessen die \ui{Serververwaltung} (Abbildung~\ref{fig:serververwaltung}). \ui{Funktion hinzufügen oder entfernen} öffnet den Serverkonfigurations-Assistenten. Er zeigt alle Serverfunktionen mit \ui{Konfiguriert: Ja/Nein}, startet das passende Programm und prüft danach das Ergebnis.
+\shot{serververwaltung}{Serververwaltung wie in Windows Server 2003}
+
+\section{Beispiel: ein kleines Firmennetz}\label{sec:beispiel}
+Diese Reihenfolge führt vom leeren Server zur Domäne:
+\begin{enumerate}
+\item Feste IP-Adresse vergeben und Rechnernamen festlegen.
+\item \prog{dcpromo}: Domäne \prog{firma.example} anlegen (Kapitel~\ref{ch:ad}).
+\item \prog{dnsmgr}: Weiterleitung für Internetnamen prüfen, Reverse-Lookupzone anlegen.
+\item \prog{dhcpmgr}: Bereich anlegen, als DNS-Server \prog{192.168.1.10} eintragen.
+\item \prog{dsadmin}: Organisationseinheiten, Gruppen und Benutzer anlegen.
+\item \prog{compmgmt}: Ordner freigeben.
+\item Clients der Domäne beitreten lassen. Ihr DNS-Server muss der Domänencontroller sein.
+\item Sicherung einrichten (Kapitel~\ref{ch:sicherung}).
+\end{enumerate}
+
+% =====================================================================
+\chapter{Active Directory}\label{ch:ad}
+
+\section{Domäne anlegen (dcpromo)}
+\shot{dcpromo}{dcpromo fragt nach der Art der DNS-Anbindung}
+Starten Sie \prog{dcpromo}. Der Assistent richtet einen Domänencontroller für eine \emph{neue} Domäne ein. Er fragt nach dem Domänennamen, dem Administratorkennwort und der Betriebsart:
+\begin{tab}{L{38mm}L{54mm}L{54mm}}{ & \textbf{Windows-2000-kompatibel} & \textbf{Moderne AD-Integration}}
+Funktionsebene & 2000 & 2003 \\
+DNS für die Domäne & Sambas eigener DNS-Server & BIND 9 (DLZ) \\
+Windows-2000-Clients & ja & nein \\
+Alte Protokolle & SMB1, NTLMv1 erlaubt & abgeschaltet \\
+\end{tab}
+\begin{achtung}
+Der kompatible Modus schaltet veraltete, angreifbare Protokolle ein. Wählen Sie ihn nur, wenn Sie wirklich Windows-2000-Clients einbinden, und nur in einem abgeschotteten Netz.
+\end{achtung}
+Der Assistent installiert fehlende Pakete und richtet auch das Umfeld ein: Zeitdienst mit signierten Antworten für Windows, Anmeldung von Domänenkonten am Server selbst, \file{/etc/hosts} und Kerberos.
+
+\subsection*{Später ändern}
+Rufen Sie \prog{dcpromo} auf dem Domänencontroller erneut auf. Es bietet dann an:
+\begin{itemize}
+\item die Windows-2000-Kompatibilität aufzuheben. Das geht nur in diese Richtung.
+\item \ui{Active Directory entfernen...}. \textbf{Dabei gehen alle Konten und Richtlinien der Domäne verloren.}
+\end{itemize}
+
+\section{Benutzer und Computer (dsadmin)}
+\shot{dsadmin}{Active Directory-Benutzer und -Computer}
+\subsection*{Benutzer anlegen}
+\begin{enumerate}
+\item Container oder Organisationseinheit im Baum wählen, zum Beispiel \ui{Users}.
+\item \ui{Vorgang\then Neu\then Benutzer}, Namen und Kennwort eingeben.
+\item Weitere Angaben über \ui{Eigenschaften}: Adresse, Konto, Profil, Rufnummern, Organisation, Gruppenmitgliedschaft.
+\end{enumerate}
+\ui{Kopieren...} legt ein Konto nach dem Vorbild eines anderen an.
+
+\subsection*{Häufige Aufgaben}
+\begin{tab}{L{50mm}L{100mm}}{\textbf{Aufgabe} & \textbf{Weg}}
+Kennwort vergessen & Rechtsklick auf den Benutzer\then \ui{Kennwort zurücksetzen...} \\
+Konto sperren & Rechtsklick\then \ui{Konto deaktivieren} \\
+Anmeldezeiten begrenzen & \ui{Eigenschaften\then Konto\then Anmeldezeiten...} \\
+In Gruppe aufnehmen & Rechtsklick\then \ui{Mitglieder einer Gruppe hinzufügen...} \\
+In andere OU verschieben & Rechtsklick\then \ui{Verschieben...} \\
+E-Mail-Adresse vergeben & \ui{Eigenschaften\then E-Mail-Adressen} (Kapitel~\ref{ch:exchange}) \\
+\end{tab}
+
+\section{Gruppenrichtlinien}\label{sec:gpo}
+\shot[0.5]{gpo}{Gruppenrichtlinien einer Domäne}
+Gruppenrichtlinien hängen an der Domäne oder an einer Organisationseinheit: \ui{Eigenschaften\then Gruppenrichtlinie}. \ui{Neu} legt ein Objekt an, \ui{Bearbeiten} öffnet den Editor. Dort gibt es:
+\begin{itemize}
+\item Softwareinstallation (MSI-Pakete)
+\item Skripts beim Starten, Herunterfahren, Anmelden und Abmelden
+\item Sicherheitseinstellungen
+\item Administrative Vorlagen
+\item Ordnerumleitung
+\end{itemize}
+Für die administrativen Vorlagen braucht das Programm die ADM-Dateien von Microsoft. Fehlen sie, bietet es beim Start an, sie herunterzuladen.
+\begin{hinweis}
+Kennwort- und Kontosperrungsrichtlinien für Domänenkonten wirken nur, wenn die Richtlinie mit der \emph{Domäne} verknüpft ist, nicht mit einer Organisationseinheit.
+\end{hinweis}
+
+\section{Sicherheitsrichtlinien (secpol)}
+Drei Einstiege in dieselben Einstellungen:
+\begin{tab}{L{40mm}L{110mm}}{\textbf{Aufruf} & \textbf{Bearbeitet}}
+\prog{secpol -{}-domain} & Default Domain Policy \\
+\prog{secpol -{}-dc} & Default Domain Controllers Policy \\
+\prog{secpol -{}-local} & lokale Richtlinie dieses Servers \\
+\end{tab}
+Lokale Werte werden gespeichert und angezeigt, aber noch nicht auf das Linux-System angewendet.
+
+\section{Vertrauensstellungen und Betriebsmaster (domadmin)}
+In den Eigenschaften der Domäne, Register \ui{Vertrauensstellungen}, legen Sie externe Vertrauensstellungen an, prüfen sie und heben sie auf. Dafür brauchen Sie ein Administratorkonto der anderen Domäne. Am Wurzelknoten verwalten Sie zusätzliche UPN-Suffixe und unter \ui{Betriebsmaster...} den Domänennamen-Betriebsmaster.
+
+\section{Standorte und Replikation (dssite)}
+\prog{dssite} verwaltet Standorte, Subnetze und die Kosten von Standortverknüpfungen. Unter \ui{NTDS Settings} eines Servers starten Sie mit \ui{Jetzt replizieren} den Abgleich und mit \ui{Topologie prüfen} die Neuberechnung der Verbindungen.
+
+% =====================================================================
+\chapter{Netzwerk}
+
+\section{DNS (dnsmgr)}
+\shot{dns}{DNS-Verwaltung mit Zonen aus Dateien und aus Active Directory}
+\subsection*{Zone und Einträge anlegen}
+\begin{enumerate}
+\item \ui{Forward-Lookupzonen} wählen, \ui{Vorgang\then Neue Zone...}.
+\item Art wählen: Active Directory-integriert (nur auf einem Domänencontroller), primär oder sekundär, ab 2003 auch Stubzone.
+\item In der Zone \ui{Neuer Host...}, \ui{Neuer Alias...} oder \ui{Neuer Mail-Exchanger...} wählen. Weitere Typen stehen unter \ui{Andere neue Einträge...}.
+\end{enumerate}
+Für die Auflösung von Adressen zu Namen legen Sie eine Reverse-Lookupzone an. Den Namen der Zone berechnet der Assistent aus der Netzwerkkennung.
+
+\subsection*{Weiterleitungen}
+Rechtsklick auf den Server\then \ui{Eigenschaften\then Weiterleitungen}. Dorthin gehen alle Anfragen, die der Server nicht selbst beantworten kann. Ab 2003 lassen sich Weiterleitungen je Domäne festlegen (bedingte Weiterleitung).
+
+\subsection*{Sicherheitsnetz}
+Vor jeder Übernahme prüft \prog{named-checkconf} die Konfiguration. Lehnt es sie ab, bleibt der alte Stand. Die Zone der Domäne selbst und \prog{\_msdcs} lassen sich nicht löschen.
+
+\section{DHCP (dhcpmgr)}
+\shot{dhcp}{DHCP-Verwaltung}
+\begin{enumerate}
+\item Server wählen, \ui{Vorgang\then Neuer Bereich...}: Name, erste und letzte Adresse, Subnetzmaske.
+\item Rechtsklick auf \ui{Bereichsoptionen}\then \ui{Optionen konfigurieren...}: Router (003), DNS-Server (006), Domänenname (015).
+\item Bei Bedarf \ui{Neue Reservierung...} für Geräte, die immer dieselbe Adresse erhalten sollen, und \ui{Neuer ausgeschlossener Bereich...} für fest vergebene Adressen.
+\end{enumerate}
+Optionen unter \ui{Serveroptionen} gelten für alle Bereiche. \ui{Adressleases} zeigt die vergebenen Adressen. Jede Änderung prüft Kea vorab, danach startet der Dienst neu.
+\begin{achtung}
+In einem Netz darf nur ein DHCP-Server Adressen vergeben. Schalten Sie den DHCP-Server des Routers vorher ab.
+\end{achtung}
+
+\section{Routing, VPN und Paketfilter (rras)}
+\shot{rras}{Routing und RAS}
+Rechtsklick auf den Server\then \ui{Routing und RAS konfigurieren und aktivieren}. Wählen Sie dort die Rolle, etwa Netzwerkrouter oder VPN-Server.
+
+\subsection*{VPN-Server}
+\begin{tab}{L{28mm}L{38mm}L{80mm}}{\textbf{Dienst} & \textbf{Ports} & \textbf{Clients}}
+WireGuard & UDP 51820 & Schlüsselpaar je Client, fertige Konfigurationsdatei \\
+OpenVPN & UDP 1194 & Zertifikat je Client, fertige \file{.ovpn}-Datei \\
+strongSwan & UDP 500, 4500, ESP & Benutzername und Kennwort (IKEv2) \\
+\end{tab}
+Clients legen Sie unter \ui{RAS-Clients\then Neuer Client...} an und holen die Einstellungen mit \ui{Konfiguration exportieren...} ab.
+\begin{hinweis}
+Den privaten Schlüssel eines WireGuard-Clients speichert der Server nicht. Sichern Sie die Konfiguration sofort nach dem Anlegen.
+\end{hinweis}
+Wird ein OpenVPN-Client gelöscht, bleibt ein bereits ausgegebenes Zertifikat gültig, denn eine Sperrliste gibt es noch nicht.
+
+\subsection*{Paketfilter und Routen}
+\ui{Eingabefilter...} und \ui{Ausgabefilter...} an einer Schnittstelle legen fest, welche IPv4-Pakete durchgelassen werden. Statische Routen stehen unter \ui{IP-Routing}. Beides lädt der Dienst \prog{ice2k-rras} bei jedem Systemstart.
+
+% =====================================================================
+\chapter{Dateien und Datenträger}
+
+\section{Computerverwaltung (compmgmt)}
+\shot{compmgmt}{Computerverwaltung}
+\subsection*{Lokale Benutzer und Gruppen}
+Ein lokales Konto entsteht immer doppelt: als Linux-Konto und als Samba-Konto mit demselben Kennwort. Es gilt damit für die Anmeldung am Server und für Freigaben. Ändern Sie Kennwörter deshalb hier und nicht mit \prog{passwd}, sonst laufen beide auseinander. Auf einem Domänencontroller verwalten Sie Netzwerkkonten stattdessen mit \prog{dsadmin}.
+
+\subsection*{Ordner freigeben}
+\begin{enumerate}
+\item \ui{Freigegebene Ordner\then Freigaben} wählen, \ui{Neue Dateifreigabe...}.
+\item Ordner, Freigabename und Beschreibung angeben, bei Bedarf Schreibschutz setzen.
+\item Zugriffsrechte vergeben Sie über die Dateirechte des Ordners unter Linux.
+\end{enumerate}
+\ui{Sitzungen} und \ui{Geöffnete Dateien} zeigen, wer gerade zugreift. \ui{Sitzung schließen} trennt einen Benutzer.
+
+\section{Datenträgerverwaltung (diskmgmt)}
+Basisdatenträger sind Platten mit Partitionen, dynamische Datenträger entsprechen LVM. Rechtsklick in der grafischen Ansicht zeigt, was an der Stelle möglich ist: Partition erstellen, formatieren, erweitern, verkleinern oder löschen, bei LVM auch spiegeln und reparieren. An die Stelle von Laufwerkbuchstaben tritt der Ordner, unter dem das Laufwerk eingehängt wird; er kommt in \file{/etc/fstab}.
+\begin{achtung}
+Vor jeder Änderung zeigt das Programm die Befehle, die es ausführen wird. Lesen Sie diese Vorschau. Gelöschte oder formatierte Datenträger lassen sich nicht wiederherstellen. Die LVM-Befehle sind noch nicht auf echter Hardware erprobt.
+\end{achtung}
+
+\section{Verteiltes Dateisystem (dfs)}
+Ein DFS-Stamm fasst Freigaben mehrerer Server unter einem Namen zusammen. \ui{Neuen DFS-Stamm...} legt ihn an, \ui{Neue DFS-Verknüpfung...} ergänzt ein Ziel wie \prog{\textbackslash\textbackslash srv2\textbackslash daten}. \ui{Neues Replikat...} nennt ein zweites Ziel mit demselben Inhalt. Den Inhalt müssen Sie selbst abgleichen, etwa mit \prog{rsync}.
+
+% =====================================================================
+\chapter{Websites und Zertifikate}
+
+\section{Internetdienste-Manager (inetmgr)}
+\shot{iis}{Internetdienste-Manager mit einer Website und einem virtuellen Verzeichnis}
+\subsection*{Website anlegen}
+\begin{enumerate}
+\item Server wählen, \ui{Vorgang\then Neu\then Website...}.
+\item Beschreibung eingeben.
+\item IP-Adresse, Anschluss und bei Bedarf Hostheader angeben. Mehrere Sites am selben Anschluss unterscheiden sich durch ihren Hostheader.
+\item Basisverzeichnis wählen. Ohne \ui{Anonymen Zugriff} verlangt die Site eine Anmeldung.
+\item Zugriffsberechtigungen festlegen.
+\end{enumerate}
+Verwendet eine andere Site bereits dieselbe Kombination, wird die neue angelegt, aber nicht gestartet.
+
+\subsection*{Eigenschaften}
+\shot{iis-props}{Eigenschaften einer Website}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Register} & \textbf{Inhalt}}
+\ui{Website} & Beschreibung, Adresse, Anschlüsse, Protokollierung \\
+\ui{Leistung} & Bandbreite je Verbindung \\
+\ui{Basisverzeichnis} & Ordner oder Umleitung, Lesen, Durchsuchen, CGI \\
+\ui{Dokumente} & Standarddokumente und ihre Reihenfolge \\
+\ui{Verzeichnissicherheit} & Anmeldung, IP-Beschränkung, Serverzertifikat \\
+\ui{HTTP-Header} & Inhaltsablauf, eigene Header \\
+\ui{Benutzerdefinierte Fehler} & eigene Fehlerseiten \\
+\end{tab}
+\begin{achtung}
+Die Standardauthentifizierung überträgt Kennwörter unverschlüsselt. Verwenden Sie sie nur über den SSL-Anschluss.
+\end{achtung}
+
+\subsection*{SSL einrichten}
+\begin{enumerate}
+\item Zertifikat mit \prog{certsrv} ausstellen (nächster Abschnitt) und samt Schlüssel auf dem Server speichern.
+\item \ui{Eigenschaften\then Verzeichnissicherheit\then Serverzertifikat...}: beide Dateien angeben. Das Programm prüft, ob sie zusammengehören.
+\item Unter \ui{Website} den SSL-Anschluss prüfen, üblich ist 443.
+\end{enumerate}
+
+\subsection*{Änderungen von Hand}
+Handarbeit an den Dateien in \file{/etc/apache2/sites-available} bleibt erhalten. Ausnahme: Abschnitte mit dem Kommentar \prog{ice2k-ssl} schreibt das Programm bei jeder Änderung neu. Lehnt Apache eine Änderung ab, gilt wieder der vorherige Stand.
+
+\section{Zertifizierungsstelle (certsrv)}
+\ui{Zertifizierungsstelle einrichten...} legt eine eigene Stelle unter \file{/etc/ice2k/ca} an. Danach:
+\begin{itemize}
+\item \ui{Neues Zertifikat...}: Name (bei Servern der DNS-Name), Verwendungszweck, Gültigkeit. Speichern Sie Schlüssel und Zertifikat sofort. Die Stelle bewahrt den privaten Schlüssel nicht auf.
+\item \ui{Zertifikat sperren...}: mit Sperrgrund. Die Sperrliste wird gleich neu geschrieben.
+\item \ui{CA-Zertifikat exportieren...}: Diese Datei verteilen Sie an alle Clients, damit sie den Zertifikaten vertrauen.
+\end{itemize}
+\begin{achtung}
+Wer \file{/etc/ice2k/ca/private/ca.key} besitzt, kann beliebige Zertifikate ausstellen. Sichern Sie die Datei getrennt und verschlüsselt.
+\end{achtung}
+
+% =====================================================================
+\chapter{Terminaldienste}
+
+\section{Einrichten (termsvc)}
+\ui{Terminaldienste aktivieren} installiert xrdp, richtet die Anmeldung mit lokalen und Domänenkonten ein und startet die Dienste. Benutzer verbinden sich danach mit jedem RDP-Client auf Port 3389 und erhalten einen vollständigen Desktop.
+
+\section{Einzelne Programme bereitstellen (remoteapp)}
+\shot[0.75]{remoteapp}{RemoteApp-Manager}
+Mit RemoteApp erscheint nur das Fenster eines Programms auf dem Client. Windows kann das erst seit Server 2008; hier ist es ein Zusatz in jeder Version.
+\begin{enumerate}
+\item \ui{RemoteApp-Sitzungshost} wählen, \ui{Installieren}. Der Server baut die Software aus den Quellen, das dauert einige Minuten.
+\item Port festlegen. Läuft xrdp schon auf 3389, schlägt das Programm 3390 vor.
+\item \ui{Hinzufügen...}: Programme aus dem Startmenü auswählen.
+\item \ui{RDP-Datei erstellen...}: Datei an die Benutzer geben.
+\end{enumerate}
+\begin{hinweis}
+Der Sitzungshost verwendet zunächst ein selbstsigniertes Zertifikat. Die RDP-Dateien enthalten deshalb \prog{authentication level:i:0}, der Client prüft den Server also nicht. Mit einem eigenen Zertifikat setzen Sie den Wert auf 2.
+\end{hinweis}
+
+\section{Sitzungen verwalten (tsadmin)}
+\shot{tsadmin}{Die Terminaldiensteverwaltung meldet beim Start, welche Dienste fehlen}
+\begin{tab}{L{38mm}L{112mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Trennen} & beendet die Verbindung, die Programme laufen weiter \\
+\ui{Abmelden} & beendet die Sitzung geordnet \\
+\ui{Zurücksetzen} & beendet alle Prozesse sofort, ungespeicherte Daten gehen verloren \\
+\ui{Nachricht senden...} & zeigt dem Benutzer ein Meldungsfenster \\
+\ui{Prozess beenden} & beendet ein einzelnes Programm \\
+\end{tab}
+
+% =====================================================================
+\chapter{E-Mail und Zusammenarbeit}\label{ch:exchange}
+
+\section{Installation (exsetup)}
+Voraussetzung ist ein Domänencontroller. \prog{exsetup} führt durch die Einrichtung:
+\begin{tab}{L{55mm}L{95mm}}{\textbf{Komponente} & \textbf{Richtet ein}}
+Messaging and Collaboration & SMTP (Postfix), POP3 und IMAP4 (Dovecot) \\
+Outlook Web Access & Weboberfläche, Kalender, Kontakte, ActiveSync (SOGo) \\
+Instant Messaging & Chat (Prosody, XMPP) \\
+System Management Tools & Verwaltungsprogramme \\
+\end{tab}
+\prog{exsetup /forestprep} und \prog{exsetup /domainprep} bereiten auf Wunsch nur Gesamtstruktur oder Domäne vor. Die normale Installation holt beides selbst nach.
+
+\section{Postfächer}
+Ein Benutzer hat ein Postfach, sobald er eine SMTP-Adresse besitzt: \prog{dsadmin}, \ui{Eigenschaften\then E-Mail-Adressen\then Neu}. Weitere Adressen ergänzen die \ui{Empfängerrichtlinien} im System-Manager automatisch. Die Platzhalter \prog{\%g.\%s@firma.example} stehen für vorname.nachname. Die Aktualisierung läuft alle fünf Minuten oder sofort über \ui{Jetzt aktualisieren}.
+
+\section{System-Manager (exadmin)}
+\begin{tab}{L{60mm}L{90mm}}{\textbf{Ort im Baum} & \textbf{Aufgabe}}
+Protokolle\then SMTP & Größenlimits, Relay, Smarthost, Warteschlangen \\
+Protokolle\then POP3, IMAP4 & aktivieren, Verschlüsselung \\
+Protokolle\then HTTP & Weboberfläche wählen \\
+Protokolle\then Instant Messaging & virtuelle Chatserver und Konten \\
+Empfänger\then Empfängerrichtlinien & Regeln für E-Mail-Adressen \\
+Postfachspeicher\then Postfächer & Größe der Postfächer \\
+\end{tab}
+
+\section{Zugang für Benutzer}
+\shot{owa}{Outlook Web Access}
+\begin{tab}{L{40mm}L{110mm}}{\textbf{Zugang} & \textbf{Einstellung}}
+Browser & \prog{https://srv1.firma.example/exchange} \\
+IMAP & Port 993 (SSL) oder 143 (STARTTLS) \\
+POP3 & Port 995 oder 110 \\
+Versand & Port 587 mit Anmeldung und TLS \\
+Handy, Outlook & Exchange-Konto (ActiveSync), Server \prog{srv1.firma.example} \\
+Kalender, Kontakte & CalDAV und CardDAV, werden über die Serveradresse gefunden \\
+\end{tab}
+Benutzername ist überall der Windows-Benutzername.
+
+% =====================================================================
+\chapter{Überwachung}
+
+\section{Dienste (services)}
+Die Liste zeigt alle installierten systemd-Dienste. In den Eigenschaften legen Sie Starttyp, Konto und das Verhalten nach einem Fehler fest.
+\begin{tab}{L{40mm}L{110mm}}{\textbf{Starttyp} & \textbf{Entspricht}}
+Automatisch & \prog{systemctl enable} \\
+Manuell & \prog{systemctl disable} \\
+Deaktiviert & \prog{systemctl mask} \\
+\end{tab}
+Änderungen an Konto und Wiederherstellung stehen in \file{/etc/systemd/system/<dienst>.d/ice2k.conf}. Mitgelieferte Dateien bleiben unberührt.
+
+\section{Ereignisanzeige (eventvwr)}
+Die Protokolle \ui{Anwendung}, \ui{Sicherheit} und \ui{System} stammen aus dem systemd-Journal. Mit \ui{Ansicht\then Filter} und \ui{Suchen} grenzen Sie die Einträge ein. Gespeichert wird als Text oder CSV.
+\begin{achtung}
+\ui{Alle Ereignisse löschen} leert das \emph{gesamte} Journal, nicht nur das gewählte Protokoll.
+\end{achtung}
+
+\section{Systemmonitor (perfmon)}
+\shot{perfmon}{Systemmonitor mit drei Leistungsindikatoren}
+Das Plus in der Symbolleiste fügt Leistungsindikatoren hinzu, etwa Prozessorzeit oder freien Speicher. Dauerhaft aufzeichnen lässt sich unter \ui{Leistungsprotokolle und Warnungen}:
+\begin{itemize}
+\item \ui{Leistungsindikatorenprotokolle} schreiben CSV- oder TSV-Dateien nach \file{/var/log/PerfLogs}, auch nach Zeitplan.
+\item \ui{Warnungen} prüfen einen Grenzwert und melden ihn, starten ein Protokoll oder ein Programm. Das Programm läuft als root.
+\end{itemize}
+
+% =====================================================================
+\chapter{Sicherung und Wiederherstellung}\label{ch:sicherung}
+
+\section{Was gesichert werden muss}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Bereich} & \textbf{Dateien}}
+Active Directory & Sicherung mit \prog{samba-tool} (siehe unten), \file{/etc/samba} \\
+DNS & \file{/etc/bind} \\
+DHCP & \file{/etc/kea}, \file{/var/lib/kea} \\
+Websites & \file{/etc/apache2} und die Ordner der Sites \\
+Zertifizierungsstelle & \file{/etc/ice2k/ca} (verschlüsselt aufbewahren) \\
+E-Mail & \file{/var/vmail}, \file{/etc/postfix}, \file{/etc/dovecot} \\
+Kalender, Kontakte & PostgreSQL-Datenbank \prog{sogo}, \file{/etc/sogo} \\
+Chat & \file{/etc/prosody}, \file{/var/lib/prosody} \\
+VPN & \file{/etc/wireguard}, \file{/etc/openvpn}, \file{/etc/swanctl} \\
+ice2k & \file{/etc/ice2k}, \file{/var/lib/ice2k} \\
+\end{tab}
+
+\section{Active Directory sichern}
+Kopieren Sie die Datenbank nicht im laufenden Betrieb. Samba bringt dafür einen Befehl mit:
+\begin{lstlisting}
+sudo install -d -m 700 /var/backups/samba
+sudo samba-tool domain backup online --server=srv1 \
+     --targetdir=/var/backups/samba -UAdministrator
+\end{lstlisting}
+Zum Zurücksichern dient \prog{samba-tool domain backup restore}, beschrieben in der Dokumentation von Samba. Der Befehl richtet einen \emph{neuen} Domänencontroller ein. Üben Sie das einmal, bevor Sie es brauchen.
+
+\section{Websites}
+\prog{inetmgr} sichert die Apache-Konfiguration auf Knopfdruck: Server wählen, \ui{Sicherungskopie erstellen/Konfiguration wiederherstellen...}. Die Kopien liegen unter \file{/var/lib/ice2k/inetmgr}. Der Inhalt der Sites gehört \emph{nicht} dazu.
+
+\section{Virtuelle Maschinen}
+Läuft der Server als virtuelle Maschine, ist eine Sicherung der ganzen Maschine die einfachste Lösung. Stellen Sie einen einzelnen Domänencontroller aber nie aus einem alten Schnappschuss wieder her, solange weitere Domänencontroller laufen.
+
+% =====================================================================
+\chapter{Fehlersuche}
+
+\section{Häufige Probleme}
+\begin{longtab}{L{55mm}L{93mm}}{\textbf{Problem} & \textbf{Prüfen}}
+Keine Änderungen möglich, \ui{Keine Root-Rechte} & Darf Ihr Konto \prog{sudo} verwenden? Programm neu starten und Kennwort eingeben. \\\addlinespace
+Client tritt der Domäne nicht bei & Zeigt der DNS-Server des Clients auf den Domänencontroller? Löst er \prog{\_ldap.\_tcp.firma.example} auf? \\\addlinespace
+Anmeldung klappt, Gruppenrichtlinien wirken nicht & Uhrzeit vergleichen. Kerberos erlaubt höchstens fünf Minuten Abweichung. Zeitdienst: \prog{systemctl status ntpsec} \\\addlinespace
+\emph{No logon servers} nach einem Neustart & Hat der Server beim Start schon seine IP-Adresse? Am besten eine feste vergeben. \\\addlinespace
+Interne Namen hinter einer Weiterleitung lösen nicht auf & Weiterleitung mit \prog{dnsmgr} anlegen, nicht von Hand: Das Programm nimmt die Domäne zugleich von der DNSSEC-Prüfung aus. \\\addlinespace
+DHCP vergibt nichts & Läuft \prog{kea-dhcp4-server}? Ist der Bereich aktiviert? Gibt es einen zweiten DHCP-Server? \\\addlinespace
+Website zeigt die falsche Seite & Hostheader und Anschluss prüfen. Ohne passenden Hostheader antwortet die erste Site des Anschlusses. \\\addlinespace
+RDP-Verbindung wird abgelehnt & Belegen xrdp und RemoteApp denselben Port? Einer von beiden braucht einen anderen. \\\addlinespace
+Mail kommt nicht an & \prog{exadmin}\then SMTP\then Warteschlangen zeigt den Grund. \\
+\end{longtab}
+
+\section{Nützliche Befehle}
+\begin{lstlisting}
+systemctl --failed                      # fehlgeschlagene Dienste
+journalctl -u samba-ad-dc -b            # Meldungen eines Dienstes
+testparm -s                             # smb.conf prüfen
+samba-tool dbcheck                      # AD-Datenbank prüfen
+named-checkconf                         # BIND prüfen
+kea-dhcp4 -t /etc/kea/kea-dhcp4.conf    # Kea prüfen
+apache2ctl configtest                   # Apache prüfen
+\end{lstlisting}
+
+\section{Fehler melden}
+Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilfreich sind die Version (\prog{dpkg -l 'ice2k-*'}), der genaue Wortlaut der Meldung und die Schritte bis zum Fehler. Entfernen Sie vorher Kennwörter und Schlüssel.
+
+% =====================================================================
+\chapter{Bekannte Grenzen}\label{ch:grenzen}
+\begin{itemize}
+\item \textbf{Nur dieser Server:} Kein Programm kann andere Server verwalten.
+\item \textbf{Ein Domänencontroller:} \prog{dcpromo} legt nur neue Domänen an, keine zusätzlichen Domänencontroller und keine Unterdomänen.
+\item \textbf{Oberfläche nur auf Deutsch.}
+\item \textbf{Noch nicht vorhanden:} RADIUS (Internetauthentifizierungsdienst), Druckserver, FTP-Sites, Adressumsetzung (NAT).
+\item \textbf{Lokale Sicherheitsrichtlinie} wird gespeichert, aber nicht angewendet.
+\item \textbf{Noch nicht auf echten Servern geprüft:} LVM-Datenträger, Terminaldiensteverwaltung mit xrdp 0.10, RemoteApp-Einrichtung unter Debian 13, Leistungsprotokolle nach Zeitplan, das Starten und Beenden von Diensten in mehreren Programmen.
+\end{itemize}
+Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts unter \emph{Was noch fehlt}.
+
+\appendix
+% =====================================================================
+\chapter{Dateien und Ports}
+\section{Dateien}
+\begin{tab}{L{78mm}L{72mm}}{\textbf{Datei oder Ordner} & \textbf{Inhalt}}
+\file{/etc/ice2k/edition} & Versionsschalter \\
+\file{/etc/ice2k/ca/} & Zertifizierungsstelle \\
+\file{/etc/ice2k/rras.conf}, \file{rras-filters}, \file{rras-routes} & Routing und RAS \\
+\file{/etc/ice2k/perflogs/} & Leistungsprotokolle und Warnungen \\
+\file{/etc/ice2k/exchange.conf} & Name der Exchange-Organisation \\
+\file{/etc/ice2k/exchange-policies.conf} & Empfängerrichtlinien \\
+\file{/etc/lightdm/ice2k-logon.conf} & Anmeldebildschirm \\
+\file{/etc/weston-rail/apps.conf} & RemoteApp-Programme \\
+\file{/var/lib/ice2k/inetmgr/} & Sicherungen der Apache-Konfiguration \\
+\file{/var/lib/ice2k/secpol/local.inf} & lokale Sicherheitsrichtlinie \\
+\file{/var/vmail/} & Postfächer \\
+\end{tab}
+\section{Ports}
+Öffnen Sie in der Firewall nur, was gebraucht wird. Active Directory und Freigaben gehören nicht ins Internet.
+\begin{tab}{L{75mm}L{75mm}}{\textbf{Dienst} & \textbf{Ports}}
+DNS & 53 TCP/UDP \\
+DHCP & 67 UDP \\
+Kerberos & 88, 464 TCP/UDP \\
+LDAP, LDAPS, globaler Katalog & 389 TCP/UDP, 636, 3268, 3269 TCP \\
+Freigaben (SMB) & 445, 139 TCP \\
+RPC & 135 und 49152--65535 TCP \\
+Zeitdienst & 123 UDP \\
+Web & 80, 443 TCP \\
+Terminaldienste, RemoteApp & 3389 TCP, RemoteApp gegebenenfalls 3390 \\
+SMTP, Übermittlung & 25, 587 TCP \\
+IMAP4, POP3 & 143, 993 und 110, 995 TCP \\
+Chat (XMPP, MSN Messenger) & 5222, 5280 und 1863 TCP \\
+VPN & siehe Abschnitt Routing, VPN und Paketfilter \\
+\end{tab}
+\end{document}

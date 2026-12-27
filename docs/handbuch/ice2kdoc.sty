@@ -1,0 +1,47 @@
+% ice2kdoc.sty -- gemeinsame Gestaltung des Handbuchs (Deutsch und Englisch)
+\ProvidesPackage{ice2kdoc}
+\RequirePackage[T1]{fontenc}
+\RequirePackage[utf8]{inputenc}
+\RequirePackage{lmodern,microtype}
+\RequirePackage[a4paper,margin=25mm,top=28mm,bottom=28mm]{geometry}
+\RequirePackage{xcolor,graphicx,booktabs,longtable,array,float,needspace,enumitem,xurl,listings}
+\RequirePackage[most]{tcolorbox}
+\RequirePackage{scrlayer-scrpage}
+\RequirePackage[hidelinks,bookmarksnumbered]{hyperref}
+\definecolor{ice}{RGB}{10,36,106}
+\definecolor{icelight}{RGB}{232,238,248}
+\definecolor{warn}{RGB}{176,32,32}
+\graphicspath{{img/}}
+\setkomafont{disposition}{\sffamily\bfseries\color{ice}}
+\setkomafont{caption}{\small}
+\setkomafont{captionlabel}{\small\bfseries}
+\RedeclareSectionCommand[beforeskip=0pt,afterskip=14pt]{chapter}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt plus 2pt}
+\clearpairofpagestyles
+\automark{chapter}
+\ihead{\small\sffamily\headmark}
+\ohead{\small\sffamily\pagemark}
+\KOMAoptions{headsepline=true}
+\renewcommand*{\chapterpagestyle}{scrheadings}
+\emergencystretch=2em
+\newcommand{\ui}[1]{\textsf{\textbf{#1}}}            % Beschriftung im Programm
+\newcommand{\prog}[1]{\texttt{#1}}                   % Programm, Dienst, Paket
+\newcommand{\file}[1]{\path{#1}}                     % Datei
+\newcommand{\then}{\ensuremath{\,\rightarrow\,}}     % Menüweg
+\newcommand{\key}[1]{\fbox{\footnotesize\sffamily #1}}
+\newcommand{\en}[1]{(\emph{#1})}                     % Übersetzung einer Beschriftung
+\newcommand{\shot}[3][0.7]{\begin{figure}[H]\centering\includegraphics[width=#1\linewidth]{#2}\caption{#3}\label{fig:#2}\end{figure}}
+\newtcolorbox{notebox}[1]{breakable,enhanced,colback=icelight,colframe=ice,boxrule=0pt,leftrule=3pt,arc=0pt,fonttitle=\sffamily\bfseries,coltitle=ice,colbacktitle=icelight,title={#1},left=8pt,top=2pt,bottom=4pt}
+\newtcolorbox{warnbox}[1]{breakable,enhanced,colback=warn!6,colframe=warn,boxrule=0pt,leftrule=3pt,arc=0pt,fonttitle=\sffamily\bfseries,coltitle=warn,colbacktitle=warn!6,title={#1},left=8pt,top=2pt,bottom=4pt}
+\lstset{basicstyle=\small\ttfamily,backgroundcolor=\color{icelight},frame=none,columns=fullflexible,keepspaces=true,breaklines=true,
+  xleftmargin=6pt,framexleftmargin=6pt,aboveskip=6pt,belowskip=6pt,showstringspaces=false,upquote=true,
+  literate={ä}{{\"a}}1 {ö}{{\"o}}1 {ü}{{\"u}}1 {Ä}{{\"A}}1 {Ö}{{\"O}}1 {Ü}{{\"U}}1 {ß}{{\ss}}1}
+\RequirePackage{textcomp}
+% \begin{tab}{Spalten}{Kopf}: bleibt auf einer Seite; longtab darf umbrechen
+\newenvironment{tab}[2]{\par\addvspace{4pt}\noindent\begin{minipage}{\linewidth}\small\renewcommand{\arraystretch}{1.15}\begin{tabular}{@{}#1@{}}\toprule #2\\\midrule}{\bottomrule\end{tabular}\end{minipage}\par\addvspace{8pt}}
+\newenvironment{longtab}[2]{\small\renewcommand{\arraystretch}{1.15}\setlength{\LTleft}{0pt}\begin{longtable}{@{}#1@{}}\toprule #2\\\midrule\endhead\bottomrule\endlastfoot}{\end{longtable}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\coverpage}[4]{\begin{titlepage}\pagecolor{ice}\color{white}\sffamily\vspace*{45mm}
+  {\fontsize{40}{46}\selectfont\bfseries #1\par}\vspace{8mm}{\LARGE #2\par}\vspace{14mm}\rule{40mm}{2pt}\par\vspace{8mm}{\large #3\par}\vfill{\normalsize #4\par}\end{titlepage}\nopagecolor}
