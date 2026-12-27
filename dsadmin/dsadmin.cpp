@@ -131,6 +131,7 @@ static PolicyState determinePolicyState(const AdmPolicy& pol, const std::string&
 #include <sstream>
 #include <algorithm>
 #include "../common/ui/msgbox.h"
+#include "../common/mmc/mmc.h"
 #include "../common/exchange/exchange.h"
 
 FXApp* app;
@@ -10533,12 +10534,11 @@ private:
 	FXSplitter* splitter;
 	FXPacker* treeframe = nullptr;
 	bool directoryErrorShown = false;  // Meldung nur einmal je Ausfall
-	// Verlauf fuer Zurueck/Vor -- relative DNs der besuchten Container.
-	std::vector<FXString> history;
-	int historyPos = -1;
-	bool navigatingHistory = false;
 	FXTreeList* tree;
-	FXIconList* list;
+	mmc::List* list;
+	mmc::Console* console = nullptr;
+	void treeMenu(FXMenuPane* menu);
+	void listMenu(FXMenuPane* menu);
 
 	FXIcon *icoRoot, *icoFolder, *icoUser, *icoUsers, *icoServer;
 
@@ -10558,7 +10558,7 @@ public:
 		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT,
 		ID_NEW_USER, ID_NEW_GROUP, ID_NEW_OU, ID_NEW_COMPUTER, ID_DELETE_OBJECT, ID_PROPERTIES, ID_GROUP_PROPS,
 		ID_USER_PROPS, ID_MOVE_OBJECT, ID_RENAME_OBJECT, ID_RESET_PASSWORD, ID_ADVANCED_VIEW,
-		ID_BACK, ID_FORWARD, ID_UP, ID_TOGGLE_TREE, ID_TOOL_PROPERTIES, ID_EXPORT_LIST, ID_FIND,
+		ID_FIND,
 		ID_ADD_TO_GROUP, ID_NEW_CONTACT, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK
 	};
 	long onTreeChanged(FXObject*, FXSelector, void*);
@@ -10580,22 +10580,12 @@ public:
 	long onUserProperties(FXObject*, FXSelector, void*);
 	long onMoveObject(FXObject*, FXSelector, void*);
 	long onRenameObject(FXObject*, FXSelector, void*);
-	long onBack(FXObject*, FXSelector, void*);
-	long onForward(FXObject*, FXSelector, void*);
-	long onUp(FXObject*, FXSelector, void*);
-	long onUpdBack(FXObject*, FXSelector, void*);
-	long onUpdForward(FXObject*, FXSelector, void*);
-	long onUpdUp(FXObject*, FXSelector, void*);
-	long onToggleTree(FXObject*, FXSelector, void*);
-	long onToolProperties(FXObject*, FXSelector, void*);
-	long onExportList(FXObject*, FXSelector, void*);
 	long onFind(FXObject*, FXSelector, void*);
 	long onAddToGroup(FXObject*, FXSelector, void*);
 	long onUpdAddToGroup(FXObject*, FXSelector, void*);
 	long onUpdSelObject(FXObject*, FXSelector, void*);
 	long onNewContact(FXObject*, FXSelector, void*);
 	long onNewSharedFolder(FXObject*, FXSelector, void*);
-	void selectContainer(const FXString& relDN);
 	bool checkDirectory();
 	long onDirectoryCheck(FXObject*, FXSelector, void*);
 	int selectedListIndex() const;
@@ -10628,15 +10618,6 @@ FXDEFMAP(DsAdminWindow) DsAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_USER_PROPS, DsAdminWindow::onUserProperties),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_MOVE_OBJECT, DsAdminWindow::onMoveObject),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_RENAME_OBJECT, DsAdminWindow::onRenameObject),
-	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_BACK, DsAdminWindow::onBack),
-	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_BACK, DsAdminWindow::onUpdBack),
-	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_FORWARD, DsAdminWindow::onForward),
-	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_FORWARD, DsAdminWindow::onUpdForward),
-	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_UP, DsAdminWindow::onUp),
-	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_UP, DsAdminWindow::onUpdUp),
-	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_TOGGLE_TREE, DsAdminWindow::onToggleTree),
-	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_TOOL_PROPERTIES, DsAdminWindow::onToolProperties),
-	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_EXPORT_LIST, DsAdminWindow::onExportList),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_FIND, DsAdminWindow::onFind),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_ADD_TO_GROUP, DsAdminWindow::onAddToGroup),
 	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_ADD_TO_GROUP, DsAdminWindow::onUpdAddToGroup),
@@ -10661,25 +10642,12 @@ DsAdminWindow::DsAdminWindow(FXApp* a)
 	konsolemenu = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&Konsole", NULL, konsolemenu);
 	new FXMenuCommand(konsolemenu, "&Beenden", NULL, getApp(), FXApp::ID_QUIT);
-	vorgangmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "&Suchen...", NULL, this, ID_FIND);
-	FXMenuPane* vorgangNeu = new FXMenuPane(this);
-	fillNewMenu(vorgangNeu);
-	new FXMenuCascade(vorgangmenu, "&Neu", NULL, vorgangNeu);
-	new FXMenuSeparator(vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "Zu &Gruppe hinzufügen...", NULL, this, ID_ADD_TO_GROUP);
-	new FXMenuCommand(vorgangmenu, "&Verschieben...", NULL, this, ID_MOVE_OBJECT);
-	new FXMenuCommand(vorgangmenu, "U&mbenennen...", NULL, this, ID_RENAME_OBJECT);
-	new FXMenuCommand(vorgangmenu, "&Löschen", NULL, this, ID_DELETE_OBJECT);
-	new FXMenuSeparator(vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	new FXMenuCommand(vorgangmenu, "Liste e&xportieren...", NULL, this, ID_EXPORT_LIST);
-	new FXMenuSeparator(vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "&Eigenschaften", NULL, this, ID_TOOL_PROPERTIES);
-	ansichtmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Ansicht", NULL, ansichtmenu);
-	new FXMenuCheck(ansichtmenu, "&Erweiterte Funktionen", this, ID_ADVANCED_VIEW);
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
+	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
+	console->viewMenu = [this](FXMenuPane* m) { new FXMenuCheck(m, "Erwe&iterte Funktionen", this, ID_ADVANCED_VIEW); };
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 	hilfemenu = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfemenu);
 	new FXMenuCommand(hilfemenu, "&Info...", NULL, this, ID_ABOUT);
@@ -10692,19 +10660,8 @@ DsAdminWindow::DsAdminWindow(FXApp* a)
 		new FXButton(toolbar, tip, icon, this, sel, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
 	};
 	auto tbSeparator = [&]() { new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2); };
-	auto gif = [&](const unsigned char* data) { return new FXGIFIcon(getApp(), data); };
 	auto png = [&](const unsigned char* data) { return new FXPNGIcon(getApp(), data, IMAGE_NEAREST); };
-	tbButton("\tZurück", gif(resico_mmc_back), ID_BACK);
-	tbButton("\tVor", gif(resico_mmc_forward), ID_FORWARD);
-	tbSeparator();
-	tbButton("\tEbene nach oben", gif(resico_mmc_up), ID_UP);
-	tbButton("\tStruktur anzeigen/ausblenden", gif(resico_mmc_contree), ID_TOGGLE_TREE);
-	tbSeparator();
-	tbButton("\tEigenschaften", gif(resico_mmc_properties), ID_TOOL_PROPERTIES);
-	tbButton("\tAktualisieren", gif(resico_mmc_refresh), ID_REFRESH);
-	tbButton("\tListe exportieren", gif(resico_mmc_export), ID_EXPORT_LIST);
-	tbSeparator();
-	tbButton("\tHilfe", gif(resico_mmc_help), ID_ABOUT);
+	console->toolbar(toolbar);
 	tbSeparator();
 	tbButton("\tNeuer Benutzer\tErstellt einen neuen Benutzer im aktuellen Container.", png(resico_dsadmin_newuser), ID_NEW_USER);
 	tbButton("\tNeue Gruppe\tErstellt eine neue Gruppe im aktuellen Container.", png(resico_dsadmin_newgroup), ID_NEW_GROUP);
@@ -10719,13 +10676,15 @@ DsAdminWindow::DsAdminWindow(FXApp* a)
 	                       SCROLLERS_DONT_TRACK|FRAME_NORMAL|LAYOUT_FILL_X|LAYOUT_FILL_Y|
 	                       TREELIST_SHOWS_BOXES|TREELIST_SHOWS_LINES|TREELIST_BROWSESELECT|TREELIST_ROOT_BOXES);
 	FXPacker* listframe = new FXPacker(splitter, FRAME_NORMAL|LAYOUT_FILL_Y|LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
-	list = new FXIconList(listframe, this, ID_LIST,
-	                       ICONLIST_DETAILED|ICONLIST_BROWSESELECT|LAYOUT_FILL_X|LAYOUT_FILL_Y|FRAME_NORMAL);
+	list = new mmc::List(listframe, this, ID_LIST, LAYOUT_FILL_X|LAYOUT_FILL_Y|FRAME_NORMAL);
+	console->attach(tree, treeframe, list);
 	list->appendHeader("Name", NULL, 200);
 	list->appendHeader("Typ", NULL, 260);
 	list->appendHeader("Beschreibung", NULL, 260);
 
 	statusLabel = new FXLabel(main, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
+	console->part("Standardsym&bolleiste", toolbar);
+	console->part("&Statusleiste", statusLabel);
 
 	icoRoot = new FXPNGIcon(getApp(), resico_dsadmin_snapin, IMAGE_NEAREST); icoRoot->create();
 	icoFolder = new FXPNGIcon(getApp(), resico_folder, IMAGE_NEAREST); icoFolder->create();
@@ -10828,11 +10787,6 @@ void DsAdminWindow::loadTree() {
 }
 
 void DsAdminWindow::showContainer(FXString relDN) {
-	if (!navigatingHistory && (historyPos < 0 || history[historyPos] != relDN)) {
-		history.resize(historyPos + 1);
-		history.push_back(relDN);
-		historyPos = (int)history.size() - 1;
-	}
 	currentContainerRelDN = relDN;
 	bool directoryOk = checkDirectory();
 	currentObjects = listContainerObjects(relDN, domain);
@@ -10890,15 +10844,27 @@ void DsAdminWindow::showContainer(FXString relDN) {
 
 long DsAdminWindow::onTreeChanged(FXObject*, FXSelector, void*) {
 	FXTreeItem* cur = tree->getCurrentItem();
-	if (!cur || !itemToRelDN.count(cur)) return 1;
+	if (!cur) return 1;
+	if (!itemToRelDN.count(cur)) {   // Snap-In-Knoten: darunter steht die Domäne
+		currentObjects.clear();
+		currentContainerRelDN = "";
+		list->clearItems();
+		if (domain.isDC) {
+			FXIcon* ic = sharedPngIcon(resico_dsadmin_domain);
+			list->appendItem(domain.realm + "\tDomäne", ic, ic);
+		}
+		statusLabel->setText(" ");
+		return 1;
+	}
 	showContainer(itemToRelDN[cur]);
 	return 1;
 }
 
 long DsAdminWindow::onRefresh(FXObject*, FXSelector, void*) {
+	mmc::Console::Path path = console->currentPath();
 	domain = detectDomain();
 	loadTree();
-	if (!currentContainerRelDN.empty() || currentContainerRelDN == "") showContainer(currentContainerRelDN);
+	console->restore(path);   // zeigt den Container wieder an
 	return 1;
 }
 
@@ -10925,72 +10891,42 @@ static FXString relDNToFullDN(const FXString& relDN, const DomainInfo& domain) {
 // zuruecksetzen ueber die entsprechenden samba-tool-Unterbefehle.
 // ---------------------------------------------------------------------
 
-long DsAdminWindow::onTreeRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXTreeItem* item = tree->getItemAt(ev->win_x, ev->win_y);
-	if (!item || !itemToRelDN.count(item)) return 1;
-	tree->setCurrentItem(item);
-	tree->selectItem(item);
-	FXString relDN = itemToRelDN[item];
-
-	// Wichtig: setCurrentItem() loest KEIN SEL_CHANGED aus, also liefe
-	// showContainer() nie -- und currentContainerRelDN zeigte weiter auf
-	// den zuletzt mit links angeklickten Knoten. "Neu -> ..." haette die
-	// Objekte dann im falschen Container angelegt: bei einer OU unter
-	// CN=Computers scheitert das sichtbar, bei Benutzer/Gruppe/Computer
-	// waere es still schiefgegangen.
-	if (relDN != currentContainerRelDN) showContainer(relDN);
-
-	FXMenuPane menu(this);
-	FXMenuPane neuMenu(this);
-	fillNewMenu(&neuMenu);
-	new FXMenuCascade(&menu, "&Neu", NULL, &neuMenu);
-	new FXMenuSeparator(&menu);
+// Beschriftungen aus dsadmin.dll (deutsches Windows 2000 SP4).
+void DsAdminWindow::treeMenu(FXMenuPane* menu) {
+	FXTreeItem* item = tree->getCurrentItem();
+	if (!item || !itemToRelDN.count(item)) return;
+	const FXString relDN = itemToRelDN[item];
+	new FXMenuCommand(menu, "&Suchen...", NULL, this, ID_FIND);
+	new FXMenuSeparator(menu);
+	fillNewMenu(console->submenu(menu, "&Neu"));
 	if (relDN.empty() || isOU(relDN)) {
 		propertiesFromList = false;
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
-		new FXMenuSeparator(&menu);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
 	}
-	new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
 }
 
-long DsAdminWindow::onListRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXint idx = list->getItemAt(ev->win_x, ev->win_y);
-	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
-	list->setCurrentItem(idx);
-	list->selectItem(idx);
-
-	FXMenuPane menu(this);
-	DirObject& obj = currentObjects[idx];
-	if (obj.type == OBJ_OU) {
+void DsAdminWindow::listMenu(FXMenuPane* menu) {
+	const int idx = selectedListIndex();
+	if (idx < 0) return;
+	const DirObject& obj = currentObjects[idx];
+	const bool known = obj.type == OBJ_USER || obj.type == OBJ_GROUP || obj.type == OBJ_COMPUTER || obj.type == OBJ_OU;
+	if (obj.type == OBJ_USER || obj.type == OBJ_GROUP || obj.type == OBJ_COMPUTER)
+		new FXMenuCommand(menu, "Mitglieder einer &Gruppe hinzufügen...", NULL, this, ID_ADD_TO_GROUP);
+	if (obj.type == OBJ_USER) new FXMenuCommand(menu, "Kenn&wort zurücksetzen...", NULL, this, ID_RESET_PASSWORD);
+	if (!known) return;
+	new FXMenuCommand(menu, "V&erschieben...", NULL, this, ID_MOVE_OBJECT);
+	new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_OBJECT);
+	new FXMenuCommand(menu, "&Umbenennen", NULL, this, ID_RENAME_OBJECT);
+	if (obj.type == OBJ_USER) new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_USER_PROPS);
+	else if (obj.type == OBJ_GROUP) new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_GROUP_PROPS);
+	else if (obj.type == OBJ_OU) {
 		propertiesFromList = true;
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
-		new FXMenuSeparator(&menu);
-	} else if (obj.type == OBJ_GROUP) {
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_GROUP_PROPS);
-		new FXMenuSeparator(&menu);
-	} else if (obj.type == OBJ_USER) {
-		new FXMenuCommand(&menu, "&Kennwort zurücksetzen...", NULL, this, ID_RESET_PASSWORD);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_USER_PROPS);
-		new FXMenuSeparator(&menu);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
 	}
-	if (obj.type == OBJ_USER || obj.type == OBJ_GROUP || obj.type == OBJ_COMPUTER || obj.type == OBJ_OU) {
-		new FXMenuCommand(&menu, "&Verschieben...", NULL, this, ID_MOVE_OBJECT);
-		new FXMenuCommand(&menu, "U&mbenennen...", NULL, this, ID_RENAME_OBJECT);
-		new FXMenuSeparator(&menu);
-	}
-	new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_OBJECT);
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
 }
+
+long DsAdminWindow::onTreeRightClick(FXObject*, FXSelector, void* ptr) { return console->treeRightClick(ptr); }
+long DsAdminWindow::onListRightClick(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
 
 long DsAdminWindow::onNewUser(FXObject*, FXSelector, void*) {
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann kein Benutzer angelegt werden."); return 1; }
@@ -11039,7 +10975,7 @@ long DsAdminWindow::onNewOU(FXObject*, FXSelector, void*) {
 }
 
 long DsAdminWindow::onDeleteObject(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
 	DirObject obj = currentObjects[idx];
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts gelöscht werden."); return 1; }
@@ -11075,7 +11011,7 @@ long DsAdminWindow::onNewComputer(FXObject*, FXSelector, void*) {
 }
 
 long DsAdminWindow::onUserProperties(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
 	DirObject obj = currentObjects[idx];
 	if (obj.type != OBJ_USER) return 1;
@@ -11093,7 +11029,7 @@ long DsAdminWindow::onUserProperties(FXObject*, FXSelector, void*) {
 // Im Original steht "Kennwort zurücksetzen..." im Kontextmenue des
 // Benutzers, nicht in dessen Eigenschaften.
 long DsAdminWindow::onResetPassword(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
 	DirObject obj = currentObjects[idx];
 	if (obj.type != OBJ_USER) return 1;
@@ -11115,10 +11051,11 @@ long DsAdminWindow::onResetPassword(FXObject*, FXSelector, void*) {
 // Doppelklick in der Liste: Benutzer und Gruppen oeffnen ihre
 // Eigenschaften, Container und Organisationseinheiten werden -- wie im
 // Original -- im Baum geoeffnet.
-long DsAdminWindow::onListDoubleClick(FXObject*, FXSelector, void* ptr) {
-	FXint idx = (FXint)(FXival)ptr;
+long DsAdminWindow::onListDoubleClick(FXObject*, FXSelector, void*) {
+	int idx = list->currentRow();   // nicht die gemeldete Position: die Liste kann sortiert sein
+	if (idx == 0 && currentObjects.empty() && tree->getCurrentItem() && !itemToRelDN.count(tree->getCurrentItem()))
+		{ console->openChild(domain.realm); return 1; }
 	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
-	list->setCurrentItem(idx);
 	DirObject obj = currentObjects[idx];
 	switch (obj.type) {
 		case OBJ_USER:
@@ -11144,7 +11081,7 @@ long DsAdminWindow::onListDoubleClick(FXObject*, FXSelector, void* ptr) {
 }
 
 long DsAdminWindow::onMoveObject(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
 	DirObject obj = currentObjects[idx];
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts verschoben werden."); return 1; }
@@ -11164,7 +11101,7 @@ long DsAdminWindow::onMoveObject(FXObject*, FXSelector, void*) {
 }
 
 long DsAdminWindow::onRenameObject(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
 	DirObject obj = currentObjects[idx];
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts umbenannt werden."); return 1; }
@@ -11191,7 +11128,7 @@ long DsAdminWindow::onProperties(FXObject*, FXSelector, void*) {
 	// eigentliche Quelle war.
 	FXString name, relDN;
 	if (propertiesFromList) {
-		int listIdx = list->getCurrentItem();
+		int listIdx = list->currentRow();
 		if (listIdx < 0 || listIdx >= (int)currentObjects.size()) return 1;
 		DirObject& obj = currentObjects[listIdx];
 		name = obj.name;
@@ -11211,7 +11148,7 @@ long DsAdminWindow::onProperties(FXObject*, FXSelector, void*) {
 }
 
 long DsAdminWindow::onGroupProperties(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
 	DirObject obj = currentObjects[idx];
 	if (obj.type != OBJ_GROUP) return 1;
@@ -11259,112 +11196,9 @@ void DsAdminWindow::fillNewMenu(FXMenuPane* pane) {
 	new FXMenuCommand(pane, "&Freigegebener Ordner", NULL, this, ID_NEW_SHARED_FOLDER);
 }
 
-void DsAdminWindow::selectContainer(const FXString& relDN) {
-	for (auto& kv : itemToRelDN) {
-		if (kv.second != relDN) continue;
-		if (kv.first->getParent()) tree->expandTree(kv.first->getParent());
-		tree->selectItem(kv.first);
-		tree->setCurrentItem(kv.first);
-		tree->makeItemVisible(kv.first);
-		break;
-	}
-	showContainer(relDN);
-}
-
-long DsAdminWindow::onBack(FXObject*, FXSelector, void*) {
-	if (historyPos <= 0) return 1;
-	historyPos--;
-	navigatingHistory = true;
-	selectContainer(history[historyPos]);
-	navigatingHistory = false;
-	return 1;
-}
-
-long DsAdminWindow::onForward(FXObject*, FXSelector, void*) {
-	if (historyPos + 1 >= (int)history.size()) return 1;
-	historyPos++;
-	navigatingHistory = true;
-	selectContainer(history[historyPos]);
-	navigatingHistory = false;
-	return 1;
-}
-
-long DsAdminWindow::onUp(FXObject*, FXSelector, void*) {
-	if (currentContainerRelDN.empty()) return 1;
-	std::vector<std::string> parts = splitDnEscaped(currentContainerRelDN.text());
-	std::string parent;
-	for (size_t i = 1; i < parts.size(); i++) parent += (parent.empty() ? "" : ",") + parts[i];
-	selectContainer(parent.c_str());
-	return 1;
-}
-
-long DsAdminWindow::onUpdBack(FXObject* sender, FXSelector, void*) {
-	sender->handle(this, FXSEL(SEL_COMMAND, historyPos > 0 ? ID_ENABLE : ID_DISABLE), NULL);
-	return 1;
-}
-long DsAdminWindow::onUpdForward(FXObject* sender, FXSelector, void*) {
-	sender->handle(this, FXSEL(SEL_COMMAND, historyPos + 1 < (int)history.size() ? ID_ENABLE : ID_DISABLE), NULL);
-	return 1;
-}
-long DsAdminWindow::onUpdUp(FXObject* sender, FXSelector, void*) {
-	sender->handle(this, FXSEL(SEL_COMMAND, (domain.isDC && !currentContainerRelDN.empty()) ? ID_ENABLE : ID_DISABLE), NULL);
-	return 1;
-}
-
-long DsAdminWindow::onToggleTree(FXObject*, FXSelector, void*) {
-	if (treeframe->shown()) treeframe->hide(); else treeframe->show();
-	splitter->recalc();
-	return 1;
-}
-
 int DsAdminWindow::selectedListIndex() const {
-	int idx = list->getCurrentItem();
-	if (idx < 0 || idx >= (int)currentObjects.size() || !list->isItemSelected(idx)) return -1;
-	return idx;
-}
-
-// "Eigenschaften" aus Werkzeugleiste/Vorgang: markiertes Objekt der Liste,
-// sonst der geoeffnete Container.
-long DsAdminWindow::onToolProperties(FXObject*, FXSelector, void*) {
-	int idx = selectedListIndex();
-	if (idx >= 0) {
-		switch (currentObjects[idx].type) {
-			case OBJ_USER: return onUserProperties(NULL, 0, NULL);
-			case OBJ_GROUP: return onGroupProperties(NULL, 0, NULL);
-			case OBJ_OU: propertiesFromList = true; return onProperties(NULL, 0, NULL);
-			default: return 1;
-		}
-	}
-	if (currentContainerRelDN.empty() || isOU(currentContainerRelDN)) {
-		propertiesFromList = false;
-		return onProperties(NULL, 0, NULL);
-	}
-	return 1;
-}
-
-long DsAdminWindow::onExportList(FXObject*, FXSelector, void*) {
-	FXString file = FXFileDialog::getSaveFilename(this, "Liste exportieren", "Liste.txt",
-	                                              "Text (Tabstopp-getrennt) (*.txt)\nText (kommagetrennt) (*.csv)\nAlle Dateien (*)");
-	if (file.empty()) return 1;
-	bool csv = FXPath::extension(file).lower() == "csv";
-	auto field = [&](const FXString& v) -> std::string {
-		std::string t = v.text();
-		if (!csv) return t;
-		std::string q = "\"";
-		for (char c : t) { if (c == '"') q += '"'; q += c; }
-		return q + "\"";
-	};
-	std::string sep = csv ? "," : "\t";
-	std::string out = field("Name") + sep + field("Typ") + sep + field("Beschreibung") + "\r\n";
-	for (FXint i = 0; i < list->getNumItems(); i++) {
-		FXString t = list->getItemText(i);
-		out += field(t.section('\t', 0)) + sep + field(t.section('\t', 1)) + sep + field(t.section('\t', 2)) + "\r\n";
-	}
-	FILE* f = fopen(file.text(), "wb");
-	if (!f) { ice2kui::error(this, MBOX_OK, "Liste exportieren", "Die Datei %s konnte nicht geschrieben werden.", file.text()); return 1; }
-	fwrite(out.data(), 1, out.size(), f);
-	fclose(f);
-	return 1;
+	int idx = list->currentRow();
+	return idx < (int)currentObjects.size() ? idx : -1;
 }
 
 long DsAdminWindow::onFind(FXObject*, FXSelector, void*) {

@@ -25,6 +25,7 @@
 #include <fcntl.h>
 #include <sys/wait.h>
 #include "../common/ui/msgbox.h"
+#include "../common/mmc/mmc.h"
 
 static FXApp* app = NULL;
 static bool g_haveRoot = false;
@@ -409,7 +410,8 @@ class DfsWindow : public FXMainWindow {
 	FXDECLARE(DfsWindow)
 private:
 	FXTreeList* tree = nullptr;
-	FXIconList* list = nullptr;
+	mmc::List* list = nullptr;
+	mmc::Console* console = nullptr;
 	FXLabel* statusbar = nullptr;
 	FXTreeItem* rootItem = nullptr;
 	FXIcon *icoRoot = nullptr, *icoDfs = nullptr, *icoLink = nullptr, *icoTarget = nullptr;
@@ -427,6 +429,7 @@ public:
 	long onTree(FXObject*, FXSelector, void*);
 	long onTreeRight(FXObject*, FXSelector, void*);
 	long onListRight(FXObject*, FXSelector, void*);
+	long onListDouble(FXObject*, FXSelector, void*);
 	long onNewRoot(FXObject*, FXSelector, void*);
 	long onDeleteRoot(FXObject*, FXSelector, void*);
 	long onNewLink(FXObject*, FXSelector, void*);
@@ -437,6 +440,8 @@ public:
 	long onAbout(FXObject*, FXSelector, void*);
 	void reload();
 	void showFor(FXTreeItem* item);
+	void treeMenu(FXMenuPane* menu);
+	void listMenu(FXMenuPane* menu);
 	int currentRoot() const;
 	int currentLink() const;
 	virtual ~DfsWindow() {}
@@ -446,6 +451,7 @@ FXDEFMAP(DfsWindow) DfsWindowMap[] = {
 	FXMAPFUNC(SEL_CHANGED, DfsWindow::ID_TREE, DfsWindow::onTree),
 	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, DfsWindow::ID_TREE, DfsWindow::onTreeRight),
 	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, DfsWindow::ID_LIST, DfsWindow::onListRight),
+	FXMAPFUNC(SEL_DOUBLECLICKED, DfsWindow::ID_LIST, DfsWindow::onListDouble),
 	FXMAPFUNC(SEL_COMMAND, DfsWindow::ID_NEW_ROOT, DfsWindow::onNewRoot),
 	FXMAPFUNC(SEL_COMMAND, DfsWindow::ID_DELETE_ROOT, DfsWindow::onDeleteRoot),
 	FXMAPFUNC(SEL_COMMAND, DfsWindow::ID_NEW_LINK, DfsWindow::onNewLink),
@@ -467,31 +473,19 @@ DfsWindow::DfsWindow(FXApp* a)
 	icoTarget = new FXPNGIcon(a, resico_dfs_replica, IMAGE_NEAREST);
 	for (FXIcon* i : { icoRoot, icoDfs, icoLink, icoTarget }) i->create();
 
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
+	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
+	console->deleteNames = { "DFS-Stamm löschen", "DFS-Verknüpfung entfernen", "Replikat entfernen" };
 	FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
-	FXMenuPane* vorgang = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgang);
-	new FXMenuCommand(vorgang, "Ne&uen DFS-Stamm...", NULL, this, ID_NEW_ROOT);
-	new FXMenuCommand(vorgang, "Neue DFS-&Verknüpfung...", NULL, this, ID_NEW_LINK);
-	new FXMenuCommand(vorgang, "Neues &Replikat...", NULL, this, ID_NEW_REPLICA);
-	new FXMenuSeparator(vorgang);
-	new FXMenuCommand(vorgang, "&Aktualisieren", NULL, this, ID_REFRESH);
-	FXMenuPane* ansicht = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "A&nsicht", NULL, ansicht);
-	new FXMenuCommand(ansicht, "&Aktualisieren", NULL, this, ID_REFRESH);
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 	FXMenuPane* hilfe = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfe);
 	new FXMenuCommand(hilfe, "&Info", NULL, this, ID_ABOUT);
 
 	FXToolBar* toolbar = new FXToolBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED);
-	auto gif = [&](const unsigned char* d) { return new FXGIFIcon(getApp(), d); };
-	auto tb = [&](const char* tip, FXIcon* ic, FXSelector sel) {
-		new FXButton(toolbar, tip, ic, this, sel, BUTTON_TOOLBAR | FRAME_RAISED | LAYOUT_CENTER_Y, 0,0,0,0, 2,2,2,2);
-	};
-	tb("\tZurück", gif(resico_mmc_back), 0);
-	tb("\tVor", gif(resico_mmc_forward), 0);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 3,2,2,2);
-	tb("\tAktualisieren", gif(resico_mmc_refresh), ID_REFRESH);
-	tb("\tHilfe", gif(resico_mmc_help), ID_ABOUT);
+	console->toolbar(toolbar);
 	new FXToolTip(getApp());
 
 	statusbar = new FXLabel(this, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_SIDE_BOTTOM | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
@@ -501,7 +495,10 @@ DfsWindow::DfsWindow(FXApp* a)
 	tree = new FXTreeList(treeframe, this, ID_TREE,
 	                      LAYOUT_FILL_X | LAYOUT_FILL_Y | TREELIST_SHOWS_BOXES | TREELIST_SHOWS_LINES | TREELIST_BROWSESELECT | TREELIST_ROOT_BOXES);
 	FXPacker* listframe = new FXPacker(splitter, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
-	list = new FXIconList(listframe, this, ID_LIST, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	list = new mmc::List(listframe, this, ID_LIST, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	console->attach(tree, treeframe, list);
+	console->part("Standardsym&bolleiste", toolbar);
+	console->part("&Statusleiste", statusbar);
 }
 
 void DfsWindow::create() {
@@ -604,58 +601,29 @@ long DfsWindow::onTree(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
-long DfsWindow::onTreeRight(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXTreeItem* item = tree->getItemAt(ev->win_x, ev->win_y);
-	if (!item) return 1;
-	tree->setCurrentItem(item);
-	tree->selectItem(item);
-	showFor(item);
-	FXMenuPane menu(this);
-	auto it = itemIndex.find(item);
-	if (it == itemIndex.end()) {
-		new FXMenuCommand(&menu, "Ne&uen DFS-Stamm...", NULL, this, ID_NEW_ROOT);
-	} else if (it->second.second < 0) {
-		new FXMenuCommand(&menu, "Neue DFS-&Verknüpfung...", NULL, this, ID_NEW_LINK);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "DFS-Stamm &löschen", NULL, this, ID_DELETE_ROOT);
+void DfsWindow::treeMenu(FXMenuPane* menu) {
+	if (currentRoot() < 0) {
+		new FXMenuCommand(menu, "Ne&uen DFS-Stamm...", NULL, this, ID_NEW_ROOT);
+	} else if (currentLink() < 0) {
+		new FXMenuCommand(menu, "Neue DFS-&Verknüpfung...", NULL, this, ID_NEW_LINK);
+		new FXMenuCommand(menu, "DFS-Stamm &löschen", NULL, this, ID_DELETE_ROOT);
 	} else {
-		new FXMenuCommand(&menu, "Neues &Replikat...", NULL, this, ID_NEW_REPLICA);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "DFS-Ver&knüpfung entfernen", NULL, this, ID_DELETE_LINK);
+		new FXMenuCommand(menu, "Neues &Replikat...", NULL, this, ID_NEW_REPLICA);
+		new FXMenuCommand(menu, "DFS-Ver&knüpfung entfernen", NULL, this, ID_DELETE_LINK);
 	}
-	new FXMenuSeparator(&menu);
-	new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
 }
 
-long DfsWindow::onListRight(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXint idx = list->getItemAt(ev->win_x, ev->win_y);
-	if (idx >= 0) { list->setCurrentItem(idx); list->selectItem(idx); }
-	auto it = itemIndex.find(tree->getCurrentItem());
-	FXMenuPane menu(this);
-	if (it == itemIndex.end()) {
-		new FXMenuCommand(&menu, "Ne&uen DFS-Stamm...", NULL, this, ID_NEW_ROOT);
-	} else if (it->second.second < 0) {
-		new FXMenuCommand(&menu, "Neue DFS-&Verknüpfung...", NULL, this, ID_NEW_LINK);
-		if (idx >= 0) {
-			new FXMenuSeparator(&menu);
-			new FXMenuCommand(&menu, "DFS-Ver&knüpfung entfernen", NULL, this, ID_DELETE_LINK);
-		}
-	} else {
-		new FXMenuCommand(&menu, "Neues &Replikat...", NULL, this, ID_NEW_REPLICA);
-		if (idx >= 0) {
-			new FXMenuSeparator(&menu);
-			new FXMenuCommand(&menu, "&Replikat entfernen", NULL, this, ID_DELETE_REPLICA);
-		}
-	}
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
+long DfsWindow::onTreeRight(FXObject*, FXSelector, void* ptr) { return console->treeRightClick(ptr); }
+
+void DfsWindow::listMenu(FXMenuPane* menu) {
+	if (currentRoot() < 0) return;
+	if (currentLink() < 0) new FXMenuCommand(menu, "DFS-Ver&knüpfung entfernen", NULL, this, ID_DELETE_LINK);
+	else new FXMenuCommand(menu, "&Replikat entfernen", NULL, this, ID_DELETE_REPLICA);
+}
+
+long DfsWindow::onListRight(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
+long DfsWindow::onListDouble(FXObject*, FXSelector, void*) {
+	console->openChild(list->rowText(list->currentRow()).section('\t', 0));
 	return 1;
 }
 
@@ -708,7 +676,7 @@ long DfsWindow::onDeleteLink(FXObject*, FXSelector, void*) {
 	int ri = currentRoot(), li = currentLink();
 	if (ri < 0) return 1;
 	if (li < 0) {
-		int idx = list->getCurrentItem();
+		int idx = list->currentRow();
 		if (idx < 0 || idx >= (int)roots[ri].links.size()) return 1;
 		li = idx;
 	}
@@ -747,7 +715,7 @@ long DfsWindow::onNewReplica(FXObject*, FXSelector, void*) {
 
 long DfsWindow::onDeleteReplica(FXObject*, FXSelector, void*) {
 	int ri = currentRoot(), li = currentLink();
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (ri < 0 || li < 0 || idx < 0 || idx >= (int)roots[ri].links[li].targets.size()) return 1;
 	DfsLink link = roots[ri].links[li];
 	if (link.targets.size() <= 1) {

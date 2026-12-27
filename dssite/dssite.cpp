@@ -14,6 +14,7 @@
 #include <FXGIFIcon.h>
 #include "res/foxres.h"
 #include "../common/ui/msgbox.h"
+#include "../common/mmc/mmc.h"
 
 #include <string>
 #include <vector>
@@ -564,7 +565,8 @@ class DsSiteWindow : public FXMainWindow {
 	FXDECLARE(DsSiteWindow)
 private:
 	FXTreeList* tree = nullptr;
-	FXIconList* list = nullptr;
+	mmc::List* list = nullptr;
+	mmc::Console* console = nullptr;
 	FXLabel* statusbar = nullptr;
 	FXIcon *icoRoot = nullptr, *icoSite = nullptr, *icoFolder = nullptr, *icoServer = nullptr, *icoLink = nullptr;
 	std::vector<SiteInfo> sites;
@@ -601,6 +603,8 @@ public:
 	long onAbout(FXObject*, FXSelector, void*);
 	void reload();
 	void showFor(FXTreeItem* item);
+	void treeMenu(FXMenuPane* menu);
+	void listMenu(FXMenuPane* menu);
 	NodeInfo currentNode();
 	std::vector<std::string> siteNames() const;
 	virtual ~DsSiteWindow() {}
@@ -635,37 +639,18 @@ DsSiteWindow::DsSiteWindow(FXApp* a)
 	icoLink = new FXPNGIcon(a, resico_network, IMAGE_NEAREST);
 	for (FXIcon* i : { icoRoot, icoSite, icoFolder, icoServer, icoLink }) i->create();
 
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
+	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
 	FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
-	FXMenuPane* vorgang = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgang);
-	new FXMenuCommand(vorgang, "Neuer &Standort...", NULL, this, ID_NEW_SITE);
-	new FXMenuCommand(vorgang, "Neues S&ubnetz...", NULL, this, ID_NEW_SUBNET);
-	new FXMenuCommand(vorgang, "Neue Active Directory-&Verbindung...", NULL, this, ID_NEW_CONNECTION);
-	new FXMenuSeparator(vorgang);
-	new FXMenuCommand(vorgang, "&Jetzt replizieren", NULL, this, ID_REPLICATE);
-	new FXMenuCommand(vorgang, "&Topologie prüfen", NULL, this, ID_CHECK_TOPOLOGY);
-	new FXMenuSeparator(vorgang);
-	new FXMenuCommand(vorgang, "&Aktualisieren", NULL, this, ID_REFRESH);
-	new FXMenuSeparator(vorgang);
-	new FXMenuCommand(vorgang, "&Eigenschaften", NULL, this, ID_PROPERTIES);
-	FXMenuPane* ansicht = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "A&nsicht", NULL, ansicht);
-	new FXMenuCommand(ansicht, "&Aktualisieren", NULL, this, ID_REFRESH);
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 	FXMenuPane* hilfe = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfe);
 	new FXMenuCommand(hilfe, "&Info", NULL, this, ID_ABOUT);
 
 	FXToolBar* toolbar = new FXToolBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED);
-	auto gif = [&](const unsigned char* d) { return new FXGIFIcon(getApp(), d); };
-	auto tb = [&](const char* tip, FXIcon* ic, FXSelector sel) {
-		new FXButton(toolbar, tip, ic, this, sel, BUTTON_TOOLBAR | FRAME_RAISED | LAYOUT_CENTER_Y, 0,0,0,0, 2,2,2,2);
-	};
-	tb("\tZurück", gif(resico_mmc_back), 0);
-	tb("\tVor", gif(resico_mmc_forward), 0);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 3,2,2,2);
-	tb("\tEigenschaften", gif(resico_mmc_properties), ID_PROPERTIES);
-	tb("\tAktualisieren", gif(resico_mmc_refresh), ID_REFRESH);
-	tb("\tHilfe", gif(resico_mmc_help), ID_ABOUT);
+	console->toolbar(toolbar);
 	new FXToolTip(getApp());
 
 	statusbar = new FXLabel(this, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_SIDE_BOTTOM | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
@@ -675,7 +660,10 @@ DsSiteWindow::DsSiteWindow(FXApp* a)
 	tree = new FXTreeList(treeframe, this, ID_TREE,
 	                      LAYOUT_FILL_X | LAYOUT_FILL_Y | TREELIST_SHOWS_BOXES | TREELIST_SHOWS_LINES | TREELIST_BROWSESELECT | TREELIST_ROOT_BOXES);
 	FXPacker* listframe = new FXPacker(splitter, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
-	list = new FXIconList(listframe, this, ID_LIST, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	list = new mmc::List(listframe, this, ID_LIST, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	console->attach(tree, treeframe, list);
+	console->part("Standardsym&bolleiste", toolbar);
+	console->part("&Statusleiste", statusbar);
 }
 
 void DsSiteWindow::create() {
@@ -837,72 +825,45 @@ void DsSiteWindow::showFor(FXTreeItem* item) {
 
 long DsSiteWindow::onTree(FXObject*, FXSelector, void*) { showFor(tree->getCurrentItem()); return 1; }
 
-long DsSiteWindow::onTreeRight(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXTreeItem* item = tree->getItemAt(ev->win_x, ev->win_y);
-	if (!item) return 1;
-	tree->setCurrentItem(item);
-	tree->selectItem(item);
-	showFor(item);
+void DsSiteWindow::treeMenu(FXMenuPane* menu) {
 	NodeInfo n = currentNode();
-	FXMenuPane menu(this);
-	if (n.kind == NK_ROOT) new FXMenuCommand(&menu, "Neuer &Standort...", NULL, this, ID_NEW_SITE);
+	if (n.kind == NK_ROOT) new FXMenuCommand(menu, "Neuer &Standort...", NULL, this, ID_NEW_SITE);
 	else if (n.kind == NK_SITE) {
-		new FXMenuCommand(&menu, "Neuer &Standort...", NULL, this, ID_NEW_SITE);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_SITE);
-	} else if (n.kind == NK_SUBNETS) new FXMenuCommand(&menu, "Neues S&ubnetz...", NULL, this, ID_NEW_SUBNET);
+		new FXMenuCommand(menu, "Neuer &Standort...", NULL, this, ID_NEW_SITE);
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_SITE);
+	} else if (n.kind == NK_SUBNETS) new FXMenuCommand(menu, "Neues S&ubnetz...", NULL, this, ID_NEW_SUBNET);
 	else if (n.kind == NK_NTDS) {
-		new FXMenuCommand(&menu, "Neue Active Directory-&Verbindung...", NULL, this, ID_NEW_CONNECTION);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Topologie prüfen", NULL, this, ID_CHECK_TOPOLOGY);
+		new FXMenuCommand(menu, "Neue Active Directory-&Verbindung...", NULL, this, ID_NEW_CONNECTION);
+		new FXMenuSeparator(menu);
+		new FXMenuCommand(menu, "&Topologie prüfen", NULL, this, ID_CHECK_TOPOLOGY);
 	}
-	new FXMenuSeparator(&menu);
-	new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
 }
 
-long DsSiteWindow::onListRight(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXint idx = list->getItemAt(ev->win_x, ev->win_y);
-	if (idx >= 0) { list->setCurrentItem(idx); list->selectItem(idx); }
+long DsSiteWindow::onTreeRight(FXObject*, FXSelector, void* ptr) { return console->treeRightClick(ptr); }
+
+void DsSiteWindow::listMenu(FXMenuPane* menu) {
 	NodeInfo n = currentNode();
-	FXMenuPane menu(this);
+	const int idx = list->currentRow();
 	if (n.kind == NK_SUBNETS) {
-		new FXMenuCommand(&menu, "Neues S&ubnetz...", NULL, this, ID_NEW_SUBNET);
-		if (idx >= 0) {
-			new FXMenuCommand(&menu, "&Standort zuweisen...", NULL, this, ID_SUBNET_SITE);
-			new FXMenuSeparator(&menu);
-			new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_SUBNET);
-		}
+		new FXMenuCommand(menu, "&Standort zuweisen...", NULL, this, ID_SUBNET_SITE);
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_SUBNET);
 	} else if (n.kind == NK_ROOT) {
-		new FXMenuCommand(&menu, "Neuer &Standort...", NULL, this, ID_NEW_SITE);
-		if (idx >= 0 && idx < (int)sites.size()) {
-			new FXMenuSeparator(&menu);
-			new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_SITE);
-		}
+		if (idx < (int)sites.size()) new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_SITE);
 	} else if (n.kind == NK_NTDS) {
-		new FXMenuCommand(&menu, "Neue Active Directory-&Verbindung...", NULL, this, ID_NEW_CONNECTION);
-		if (idx >= 0 && idx < (int)connections.size()) {
-			new FXMenuCommand(&menu, "&Jetzt replizieren", NULL, this, ID_REPLICATE);
-			new FXMenuSeparator(&menu);
-			new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_CONNECTION);
-		}
-	} else if (n.kind == NK_TRANSPORT && idx >= 0) {
-		new FXMenuCommand(&menu, "Ei&genschaften", NULL, this, ID_PROPERTIES);
-	} else {
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
+		new FXMenuCommand(menu, "&Jetzt replizieren", NULL, this, ID_REPLICATE);
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_CONNECTION);
+	} else if (n.kind == NK_TRANSPORT) {
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
 	}
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
 }
 
-long DsSiteWindow::onListDouble(FXObject*, FXSelector, void*) { return onProperties(NULL, 0, NULL); }
+long DsSiteWindow::onListRight(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
+
+long DsSiteWindow::onListDouble(FXObject*, FXSelector, void*) {
+	// Knoten, die auch im Baum stehen, dort öffnen.
+	if (console->openChild(list->rowText(list->currentRow()).section('\t', 0))) return 1;
+	return onProperties(NULL, 0, NULL);
+}
 
 long DsSiteWindow::onNewSite(FXObject*, FXSelector, void*) {
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Active Directory", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
@@ -920,7 +881,7 @@ long DsSiteWindow::onDeleteSite(FXObject*, FXSelector, void*) {
 	NodeInfo n = currentNode();
 	std::string name = n.kind == NK_SITE ? n.name : "";
 	if (name.empty()) {
-		int idx = list->getCurrentItem();
+		int idx = list->currentRow();
 		if (idx >= 0 && idx < (int)sites.size()) name = sites[idx].name;
 	}
 	if (name.empty()) return 1;
@@ -946,7 +907,7 @@ long DsSiteWindow::onNewSubnet(FXObject*, FXSelector, void*) {
 }
 
 long DsSiteWindow::onDeleteSubnet(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (currentNode().kind != NK_SUBNETS || idx < 0 || idx >= (int)subnets.size()) return 1;
 	if (ice2kui::question(this, MBOX_YES_NO, "Active Directory",
 	        "Möchten Sie das Subnetz \"%s\" wirklich löschen?", subnets[idx].name.c_str()) != MBOX_CLICKED_YES) return 1;
@@ -957,7 +918,7 @@ long DsSiteWindow::onDeleteSubnet(FXObject*, FXSelector, void*) {
 }
 
 long DsSiteWindow::onSubnetSite(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (currentNode().kind != NK_SUBNETS || idx < 0 || idx >= (int)subnets.size()) return 1;
 	NameDialog dlg(this, "Standort zuweisen",
 		FXString("Zu welchem Standort gehört das Subnetz ") + subnets[idx].name.c_str() + "?",
@@ -973,7 +934,7 @@ long DsSiteWindow::onProperties(FXObject*, FXSelector, void*) {
 	NodeInfo n = currentNode();
 	if (n.kind != NK_TRANSPORT) return 1;
 	std::vector<SiteLinkInfo>& links = n.name == "IP" ? ipLinks : smtpLinks;
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (idx < 0 || idx >= (int)links.size()) return 1;
 	SiteLinkDialog dlg(this, links[idx], sites);
 	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
@@ -1018,7 +979,7 @@ long DsSiteWindow::onNewConnection(FXObject*, FXSelector, void*) {
 }
 
 long DsSiteWindow::onDeleteConnection(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (currentNode().kind != NK_NTDS || idx < 0 || idx >= (int)connections.size()) return 1;
 	const ConnectionInfo& c = connections[idx];
 	if (c.generated && ice2kui::question(this, MBOX_YES_NO, "Active Directory",
@@ -1037,7 +998,7 @@ long DsSiteWindow::onDeleteConnection(FXObject*, FXSelector, void*) {
 // zu diesem Server -- im Original derselbe Befehl im Kontextmenü der
 // Verbindung.
 long DsSiteWindow::onReplicate(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	NodeInfo n = currentNode();
 	if (n.kind != NK_NTDS || idx < 0 || idx >= (int)connections.size()) return 1;
 	const ConnectionInfo& c = connections[idx];

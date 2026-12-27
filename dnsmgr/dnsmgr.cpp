@@ -28,6 +28,7 @@
 #include "../common/svcprobe/svcprobe.h"
 #include "../common/svcprobe/svcprompt.h"
 #include "../common/ui/msgbox.h"
+#include "../common/mmc/mmc.h"
 #include "../common/edition/edition.h"
 #include "dnscore.h"
 
@@ -967,14 +968,17 @@ private:
 
 	FXToolBarShell* mbshell;
 	FXMenuBar* menubar;
-	FXMenuPane *konsolemenu, *vorgangmenu, *ansichtmenu, *fenstermenu, *hilfemenu;
+	FXMenuPane *konsolemenu, *fenstermenu, *hilfemenu;
 
 	FXToolBarShell* tbshell;
 	FXToolBar* toolbar;
 
 	FXSplitter* splitter;
 	FXTreeList* tree;
-	FXIconList* list;
+	mmc::List* list;
+	mmc::Console* console = NULL;
+	void treeMenu(FXMenuPane* menu);
+	void listMenu(FXMenuPane* menu);
 
 	FXTreeItem *rootItem, *serverItem, *fwdItem, *revItem;
 	std::vector<FXTreeItem*> zoneItems;
@@ -993,7 +997,6 @@ private:
 	void showZoneList(bool reverse);
 
 	FXIcon *icoRoot, *icoServer, *icoFolder;
-	FXIcon *icoBack, *icoForward, *icoUp, *icoContree, *icoProperties, *icoRefresh, *icoHelp, *icoDelete;
 
 	// Fuer die Kontextmenues "Neue Zone" / "Neuer Host" gemerkt:
 	// welche Zone war unter dem Rechtsklick, der das Menue geoeffnet hat.
@@ -1088,18 +1091,15 @@ DnsManager::DnsManager(FXApp* a)
 	new FXMenuTitle(menubar, "&Konsole", NULL, konsolemenu);
 	new FXMenuCommand(konsolemenu, "&Beenden", NULL, getApp(), FXApp::ID_QUIT);
 
-	vorgangmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	FXMenuCommand* mc = new FXMenuCommand(vorgangmenu, "&Eigenschaften"); mc->disable();
-
-	ansichtmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Ansicht", NULL, ansichtmenu);
-	FXMenuCommand* mv = new FXMenuCommand(ansichtmenu, "&Details"); mv->disable();
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
+	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 
 	fenstermenu = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&Fenster", NULL, fenstermenu);
-	FXMenuCommand* mf = new FXMenuCommand(fenstermenu, "&Neues Fenster"); mf->disable();
+	console->fillWindowMenu(fenstermenu);
 
 	hilfemenu = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfemenu);
@@ -1111,27 +1111,7 @@ DnsManager::DnsManager(FXApp* a)
 	                         0,0,0,0, 0,5,0,0, 1,1);
 	new FXToolBarGrip(toolbar, toolbar, FXToolBar::ID_TOOLBARGRIP, TOOLBARGRIP_SINGLE, 0,0,0,0, 2,3,2,2);
 
-	icoBack = new FXGIFIcon(getApp(), resico_mmc_back);
-	icoForward = new FXGIFIcon(getApp(), resico_mmc_forward);
-	icoUp = new FXGIFIcon(getApp(), resico_mmc_up);
-	icoContree = new FXGIFIcon(getApp(), resico_mmc_contree);
-	icoProperties = new FXGIFIcon(getApp(), resico_mmc_properties);
-	icoRefresh = new FXGIFIcon(getApp(), resico_mmc_refresh);
-	icoHelp = new FXGIFIcon(getApp(), resico_mmc_help);
-	icoDelete = new FXGIFIcon(getApp(), resico_mmc_delete);
-
-	FXButton* btn;
-	btn = new FXButton(toolbar, "\tZurück", icoBack, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tVor", icoForward, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	btn = new FXButton(toolbar, "\tEbene nach oben", icoUp, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tStruktur/Favoriten anzeigen/ausblenden", icoContree, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	btn = new FXButton(toolbar, "\tLöschen", icoDelete, this, ID_DELETERECORD, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
-	btn = new FXButton(toolbar, "\tEigenschaften", icoProperties, this, ID_PROPERTIES, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
-	btn = new FXButton(toolbar, "\tAktualisieren", icoRefresh, this, ID_REFRESH, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	btn = new FXButton(toolbar, "\tHilfe", icoHelp, this, ID_ABOUT, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
+	console->toolbar(toolbar);
 
 	new FXSeparator(this, SEPARATOR_NONE|LAYOUT_FIX_HEIGHT, 0,0,0,2);
 
@@ -1143,8 +1123,10 @@ DnsManager::DnsManager(FXApp* a)
 	                       TREELIST_SHOWS_BOXES|TREELIST_SHOWS_LINES|TREELIST_BROWSESELECT|TREELIST_ROOT_BOXES);
 
 	FXPacker* listframe = new FXPacker(splitter, FRAME_NORMAL|LAYOUT_FILL_Y|LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
-	list = new FXIconList(listframe, this, ID_LIST,
-	                       ICONLIST_DETAILED|ICONLIST_BROWSESELECT|LAYOUT_FILL_X|LAYOUT_FILL_Y|FRAME_NORMAL);
+	list = new mmc::List(listframe, this, ID_LIST, LAYOUT_FILL_X|LAYOUT_FILL_Y|FRAME_NORMAL);
+	console->attach(tree, treeframe, list);
+	console->part("Standardsym&bolleiste", toolbar);
+	console->part("&Statusleiste", statusbarcont);
 	list->appendHeader("Name", NULL, 260);
 	list->appendHeader("Typ", NULL, 170);
 	list->appendHeader("Daten", NULL, 260);
@@ -1293,69 +1275,41 @@ long DnsManager::onTreeChanged(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
-long DnsManager::onTreeRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXTreeItem* item = tree->getItemAt(ev->win_x, ev->win_y);
-	if (!item) return 1;
-	tree->setCurrentItem(item);
-	tree->selectItem(item);
-
-	contextZoneIdx = -1;
-	for (size_t i = 0; i < zoneItems.size(); ++i) if (zoneItems[i] == item) contextZoneIdx = (int)i;
-	// Rechtsklick auf eine Unterdomäne: neue Einträge landen dort.
-	auto sub = adSubItems.find(item);
-	if (sub != adSubItems.end()) {
-		contextZoneIdx = sub->second.first;
-		if (adPath[contextZoneIdx] != sub->second.second) showAdPath(contextZoneIdx, sub->second.second);
-	} else if (contextZoneIdx >= 0 && zones[contextZoneIdx].adIntegrated && !adPath[contextZoneIdx].empty()) {
-		showAdPath(contextZoneIdx, "");
-	}
-
-	FXMenuPane menu(this);
+// Beschriftungen aus dnsmgr.dll (deutsches Windows 2000 SP4), Texte
+// 1531-1603.
+void DnsManager::treeMenu(FXMenuPane* menu) {
+	FXTreeItem* item = tree->getCurrentItem();
+	// Unterdomänen einer AD-Zone gehören zu ihrer Zone; neue Einträge landen dort.
+	contextZoneIdx = currentZoneIdxFromTree();
+	const bool subdomain = adSubItems.count(item) != 0;
 	if (item == serverItem) {
-		new FXMenuCommand(&menu, "&Neue Zone...", NULL, this, ID_NEWZONE);
-		new FXMenuCommand(&menu, "&Cache löschen", NULL, this, ID_FLUSH);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-		new FXMenuCommand(&menu, "E&igenschaften", NULL, this, ID_SERVERPROPS);
-	} else if (contextZoneIdx >= 0 && !zones[contextZoneIdx].adIntegrated && zones[contextZoneIdx].type != dns::ZoneType::Primary) {
-		// Kopie einer fremden Zone: Einträge ändert man auf dem Master.
-		new FXMenuCommand(&menu, "Ü&bertragung vom Master", NULL, this, ID_TRANSFER);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-		new FXMenuCommand(&menu, "E&igenschaften", NULL, this, ID_ZONEPROPS);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETEZONE);
+		new FXMenuCommand(menu, "&Neue Zone...", NULL, this, ID_NEWZONE);
+		new FXMenuCommand(menu, "Cache &löschen", NULL, this, ID_FLUSH);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_SERVERPROPS);
 	} else if (item == fwdItem || item == revItem) {
-		new FXMenuCommand(&menu, "&Neue Zone...", NULL, this, ID_NEWZONE);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	} else if (contextZoneIdx >= 0 && !zones[contextZoneIdx].isReverse) {
-		new FXMenuCommand(&menu, "&Neuer Host (A)...", NULL, this, ID_NEWHOST);
-		new FXMenuCommand(&menu, "Neuer &Alias (CNAME)...", NULL, this, ID_NEWCNAME);
-		new FXMenuCommand(&menu, "Neuer &Mailserver (MX)...", NULL, this, ID_NEWMX);
-		new FXMenuCommand(&menu, "&Andere neue Datensätze...", NULL, this, ID_NEWOTHER);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-		new FXMenuCommand(&menu, "E&igenschaften", NULL, this, ID_ZONEPROPS);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETEZONE);
-	} else if (contextZoneIdx >= 0 && zones[contextZoneIdx].isReverse) {
-		new FXMenuCommand(&menu, "&Neuer Zeiger (PTR)...", NULL, this, ID_NEWPTR);
-		new FXMenuCommand(&menu, "&Andere neue Datensätze...", NULL, this, ID_NEWOTHER);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-		new FXMenuCommand(&menu, "E&igenschaften", NULL, this, ID_ZONEPROPS);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETEZONE);
-	} else {
-		return 1; // fuer andere Knoten gibt es in diesem Prototyp noch kein Kontextmenue
+		new FXMenuCommand(menu, "&Neue Zone...", NULL, this, ID_NEWZONE);
+	} else if (contextZoneIdx >= 0) {
+		const dns::Zone& z = zones[contextZoneIdx];
+		if (!z.adIntegrated && z.type != dns::ZoneType::Primary) {
+			// Kopie einer fremden Zone: Einträge ändert man auf dem Master.
+			new FXMenuCommand(menu, "Über&tragung vom Master", NULL, this, ID_TRANSFER);
+		} else if (z.isReverse) {
+			new FXMenuCommand(menu, "Neuer &Zeiger...", NULL, this, ID_NEWPTR);
+			new FXMenuCommand(menu, "Andere neue &Einträge...", NULL, this, ID_NEWOTHER);
+		} else {
+			new FXMenuCommand(menu, "Neuer &Host...", NULL, this, ID_NEWHOST);
+			new FXMenuCommand(menu, "Neuer A&lias...", NULL, this, ID_NEWCNAME);
+			new FXMenuCommand(menu, "Neuer &Mail-Exchanger...", NULL, this, ID_NEWMX);
+			new FXMenuCommand(menu, "Andere neue &Einträge...", NULL, this, ID_NEWOTHER);
+		}
+		// Bei einer Unterdomäne träfen diese Befehle die ganze Zone.
+		if (subdomain) return;
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETEZONE);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_ZONEPROPS);
 	}
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
 }
+
+long DnsManager::onTreeRightClick(FXObject*, FXSelector, void* ptr) { return console->treeRightClick(ptr); }
 
 long DnsManager::onNewZone(FXObject*, FXSelector, void*) {
 	if (!g_haveRoot) {
@@ -1924,16 +1878,20 @@ bool DnsManager::modifyRecord(int zoneIdx, const dns::Record& old, const FXStrin
 	}
 	if (zones[zoneIdx].adIntegrated) showAdPath(zoneIdx, adPath[zoneIdx]);
 	else {
+		mmc::Console::Path path = console->currentPath();
 		loadZones();
-		showZoneRecords(zoneIdx);
+		console->restore(path);
 	}
 	return true;
 }
 
 long DnsManager::onListDouble(FXObject*, FXSelector, void*) {
 	int zoneIdx = currentZoneIdxFromTree();
-	if (zoneIdx < 0) return 1;
-	int sel = list->getCurrentItem();
+	int sel = list->currentRow();
+	if (zoneIdx < 0) {   // Zonenliste: die Zone im Baum öffnen
+		console->openChild(list->rowText(sel).section('\t', 0));
+		return 1;
+	}
 	if (sel >= 0 && sel < (int)zoneRecords[zoneIdx].size() && zoneRecords[zoneIdx][sel].isFolder) {
 		// Wie im Original: Doppelklick auf einen Ordner öffnet ihn im Baum.
 		std::string target = zoneRecords[zoneIdx][sel].rawName;
@@ -1960,39 +1918,26 @@ long DnsManager::onListDouble(FXObject*, FXSelector, void*) {
 long DnsManager::onProperties(FXObject*, FXSelector, void*) {
 	int zoneIdx = currentZoneIdxFromTree();
 	if (zoneIdx < 0) return 1;
-	openHostProperties(zoneIdx, list->getCurrentItem());
+	openHostProperties(zoneIdx, list->currentRow());
 	return 1;
 }
 
-long DnsManager::onListRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	int zoneIdx = currentZoneIdxFromTree();
-	if (zoneIdx < 0) return 1;
-
-	FXint idx = list->getItemAt(ev->win_x, ev->win_y);
-	if (idx < 0 || idx >= (int)zoneRecords[zoneIdx].size()) return 1;
-	list->setCurrentItem(idx);
-	list->selectItem(idx);
-
+void DnsManager::listMenu(FXMenuPane* menu) {
+	const int zoneIdx = currentZoneIdxFromTree(), idx = list->currentRow();
+	if (zoneIdx < 0 || idx < 0 || idx >= (int)zoneRecords[zoneIdx].size()) return;
 	const dns::Record& rr = zoneRecords[zoneIdx][idx];
-	if (!zones[zoneIdx].editable() && !demoData) return 1;
-
-	FXMenuPane menu(this);
-	if (rr.type != "Autoritätsursprung") {
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETERECORD);
-	}
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
+	if (rr.rawType == "SOA" || rr.isFolder) return;
+	if (!zones[zoneIdx].editable() && !demoData) return;
+	new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETERECORD);
+	new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
 }
+
+long DnsManager::onListRightClick(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
 
 long DnsManager::onDeleteRecord(FXObject*, FXSelector, void*) {
 	int zoneIdx = currentZoneIdxFromTree();
 	if (zoneIdx < 0 || demoData) return 1;
-	int sel = list->getCurrentItem();
+	int sel = list->currentRow();
 	if (sel < 0 || sel >= (int)zoneRecords[zoneIdx].size()) return 1;
 
 	const dns::Record rr = zoneRecords[zoneIdx][sel];
@@ -2015,10 +1960,9 @@ long DnsManager::onDeleteRecord(FXObject*, FXSelector, void*) {
 	}
 	if (z.adIntegrated) showAdPath(zoneIdx, adPath[zoneIdx]);
 	else {
+		mmc::Console::Path path = console->currentPath();
 		loadZones();
-		tree->setCurrentItem(zoneItems[zoneIdx]);
-		tree->selectItem(zoneItems[zoneIdx]);
-		showZoneRecords(zoneIdx);
+		console->restore(path);
 	}
 	statuslbl->setText(F(rr.type) + "-Eintrag \"" + F(rr.rawName) + "\" gelöscht.");
 	return 1;
@@ -2051,8 +1995,10 @@ long DnsManager::onDeleteZone(FXObject*, FXSelector, void*) {
 }
 
 long DnsManager::onRefresh(FXObject*, FXSelector, void*) {
+	mmc::Console::Path path = console->currentPath();
 	list->clearItems();
 	loadZones();
+	console->restore(path);
 	statuslbl->setText("Aktualisiert.");
 	// "Aktualisieren" fragt erneut nach, falls BIND/Samba fehlt oder steht.
 	serviceErrorShown = false;

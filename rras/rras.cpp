@@ -29,6 +29,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include "../common/ui/msgbox.h"
+#include "../common/mmc/mmc.h"
 
 static FXApp* app = NULL;
 static bool g_haveRoot = false;
@@ -1602,10 +1603,11 @@ class RrasWindow : public FXMainWindow {
 private:
 	FXMenuBar* menubar = nullptr;
 	FXToolBar* toolbar = nullptr;
-	FXMenuPane *vorgangmenu = nullptr, *ansichtmenu = nullptr, *hilfemenu = nullptr;
+	FXMenuPane* hilfemenu = nullptr;
 	FXTreeList* tree = nullptr;
 	FXSwitcher* rightPane = nullptr;
-	FXIconList* statusList = nullptr;
+	mmc::List* statusList = nullptr;
+	mmc::Console* console = nullptr;
 	FXLabel* welcomeTitle = nullptr, *welcomeText = nullptr;
 	FXLabel* statusbar = nullptr;
 	FXTreeItem *rootItem = nullptr, *statusItem = nullptr, *serverItem = nullptr;
@@ -1614,7 +1616,9 @@ private:
 	FXTreeItem *ifacesItem = nullptr, *portsItem = nullptr, *ipRoutingItem = nullptr,
 	           *ipGeneralItem = nullptr, *staticRoutesItem = nullptr, *clientsItem = nullptr;
 	std::vector<VpnClient> shownClients;
-	FXIconList* itemList = nullptr;
+	mmc::List* itemList = nullptr;
+	void treeMenu(FXMenuPane* menu);
+	void listMenu(FXMenuPane* menu);
 	std::vector<RouteInfo> shownRoutes;
 	FXIcon *icoRoot = nullptr, *icoStatus = nullptr, *icoServerStopped = nullptr, *icoServerStarted = nullptr,
 	       *icoInfo = nullptr, *icoNetwork = nullptr;
@@ -1693,36 +1697,18 @@ RrasWindow::RrasWindow(FXApp* a)
 	for (FXIcon* i : { icoRoot, icoStatus, icoServerStopped, icoServerStarted, icoInfo, icoNetwork }) i->create();
 
 	menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
-	vorgangmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "Routing und RAS &konfigurieren und aktivieren", NULL, this, ID_CONFIGURE);
-	new FXMenuCommand(vorgangmenu, "Routing und RAS &deaktivieren", NULL, this, ID_DEACTIVATE);
-	new FXMenuSeparator(vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	new FXMenuSeparator(vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
-	ansichtmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "A&nsicht", NULL, ansichtmenu);
-	new FXMenuCommand(ansichtmenu, "&Aktualisieren", NULL, this, ID_REFRESH);
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
+	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
+	console->activeList = [this]() { return rightPane->getCurrent() == 1 ? statusList : rightPane->getCurrent() == 2 ? itemList : (mmc::List*)NULL; };
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 	hilfemenu = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfemenu);
 	new FXMenuCommand(hilfemenu, "&Info", NULL, this, ID_ABOUT);
 
 	toolbar = new FXToolBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED);
-	auto gif = [&](const unsigned char* d) { return new FXGIFIcon(getApp(), d); };
-	auto tb = [&](const char* tip, FXIcon* ic, FXSelector sel) {
-		new FXButton(toolbar, tip, ic, this, sel, BUTTON_TOOLBAR | FRAME_RAISED | LAYOUT_CENTER_Y, 0,0,0,0, 2,2,2,2);
-	};
-	tb("\tZurück", gif(resico_mmc_back), 0);
-	tb("\tVor", gif(resico_mmc_forward), 0);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 3,2,2,2);
-	tb("\tEbene nach oben", gif(resico_mmc_up), 0);
-	tb("\tStruktur anzeigen/ausblenden", gif(resico_mmc_contree), 0);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 3,2,2,2);
-	tb("\tEigenschaften", gif(resico_mmc_properties), ID_PROPERTIES);
-	tb("\tAktualisieren", gif(resico_mmc_refresh), ID_REFRESH);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 3,2,2,2);
-	tb("\tHilfe", gif(resico_mmc_help), ID_ABOUT);
+	console->toolbar(toolbar);
 	new FXToolTip(getApp());
 
 	statusbar = new FXLabel(this, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_SIDE_BOTTOM | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
@@ -1747,7 +1733,7 @@ RrasWindow::RrasWindow(FXApp* a)
 
 	// Seite 1: Serverstatus
 	FXPacker* listframe = new FXPacker(rightPane, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
-	statusList = new FXIconList(listframe, NULL, 0, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	statusList = new mmc::List(listframe, this, ID_LIST, LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	statusList->appendHeader("Servername", NULL, 130);
 	statusList->appendHeader("Servertyp", NULL, 220);
 	statusList->appendHeader("Status", NULL, 180);
@@ -1757,7 +1743,10 @@ RrasWindow::RrasWindow(FXApp* a)
 
 	// Seite 2: Listen der Knoten unterhalb des Servers
 	FXPacker* itemframe = new FXPacker(rightPane, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
-	itemList = new FXIconList(itemframe, this, ID_LIST, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	itemList = new mmc::List(itemframe, this, ID_LIST, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	console->attach(tree, treeframe, itemList);
+	console->part("Standardsym&bolleiste", toolbar);
+	console->part("&Statusleiste", statusbar);
 
 	rootItem = tree->appendItem(0, "Routing und RAS", icoRoot, icoRoot);
 	statusItem = tree->appendItem(rootItem, "Serverstatus", icoStatus, icoStatus);
@@ -1846,8 +1835,9 @@ void RrasWindow::reload() {
 	statusbar->setText(state.configured()
 		? FXString(" ") + roleLabel(state.role) + (state.forwarding ? ", IP-Weiterleitung aktiv" : ", IP-Weiterleitung aus")
 		: FXString(" Routing und RAS ist auf diesem Server nicht konfiguriert."));
+	mmc::Console::Path path = console->currentPath();
 	buildServerNodes();
-	showFor(tree->getCurrentItem());
+	console->restore(path);
 }
 
 void RrasWindow::showFor(FXTreeItem* item) {
@@ -1936,30 +1926,25 @@ long RrasWindow::onTreeChanged(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
-long RrasWindow::onTreeRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXTreeItem* item = tree->getItemAt(ev->win_x, ev->win_y);
-	if (!item) return 1;
-	tree->setCurrentItem(item);
-	tree->selectItem(item);
-	showFor(item);
-
-	FXMenuPane menu(this);
+void RrasWindow::treeMenu(FXMenuPane* menu) {
+	FXTreeItem* item = tree->getCurrentItem();
 	if (item == serverItem) {
-		new FXMenuCommand(&menu, "Routing und RAS &konfigurieren und aktivieren", NULL, this, ID_CONFIGURE);
-		new FXMenuCommand(&menu, "Routing und RAS &deaktivieren", NULL, this, ID_DEACTIVATE);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
-	} else {
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
+		new FXMenuCommand(menu, "Routing und RAS k&onfigurieren und aktivieren", NULL, this, ID_CONFIGURE);
+		new FXMenuCommand(menu, "Routing und RAS &deaktivieren", NULL, this, ID_DEACTIVATE);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
+	} else if (item && item == clientsItem) {
+		new FXMenuCommand(menu, "&Neuer Client...", NULL, this, ID_NEW_CLIENT);
+		if (!caCertificatePath(state).empty()) {
+			new FXMenuSeparator(menu);
+			new FXMenuCommand(menu, "&CA-Zertifikat exportieren...", NULL, this, ID_EXPORT_CA);
+			new FXMenuCommand(menu, "&Serverzertifikat exportieren...", NULL, this, ID_EXPORT_SERVER);
+		}
+	} else if (item && item == staticRoutesItem) {
+		new FXMenuCommand(menu, "Neue &Statische Route...", NULL, this, ID_NEW_ROUTE);
 	}
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
 }
+
+long RrasWindow::onTreeRightClick(FXObject*, FXSelector, void* ptr) { return console->treeRightClick(ptr); }
 
 long RrasWindow::onUpdConfigure(FXObject* sender, FXSelector, void*) {
 	sender->handle(this, FXSEL(SEL_COMMAND, state.configured() ? ID_DISABLE : ID_ENABLE), NULL);
@@ -2088,56 +2073,23 @@ long RrasWindow::onProperties(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
-long RrasWindow::onListRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	// Schnittstellenliste: Ein-/Ausgabefilter wie im Original.
-	if (tree->getCurrentItem() == ifacesItem || tree->getCurrentItem() == ipGeneralItem) {
-		FXint idx = itemList->getItemAt(ev->win_x, ev->win_y);
-		if (idx < 0) return 1;
-		itemList->setCurrentItem(idx);
-		itemList->selectItem(idx);
-		FXMenuPane menu(this);
-		new FXMenuCommand(&menu, "&Eingabefilter...", NULL, this, ID_IN_FILTER);
-		new FXMenuCommand(&menu, "&Ausgabefilter...", NULL, this, ID_OUT_FILTER);
-		menu.create();
-		menu.popup(NULL, ev->root_x, ev->root_y);
-		getApp()->runModalWhileShown(&menu);
-		return 1;
+void RrasWindow::listMenu(FXMenuPane* menu) {
+	FXTreeItem* item = tree->getCurrentItem();
+	const int row = console->list() ? console->list()->currentRow() : -1;
+	if (!item || row < 0) return;
+	if (item == ifacesItem || item == ipGeneralItem) {
+		// Ein-/Ausgabefilter wie im Original.
+		new FXMenuCommand(menu, "&Eingabefilter...", NULL, this, ID_IN_FILTER);
+		new FXMenuCommand(menu, "&Ausgabefilter...", NULL, this, ID_OUT_FILTER);
+	} else if (item == clientsItem && row < (int)shownClients.size()) {
+		new FXMenuCommand(menu, "&Konfiguration exportieren...", NULL, this, ID_EXPORT_CLIENT);
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_CLIENT);
+	} else if (item == staticRoutesItem && row < (int)shownRoutes.size()) {
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_ROUTE);
 	}
-	if (tree->getCurrentItem() == clientsItem) {
-		FXint idx = itemList->getItemAt(ev->win_x, ev->win_y);
-		if (idx >= 0) { itemList->setCurrentItem(idx); itemList->selectItem(idx); }
-		FXMenuPane menu(this);
-		new FXMenuCommand(&menu, "&Neuer Client...", NULL, this, ID_NEW_CLIENT);
-		if (idx >= 0 && idx < (int)shownClients.size()) {
-			new FXMenuCommand(&menu, "&Konfiguration exportieren...", NULL, this, ID_EXPORT_CLIENT);
-			new FXMenuSeparator(&menu);
-			new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_CLIENT);
-		}
-		if (!caCertificatePath(state).empty()) {
-			new FXMenuSeparator(&menu);
-			new FXMenuCommand(&menu, "&CA-Zertifikat exportieren...", NULL, this, ID_EXPORT_CA);
-			new FXMenuCommand(&menu, "&Serverzertifikat exportieren...", NULL, this, ID_EXPORT_SERVER);
-		}
-		menu.create();
-		menu.popup(NULL, ev->root_x, ev->root_y);
-		getApp()->runModalWhileShown(&menu);
-		return 1;
-	}
-	if (tree->getCurrentItem() != staticRoutesItem) return 1;
-	FXint idx = itemList->getItemAt(ev->win_x, ev->win_y);
-	if (idx >= 0) { itemList->setCurrentItem(idx); itemList->selectItem(idx); }
-	FXMenuPane menu(this);
-	new FXMenuCommand(&menu, "Neue &Statische Route...", NULL, this, ID_NEW_ROUTE);
-	if (idx >= 0 && idx < (int)shownRoutes.size()) {
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_ROUTE);
-	}
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
 }
+
+long RrasWindow::onListRightClick(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
 
 // Setzt die Route sofort und merkt sie sich, damit sie beim naechsten
 // Aktivieren wieder gesetzt werden kann -- der Kernel vergisst Routen
@@ -2167,7 +2119,7 @@ long RrasWindow::onNewRoute(FXObject*, FXSelector, void*) {
 }
 
 long RrasWindow::onDeleteRoute(FXObject*, FXSelector, void*) {
-	int idx = itemList->getCurrentItem();
+	int idx = itemList->currentRow();
 	if (idx < 0 || idx >= (int)shownRoutes.size()) return 1;
 	const RouteInfo& r = shownRoutes[idx];
 	if (ice2kui::question(this, MBOX_YES_NO, "Statische Route",
@@ -2194,9 +2146,9 @@ long RrasWindow::onDeleteRoute(FXObject*, FXSelector, void*) {
 // Ein-/Ausgabefilter der markierten Schnittstelle.
 long RrasWindow::onFilter(FXObject* , FXSelector sel, void*) {
 	bool input = FXSELID(sel) == ID_IN_FILTER;
-	int idx = itemList->getCurrentItem();
+	int idx = itemList->currentRow();
 	if (idx < 0) return 1;
-	std::string iface = itemList->getItemText(idx).section('\t', 0).text();
+	std::string iface = itemList->rowText(idx).section('\t', 0).text();
 	std::vector<PacketFilter> all = loadFilters(), mine, others;
 	for (auto& f : all) {
 		if (f.iface == iface && f.input == input) mine.push_back(f);
@@ -2240,7 +2192,7 @@ long RrasWindow::onNewClient(FXObject*, FXSelector, void*) {
 }
 
 long RrasWindow::onDeleteClient(FXObject*, FXSelector, void*) {
-	int idx = itemList->getCurrentItem();
+	int idx = itemList->currentRow();
 	if (idx < 0 || idx >= (int)shownClients.size()) return 1;
 	if (ice2kui::question(this, MBOX_YES_NO, "Client löschen",
 	        "Möchten Sie den Client \"%s\" wirklich löschen?", shownClients[idx].name.c_str()) != MBOX_CLICKED_YES) return 1;
@@ -2256,7 +2208,7 @@ long RrasWindow::onDeleteClient(FXObject*, FXSelector, void*) {
 // Clients wird bewusst nicht gespeichert), bei strongSwan der Hinweis auf
 // Benutzer und CA.
 long RrasWindow::onExportClient(FXObject*, FXSelector, void*) {
-	int idx = itemList->getCurrentItem();
+	int idx = itemList->currentRow();
 	if (idx < 0 || idx >= (int)shownClients.size()) return 1;
 	const VpnClient& c = shownClients[idx];
 	FXString errorMsg;

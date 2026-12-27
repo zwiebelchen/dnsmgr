@@ -16,6 +16,7 @@
 #include <fx.h>
 #include <vector>
 #include "svccore.h"
+#include "../mmc/mmc.h"
 
 // Wer die Dienstliste fuer etwas anderes als die lokale Verwaltung
 // braucht -- etwa die Gruppenrichtlinie ("Systemdienste") --, haengt
@@ -32,9 +33,10 @@ public:
 class SvcPanel : public FXVerticalFrame {
 	FXDECLARE(SvcPanel)
 private:
-	FXIconList* list;
+	mmc::List* list;
 	FXIcon* icoService;
 	SvcPanelDelegate* delegate;
+	mmc::Console* console = NULL;
 	std::vector<svc::ServiceInfo> services;
 protected:
 	SvcPanel() : list(NULL), icoService(NULL), delegate(NULL) {}
@@ -63,6 +65,12 @@ public:
 	void restartSelected();
 	void propertiesForSelected();
 	bool hasSelection() const;
+
+	// Für den MMC-Rahmen des Hosts: Liste und Befehle des markierten Dienstes.
+	mmc::List* listWidget() const { return list; }
+	void fillMenu(FXMenuPane* menu);
+	// Mit Konsole zeigt der Rechtsklick deren vollständiges Menü.
+	void setConsole(mmc::Console* c) { console = c; }
 
 	long onListDoubleClick(FXObject*, FXSelector, void*);
 	long onListRightClick(FXObject*, FXSelector, void*);

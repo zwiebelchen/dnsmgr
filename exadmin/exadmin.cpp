@@ -544,6 +544,7 @@ FXDEFMAP(AccountDialog) AccountDialogMap[] = {
 FXIMPLEMENT(AccountDialog, FXDialogBox, AccountDialogMap, ARRAYNUMBER(AccountDialogMap))
 
 #include "exdialogs.h"
+#include "../common/mmc/mmc.h"
 
 // ---------------------------------------------------------------------
 // Hauptfenster
@@ -586,20 +587,16 @@ class ExAdminWindow : public FXMainWindow {
 	FXDECLARE(ExAdminWindow)
 private:
 	FXTreeList* tree = nullptr;
-	FXIconList* list = nullptr;
+	mmc::List* list = nullptr;
+	mmc::Console* console = nullptr;
 	FXLabel* listTitle = nullptr;
 	FXLabel *status1 = nullptr, *status2 = nullptr;
 	FXVerticalFrame* treePane = nullptr;
-	FXMenuPane* actionPane = nullptr;
-	std::vector<std::unique_ptr<FXMenuPane>> tempPanes;
 	std::map<std::string, FXIcon*> icons;
 	std::map<FXTreeItem*, NodeRef> nodes;
 	std::vector<NodeRef> listRefs;                   // Listeneintrag -> Knoten (wenn es einer ist)
 	std::vector<imcore::VirtualServer> imServers;
 	std::vector<imcore::Account> shownAccounts;      // Liste beim virtuellen IM-Server
-	std::vector<NodeRef> history;
-	int historyPos = -1;
-	bool navigating = false;
 	bool prosodyAsked = false;
 	imcore::Paths paths;
 	std::string org, server;
@@ -615,10 +612,9 @@ protected:
 	ExAdminWindow() {}
 public:
 	enum {
-		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_BACK, ID_FORWARD, ID_UP, ID_TOGGLETREE,
-		ID_PROPERTIES, ID_REFRESH, ID_EXPORT, ID_HELP, ID_ABOUT, ID_QUIT,
+		ID_TREE = FXMainWindow::ID_LAST, ID_LIST,
+		ID_PROPERTIES, ID_REFRESH, ID_HELP, ID_ABOUT, ID_QUIT,
 		ID_NEW_IMVS, ID_START, ID_STOP, ID_DELETE, ID_NEW_ACCOUNT, ID_SET_PASSWORD, ID_DEL_ACCOUNT, ID_SET_MSN_PASSWORD,
-		ID_VIEW_BIG, ID_VIEW_SMALL, ID_VIEW_LIST, ID_VIEW_DETAILS, ID_ACTIONMENU,
 		ID_MAIL_SETUP, ID_MAIL_START, ID_MAIL_STOP, ID_QUEUE_FLUSH, ID_QUEUE_RETRY, ID_QUEUE_DELETE,
 		ID_POLICY_NEW, ID_POLICY_APPLY, ID_POLICY_UP, ID_POLICY_DOWN, ID_POLICY_DELETE, ID_RUS_NOW,
 		ID_SETUP_POLL
@@ -629,13 +625,8 @@ public:
 	long onTreeRight(FXObject*, FXSelector, void*);
 	long onListRight(FXObject*, FXSelector, void*);
 	long onListDouble(FXObject*, FXSelector, void*);
-	long onBack(FXObject*, FXSelector, void*);
-	long onForward(FXObject*, FXSelector, void*);
-	long onUp(FXObject*, FXSelector, void*);
-	long onToggleTree(FXObject*, FXSelector, void*);
 	long onProperties(FXObject*, FXSelector, void*);
 	long onRefresh(FXObject*, FXSelector, void*);
-	long onExport(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
 	long onQuit(FXObject*, FXSelector, void*);
 	long onNewImvs(FXObject*, FXSelector, void*);
@@ -645,8 +636,6 @@ public:
 	long onSetPassword(FXObject*, FXSelector, void*);
 	long onDelAccount(FXObject*, FXSelector, void*);
 	long onSetMsnPassword(FXObject*, FXSelector, void*);
-	long onView(FXObject*, FXSelector, void*);
-	long onActionMenu(FXObject*, FXSelector, void*);
 
 	FXIcon* ico(const char* name) { return icons[name]; }
 	void reload();
@@ -658,7 +647,7 @@ public:
 	bool select(const NodeRef& r);
 	const imcore::VirtualServer* imServer(const std::string& domain);
 	void fillActions(FXMenuPane* pane, const NodeRef& r, bool accountSelected);
-	void popup(FXint x, FXint y, const NodeRef& r, bool accountSelected);
+	void listMenu(FXMenuPane* pane);
 	bool ensureProsody();
 	bool prepareAd(imcore::VirtualServer& vs);
 	long onMailSetup(FXObject*, FXSelector, void*);
@@ -677,7 +666,7 @@ public:
 	void mailProperties(const std::string& proto);
 	void httpProperties();
 	bool mailProtoRunning(const std::string& proto);
-	int selectedIndex() { int i = list->getCurrentItem(); return (i >= 0 && list->isItemSelected(i)) ? i : -1; }
+	int selectedIndex() { return list->currentRow(); }
 	bool requireRoot();
 	void setStatus(const FXString& a, const FXString& b = "") { status1->setText(FXString(" ") + a); status2->setText(b); }
 	virtual ~ExAdminWindow() {}
@@ -688,13 +677,8 @@ FXDEFMAP(ExAdminWindow) ExAdminWindowMap[] = {
 	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, ExAdminWindow::ID_TREE, ExAdminWindow::onTreeRight),
 	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, ExAdminWindow::ID_LIST, ExAdminWindow::onListRight),
 	FXMAPFUNC(SEL_DOUBLECLICKED, ExAdminWindow::ID_LIST, ExAdminWindow::onListDouble),
-	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_BACK, ExAdminWindow::onBack),
-	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_FORWARD, ExAdminWindow::onForward),
-	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_UP, ExAdminWindow::onUp),
-	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_TOGGLETREE, ExAdminWindow::onToggleTree),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_PROPERTIES, ExAdminWindow::onProperties),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_REFRESH, ExAdminWindow::onRefresh),
-	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_EXPORT, ExAdminWindow::onExport),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_HELP, ExAdminWindow::onAbout),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_ABOUT, ExAdminWindow::onAbout),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_QUIT, ExAdminWindow::onQuit),
@@ -706,8 +690,6 @@ FXDEFMAP(ExAdminWindow) ExAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_SET_PASSWORD, ExAdminWindow::onSetPassword),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_DEL_ACCOUNT, ExAdminWindow::onDelAccount),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_SET_MSN_PASSWORD, ExAdminWindow::onSetMsnPassword),
-	FXMAPFUNCS(SEL_COMMAND, ExAdminWindow::ID_VIEW_BIG, ExAdminWindow::ID_VIEW_DETAILS, ExAdminWindow::onView),
-	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_ACTIONMENU, ExAdminWindow::onActionMenu),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_MAIL_SETUP, ExAdminWindow::onMailSetup),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_MAIL_START, ExAdminWindow::onMailStartStop),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_MAIL_STOP, ExAdminWindow::onMailStartStop),
@@ -754,7 +736,11 @@ ExAdminWindow::ExAdminWindow(FXApp* a)
 	new FXMenuCommand(konsole, "&Beenden", NULL, this, ID_QUIT);
 	FXMenuPane* fenster = new FXMenuPane(this);
 	new FXMenuTitle(consoleBar, "&Fenster", NULL, fenster);
-	new FXMenuCommand(fenster, "&1 Exchange System-Manager", NULL, NULL, 0);
+	console = new mmc::Console(this, ID_REFRESH, ID_HELP);
+	console->treeMenu = [this](FXMenuPane* m) { fillActions(m, current(), false); };
+	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
+	console->deleteNames = { "Nachricht löschen (kein Unzustellbarkeitsbericht)" };
+	console->fillWindowMenu(fenster);
 	FXMenuPane* hilfe = new FXMenuPane(this);
 	new FXMenuTitle(consoleBar, "&?", NULL, hilfe);
 	new FXMenuCommand(hilfe, "&Hilfethemen", NULL, this, ID_HELP);
@@ -764,33 +750,10 @@ ExAdminWindow::ExAdminWindow(FXApp* a)
 	// Zweite Zeile: Vorgang, Ansicht und die Schaltflächen
 	FXToolBar* bar = new FXToolBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED, 0,0,0,0, 3,3,1,1, 0,0);
 	FXMenuBar* snapBar = new FXMenuBar(bar, LAYOUT_LEFT | LAYOUT_CENTER_Y, 0,0,0,0, 0,0,0,0, 0,0);
-	actionPane = new FXMenuPane(this);
-	new FXMenuTitle(snapBar, "&Vorgang", NULL, actionPane);
-	FXMenuPane* ansicht = new FXMenuPane(this);
-	new FXMenuTitle(snapBar, "&Ansicht", NULL, ansicht);
-	new FXMenuCommand(ansicht, "&Große Symbole", NULL, this, ID_VIEW_BIG);
-	new FXMenuCommand(ansicht, "&Kleine Symbole", NULL, this, ID_VIEW_SMALL);
-	new FXMenuCommand(ansicht, "&Liste", NULL, this, ID_VIEW_LIST);
-	new FXMenuCommand(ansicht, "&Details", NULL, this, ID_VIEW_DETAILS);
-	new FXMenuSeparator(ansicht);
-	new FXMenuCommand(ansicht, "&Konsolenstruktur ein/aus", NULL, this, ID_TOGGLETREE);
-	new FXMenuCommand(ansicht, "A&ktualisieren", NULL, this, ID_REFRESH);
+	new FXMenuTitle(snapBar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(snapBar, "&Ansicht", NULL, console->viewPane());
 	new FXVerticalSeparator(bar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 6,6,2,2);
-	auto gif = [&](const unsigned char* d) { return new FXGIFIcon(getApp(), d); };
-	auto tb = [&](const char* tip, FXIcon* ic, FXSelector sel) {
-		new FXButton(bar, tip, ic, this, sel, BUTTON_TOOLBAR | FRAME_RAISED | LAYOUT_CENTER_Y, 0,0,0,0, 3,3,3,3);
-	};
-	tb("\tZurück", gif(resico_mmc_back), ID_BACK);
-	tb("\tVorwärts", gif(resico_mmc_forward), ID_FORWARD);
-	new FXVerticalSeparator(bar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 4,4,2,2);
-	tb("\tEine Ebene nach oben", gif(resico_mmc_up), ID_UP);
-	tb("\tKonsolenstruktur ein/aus", gif(resico_mmc_contree), ID_TOGGLETREE);
-	new FXVerticalSeparator(bar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 4,4,2,2);
-	tb("\tEigenschaften", gif(resico_mmc_properties), ID_PROPERTIES);
-	tb("\tAktualisieren", gif(resico_mmc_refresh), ID_REFRESH);
-	tb("\tListe exportieren", gif(resico_mmc_export), ID_EXPORT);
-	new FXVerticalSeparator(bar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 4,4,2,2);
-	tb("\tHilfe", gif(resico_mmc_help), ID_HELP);
+	console->toolbar(bar);
 	new FXToolTip(getApp());
 
 	// Statusleiste mit drei Feldern wie in der MMC
@@ -811,7 +774,9 @@ ExAdminWindow::ExAdminWindow(FXApp* a)
 	FXVerticalFrame* right = new FXVerticalFrame(splitter, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,2);
 	listTitle = new FXLabel(right, " ", NULL, FRAME_RAISED | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,3,3);
 	FXPacker* listframe = new FXPacker(right, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
-	list = new FXIconList(listframe, this, ID_LIST, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	list = new mmc::List(listframe, this, ID_LIST, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	console->attach(tree, treePane, list);
+	console->part("&Statusleiste", sb);
 }
 
 void ExAdminWindow::create() {
@@ -916,9 +881,9 @@ NodeRef ExAdminWindow::current() {
 }
 
 NodeRef ExAdminWindow::target() {
-	int idx = list->getCurrentItem();
-	if (idx >= 0 && list->isItemSelected(idx) && idx < (int)listRefs.size() && !listRefs[idx].key.empty() &&
-	    listRefs[idx].kind == NK_IMVS)
+	int idx = list->currentRow();
+	if (idx >= 0 && idx < (int)listRefs.size() && !listRefs[idx].key.empty() &&
+	    (listRefs[idx].kind == NK_IMVS || listRefs[idx].kind == NK_PROTOVS || listRefs[idx].kind == NK_HTTPVS))
 		return listRefs[idx];
 	return current();
 }
@@ -947,18 +912,6 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 	if (!item) return;
 	NodeRef r = nodes.count(item) ? nodes[item] : NodeRef();
 	listTitle->setText(FXString(" ") + item->getText());
-	if (!navigating) {
-		if (historyPos < 0 || !(history[historyPos] == r)) {
-			history.resize(historyPos + 1);
-			history.push_back(r);
-			historyPos = (int)history.size() - 1;
-		}
-	}
-	// Vorgang-Menü passend zum Knoten
-	while (actionPane->numChildren() > 0) delete actionPane->getFirst();
-	tempPanes.clear();
-	fillActions(actionPane, r, false);
-	actionPane->create();
 
 	if (r.kind == NK_IM) {
 		list->appendHeader("Name", NULL, 360);
@@ -1159,26 +1112,9 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 }
 
 void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool accountSelected) {
-	auto viewMenu = [&]() {
-		tempPanes.emplace_back(new FXMenuPane(this));
-		FXMenuPane* v = tempPanes.back().get();
-		new FXMenuCommand(v, "&Große Symbole", NULL, this, ID_VIEW_BIG);
-		new FXMenuCommand(v, "&Kleine Symbole", NULL, this, ID_VIEW_SMALL);
-		new FXMenuCommand(v, "&Liste", NULL, this, ID_VIEW_LIST);
-		new FXMenuCommand(v, "&Details", NULL, this, ID_VIEW_DETAILS);
-		new FXMenuCascade(pane, "&Ansicht", NULL, v);
-		FXMenuCommand* nw = new FXMenuCommand(pane, "&Neues Fenster", NULL, NULL, 0);
-		nw->disable();
-	};
+	// Ansicht, Aktualisieren, Liste exportieren und Hilfe ergänzt der Rahmen.
 	auto tail = [&](bool props) {
-		new FXMenuSeparator(pane);
-		new FXMenuCommand(pane, "A&ktualisieren", NULL, this, ID_REFRESH);
-		new FXMenuCommand(pane, "Liste &exportieren...", NULL, this, ID_EXPORT);
-		new FXMenuSeparator(pane);
-		FXMenuCommand* p = new FXMenuCommand(pane, "&Eigenschaften", NULL, this, ID_PROPERTIES);
-		if (!props) p->disable();
-		new FXMenuSeparator(pane);
-		new FXMenuCommand(pane, "&Hilfedatei anzeigen", NULL, this, ID_HELP);
+		if (props) new FXMenuCommand(pane, "&Eigenschaften", NULL, this, ID_PROPERTIES);
 	};
 	bool setUpMail = mailReady;
 	if (accountSelected && r.kind == NK_RECIPPOLICY) {
@@ -1201,8 +1137,6 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		new FXMenuCommand(pane, "Nachricht &löschen (kein Unzustellbarkeitsbericht)", NULL, this, ID_QUEUE_DELETE);
 		new FXMenuSeparator(pane);
 		new FXMenuCommand(pane, "&Alle Nachrichten erneut senden", NULL, this, ID_QUEUE_FLUSH);
-		new FXMenuSeparator(pane);
-		new FXMenuCommand(pane, "A&ktualisieren", NULL, this, ID_REFRESH);
 		return;
 	}
 	if (accountSelected && r.kind == NK_RUS) {
@@ -1215,7 +1149,6 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		FXMenuCommand* su = new FXMenuCommand(pane, "&Exchange-Dienste einrichten...", NULL, this, ID_MAIL_SETUP);
 		if (setUpMail) su->disable();
 		new FXMenuSeparator(pane);
-		viewMenu();
 		tail(false);
 		return;
 	}
@@ -1223,10 +1156,8 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		if (!owacore::isSetUp(rootRunner)) {
 			new FXMenuCommand(pane, "&Exchange-Dienste einrichten...", NULL, this, ID_MAIL_SETUP);
 			new FXMenuSeparator(pane);
-			viewMenu();
 			tail(false);
 		} else {
-			viewMenu();
 			tail(true);
 		}
 		return;
@@ -1237,7 +1168,6 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		FXMenuCommand* s2 = new FXMenuCommand(pane, "&Beenden", NULL, this, ID_MAIL_STOP);
 		if (running) s1->disable(); else s2->disable();
 		new FXMenuSeparator(pane);
-		viewMenu();
 		tail(true);
 		return;
 	}
@@ -1245,18 +1175,14 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		FXMenuCommand* f = new FXMenuCommand(pane, "&Alle Nachrichten erneut senden", NULL, this, ID_QUEUE_FLUSH);
 		if (!setUpMail) f->disable();
 		new FXMenuSeparator(pane);
-		viewMenu();
 		tail(false);
 		return;
 	}
 	if (r.kind == NK_RECIPPOLICY) {
-		tempPanes.emplace_back(new FXMenuPane(this));
-		FXMenuPane* neu = tempPanes.back().get();
+		FXMenuPane* neu = console->submenu(pane, "&Neu");
 		FXMenuCommand* np = new FXMenuCommand(neu, "&Empfängerrichtlinie...", NULL, this, ID_POLICY_NEW);
 		if (!setUpMail) np->disable();
-		new FXMenuCascade(pane, "&Neu", NULL, neu);
 		new FXMenuSeparator(pane);
-		viewMenu();
 		tail(false);
 		return;
 	}
@@ -1264,7 +1190,6 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		FXMenuCommand* u = new FXMenuCommand(pane, "&Jetzt aktualisieren", NULL, this, ID_RUS_NOW);
 		if (!setUpMail) u->disable();
 		new FXMenuSeparator(pane);
-		viewMenu();
 		tail(false);
 		return;
 	}
@@ -1274,17 +1199,12 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		if (msv && msv->msn) new FXMenuCommand(pane, "&Messenger-Kennwort festlegen...", NULL, this, ID_SET_MSN_PASSWORD);
 		new FXMenuSeparator(pane);
 		new FXMenuCommand(pane, "&Löschen", NULL, this, ID_DEL_ACCOUNT);
-		new FXMenuSeparator(pane);
-		new FXMenuCommand(pane, "A&ktualisieren", NULL, this, ID_REFRESH);
 		return;
 	}
 	if (r.kind == NK_IM) {
-		tempPanes.emplace_back(new FXMenuPane(this));
-		FXMenuPane* neu = tempPanes.back().get();
+		FXMenuPane* neu = console->submenu(pane, "&Neu");
 		new FXMenuCommand(neu, "&Virtueller Instant Messaging-Server...", NULL, this, ID_NEW_IMVS);
-		new FXMenuCascade(pane, "&Neu", NULL, neu);
 		new FXMenuSeparator(pane);
-		viewMenu();
 		tail(false);
 		return;
 	}
@@ -1299,127 +1219,39 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		FXMenuCommand* na = new FXMenuCommand(pane, "Neues Benutzer&konto...", NULL, this, ID_NEW_ACCOUNT);
 		if (!v || !v->home || v->ad) na->disable();
 		new FXMenuSeparator(pane);
-		viewMenu();
 		new FXMenuSeparator(pane);
 		FXMenuCommand* del = new FXMenuCommand(pane, "&Löschen", NULL, this, ID_DELETE);
 		if (!managed) del->disable();
 		tail(managed);
 		return;
 	}
-	viewMenu();
 	tail(false);
 }
 
-void ExAdminWindow::popup(FXint x, FXint y, const NodeRef& r, bool accountSelected) {
-	FXMenuPane menu(this);
-	fillActions(&menu, r, accountSelected);
-	menu.create();
-	for (auto& p : tempPanes) p->create();
-	menu.popup(NULL, x, y);
-	getApp()->runModalWhileShown(&menu);
-	// Das Vorgang-Menü wieder zum Baumknoten passend aufbauen
-	while (actionPane->numChildren() > 0) delete actionPane->getFirst();
-	tempPanes.clear();
-	fillActions(actionPane, current(), false);
-	actionPane->create();
+void ExAdminWindow::listMenu(FXMenuPane* pane) {
+	NodeRef r = current();
+	const int idx = list->currentRow();
+	bool account = false;
+	if (r.kind == NK_IMVS && idx < (int)shownAccounts.size()) account = true;
+	else if (r.kind == NK_RECIPPOLICY || r.kind == NK_SMTPQUEUE || r.kind == NK_RUS) account = true;
+	else if (idx < (int)listRefs.size()) r = listRefs[idx];
+	fillActions(pane, r, account);
 }
-
-long ExAdminWindow::onActionMenu(FXObject*, FXSelector, void*) { return 1; }
 
 long ExAdminWindow::onTree(FXObject*, FXSelector, void*) { showFor(tree->getCurrentItem()); return 1; }
 
-long ExAdminWindow::onTreeRight(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXTreeItem* it = tree->getItemAt(ev->win_x, ev->win_y);
-	if (it && it != tree->getCurrentItem()) {
-		tree->setCurrentItem(it);
-		tree->selectItem(it);
-		showFor(it);
-	}
-	list->killSelection();
-	popup(ev->root_x, ev->root_y, current(), false);
-	return 1;
-}
+long ExAdminWindow::onTreeRight(FXObject*, FXSelector, void* ptr) { return console->treeRightClick(ptr); }
+long ExAdminWindow::onListRight(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
 
-long ExAdminWindow::onListRight(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXint idx = list->getItemAt(ev->win_x, ev->win_y);
-	list->killSelection();
-	NodeRef r = current();
-	bool account = false;
-	if (idx >= 0) {
-		list->setCurrentItem(idx);
-		list->selectItem(idx);
-		if (r.kind == NK_IMVS && idx < (int)shownAccounts.size()) account = true;
-		else if (r.kind == NK_RECIPPOLICY || r.kind == NK_SMTPQUEUE || r.kind == NK_RUS) account = true;
-		else if (idx < (int)listRefs.size()) r = listRefs[idx];
-	}
-	popup(ev->root_x, ev->root_y, r, account);
-	return 1;
-}
-
-long ExAdminWindow::onListDouble(FXObject*, FXSelector, void* ptr) {
-	FXint idx = (FXint)(FXival)ptr;
+long ExAdminWindow::onListDouble(FXObject*, FXSelector, void*) {
+	int idx = list->currentRow();
 	if (current().kind == NK_IMVS && idx >= 0 && idx < (int)shownAccounts.size()) return onSetPassword(NULL, 0, NULL);
 	if (current().kind == NK_RECIPPOLICY && idx >= 0 && idx < (int)policies.size()) { policyProperties(idx); return 1; }
 	if (idx >= 0 && idx < (int)listRefs.size()) select(listRefs[idx]);
 	return 1;
 }
 
-long ExAdminWindow::onBack(FXObject*, FXSelector, void*) {
-	if (historyPos <= 0) return 1;
-	navigating = true;
-	select(history[--historyPos]);
-	navigating = false;
-	return 1;
-}
-
-long ExAdminWindow::onForward(FXObject*, FXSelector, void*) {
-	if (historyPos + 1 >= (int)history.size()) return 1;
-	navigating = true;
-	select(history[++historyPos]);
-	navigating = false;
-	return 1;
-}
-
-long ExAdminWindow::onUp(FXObject*, FXSelector, void*) {
-	FXTreeItem* it = tree->getCurrentItem();
-	if (it && it->getParent()) select(nodes[it->getParent()]);
-	return 1;
-}
-
-long ExAdminWindow::onToggleTree(FXObject*, FXSelector, void*) {
-	if (treePane->shown()) treePane->hide(); else treePane->show();
-	treePane->getParent()->recalc();
-	return 1;
-}
-
-long ExAdminWindow::onView(FXObject*, FXSelector sel, void*) {
-	FXuint style = list->getListStyle() & ~(ICONLIST_DETAILED | ICONLIST_MINI_ICONS | ICONLIST_BIG_ICONS);
-	switch (FXSELID(sel)) {
-	case ID_VIEW_BIG: style |= ICONLIST_BIG_ICONS; break;
-	case ID_VIEW_SMALL: style |= ICONLIST_MINI_ICONS; break;
-	case ID_VIEW_LIST: style |= ICONLIST_MINI_ICONS | ICONLIST_COLUMNS; break;
-	default: style |= ICONLIST_DETAILED; break;
-	}
-	if (FXSELID(sel) != ID_VIEW_LIST) style &= ~ICONLIST_COLUMNS;
-	list->setListStyle(style);
-	return 1;
-}
-
 long ExAdminWindow::onRefresh(FXObject*, FXSelector, void*) { reload(); return 1; }
-
-// "Liste exportieren": Tabulatorgetrennt wie im Original (MMC).
-long ExAdminWindow::onExport(FXObject*, FXSelector, void*) {
-	FXString file = FXFileDialog::getSaveFilename(this, "Liste exportieren", "liste.txt", "Text (Tabulator getrennt) (*.txt)\nAlle Dateien (*)");
-	if (file.empty()) return 1;
-	std::ofstream out(file.text(), std::ios::binary);
-	if (!out) { ice2kui::error(this, MBOX_OK, CAPTION, "Die Datei konnte nicht geschrieben werden:\n%s", file.text()); return 1; }
-	for (int h = 0; h < list->getNumHeaders(); h++) out << (h ? "\t" : "") << list->getHeaderText(h).text();
-	out << "\n";
-	for (int i = 0; i < list->getNumItems(); i++) out << list->getItemText(i).text() << "\n";
-	return 1;
-}
 
 long ExAdminWindow::onAbout(FXObject*, FXSelector, void*) {
 	ice2kui::information(this, MBOX_OK, "Info über Exchange System-Manager",
@@ -1523,7 +1355,7 @@ long ExAdminWindow::onProperties(FXObject*, FXSelector, void*) {
 	if (r.kind == NK_PROTOVS && r.key != "NNTP") { mailProperties(r.key); return 1; }
 	if (r.kind == NK_HTTPVS) { httpProperties(); return 1; }
 	if (r.kind != NK_IMVS) {
-		if (current().kind == NK_IMVS && list->getCurrentItem() >= 0 && list->getCurrentItem() < (int)shownAccounts.size())
+		if (current().kind == NK_IMVS && list->currentRow() >= 0 && list->currentRow() < (int)shownAccounts.size())
 			return onSetPassword(NULL, 0, NULL);
 		return 1;
 	}
@@ -1584,7 +1416,7 @@ long ExAdminWindow::onNewAccount(FXObject*, FXSelector, void*) {
 
 long ExAdminWindow::onSetPassword(FXObject*, FXSelector, void*) {
 	NodeRef r = current();
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (r.kind != NK_IMVS || idx < 0 || idx >= (int)shownAccounts.size() || !requireRoot()) return 1;
 	imcore::Account a = shownAccounts[idx];
 	AccountDialog dlg(this, r.key, a.user);
@@ -1602,7 +1434,7 @@ long ExAdminWindow::onSetPassword(FXObject*, FXSelector, void*) {
 
 long ExAdminWindow::onDelAccount(FXObject*, FXSelector, void*) {
 	NodeRef r = current();
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (r.kind != NK_IMVS || idx < 0 || idx >= (int)shownAccounts.size() || !requireRoot()) return 1;
 	imcore::Account a = shownAccounts[idx];
 	if (ice2kui::question(this, MBOX_YES_NO, CAPTION, "Möchten Sie das Benutzerkonto \"%s\" wirklich löschen?", a.jid.c_str()) != MBOX_CLICKED_YES)
@@ -1619,7 +1451,7 @@ long ExAdminWindow::onDelAccount(FXObject*, FXSelector, void*) {
 // nicht im Klartext.
 long ExAdminWindow::onSetMsnPassword(FXObject*, FXSelector, void*) {
 	NodeRef r = current();
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (r.kind != NK_IMVS || idx < 0 || idx >= (int)shownAccounts.size() || !requireRoot()) return 1;
 	imcore::Account a = shownAccounts[idx];
 	AccountDialog dlg(this, r.key, a.user, true);
@@ -1884,8 +1716,7 @@ long ExAdminWindow::onPolicyMove(FXObject*, FXSelector sel, void*) {
 	std::string error;
 	if (!excore::savePolicies(rootRunner, np, error)) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
 	reload();
-	list->setCurrentItem(j);
-	list->selectItem(j);
+	list->selectRow(j);
 	return 1;
 }
 

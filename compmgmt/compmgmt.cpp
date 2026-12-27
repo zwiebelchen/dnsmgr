@@ -38,6 +38,7 @@
 #include "../common/evt/evtpanel.h"
 #include "../common/disk/diskpanel.h"
 #include "../common/ui/msgbox.h"
+#include "../common/mmc/mmc.h"
 
 FXApp* app;
 static bool g_haveRoot = false;
@@ -808,14 +809,17 @@ private:
 
 	FXToolBarShell* mbshell;
 	FXMenuBar* menubar;
-	FXMenuPane *konsolemenu, *vorgangmenu, *ansichtmenu, *fenstermenu, *hilfemenu;
+	FXMenuPane *konsolemenu, *fenstermenu, *hilfemenu;
 
 	FXToolBarShell* tbshell;
 	FXToolBar* toolbar;
 
 	FXSplitter* splitter;
 	FXTreeList* tree;
-	FXIconList* list;
+	mmc::List* list;
+	mmc::Console* console = NULL;
+	void treeMenu(FXMenuPane* menu);
+	void listMenu(FXMenuPane* menu);
 
 	FXTreeItem *rootItem, *sysToolsItem, *lugItem, *usersItem, *groupsItem;
 	FXTreeItem *eventViewerItem = NULL, *appLogItem = NULL, *secLogItem = NULL, *sysLogItem = NULL;
@@ -843,7 +847,6 @@ private:
 	struct SnapIn { FXTreeItem* item; FXString program, title, serverLine; FXIcon* listIcon; };
 	std::vector<SnapIn> snapIns;
 	const SnapIn* currentSnapIn = NULL;
-	FXIcon *icoBack, *icoForward, *icoUp, *icoContree, *icoProperties, *icoRefresh, *icoHelp, *icoDelete;
 
 	NodeKind currentNodeKind;
 	FXString contextUserName, contextGroupName, contextShareName;
@@ -862,6 +865,7 @@ public:
 	bool checkSamba();
 	long onTreeRightClick(FXObject*, FXSelector, void*);
 	long onOpenSnapIn(FXObject*, FXSelector, void*);
+	long onListDouble(FXObject*, FXSelector, void*);
 	long onListRightClick(FXObject*, FXSelector, void*);
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
@@ -891,7 +895,7 @@ FXDEFMAP(CompMgmt) CompMgmtMap[] = {
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, CompMgmt::ID_TREE, CompMgmt::onTreeRightClick),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, CompMgmt::ID_LIST, CompMgmt::onListRightClick),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_OPENSNAPIN, CompMgmt::onOpenSnapIn),
-	FXMAPFUNC(SEL_DOUBLECLICKED, CompMgmt::ID_LIST, CompMgmt::onOpenSnapIn),
+	FXMAPFUNC(SEL_DOUBLECLICKED, CompMgmt::ID_LIST, CompMgmt::onListDouble),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_REFRESH, CompMgmt::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_ABOUT, CompMgmt::onAbout),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_NEWUSER, CompMgmt::onNewUser),
@@ -935,17 +939,25 @@ CompMgmt::CompMgmt(FXApp* a)
 	new FXMenuTitle(menubar, "&Konsole", NULL, konsolemenu);
 	new FXMenuCommand(konsolemenu, "&Beenden", NULL, getApp(), FXApp::ID_QUIT);
 
-	vorgangmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "&Aktualisieren", NULL, this, ID_REFRESH);
-
-	ansichtmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Ansicht", NULL, ansichtmenu);
-	FXMenuCommand* mv = new FXMenuCommand(ansichtmenu, "&Details"); mv->disable();
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
+	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
+	console->deleteNames = { "Freigabe aufheben" };
+	// Rechts steht je nach Knoten eine andere Liste.
+	console->activeList = [this]() -> mmc::List* {
+		switch (rightPane->getCurrent()) {
+		case 0: return list;
+		case 1: return svcPanel->listWidget();
+		case 2: return evtPanel->listWidget();
+		}
+		return NULL;
+	};
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 
 	fenstermenu = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&Fenster", NULL, fenstermenu);
-	FXMenuCommand* mf = new FXMenuCommand(fenstermenu, "&Neues Fenster"); mf->disable();
+	console->fillWindowMenu(fenstermenu);
 
 	hilfemenu = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfemenu);
@@ -957,27 +969,7 @@ CompMgmt::CompMgmt(FXApp* a)
 	                         0,0,0,0, 0,5,0,0, 1,1);
 	new FXToolBarGrip(toolbar, toolbar, FXToolBar::ID_TOOLBARGRIP, TOOLBARGRIP_SINGLE, 0,0,0,0, 2,3,2,2);
 
-	icoBack = new FXGIFIcon(getApp(), resico_mmc_back);
-	icoForward = new FXGIFIcon(getApp(), resico_mmc_forward);
-	icoUp = new FXGIFIcon(getApp(), resico_mmc_up);
-	icoContree = new FXGIFIcon(getApp(), resico_mmc_contree);
-	icoProperties = new FXGIFIcon(getApp(), resico_mmc_properties);
-	icoRefresh = new FXGIFIcon(getApp(), resico_mmc_refresh);
-	icoHelp = new FXGIFIcon(getApp(), resico_mmc_help);
-	icoDelete = new FXGIFIcon(getApp(), resico_mmc_delete);
-
-	FXButton* btn;
-	btn = new FXButton(toolbar, "\tZurück", icoBack, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tVor", icoForward, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	btn = new FXButton(toolbar, "\tEbene nach oben", icoUp, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tStruktur/Favoriten anzeigen/ausblenden", icoContree, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	btn = new FXButton(toolbar, "\tLöschen", icoDelete, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tEigenschaften", icoProperties, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tAktualisieren", icoRefresh, this, ID_REFRESH, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	btn = new FXButton(toolbar, "\tHilfe", icoHelp, this, ID_ABOUT, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
+	console->toolbar(toolbar);
 
 	new FXSeparator(this, SEPARATOR_NONE|LAYOUT_FIX_HEIGHT, 0,0,0,2);
 
@@ -999,8 +991,10 @@ CompMgmt::CompMgmt(FXApp* a)
 	// Zweig "Dienste und Anwendungen" -- dasselbe SvcPanel, das auch das
 	// eigenstaendige "Dienste"-Programm verwendet.
 	rightPane = new FXSwitcher(listframe, LAYOUT_FILL_X|LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
-	list = new FXIconList(rightPane, this, ID_LIST,
-	                       ICONLIST_DETAILED|ICONLIST_BROWSESELECT|LAYOUT_FILL_X|LAYOUT_FILL_Y|FRAME_NORMAL);
+	list = new mmc::List(rightPane, this, ID_LIST, LAYOUT_FILL_X|LAYOUT_FILL_Y|FRAME_NORMAL);
+	console->attach(tree, treeframe, list);
+	console->part("Standardsym&bolleiste", toolbar);
+	console->part("&Statusleiste", statusbarcont);
 
 	icoFolder = new FXPNGIcon(getApp(), resico_folder, IMAGE_NEAREST); icoFolder->create();
 	icoUser = new FXPNGIcon(getApp(), resico_user, IMAGE_NEAREST); icoUser->create();
@@ -1066,8 +1060,10 @@ CompMgmt::CompMgmt(FXApp* a)
 	addSnapIn("dnsmgr", "DNS", icoDns, icoDnsServer, hostUpper);
 	addSnapIn("rras", "Routing und RAS", icoRras, icoRras, hostUpper + " (lokal)");
 	svcPanel = new SvcPanel(rightPane, icoKey);
+	svcPanel->setConsole(console);
 	// Dieselbe Ereignisansicht wie im eigenen Programm (common/evt).
 	evtPanel = new EvtPanel(rightPane);
+	evtPanel->setConsole(console);
 	diskPanel = new DiskPanel(rightPane);   // Seite 3
 	tree->expandTree(rootItem);
 	tree->expandTree(sysToolsItem);
@@ -1229,40 +1225,21 @@ long CompMgmt::onTreeChanged(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
-long CompMgmt::onTreeRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXTreeItem* item = tree->getItemAt(ev->win_x, ev->win_y);
-	if (!item) return 1;
-	tree->setCurrentItem(item);
-	tree->selectItem(item);
-
-	FXMenuPane menu(this);
-	if (item == usersItem) {
-		new FXMenuCommand(&menu, "&Neuer Benutzer...", NULL, this, ID_NEWUSER);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	} else if (item == groupsItem) {
-		new FXMenuCommand(&menu, "&Neue Gruppe...", NULL, this, ID_NEWGROUP);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	} else if (item == sharesItem) {
-		new FXMenuCommand(&menu, "&Neue Freigabe...", NULL, this, ID_NEWSHARE);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	} else if (item == sessionsItem || item == openFilesItem) {
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	} else {
-		bool found = false;
-		for (auto& si : snapIns)
-			if (item == si.item) { currentSnapIn = &si; found = true; }
-		if (!found) return 1;
-		new FXMenuCommand(&menu, "Ö&ffnen", NULL, this, ID_OPENSNAPIN);
-	}
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
+// Beschriftungen aus localsec.dll (5040, 5053, 5102) und filemgmt.dll
+// (32830, 32893).
+void CompMgmt::treeMenu(FXMenuPane* menu) {
+	FXTreeItem* item = tree->getCurrentItem();
+	if (item == usersItem) new FXMenuCommand(menu, "&Neuer Benutzer...", NULL, this, ID_NEWUSER);
+	else if (item == groupsItem) new FXMenuCommand(menu, "Neue &Gruppe...", NULL, this, ID_NEWGROUP);
+	else if (item == sharesItem) new FXMenuCommand(menu, "Neue Datei&freigabe...", NULL, this, ID_NEWSHARE);
+	else for (auto& si : snapIns)
+		if (item == si.item) {
+			currentSnapIn = &si;
+			new FXMenuCommand(menu, "Ö&ffnen", NULL, this, ID_OPENSNAPIN);
+		}
 }
+
+long CompMgmt::onTreeRightClick(FXObject*, FXSelector, void* ptr) { return console->treeRightClick(ptr); }
 
 // Das eigenständige Programm des Dienstes starten (dhcpmgr, dnsmgr, rras).
 // Es fragt selbst über i2ksudo nach Root-Rechten.
@@ -1284,45 +1261,35 @@ long CompMgmt::onOpenSnapIn(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
-long CompMgmt::onListRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	if (currentNodeKind == NK_NONE) return 1;
-
-	FXint idx = list->getItemAt(ev->win_x, ev->win_y);
-	if (idx < 0) return 1;
-	list->setCurrentItem(idx);
-	list->selectItem(idx);
-
-	FXMenuPane menu(this);
-	if (currentNodeKind == NK_USERS) {
-		if (idx >= (int)users.size()) return 1;
+void CompMgmt::listMenu(FXMenuPane* menu) {
+	if (rightPane->getCurrent() == 1) { svcPanel->fillMenu(menu); return; }
+	if (rightPane->getCurrent() == 2) { evtPanel->fillMenu(menu); return; }
+	const int idx = list->currentRow();
+	if (idx < 0) return;
+	if (currentNodeKind == NK_USERS && idx < (int)users.size()) {
 		contextUserName = users[idx].username;
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_USERPROPS);
-		new FXMenuCommand(&menu, "&Kennwort festlegen...", NULL, this, ID_SETPASSWORD);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETEUSER);
-	} else if (currentNodeKind == NK_GROUPS) {
-		if (idx >= (int)groups.size()) return 1;
+		new FXMenuCommand(menu, "&Kennwort festlegen...", NULL, this, ID_SETPASSWORD);
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETEUSER);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_USERPROPS);
+	} else if (currentNodeKind == NK_GROUPS && idx < (int)groups.size()) {
 		contextGroupName = groups[idx].groupname;
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_GROUPPROPS);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETEGROUP);
-	} else if (currentNodeKind == NK_SHARES) {
-		if (idx >= (int)shares.size()) return 1;
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETEGROUP);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_GROUPPROPS);
+	} else if (currentNodeKind == NK_SHARES && idx < (int)shares.size()) {
 		contextShareName = shares[idx].name;
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_SHAREPROPS);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "Freigabe &aufheben", NULL, this, ID_DELETESHARE);
+		new FXMenuCommand(menu, "Freiga&be aufheben", NULL, this, ID_DELETESHARE);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_SHAREPROPS);
 	} else if (currentNodeKind == NK_SNAPIN) {
-		new FXMenuCommand(&menu, "Ö&ffnen", NULL, this, ID_OPENSNAPIN);
-	} else {
-		return 1;
+		new FXMenuCommand(menu, "Ö&ffnen", NULL, this, ID_OPENSNAPIN);
 	}
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
 }
+
+long CompMgmt::onListDouble(FXObject*, FXSelector, void*) {
+	if (currentNodeKind == NK_SNAPIN) return onOpenSnapIn(NULL, 0, NULL);
+	return console->handle(this, FXSEL(SEL_COMMAND, mmc::Console::ID_PROPERTIES), NULL);
+}
+
+long CompMgmt::onListRightClick(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
 
 long CompMgmt::onRefresh(FXObject*, FXSelector, void*) {
 	loadAll();

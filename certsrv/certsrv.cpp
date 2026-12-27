@@ -15,6 +15,7 @@
 #include <FXGIFIcon.h>
 #include "res/foxres.h"
 #include "../common/ui/msgbox.h"
+#include "../common/mmc/mmc.h"
 
 #include <string>
 #include <vector>
@@ -527,7 +528,8 @@ class CertSrvWindow : public FXMainWindow {
 	FXDECLARE(CertSrvWindow)
 private:
 	FXTreeList* tree = nullptr;
-	FXIconList* list = nullptr;
+	mmc::List* list = nullptr;
+	mmc::Console* console = nullptr;
 	FXLabel* statusbar = nullptr;
 	FXIcon *icoRoot = nullptr, *icoCa = nullptr, *icoFolder = nullptr, *icoCert = nullptr;
 	std::map<FXTreeItem*, NodeKind> nodes;
@@ -541,7 +543,9 @@ public:
 	CertSrvWindow(FXApp* a);
 	virtual void create();
 	long onTree(FXObject*, FXSelector, void*);
+	long onTreeRight(FXObject*, FXSelector, void*);
 	long onListRight(FXObject*, FXSelector, void*);
+	long onListDouble(FXObject*, FXSelector, void*);
 	long onSetup(FXObject*, FXSelector, void*);
 	long onIssue(FXObject*, FXSelector, void*);
 	long onRevoke(FXObject*, FXSelector, void*);
@@ -552,13 +556,17 @@ public:
 	long onAbout(FXObject*, FXSelector, void*);
 	void reload();
 	void showFor(FXTreeItem* item);
+	void treeMenu(FXMenuPane* menu);
+	void listMenu(FXMenuPane* menu);
 	NodeKind currentKind();
 	virtual ~CertSrvWindow() {}
 };
 
 FXDEFMAP(CertSrvWindow) CertSrvWindowMap[] = {
 	FXMAPFUNC(SEL_CHANGED, CertSrvWindow::ID_TREE, CertSrvWindow::onTree),
+	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, CertSrvWindow::ID_TREE, CertSrvWindow::onTreeRight),
 	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, CertSrvWindow::ID_LIST, CertSrvWindow::onListRight),
+	FXMAPFUNC(SEL_DOUBLECLICKED, CertSrvWindow::ID_LIST, CertSrvWindow::onListDouble),
 	FXMAPFUNC(SEL_COMMAND, CertSrvWindow::ID_SETUP, CertSrvWindow::onSetup),
 	FXMAPFUNC(SEL_COMMAND, CertSrvWindow::ID_ISSUE, CertSrvWindow::onIssue),
 	FXMAPFUNC(SEL_COMMAND, CertSrvWindow::ID_REVOKE, CertSrvWindow::onRevoke),
@@ -580,34 +588,18 @@ CertSrvWindow::CertSrvWindow(FXApp* a)
 	icoCert = new FXPNGIcon(a, resico_cert_cert, IMAGE_NEAREST);
 	for (FXIcon* i : { icoRoot, icoCa, icoFolder, icoCert }) i->create();
 
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
+	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
 	FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
-	FXMenuPane* vorgang = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgang);
-	new FXMenuCommand(vorgang, "Zertifizierungsstelle ein&richten...", NULL, this, ID_SETUP);
-	new FXMenuCommand(vorgang, "&Neues Zertifikat...", NULL, this, ID_ISSUE);
-	new FXMenuSeparator(vorgang);
-	new FXMenuCommand(vorgang, "&Veröffentlichen", NULL, this, ID_PUBLISH_CRL);
-	new FXMenuCommand(vorgang, "&CA-Zertifikat exportieren...", NULL, this, ID_EXPORT_CA);
-	new FXMenuCommand(vorgang, "&Sperrliste exportieren...", NULL, this, ID_EXPORT_CRL);
-	new FXMenuSeparator(vorgang);
-	new FXMenuCommand(vorgang, "&Aktualisieren", NULL, this, ID_REFRESH);
-	FXMenuPane* ansicht = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "A&nsicht", NULL, ansicht);
-	new FXMenuCommand(ansicht, "&Aktualisieren", NULL, this, ID_REFRESH);
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 	FXMenuPane* hilfe = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfe);
 	new FXMenuCommand(hilfe, "&Info", NULL, this, ID_ABOUT);
 
 	FXToolBar* toolbar = new FXToolBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED);
-	auto gif = [&](const unsigned char* d) { return new FXGIFIcon(getApp(), d); };
-	auto tb = [&](const char* tip, FXIcon* ic, FXSelector sel) {
-		new FXButton(toolbar, tip, ic, this, sel, BUTTON_TOOLBAR | FRAME_RAISED | LAYOUT_CENTER_Y, 0,0,0,0, 2,2,2,2);
-	};
-	tb("\tZurück", gif(resico_mmc_back), 0);
-	tb("\tVor", gif(resico_mmc_forward), 0);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 3,2,2,2);
-	tb("\tAktualisieren", gif(resico_mmc_refresh), ID_REFRESH);
-	tb("\tHilfe", gif(resico_mmc_help), ID_ABOUT);
+	console->toolbar(toolbar);
 	new FXToolTip(getApp());
 
 	statusbar = new FXLabel(this, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_SIDE_BOTTOM | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
@@ -617,7 +609,10 @@ CertSrvWindow::CertSrvWindow(FXApp* a)
 	tree = new FXTreeList(treeframe, this, ID_TREE,
 	                      LAYOUT_FILL_X | LAYOUT_FILL_Y | TREELIST_SHOWS_BOXES | TREELIST_SHOWS_LINES | TREELIST_BROWSESELECT | TREELIST_ROOT_BOXES);
 	FXPacker* listframe = new FXPacker(splitter, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
-	list = new FXIconList(listframe, this, ID_LIST, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	list = new mmc::List(listframe, this, ID_LIST, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	console->attach(tree, treeframe, list);
+	console->part("Standardsym&bolleiste", toolbar);
+	console->part("&Statusleiste", statusbar);
 }
 
 void CertSrvWindow::create() {
@@ -727,31 +722,35 @@ void CertSrvWindow::showFor(FXTreeItem* item) {
 
 long CertSrvWindow::onTree(FXObject*, FXSelector, void*) { showFor(tree->getCurrentItem()); return 1; }
 
-long CertSrvWindow::onListRight(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXint idx = list->getItemAt(ev->win_x, ev->win_y);
-	if (idx >= 0) { list->setCurrentItem(idx); list->selectItem(idx); }
-	FXMenuPane menu(this);
+void CertSrvWindow::treeMenu(FXMenuPane* menu) {
 	if (!caExists()) {
-		new FXMenuCommand(&menu, "Zertifizierungsstelle ein&richten...", NULL, this, ID_SETUP);
-	} else if (currentKind() == NK_ISSUED) {
-		new FXMenuCommand(&menu, "&Neues Zertifikat...", NULL, this, ID_ISSUE);
-		if (idx >= 0 && idx < (int)shown.size()) {
-			new FXMenuSeparator(&menu);
-			new FXMenuCommand(&menu, "Zertifikat &sperren...", NULL, this, ID_REVOKE);
-		}
-	} else if (currentKind() == NK_REVOKED) {
-		new FXMenuCommand(&menu, "&Veröffentlichen", NULL, this, ID_PUBLISH_CRL);
-		new FXMenuCommand(&menu, "Sperrliste &exportieren...", NULL, this, ID_EXPORT_CRL);
-	} else {
-		new FXMenuCommand(&menu, "&Neues Zertifikat...", NULL, this, ID_ISSUE);
-		new FXMenuCommand(&menu, "&CA-Zertifikat exportieren...", NULL, this, ID_EXPORT_CA);
+		new FXMenuCommand(menu, "Zertifizierungsstelle ein&richten...", NULL, this, ID_SETUP);
+		return;
 	}
-	new FXMenuSeparator(&menu);
-	new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
+	switch (currentKind()) {
+	case NK_REVOKED:
+		new FXMenuCommand(menu, "&Veröffentlichen", NULL, this, ID_PUBLISH_CRL);
+		new FXMenuCommand(menu, "Sperrliste &exportieren...", NULL, this, ID_EXPORT_CRL);
+		break;
+	case NK_ISSUED:
+		new FXMenuCommand(menu, "&Neues Zertifikat...", NULL, this, ID_ISSUE);
+		break;
+	default:
+		new FXMenuCommand(menu, "&Neues Zertifikat...", NULL, this, ID_ISSUE);
+		new FXMenuCommand(menu, "&CA-Zertifikat exportieren...", NULL, this, ID_EXPORT_CA);
+	}
+}
+
+void CertSrvWindow::listMenu(FXMenuPane* menu) {
+	if (currentKind() == NK_ISSUED && list->currentRow() < (int)shown.size())
+		new FXMenuCommand(menu, "Zertifikat &sperren...", NULL, this, ID_REVOKE);
+	else if (shown.empty()) treeMenu(menu);
+}
+
+long CertSrvWindow::onTreeRight(FXObject*, FXSelector, void* ptr) { return console->treeRightClick(ptr); }
+long CertSrvWindow::onListRight(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
+long CertSrvWindow::onListDouble(FXObject*, FXSelector, void*) {
+	console->openChild(list->rowText(list->currentRow()).section('\t', 0));
 	return 1;
 }
 
@@ -797,7 +796,7 @@ long CertSrvWindow::onIssue(FXObject*, FXSelector, void*) {
 }
 
 long CertSrvWindow::onRevoke(FXObject*, FXSelector, void*) {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (currentKind() != NK_ISSUED || idx < 0 || idx >= (int)shown.size()) return 1;
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Zertifizierungsstelle", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
 	RevokeDialog dlg(this, shown[idx].commonName);

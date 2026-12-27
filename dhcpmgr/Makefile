@@ -9,7 +9,7 @@ LDFLAGS = `fox-config --libs` -lboost_json
 PREFIX = /usr/local
 
 ICONS = res/*/*.gif res/*/*.png res/*.gif
-SOURCES = dhcpmgr.cpp ../common/ui/msgicons.cpp
+SOURCES = dhcpmgr.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 DEPS = $(OBJECTS:.o=.d)
 

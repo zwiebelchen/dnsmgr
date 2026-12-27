@@ -28,6 +28,7 @@ class EventViewer : public FXMainWindow {
 private:
 	FXTreeList* tree = nullptr;
 	EvtPanel* panel = nullptr;
+	mmc::Console* console = nullptr;
 	FXLabel* statusbar = nullptr;
 	FXTreeItem* rootItem = nullptr;
 	FXTreeItem* logItems[evt::LOG_COUNT] = { nullptr };
@@ -40,6 +41,7 @@ public:
 	EventViewer(FXApp* a);
 	virtual void create();
 	long onTree(FXObject*, FXSelector, void*);
+	long onTreeRight(FXObject*, FXSelector, void* p) { return console->treeRightClick(p); }
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onProperties(FXObject*, FXSelector, void*);
 	long onFilter(FXObject*, FXSelector, void*);
@@ -51,6 +53,7 @@ public:
 
 FXDEFMAP(EventViewer) EventViewerMap[] = {
 	FXMAPFUNC(SEL_CHANGED, EventViewer::ID_TREE, EventViewer::onTree),
+	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, EventViewer::ID_TREE, EventViewer::onTreeRight),
 	FXMAPFUNC(SEL_COMMAND, EventViewer::ID_REFRESH, EventViewer::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, EventViewer::ID_PROPERTIES, EventViewer::onProperties),
 	FXMAPFUNC(SEL_COMMAND, EventViewer::ID_FILTER, EventViewer::onFilter),
@@ -66,34 +69,21 @@ EventViewer::EventViewer(FXApp* a)
 	for (FXIcon* i : { icoRoot, icoLog }) i->create();
 
 	FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
-	FXMenuPane* vorgang = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgang);
-	new FXMenuCommand(vorgang, "Alle Ereignisse &löschen", NULL, this, ID_CLEAR);
-	new FXMenuSeparator(vorgang);
-	new FXMenuCommand(vorgang, "&Aktualisieren", NULL, this, ID_REFRESH);
-	new FXMenuSeparator(vorgang);
-	new FXMenuCommand(vorgang, "&Eigenschaften", NULL, this, ID_PROPERTIES);
-	FXMenuPane* ansicht = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "A&nsicht", NULL, ansicht);
-	new FXMenuCommand(ansicht, "&Filter...", NULL, this, ID_FILTER);
-	new FXMenuCommand(ansicht, "&Aktualisieren", NULL, this, ID_REFRESH);
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	// Beschriftungen aus els.dll (217, 222).
+	console->treeMenu = [this](FXMenuPane* m) {
+		if (tree->getCurrentItem() != rootItem) new FXMenuCommand(m, "Alle Ereignisse &löschen", NULL, this, ID_CLEAR);
+	};
+	console->listMenu = [this](FXMenuPane* m) { panel->fillMenu(m); };
+	console->viewMenu = [this](FXMenuPane* m) { new FXMenuCommand(m, "&Filter...", NULL, this, ID_FILTER); };
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 	FXMenuPane* hilfe = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfe);
 	new FXMenuCommand(hilfe, "&Info", NULL, this, ID_ABOUT);
 
 	FXToolBar* toolbar = new FXToolBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED);
-	auto gif = [&](const unsigned char* d) { return new FXGIFIcon(getApp(), d); };
-	auto tb = [&](const char* tip, FXIcon* ic, FXSelector sel) {
-		new FXButton(toolbar, tip, ic, this, sel, BUTTON_TOOLBAR | FRAME_RAISED | LAYOUT_CENTER_Y, 0,0,0,0, 2,2,2,2);
-	};
-	tb("\tZurück", gif(resico_mmc_back), 0);
-	tb("\tVor", gif(resico_mmc_forward), 0);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 3,2,2,2);
-	tb("\tEigenschaften", gif(resico_mmc_properties), ID_PROPERTIES);
-	tb("\tAktualisieren", gif(resico_mmc_refresh), ID_REFRESH);
-	tb("\tListe exportieren", gif(resico_mmc_export), 0);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 3,2,2,2);
-	tb("\tHilfe", gif(resico_mmc_help), ID_ABOUT);
+	console->toolbar(toolbar);
 	new FXToolTip(getApp());
 
 	statusbar = new FXLabel(this, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_SIDE_BOTTOM | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
@@ -103,6 +93,10 @@ EventViewer::EventViewer(FXApp* a)
 	tree = new FXTreeList(treeframe, this, ID_TREE,
 	                      LAYOUT_FILL_X | LAYOUT_FILL_Y | TREELIST_SHOWS_BOXES | TREELIST_SHOWS_LINES | TREELIST_BROWSESELECT | TREELIST_ROOT_BOXES);
 	panel = new EvtPanel(splitter);
+	panel->setConsole(console);
+	console->attach(tree, treeframe, panel->listWidget());
+	console->part("Standardsym&bolleiste", toolbar);
+	console->part("&Statusleiste", statusbar);
 
 	char host[256] = { 0 };
 	gethostname(host, sizeof(host) - 1);

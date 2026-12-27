@@ -56,8 +56,10 @@ von 2003.
 ## Stand gegenüber "Start → Programme → Verwaltung"
 
 Alle Einträge des Verwaltungsmenüs eines Windows 2000 Servers, in der
-Reihenfolge des Originalmenüs. "teilweise" heißt: nutzbar, aber noch
-nicht im vollen Umfang des Originals.
+Reihenfolge des Originalmenüs. "umgesetzt" heißt: Die Befehle des Originals
+sind da, soweit sie unter Linux einen Sinn haben. "teilweise" heißt: nutzbar,
+aber es fehlen noch Befehle -- welche, steht im
+[Menüabgleich](docs/menueabgleich.md).
 
 **Diese Tabelle ist bei jeder Änderung mitzupflegen** -- sie ist der
 Überblick über den Projektstand.
@@ -65,16 +67,16 @@ nicht im vollen Umfang des Originals.
 | # | Menüpunkt (Verwaltung) | Hier | Stand |
 |---|---|---|---|
 | 1 | Terminaldiensteclient | -- | nicht geplant (unter Linux ein gewöhnlicher RDP-Client, z.B. `xfreerdp`) |
-| 2 | Active Directory-Benutzer und -Computer | [`dsadmin/`](dsadmin/README.md) | **umgesetzt**: Baum/Listen, Benutzer (Allgemein, Adresse, Konto, Profil, Rufnummern, Organisation, Mitglied von), Gruppen (Allgemein, Mitglieder, Mitglied von, Verwaltet von), OU/Domäne (Allgemein, Verwaltet von, Gruppenrichtlinie), Computer, Kontakte, freigegebene Ordner, Suchen, Verschieben/Umbenennen/Löschen, Werkzeugleiste und Menü "Vorgang"; darin der vollständige Gruppenrichtlinienobjekt-Editor (siehe unten) |
-| 3 | Active Directory-Domänen und -Vertrauensstellungen | [`domadmin/`](domadmin/README.md) | **umgesetzt**: Domäneneigenschaften, Vertrauensstellungen (anlegen, prüfen, aufheben), UPN-Suffixe (auch in dsadmin wählbar), Domänennamen-Betriebsmaster; Texte aus `domadmin.dll` und `dsprop.dll` |
+| 2 | Active Directory-Benutzer und -Computer | [`dsadmin/`](dsadmin/README.md) | **teilweise**: Baum/Listen, Benutzer (Allgemein, Adresse, Konto, Profil, Rufnummern, Organisation, Mitglied von), Gruppen (Allgemein, Mitglieder, Mitglied von, Verwaltet von), OU/Domäne (Allgemein, Verwaltet von, Gruppenrichtlinie), Computer, Kontakte, freigegebene Ordner, Suchen, Verschieben/Umbenennen/Löschen, Werkzeugleiste und Menü "Vorgang"; darin der vollständige Gruppenrichtlinienobjekt-Editor (siehe unten) |
+| 3 | Active Directory-Domänen und -Vertrauensstellungen | [`domadmin/`](domadmin/README.md) | **teilweise**: Domäneneigenschaften, Vertrauensstellungen (anlegen, prüfen, aufheben), UPN-Suffixe (auch in dsadmin wählbar), Domänennamen-Betriebsmaster; Texte aus `domadmin.dll` und `dsprop.dll` |
 | 4 | Active Directory-Standorte und -Dienste | [`dssite/`](dssite/README.md) | **teilweise**: Standorte, Server, Subnetze, Standortverknüpfungen (Kosten, Intervall, beteiligte Standorte) und die Replikationstopologie unter "NTDS Settings" (Verbindungen anlegen/löschen, "Jetzt replizieren", "Topologie prüfen"). Offen: Verknüpfungsbrücken, Server verschieben, Zeitpläne |
 | 5 | Clusterverwaltung | -- | nicht geplant |
 | 6 | Computerverwaltung | [`compmgmt/`](compmgmt/README.md) | **teilweise**: *System* -- Ereignisanzeige (Anwendung, Sicherheit, System), Freigegebene Ordner (Freigaben, Sitzungen, geöffnete Dateien), Lokale Benutzer und Gruppen; *Datenspeicher* -- Datenträgerverwaltung (siehe `diskmgmt`); *Dienste und Anwendungen* -- DHCP, Dienste, DNS, Routing und RAS (die drei Serverdienste öffnen ihr Programm, sofern installiert). Symbole aus dem Original. Offen: Systeminformationen, Leistungsprotokolle und Warnungen, Logische Laufwerke, Wechselmedien; Geräte-Manager kommt aus ice2k, Defragmentierung entfällt |
 | 7 | Datenquellen (ODBC) | -- | nicht geplant |
-| 8 | DHCP | [`dhcpmgr/`](dhcpmgr/README.md) | **umgesetzt**: Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen (Kea DHCP) |
+| 8 | DHCP | [`dhcpmgr/`](dhcpmgr/README.md) | **teilweise**: Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen (Kea DHCP) |
 | 9 | Dienste | [`services/`](services/README.md) | **umgesetzt**: auflisten, starten/beenden/neu starten, Starttyp, Konto, Wiederherstellung, Abhängigkeiten (systemd) |
-| 10 | DNS | [`dnsmgr/`](dnsmgr/README.md) | **umgesetzt**: Forward-/Reverse-Zonen als Zonendatei (BIND9) und Active Directory-integriert (`samba-tool dns`), sekundäre Zonen, Weiterleitungen, gängige Datensatztypen; ab 2003: bedingte Weiterleitungen, Stubzonen, Replikationsbereich. Offen: Alterung/Aufräumen |
-| 11 | Ereignisanzeige | [`eventvwr/`](eventvwr/README.md) | **umgesetzt**: Protokolle Anwendung, Sicherheit und System aus dem systemd-Journal (ersatzweise aus `/var/log`), Liste mit den Spalten des Originals, Ereigniseigenschaften mit Blättern und Kopieren, Filter; Symbole aus `els.dll`. Offen: Protokolleigenschaften, Speichern unter, Sortieren, Suchen |
+| 10 | DNS | [`dnsmgr/`](dnsmgr/README.md) | **teilweise**: Forward-/Reverse-Zonen als Zonendatei (BIND9) und Active Directory-integriert (`samba-tool dns`), sekundäre Zonen, Weiterleitungen, gängige Datensatztypen; ab 2003: bedingte Weiterleitungen, Stubzonen, Replikationsbereich. Offen: Alterung/Aufräumen |
+| 11 | Ereignisanzeige | [`eventvwr/`](eventvwr/README.md) | **teilweise**: Protokolle Anwendung, Sicherheit und System aus dem systemd-Journal (ersatzweise aus `/var/log`), Liste mit den Spalten des Originals, Ereigniseigenschaften mit Blättern und Kopieren, Filter; Symbole aus `els.dll`. Offen: Protokolleigenschaften, Speichern unter, Suchen |
 | 12 | Komponentendienste | -- | nicht geplant (COM+ hat unter Linux keine Entsprechung) |
 | 13 | Konfiguration des Servers | [`srvcfg/`](srvcfg/README.md) | **umgesetzt**: Original-Banner und -Symbole aus `srvwiz.dll`, Navigationsleiste und Inhaltsseiten wie im Original; jede Seite zeigt den Zustand des Dienstes und startet das passende Programm. Für Dienste ohne eigenes Programm (Druck, Web, Medien, Datenbank, E-Mail) nennt sie die Linux-Gegenstücke. Ab 2003: **Serververwaltung** mit Serverkonfigurations-Assistent |
 | 14 | Lizenzierung | -- | nicht geplant |
@@ -90,7 +92,7 @@ nicht im vollen Umfang des Originals.
 | 24 | Verbindungs-Manager-Verwaltungskit | -- | nicht geplant |
 | 25 | Verteiltes Dateisystem (DFS) | [`dfs/`](dfs/README.md) | **teilweise**: eigenständige DFS-Stämme, Verknüpfungen und Replikate über Samba `msdfs` (Freigabe mit `msdfs root = yes`, Symlinks `msdfs:server\freigabe`); Texte und Symbole aus `dfsgui.dll`. Offen: domänenbasierte Stämme, Replikation der Inhalte, Status überprüfen |
 | 26 | WINS | -- | offen (Backend: Sambas WINS-Server `nmbd`) |
-| 27 | Zertifizierungsstelle | [`certsrv/`](certsrv/README.md) | **umgesetzt**: eigene openssl-CA einrichten, Zertifikate ausstellen (Server, Client, Benutzer), sperren mit Grund, Sperrliste erzeugen und exportieren; Texte und Symbole aus `certmmc.dll`. Offen: Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
+| 27 | Zertifizierungsstelle | [`certsrv/`](certsrv/README.md) | **teilweise**: eigene openssl-CA einrichten, Zertifikate ausstellen (Server, Client, Benutzer), sperren mit Grund, Sperrliste erzeugen und exportieren; Texte und Symbole aus `certmmc.dll`. Offen: Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | 28 | Internetauthentifizierungsdienst | -- | offen (RADIUS, Backend: FreeRADIUS) |
 | 29 | Internetdienste-Manager | -- | offen (Backend: Apache oder nginx) |
 | 30 | QoS-Zugangssteuerung | -- | nicht geplant |
@@ -98,7 +100,7 @@ nicht im vollen Umfang des Originals.
 | 32 | Sicherheitsrichtlinie für Domänen | [`secpol/`](secpol/README.md) `--domain` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Policy |
 | 33 | Sicherheitsrichtlinie für Domänencontroller | [`secpol/`](secpol/README.md) `--dc` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Controllers Policy |
 
-**Zusammen:** 11 umgesetzt, 5 teilweise, 5 offen (Systemmonitor,
+**Zusammen:** 5 umgesetzt, 11 teilweise, 5 offen (Systemmonitor,
 Terminaldiensteverwaltung, WINS, Internetauthentifizierungsdienst,
 Internetdienste-Manager), 12 nicht geplant.
 
@@ -123,6 +125,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 
 | Ordner | Inhalt | benutzt von |
 |---|---|---|
+| [`common/mmc/`](common/mmc/) | Rahmen der Management-Konsole: sortierbare Liste, Menüs "Vorgang" und "Ansicht", Kontextmenüs, Werkzeugleiste, Verlauf, Tastatur (F5, F2, Entf, Alt+Eingabe, Rücktaste, Strg+W), Spaltenwahl, Listenexport, neues Fenster; Texte aus `mmcndmgr.dll`, mit Test (`test_mmc`) | alle Konsolen |
 | [`common/svc/`](common/svc/) | Dienstverwaltung: GUI-freier systemd-Kern (`svccore`) plus fertige Ansicht als FOX-Widget (`svcpanel`) | `services`, `compmgmt` |
 | [`common/evt/`](common/evt/) | Ereignisse: GUI-freier Kern (`evtcore`, Journal bzw. /var/log) plus Ereignisliste mit Eigenschaften und Filter (`evtpanel`) | `eventvwr`, `compmgmt` |
 | [`common/disk/`](common/disk/) | Datenträger: GUI-freier Kern (`diskcore`: lsblk, parted, blkid, LVM), geplante Änderungen mit Sicherheitsprüfungen (`diskops`), Unit-Test (`test_diskcore`) plus Volumeliste, grafische Ansicht, Assistenten und Eigenschaften (`diskpanel`) | `diskmgmt`, `compmgmt` |

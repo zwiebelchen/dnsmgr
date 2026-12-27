@@ -326,8 +326,7 @@ FXIMPLEMENT(SvcPanel, FXVerticalFrame, SvcPanelMap, ARRAYNUMBER(SvcPanelMap))
 SvcPanel::SvcPanel(FXComposite* parent, FXIcon* serviceIcon, SvcPanelDelegate* delegate_, FXuint opts)
 	: FXVerticalFrame(parent, opts | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0),
 	  icoService(serviceIcon), delegate(delegate_) {
-	list = new FXIconList(this, this, ID_LIST,
-	                       ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y | FRAME_NORMAL);
+	list = new mmc::List(this, this, ID_LIST, LAYOUT_FILL_X | LAYOUT_FILL_Y | FRAME_NORMAL);
 	if (delegate) {
 		for (auto& c : delegate->svcColumns()) list->appendHeader(c.first, NULL, c.second);
 		return;
@@ -340,12 +339,16 @@ SvcPanel::SvcPanel(FXComposite* parent, FXIcon* serviceIcon, SvcPanelDelegate* d
 }
 
 void SvcPanel::reload() {
+	// Die Dienste können sich verschoben haben: über den Namen wiederfinden.
+	std::string unit = hasSelection() ? services[list->currentRow()].unit : "";
 	services = listServices();
 	relabel();
+	list->deselect();
+	for (size_t i = 0; i < services.size(); i++) if (!unit.empty() && services[i].unit == unit) list->selectRow((int)i);
 }
 
 void SvcPanel::relabel() {
-	FXint keep = list->getCurrentItem();
+	int keep = list->currentRow();
 	list->clearItems();
 	for (auto& s : services) {
 		FXString txt;
@@ -358,22 +361,18 @@ void SvcPanel::relabel() {
 		}
 		list->appendItem(txt, icoService, icoService);
 	}
-	if (keep >= 0 && keep < list->getNumItems()) {
-		list->setCurrentItem(keep);
-		list->selectItem(keep);
-		list->makeItemVisible(keep);
-	}
+	if (keep >= 0) list->selectRow(keep);
 }
 
 bool SvcPanel::hasSelection() const {
-	FXint idx = list->getCurrentItem();
+	FXint idx = list->currentRow();
 	return idx >= 0 && idx < (FXint)services.size();
 }
 
 void SvcPanel::startSelected() {
 	if (!hasSelection()) return;
 	std::string err;
-	if (!startService(services[list->getCurrentItem()].unit, err))
+	if (!startService(services[list->currentRow()].unit, err))
 		ice2kui::error(this, MBOX_OK, "Dienst starten", "%s", err.c_str());
 	reload();
 }
@@ -381,7 +380,7 @@ void SvcPanel::startSelected() {
 void SvcPanel::stopSelected() {
 	if (!hasSelection()) return;
 	std::string err;
-	if (!stopService(services[list->getCurrentItem()].unit, err))
+	if (!stopService(services[list->currentRow()].unit, err))
 		ice2kui::error(this, MBOX_OK, "Dienst beenden", "%s", err.c_str());
 	reload();
 }
@@ -389,7 +388,7 @@ void SvcPanel::stopSelected() {
 void SvcPanel::restartSelected() {
 	if (!hasSelection()) return;
 	std::string err;
-	if (!restartService(services[list->getCurrentItem()].unit, err))
+	if (!restartService(services[list->currentRow()].unit, err))
 		ice2kui::error(this, MBOX_OK, "Dienst neu starten", "%s", err.c_str());
 	reload();
 }
@@ -397,11 +396,11 @@ void SvcPanel::restartSelected() {
 void SvcPanel::propertiesForSelected() {
 	if (!hasSelection()) return;
 	if (delegate) {
-		delegate->svcActivate(this, services[list->getCurrentItem()]);
+		delegate->svcActivate(this, services[list->currentRow()]);
 		relabel();
 		return;
 	}
-	std::string unit = services[list->getCurrentItem()].unit;
+	std::string unit = services[list->currentRow()].unit;
 
 	ServiceInfo info;
 	RecoverySettings rec;
@@ -419,33 +418,31 @@ void SvcPanel::propertiesForSelected() {
 
 long SvcPanel::onListDoubleClick(FXObject*, FXSelector, void*) { propertiesForSelected(); return 1; }
 
-long SvcPanel::onListRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXint idx = list->getItemAt(ev->win_x, ev->win_y);
-	if (idx < 0) return 1;
-	list->setCurrentItem(idx);
-	list->selectItem(idx);
-
-	FXMenuPane menu(this);
+void SvcPanel::fillMenu(FXMenuPane* menu) {
+	if (!hasSelection()) return;
 	if (delegate) {
-		new FXMenuCommand(&menu, "&Sicherheit...", NULL, this, ID_PROPERTIES);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-		menu.create();
-		menu.popup(NULL, ev->root_x, ev->root_y);
-		getApp()->runModalWhileShown(&menu);
-		return 1;
+		new FXMenuCommand(menu, "&Sicherheit...", NULL, this, ID_PROPERTIES);
+		return;
 	}
-	bool running = services[idx].running();
-	FXMenuCommand* mcStart = new FXMenuCommand(&menu, "&Starten", NULL, this, ID_START);
-	FXMenuCommand* mcStop = new FXMenuCommand(&menu, "&Beenden", NULL, this, ID_STOP);
-	FXMenuCommand* mcRestart = new FXMenuCommand(&menu, "Neu s&tarten", NULL, this, ID_RESTART);
+	// Beschriftungen aus filemgmt.dll (140, 141, 144).
+	bool running = services[list->currentRow()].running();
+	FXMenuCommand* mcStart = new FXMenuCommand(menu, "&Starten", NULL, this, ID_START);
+	FXMenuCommand* mcStop = new FXMenuCommand(menu, "B&eenden", NULL, this, ID_STOP);
+	FXMenuCommand* mcRestart = new FXMenuCommand(menu, "&Neu starten", NULL, this, ID_RESTART);
 	if (running) mcStart->disable(); else { mcStop->disable(); mcRestart->disable(); }
+	new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
+}
+
+long SvcPanel::onListRightClick(FXObject*, FXSelector, void* ptr) {
+	if (console) return console->listRightClick(ptr);
+	FXEvent* ev = (FXEvent*)ptr;
+	int row = list->rowAt(ev->win_x, ev->win_y);
+	if (row < 0) return 1;
+	list->selectRow(row);
+	FXMenuPane menu(this);
+	fillMenu(&menu);
 	new FXMenuSeparator(&menu);
 	new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	new FXMenuSeparator(&menu);
-	new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
-
 	menu.create();
 	menu.popup(NULL, ev->root_x, ev->root_y);
 	getApp()->runModalWhileShown(&menu);

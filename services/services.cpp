@@ -20,20 +20,18 @@ private:
 	FXDockSite* topdock;
 	FXToolBarShell* tbshell;
 	FXToolBar* toolbar;
-	FXMenuPane *vorgangmenu, *ansichtmenu, *hilfemenu;
+	FXMenuPane* hilfemenu;
 	FXSplitter* splitter;
 	FXTreeList* tree;
 	SvcPanel* panel;
+	mmc::Console* console = NULL;
 	FXIcon *icoRoot, *icoService;
-	FXIcon *icoBack, *icoForward, *icoUp, *icoContree, *icoProperties, *icoRefresh, *icoHelp;
 protected:
 	Services() : menubar(NULL), topdock(NULL), tbshell(NULL), toolbar(NULL),
-	             vorgangmenu(NULL), ansichtmenu(NULL), hilfemenu(NULL), splitter(NULL),
-	             tree(NULL), panel(NULL), icoRoot(NULL), icoService(NULL), icoBack(NULL),
-	             icoForward(NULL), icoUp(NULL), icoContree(NULL), icoProperties(NULL),
-	             icoRefresh(NULL), icoHelp(NULL) {}
+	             hilfemenu(NULL), splitter(NULL),
+	             tree(NULL), panel(NULL), icoRoot(NULL), icoService(NULL) {}
 public:
-	enum { ID_START = FXMainWindow::ID_LAST, ID_STOP, ID_RESTART, ID_PROPERTIES, ID_REFRESH, ID_ABOUT };
+	enum { ID_START = FXMainWindow::ID_LAST, ID_STOP, ID_RESTART, ID_PROPERTIES, ID_REFRESH, ID_ABOUT, ID_TREE };
 
 	long onStart(FXObject*, FXSelector, void*);
 	long onStop(FXObject*, FXSelector, void*);
@@ -41,6 +39,7 @@ public:
 	long onProperties(FXObject*, FXSelector, void*);
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
+	long onTreeRight(FXObject*, FXSelector, void* p) { return console->treeRightClick(p); }
 
 	Services(FXApp* a);
 	virtual void create();
@@ -48,6 +47,7 @@ public:
 };
 
 FXDEFMAP(Services) ServicesMap[] = {
+	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, Services::ID_TREE, Services::onTreeRight),
 	FXMAPFUNC(SEL_COMMAND, Services::ID_START, Services::onStart),
 	FXMAPFUNC(SEL_COMMAND, Services::ID_STOP, Services::onStop),
 	FXMAPFUNC(SEL_COMMAND, Services::ID_RESTART, Services::onRestart),
@@ -68,20 +68,10 @@ Services::Services(FXApp* a)
 	topdock = new FXDockSite(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
 	menubar = new FXMenuBar(topdock, LAYOUT_DOCK_NEXT | LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED);
 
-	vorgangmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "&Starten", NULL, this, ID_START);
-	new FXMenuCommand(vorgangmenu, "&Beenden", NULL, this, ID_STOP);
-	new FXMenuCommand(vorgangmenu, "Neu s&tarten", NULL, this, ID_RESTART);
-	new FXMenuSeparator(vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
-	new FXMenuCommand(vorgangmenu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	new FXMenuSeparator(vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "Be&enden", NULL, getApp(), FXApp::ID_QUIT);
-
-	ansichtmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Ansicht", NULL, ansichtmenu);
-	FXMenuCommand* mv = new FXMenuCommand(ansichtmenu, "&Details"); mv->disable();
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->listMenu = [this](FXMenuPane* m) { panel->fillMenu(m); };
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 
 	hilfemenu = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfemenu);
@@ -93,23 +83,7 @@ Services::Services(FXApp* a)
 	                         0,0,0,0, 0,5,0,0, 1,1);
 	new FXToolBarGrip(toolbar, toolbar, FXToolBar::ID_TOOLBARGRIP, TOOLBARGRIP_SINGLE, 0,0,0,0, 2,3,2,2);
 
-	icoBack = new FXGIFIcon(a, resico_mmc_back);
-	icoForward = new FXGIFIcon(a, resico_mmc_forward);
-	icoUp = new FXGIFIcon(a, resico_mmc_up);
-	icoContree = new FXGIFIcon(a, resico_mmc_contree);
-	icoProperties = new FXGIFIcon(a, resico_mmc_properties);
-	icoRefresh = new FXGIFIcon(a, resico_mmc_refresh);
-	icoHelp = new FXGIFIcon(a, resico_mmc_help);
-
-	FXButton* btn;
-	btn = new FXButton(toolbar, "\tZurück", icoBack, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tVor", icoForward, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	btn = new FXButton(toolbar, "\tEbene nach oben", icoUp, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	new FXButton(toolbar, "\tStruktur/Favoriten anzeigen/ausblenden", icoContree, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	new FXButton(toolbar, "\tEigenschaften", icoProperties, this, ID_PROPERTIES, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
-	new FXButton(toolbar, "\tAktualisieren", icoRefresh, this, ID_REFRESH, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
+	console->toolbar(toolbar);
 	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
 	// Die Originalleiste hat hier die vier Wiedergabe-Schaltflaechen
 	// (Starten/Beenden/Anhalten/Fortsetzen). Passende Icons gibt es im
@@ -117,15 +91,13 @@ Services::Services(FXApp* a)
 	new FXButton(toolbar, "Starten", NULL, this, ID_START, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,6,6,2,2);
 	new FXButton(toolbar, "Beenden", NULL, this, ID_STOP, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,6,6,2,2);
 	new FXButton(toolbar, "Neu starten", NULL, this, ID_RESTART, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,6,6,2,2);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	new FXButton(toolbar, "\tHilfe", icoHelp, this, ID_ABOUT, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
 
 	new FXSeparator(this, SEPARATOR_NONE|LAYOUT_FIX_HEIGHT, 0,0,0,2);
 
 	splitter = new FXSplitter(this, LAYOUT_FILL_X|LAYOUT_FILL_Y|SPLITTER_TRACKING);
 
 	FXPacker* treeframe = new FXPacker(splitter, FRAME_NORMAL|LAYOUT_FILL_Y, 0,0,200,0, 0,0,0,0);
-	tree = new FXTreeList(treeframe, NULL, 0,
+	tree = new FXTreeList(treeframe, this, ID_TREE,
 	                       SCROLLERS_DONT_TRACK|FRAME_NORMAL|LAYOUT_FILL_X|LAYOUT_FILL_Y|
 	                       TREELIST_SHOWS_BOXES|TREELIST_SHOWS_LINES|TREELIST_BROWSESELECT|TREELIST_ROOT_BOXES);
 
@@ -134,8 +106,13 @@ Services::Services(FXApp* a)
 	icoRoot = new FXPNGIcon(a, resico_network, IMAGE_NEAREST); icoRoot->create();
 	icoService = new FXPNGIcon(a, resico_key, IMAGE_NEAREST); icoService->create();
 
-	tree->appendItem(0, "Dienste (Lokal)", icoRoot, icoRoot);
+	FXTreeItem* root = tree->appendItem(0, "Dienste (Lokal)", icoRoot, icoRoot);
+	tree->setCurrentItem(root);
+	tree->selectItem(root);
 	panel = new SvcPanel(panelframe, icoService);
+	panel->setConsole(console);
+	console->attach(tree, treeframe, panel->listWidget());
+	console->part("Standardsym&bolleiste", toolbar);
 }
 
 void Services::create() {

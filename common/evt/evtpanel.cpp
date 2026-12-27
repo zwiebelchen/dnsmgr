@@ -169,6 +169,8 @@ FXIMPLEMENT(FilterDialog, FXDialogBox, NULL, 0)
 // ---------------------------------------------------------------------
 FXDEFMAP(EvtPanel) EvtPanelMap[] = {
 	FXMAPFUNC(SEL_DOUBLECLICKED, EvtPanel::ID_LIST, EvtPanel::onListDouble),
+	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, EvtPanel::ID_LIST, EvtPanel::onListRight),
+	FXMAPFUNC(SEL_COMMAND, EvtPanel::ID_PROPERTIES, EvtPanel::onProperties),
 };
 FXIMPLEMENT(EvtPanel, FXVerticalFrame, EvtPanelMap, ARRAYNUMBER(EvtPanelMap))
 
@@ -181,11 +183,11 @@ EvtPanel::EvtPanel(FXComposite* p, FXuint opts)
 	for (FXIcon* i : { icoInfo, icoWarning, icoError }) i->create();
 
 	FXPacker* frame = new FXPacker(this, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
-	list = new FXIconList(frame, this, ID_LIST, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	list = new mmc::List(frame, this, ID_LIST, LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	// Spalten wie im Original.
 	list->appendHeader("Typ", NULL, 100);
 	list->appendHeader("Datum", NULL, 90);
-	list->appendHeader("Zeit", NULL, 80);
+	list->appendHeader("Uhrzeit", NULL, 80);
 	list->appendHeader("Quelle", NULL, 150);
 	list->appendHeader("Kategorie", NULL, 80);
 	list->appendHeader("Ereignis", NULL, 70);
@@ -231,16 +233,17 @@ FXString EvtPanel::statusText() const {
 	return buf;
 }
 
-long EvtPanel::onListDouble(FXObject*, FXSelector, void* ptr) {
-	FXint idx = (FXint)(FXival)ptr;
-	if (idx < 0 || idx >= (int)shown.size()) return 1;
-	EventPropertiesDialog dlg(this, shown, idx);
-	dlg.execute(PLACEMENT_OWNER);
-	return 1;
+// Nicht die gemeldete Position verwenden: die Liste kann sortiert sein.
+long EvtPanel::onListDouble(FXObject*, FXSelector, void*) { openProperties(); return 1; }
+
+void EvtPanel::fillMenu(FXMenuPane* menu) {
+	new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
 }
 
+long EvtPanel::onListRight(FXObject*, FXSelector, void* ptr) { return console ? console->listRightClick(ptr) : 1; }
+
 void EvtPanel::openProperties() {
-	int idx = list->getCurrentItem();
+	int idx = list->currentRow();
 	if (idx < 0 || idx >= (int)shown.size()) return;
 	EventPropertiesDialog dlg(this, shown, idx);
 	dlg.execute(PLACEMENT_OWNER);

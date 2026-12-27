@@ -17,6 +17,7 @@
 #include <FXGIFIcon.h>
 #include "res/foxres.h"
 #include "../common/ui/msgbox.h"
+#include "../common/mmc/mmc.h"
 
 #include <string>
 #include <vector>
@@ -626,7 +627,8 @@ class DomAdminWindow : public FXMainWindow {
 	FXDECLARE(DomAdminWindow)
 private:
 	FXTreeList* tree = nullptr;
-	FXIconList* list = nullptr;
+	mmc::List* list = nullptr;
+	mmc::Console* console = nullptr;
 	FXLabel* statusbar = nullptr;
 	FXTreeItem *rootItem = nullptr, *domainItem = nullptr;
 	FXIcon *icoRoot = nullptr, *icoDomain = nullptr;
@@ -639,6 +641,7 @@ public:
 	virtual void create();
 	long onTree(FXObject*, FXSelector, void*);
 	long onTreeRight(FXObject*, FXSelector, void*);
+	long onListRight(FXObject*, FXSelector, void*);
 	long onListDouble(FXObject*, FXSelector, void*);
 	long onManage(FXObject*, FXSelector, void*);
 	long onOpsMaster(FXObject*, FXSelector, void*);
@@ -648,12 +651,15 @@ public:
 	long onAbout(FXObject*, FXSelector, void*);
 	void reload();
 	void showFor(FXTreeItem* item);
+	void treeMenu(FXMenuPane* menu);
+	void listMenu(FXMenuPane* menu);
 	virtual ~DomAdminWindow() {}
 };
 
 FXDEFMAP(DomAdminWindow) DomAdminWindowMap[] = {
 	FXMAPFUNC(SEL_CHANGED, DomAdminWindow::ID_TREE, DomAdminWindow::onTree),
 	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, DomAdminWindow::ID_TREE, DomAdminWindow::onTreeRight),
+	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, DomAdminWindow::ID_LIST, DomAdminWindow::onListRight),
 	FXMAPFUNC(SEL_DOUBLECLICKED, DomAdminWindow::ID_LIST, DomAdminWindow::onListDouble),
 	FXMAPFUNC(SEL_COMMAND, DomAdminWindow::ID_MANAGE, DomAdminWindow::onManage),
 	FXMAPFUNC(SEL_COMMAND, DomAdminWindow::ID_OPSMASTER, DomAdminWindow::onOpsMaster),
@@ -671,31 +677,19 @@ DomAdminWindow::DomAdminWindow(FXApp* a)
 	icoDomain = new FXPNGIcon(a, resico_dom_domain, IMAGE_NEAREST);
 	for (FXIcon* i : { icoRoot, icoDomain }) i->create();
 
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
+	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
 	FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
-	FXMenuPane* vorgang = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgang);
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 	// Befehle wortgleich aus domadmin.dll (Texte 100, 103).
-	new FXMenuCommand(vorgang, "&Verwalten", NULL, this, ID_MANAGE);
-	new FXMenuCommand(vorgang, "&Betriebsmaster...", NULL, this, ID_OPSMASTER);
-	new FXMenuSeparator(vorgang);
-	new FXMenuCommand(vorgang, "&Aktualisieren", NULL, this, ID_REFRESH);
-	new FXMenuSeparator(vorgang);
-	new FXMenuCommand(vorgang, "&Eigenschaften", NULL, this, ID_DOMAIN_PROPS);
 	FXMenuPane* hilfe = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfe);
 	new FXMenuCommand(hilfe, "&Info", NULL, this, ID_ABOUT);
 
 	FXToolBar* toolbar = new FXToolBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED);
-	auto gif = [&](const unsigned char* d) { return new FXGIFIcon(getApp(), d); };
-	auto tb = [&](const char* tip, FXIcon* ic, FXSelector sel) {
-		new FXButton(toolbar, tip, ic, this, sel, BUTTON_TOOLBAR | FRAME_RAISED | LAYOUT_CENTER_Y, 0,0,0,0, 2,2,2,2);
-	};
-	tb("\tZurück", gif(resico_mmc_back), 0);
-	tb("\tVor", gif(resico_mmc_forward), 0);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 3,2,2,2);
-	tb("\tEigenschaften", gif(resico_mmc_properties), ID_DOMAIN_PROPS);
-	tb("\tAktualisieren", gif(resico_mmc_refresh), ID_REFRESH);
-	tb("\tHilfe", gif(resico_mmc_help), ID_ABOUT);
+	console->toolbar(toolbar);
 	new FXToolTip(getApp());
 
 	statusbar = new FXLabel(this, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_SIDE_BOTTOM | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
@@ -704,7 +698,10 @@ DomAdminWindow::DomAdminWindow(FXApp* a)
 	tree = new FXTreeList(treeframe, this, ID_TREE,
 	                      LAYOUT_FILL_X | LAYOUT_FILL_Y | TREELIST_SHOWS_BOXES | TREELIST_SHOWS_LINES | TREELIST_BROWSESELECT | TREELIST_ROOT_BOXES);
 	FXPacker* listframe = new FXPacker(splitter, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
-	list = new FXIconList(listframe, this, ID_LIST, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	list = new mmc::List(listframe, this, ID_LIST, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	console->attach(tree, treeframe, list);
+	console->part("Standardsym&bolleiste", toolbar);
+	console->part("&Statusleiste", statusbar);
 	// Spalten wie domadmin.dll (Texte 2 und 4).
 	list->appendHeader("Name", NULL, 300);
 	list->appendHeader("Typ", NULL, 200);
@@ -744,30 +741,21 @@ void DomAdminWindow::showFor(FXTreeItem* item) {
 
 long DomAdminWindow::onTree(FXObject*, FXSelector, void*) { showFor(tree->getCurrentItem()); return 1; }
 
-long DomAdminWindow::onTreeRight(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXTreeItem* item = tree->getItemAt(ev->win_x, ev->win_y);
-	if (!item) return 1;
-	tree->setCurrentItem(item);
-	tree->selectItem(item);
-	showFor(item);
-	FXMenuPane menu(this);
-	if (item == rootItem) {
-		new FXMenuCommand(&menu, "&Betriebsmaster...", NULL, this, ID_OPSMASTER);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_UPN);
-	} else {
-		new FXMenuCommand(&menu, "&Verwalten", NULL, this, ID_MANAGE);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_DOMAIN_PROPS);
-	}
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
+void DomAdminWindow::treeMenu(FXMenuPane* menu) {
+	if (tree->getCurrentItem() == rootItem) {
+		new FXMenuCommand(menu, "&Betriebsmaster...", NULL, this, ID_OPSMASTER);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_UPN);
+	} else listMenu(menu);
 }
+
+// Der einzige Eintrag der Liste ist die Domäne.
+void DomAdminWindow::listMenu(FXMenuPane* menu) {
+	new FXMenuCommand(menu, "&Verwalten", NULL, this, ID_MANAGE);
+	new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_DOMAIN_PROPS);
+}
+
+long DomAdminWindow::onTreeRight(FXObject*, FXSelector, void* ptr) { return console->treeRightClick(ptr); }
+long DomAdminWindow::onListRight(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
 
 long DomAdminWindow::onListDouble(FXObject*, FXSelector, void*) { return onDomainProps(NULL, 0, NULL); }
 
@@ -813,7 +801,6 @@ long DomAdminWindow::onUpn(FXObject*, FXSelector, void*) {
 
 long DomAdminWindow::onDomainProps(FXObject*, FXSelector, void*) {
 	if (dom.baseDN.empty()) return 1;
-	if (tree->getCurrentItem() == rootItem && list->getCurrentItem() < 0) return onUpn(NULL, 0, NULL);
 	DomainPropertiesDialog dlg(this, dom);
 	if (dlg.execute(PLACEMENT_OWNER)) reload();
 	return 1;

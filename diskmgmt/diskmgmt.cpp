@@ -13,6 +13,7 @@
 #include "res/foxres.h"
 #include "../common/disk/diskpanel.h"
 #include "../common/ui/msgbox.h"
+#include "../common/mmc/mmc.h"
 
 class DiskMgmtWindow : public FXMainWindow {
 	FXDECLARE(DiskMgmtWindow)
@@ -25,26 +26,14 @@ public:
 	enum { ID_REFRESH = FXMainWindow::ID_LAST, ID_ABOUT, ID_PANEL };
 	DiskMgmtWindow(FXApp* a) : FXMainWindow(a, "Datenträgerverwaltung", NULL, NULL, DECOR_ALL, 0,0, 980,620) {
 		FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
-		FXMenuPane* vorgang = new FXMenuPane(this);
-		new FXMenuTitle(menubar, "&Vorgang", NULL, vorgang);
-		new FXMenuCommand(vorgang, "&Aktualisieren", NULL, this, ID_REFRESH);
-		FXMenuPane* ansicht = new FXMenuPane(this);
-		new FXMenuTitle(menubar, "A&nsicht", NULL, ansicht);
-		new FXMenuCommand(ansicht, "&Aktualisieren", NULL, this, ID_REFRESH);
+		mmc::Console* console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+		new FXMenuTitle(menubar, "&Vorgang", NULL, console->actionMenu());
 		FXMenuPane* hilfe = new FXMenuPane(this);
 		new FXMenuTitle(menubar, "&?", NULL, hilfe);
 		new FXMenuCommand(hilfe, "&Info", NULL, this, ID_ABOUT);
 
 		FXToolBar* toolbar = new FXToolBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED);
-		auto gif = [&](const unsigned char* d) { return new FXGIFIcon(getApp(), d); };
-		auto tb = [&](const char* tip, FXIcon* ic, FXSelector sel) {
-			new FXButton(toolbar, tip, ic, this, sel, BUTTON_TOOLBAR | FRAME_RAISED | LAYOUT_CENTER_Y, 0,0,0,0, 2,2,2,2);
-		};
-		tb("\tZurück", gif(resico_mmc_back), 0);
-		tb("\tVor", gif(resico_mmc_forward), 0);
-		new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE | LAYOUT_FILL_Y, 0,0,0,0, 3,2,2,2);
-		tb("\tAktualisieren", gif(resico_mmc_refresh), ID_REFRESH);
-		tb("\tHilfe", gif(resico_mmc_help), ID_ABOUT);
+		console->toolbar(toolbar);
 		new FXToolTip(getApp());
 
 		statusbar = new FXLabel(this, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_SIDE_BOTTOM | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);

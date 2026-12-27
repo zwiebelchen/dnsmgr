@@ -28,6 +28,7 @@
 #include "../common/svcprobe/svcprobe.h"
 #include "../common/svcprobe/svcprompt.h"
 #include "../common/ui/msgbox.h"
+#include "../common/mmc/mmc.h"
 
 namespace json = boost::json;
 
@@ -909,14 +910,17 @@ private:
 
 	FXToolBarShell* mbshell;
 	FXMenuBar* menubar;
-	FXMenuPane *konsolemenu, *vorgangmenu, *ansichtmenu, *fenstermenu, *hilfemenu;
+	FXMenuPane *konsolemenu, *fenstermenu, *hilfemenu;
 
 	FXToolBarShell* tbshell;
 	FXToolBar* toolbar;
 
 	FXSplitter* splitter;
 	FXTreeList* tree;
-	FXIconList* list;
+	mmc::List* list;
+	mmc::Console* console = NULL;
+	void treeMenu(FXMenuPane* menu);
+	void listMenu(FXMenuPane* menu);
 
 	FXTreeItem *rootItem, *serverItem, *serverOptionsItem;
 	std::vector<FXTreeItem*> scopeItems, poolItems, leaseItems, resItems, optItems;
@@ -924,7 +928,7 @@ private:
 	std::vector<ScopeInfo> scopes;
 
 	FXIcon *icoRoot, *icoServer, *icoFolder, *icoClock, *icoKey, *icoComputer;
-	FXIcon *icoBack, *icoForward, *icoUp, *icoContree, *icoProperties, *icoRefresh, *icoHelp, *icoDelete;
+	FXIcon* icoDelete;
 
 	int contextScopeIdx;      // Bereich, auf dem das Kontextmenue geoeffnet wurde
 	NodeKind currentNodeKind; // Art des aktuell in der Liste angezeigten Knotens
@@ -942,6 +946,7 @@ public:
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
 	long onListRightClick(FXObject*, FXSelector, void*);
+	long onListDouble(FXObject*, FXSelector, void*);
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
 	long onNewScope(FXObject*, FXSelector, void*);
@@ -974,6 +979,7 @@ FXDEFMAP(DhcpManager) DhcpManagerMap[] = {
 	FXMAPFUNC(SEL_CHANGED, DhcpManager::ID_TREE, DhcpManager::onTreeChanged),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, DhcpManager::ID_TREE, DhcpManager::onTreeRightClick),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, DhcpManager::ID_LIST, DhcpManager::onListRightClick),
+	FXMAPFUNC(SEL_DOUBLECLICKED, DhcpManager::ID_LIST, DhcpManager::onListDouble),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_REFRESH, DhcpManager::onRefresh),
 	FXMAPFUNC(SEL_TIMEOUT, DhcpManager::ID_SERVICECHECK, DhcpManager::onServiceCheck),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_ABOUT, DhcpManager::onAbout),
@@ -1016,17 +1022,15 @@ DhcpManager::DhcpManager(FXApp* a)
 	new FXMenuTitle(menubar, "&Konsole", NULL, konsolemenu);
 	new FXMenuCommand(konsolemenu, "&Beenden", NULL, getApp(), FXApp::ID_QUIT);
 
-	vorgangmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Vorgang", NULL, vorgangmenu);
-	new FXMenuCommand(vorgangmenu, "&Aktualisieren", NULL, this, ID_REFRESH);
-
-	ansichtmenu = new FXMenuPane(this);
-	new FXMenuTitle(menubar, "&Ansicht", NULL, ansichtmenu);
-	FXMenuCommand* mv = new FXMenuCommand(ansichtmenu, "&Details"); mv->disable();
+	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
+	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
+	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
+	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 
 	fenstermenu = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&Fenster", NULL, fenstermenu);
-	FXMenuCommand* mf = new FXMenuCommand(fenstermenu, "&Neues Fenster"); mf->disable();
+	console->fillWindowMenu(fenstermenu);
 
 	hilfemenu = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfemenu);
@@ -1038,27 +1042,9 @@ DhcpManager::DhcpManager(FXApp* a)
 	                         0,0,0,0, 0,5,0,0, 1,1);
 	new FXToolBarGrip(toolbar, toolbar, FXToolBar::ID_TOOLBARGRIP, TOOLBARGRIP_SINGLE, 0,0,0,0, 2,3,2,2);
 
-	icoBack = new FXGIFIcon(getApp(), resico_mmc_back);
-	icoForward = new FXGIFIcon(getApp(), resico_mmc_forward);
-	icoUp = new FXGIFIcon(getApp(), resico_mmc_up);
-	icoContree = new FXGIFIcon(getApp(), resico_mmc_contree);
-	icoProperties = new FXGIFIcon(getApp(), resico_mmc_properties);
-	icoRefresh = new FXGIFIcon(getApp(), resico_mmc_refresh);
-	icoHelp = new FXGIFIcon(getApp(), resico_mmc_help);
+	console->toolbar(toolbar);
 	icoDelete = new FXGIFIcon(getApp(), resico_mmc_delete);
-
-	FXButton* btn;
-	btn = new FXButton(toolbar, "\tZurück", icoBack, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tVor", icoForward, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	btn = new FXButton(toolbar, "\tEbene nach oben", icoUp, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tStruktur/Favoriten anzeigen/ausblenden", icoContree, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	btn = new FXButton(toolbar, "\tLöschen", icoDelete, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tEigenschaften", icoProperties, NULL, 0, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2); btn->disable();
-	btn = new FXButton(toolbar, "\tAktualisieren", icoRefresh, this, ID_REFRESH, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
-	new FXVerticalSeparator(toolbar, SEPARATOR_GROOVE|LAYOUT_FILL_Y,0,0,0,0,3,2,2,2);
-	btn = new FXButton(toolbar, "\tHilfe", icoHelp, this, ID_ABOUT, BUTTON_TOOLBAR|FRAME_RAISED|LAYOUT_CENTER_Y,0,0,0,0,2,2,2,2);
+	icoDelete->create();
 
 	new FXSeparator(this, SEPARATOR_NONE|LAYOUT_FIX_HEIGHT, 0,0,0,2);
 
@@ -1070,8 +1056,10 @@ DhcpManager::DhcpManager(FXApp* a)
 	                       TREELIST_SHOWS_BOXES|TREELIST_SHOWS_LINES|TREELIST_BROWSESELECT|TREELIST_ROOT_BOXES);
 
 	FXPacker* listframe = new FXPacker(splitter, FRAME_NORMAL|LAYOUT_FILL_Y|LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
-	list = new FXIconList(listframe, this, ID_LIST,
-	                       ICONLIST_DETAILED|ICONLIST_BROWSESELECT|LAYOUT_FILL_X|LAYOUT_FILL_Y|FRAME_NORMAL);
+	list = new mmc::List(listframe, this, ID_LIST, LAYOUT_FILL_X|LAYOUT_FILL_Y|FRAME_NORMAL);
+	console->attach(tree, treeframe, list);
+	console->part("Standardsym&bolleiste", toolbar);
+	console->part("&Statusleiste", statusbarcont);
 
 	icoRoot = new FXPNGIcon(getApp(), resico_network, IMAGE_NEAREST); icoRoot->create();
 	icoServer = new FXPNGIcon(getApp(), resico_server, IMAGE_NEAREST); icoServer->create();
@@ -1234,92 +1222,66 @@ long DhcpManager::onTreeChanged(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
-long DhcpManager::onTreeRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	FXTreeItem* item = tree->getItemAt(ev->win_x, ev->win_y);
-	if (!item) return 1;
-	tree->setCurrentItem(item);
-	tree->selectItem(item);
-
+// Beschriftungen aus dhcpsnap.dll (deutsches Windows 2000 SP4), Texte
+// 503-507.
+void DhcpManager::treeMenu(FXMenuPane* menu) {
+	FXTreeItem* item = tree->getCurrentItem();
 	contextScopeIdx = -1;
-	for (size_t i = 0; i < scopeItems.size(); ++i) if (scopeItems[i] == item) contextScopeIdx = (int)i;
-
-	FXMenuPane menu(this);
-	if (item == serverItem) {
-		new FXMenuCommand(&menu, "&Neuer Bereich...", NULL, this, ID_NEWSCOPE);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-	} else if (item == serverOptionsItem) {
-		new FXMenuCommand(&menu, "&Serveroptionen konfigurieren...", NULL, this, ID_SERVEROPTIONS);
-	} else if (contextScopeIdx >= 0) {
-		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
-		new FXMenuCommand(&menu, "E&igenschaften", NULL, this, ID_SCOPEPROPS);
-		new FXMenuSeparator(&menu);
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETESCOPE);
-	} else {
-		// Unter-Knoten eines Bereichs (Adresspool/Reservierungen/Bereichsoptionen) finden
-		int scopeIdx = -1; NodeKind kind = NK_NONE;
-		for (size_t i = 0; i < scopeItems.size(); ++i) {
-			if (poolItems[i] == item) { scopeIdx = (int)i; kind = NK_POOL; }
-			else if (resItems[i] == item) { scopeIdx = (int)i; kind = NK_RESERVATIONS; }
-			else if (optItems[i] == item) { scopeIdx = (int)i; kind = NK_OPTIONS; }
+	if (item == serverItem) { new FXMenuCommand(menu, "Neuer B&ereich...", NULL, this, ID_NEWSCOPE); return; }
+	if (item == serverOptionsItem) { new FXMenuCommand(menu, "&Optionen konfigurieren...", NULL, this, ID_SERVEROPTIONS); return; }
+	for (size_t i = 0; i < scopeItems.size(); ++i) {
+		if (scopeItems[i] == item) {
+			contextScopeIdx = (int)i;
+			new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETESCOPE);
+			new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_SCOPEPROPS);
+		} else if (poolItems[i] == item) {
+			contextScopeIdx = (int)i;
+			new FXMenuCommand(menu, "Neuer a&usgeschlossener Bereich...", NULL, this, ID_NEWEXCLUSION);
+		} else if (resItems[i] == item) {
+			contextScopeIdx = (int)i;
+			new FXMenuCommand(menu, "Neue &Reservierung...", NULL, this, ID_NEWRESERVATION);
+		} else if (optItems[i] == item) {
+			contextScopeIdx = (int)i;
+			new FXMenuCommand(menu, "&Optionen konfigurieren...", NULL, this, ID_CONFIGOPTIONS);
 		}
-		if (scopeIdx < 0) return 1;
-		contextScopeIdx = scopeIdx;
-		if (kind == NK_POOL) new FXMenuCommand(&menu, "&Neuer Ausschlussbereich...", NULL, this, ID_NEWEXCLUSION);
-		else if (kind == NK_RESERVATIONS) new FXMenuCommand(&menu, "&Neue Reservierung...", NULL, this, ID_NEWRESERVATION);
-		else if (kind == NK_OPTIONS) new FXMenuCommand(&menu, "&Bereichsoptionen konfigurieren...", NULL, this, ID_CONFIGOPTIONS);
-		else return 1;
 	}
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
-	return 1;
 }
 
-long DhcpManager::onListRightClick(FXObject*, FXSelector, void* ptr) {
-	FXEvent* ev = (FXEvent*)ptr;
-	if (currentScopeForList < 0) return 1;
-	if (currentNodeKind != NK_POOL && currentNodeKind != NK_RESERVATIONS) return 1;
-
-	FXint idx = list->getItemAt(ev->win_x, ev->win_y);
-	if (idx < 0) return 1;
-	list->setCurrentItem(idx);
-	list->selectItem(idx);
-
-	FXString txt = list->getItemText(idx);
-	int t1 = txt.find('\t');
-	int t2 = txt.find('\t', t1 + 1);
-	if (t1 < 0 || t2 < 0) return 1;
-	FXString col1 = txt.left(t1);
-	FXString col2 = txt.mid(t1 + 1, t2 - t1 - 1);
-	FXString col3 = txt.mid(t2 + 1, txt.length() - t2 - 1);
-
-	FXMenuPane menu(this);
-	contextScopeIdx = currentScopeForList;
-
+void DhcpManager::listMenu(FXMenuPane* menu) {
+	const int row = list->currentRow();
+	if (row < 0 || currentScopeForList < 0 || currentScopeForList >= (int)scopes.size()) return;
+	const ScopeInfo& sc = scopes[currentScopeForList];
 	if (currentNodeKind == NK_POOL) {
-		if (col3 != "Adressbereich für Ausschluss") return 1; // Adresspool-Bloecke selbst sind nicht direkt loeschbar
-		contextExclStart = col1;
-		contextExclEnd = col2;
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETEEXCLUSION);
-	} else { // NK_RESERVATIONS: Spalten sind IP-Adresse, MAC-Adresse, Name
-		contextResIp = col1;
-		contextResMac = col2;
-		new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_RESPROPS);
-		new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETERESERVATION);
+		// Erst die Adresspools, dann die Ausschlüsse; nur diese sind löschbar.
+		const int ex = row - (int)sc.pools.size();
+		if (ex < 0 || ex >= (int)sc.exclusions.size()) return;
+		contextScopeIdx = currentScopeForList;
+		contextExclStart = sc.exclusions[ex].start;
+		contextExclEnd = sc.exclusions[ex].end;
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETEEXCLUSION);
+	} else if (currentNodeKind == NK_RESERVATIONS && row < (int)sc.reservations.size()) {
+		contextScopeIdx = currentScopeForList;
+		contextResIp = sc.reservations[row].ip;
+		contextResMac = sc.reservations[row].mac;
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETERESERVATION);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_RESPROPS);
 	}
+}
 
-	menu.create();
-	menu.popup(NULL, ev->root_x, ev->root_y);
-	getApp()->runModalWhileShown(&menu);
+long DhcpManager::onTreeRightClick(FXObject*, FXSelector, void* ptr) { return console->treeRightClick(ptr); }
+long DhcpManager::onListRightClick(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
+// Doppelklick auf eine Reservierung: ihre Eigenschaften.
+long DhcpManager::onListDouble(FXObject*, FXSelector, void*) {
+	if (currentNodeKind == NK_RESERVATIONS && list->currentRow() >= 0) return console->handle(this, FXSEL(SEL_COMMAND, mmc::Console::ID_PROPERTIES), NULL);
 	return 1;
 }
 
 long DhcpManager::onRefresh(FXObject*, FXSelector, void*) {
+	mmc::Console::Path path = console->currentPath();
 	list->clearItems();
 	setListColumns(list, {});
 	loadScopes();
+	console->restore(path);
 	statuslbl->setText("Aktualisiert.");
 	// "Aktualisieren" fragt erneut nach, falls Kea fehlt oder steht.
 	serviceErrorShown = false;
