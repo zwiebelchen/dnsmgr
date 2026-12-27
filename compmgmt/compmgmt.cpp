@@ -29,6 +29,9 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include <vector>
+#include <set>
+#include <pwd.h>
+#include <grp.h>
 #include <string>
 #include <fstream>
 #include <sstream>
@@ -36,6 +39,7 @@
 #include "../common/svcprobe/svcprobe.h"
 #include "../common/svcprobe/svcprompt.h"
 #include "../common/evt/evtpanel.h"
+#include "../common/mmc/ask.h"
 #include "../common/disk/diskpanel.h"
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
@@ -147,10 +151,10 @@ struct ShareInfo {
 	bool readOnly = false;
 };
 struct SessionInfo {
-	FXString username, remoteMachine, shares, dialect;
+	FXString username, remoteMachine, shares, dialect, pid;
 };
 struct OpenFileInfo {
-	FXString path, username, share;
+	FXString path, username, share, pid;
 };
 
 static std::vector<std::string> splitStr(const std::string& s, char sep) {
@@ -373,41 +377,43 @@ static std::vector<SessionInfo> parseSessions() {
 		"tcons = d.get('tcons', {})\n"
 		"for sid, s in d.get('sessions', {}).items():\n"
 		"    shares = [t.get('service','') for t in tcons.values() if t.get('session_id') == sid]\n"
-		"    print(s.get('username','') + '\\t' + s.get('remote_machine','') + '\\t' + ','.join(shares) + '\\t' + s.get('session_dialect',''))\n";
+		"    print(s.get('username','') + '\\t' + s.get('remote_machine','') + '\\t' + ','.join(shares) + '\\t' + s.get('session_dialect','') + '\\t' + str(s.get('server_id',{}).get('pid','')))\n";
+	std::string out1;
+	runAsRootCaptured({ FXString("bash"), FXString("-c"), FXString("smbstatus --json 2>/dev/null | python3 -c \"") + script.c_str() + "\"" }, out1);
+	for (auto& line : splitStr(out1, (char)10)) {
+		if (line.empty()) continue;
+		auto f = splitStr(line, '\t');
+		if (f.size() < 5) continue;
+		SessionInfo s;
+		s.username = f[0].c_str(); s.remoteMachine = f[1].c_str(); s.shares = f[2].c_str(); s.dialect = f[3].c_str(); s.pid = f[4].c_str();
+		out.push_back(s);
+	}
+	return out;
+}
+
+static std::vector<OpenFileInfo> parseOpenFiles(const std::vector<ShareInfo>& shares) {
+	std::vector<OpenFileInfo> out;
+	std::string script =
+		// Je Datei führt smbstatus unter "opens" jeden, der sie offen hat. Die
+		// Freigabe steht nicht dabei, nur ihr Ordner.
+		"import json,sys\n"
+		"d = json.load(sys.stdin)\n"
+		"users = {}\n"
+		"for s in d.get('sessions', {}).values(): users[(s['server_id']['pid'], s.get('uid'))] = s.get('username','')\n"
+		"for f in d.get('open_files', {}).values():\n"
+		"    for o in f.get('opens', {}).values():\n"
+		"        pid = o['server_id']['pid']\n"
+		"        print(f.get('filename','') + '\\t' + users.get((pid, o.get('uid')), '') + '\\t' + f.get('service_path','') + '\\t' + str(pid))\n";
 	std::string out1;
 	runAsRootCaptured({ FXString("bash"), FXString("-c"), FXString("smbstatus --json 2>/dev/null | python3 -c \"") + script.c_str() + "\"" }, out1);
 	for (auto& line : splitStr(out1, (char)10)) {
 		if (line.empty()) continue;
 		auto f = splitStr(line, '\t');
 		if (f.size() < 4) continue;
-		SessionInfo s;
-		s.username = f[0].c_str(); s.remoteMachine = f[1].c_str(); s.shares = f[2].c_str(); s.dialect = f[3].c_str();
-		out.push_back(s);
-	}
-	return out;
-}
-
-static std::vector<OpenFileInfo> parseOpenFiles() {
-	std::vector<OpenFileInfo> out;
-	std::string script =
-		"import json,sys\n"
-		"d = json.load(sys.stdin)\n"
-		"tcons = d.get('tcons', {})\n"
-		"sessions = d.get('sessions', {})\n"
-		"for fid, f in d.get('open_files', {}).items():\n"
-		"    sid = f.get('session_id','')\n"
-		"    user = sessions.get(sid, {}).get('username','')\n"
-		"    tid = f.get('tcon_id','')\n"
-		"    share = tcons.get(tid, {}).get('service','')\n"
-		"    print(f.get('filename','') + '\\t' + user + '\\t' + share)\n";
-	std::string out1;
-	runAsRootCaptured({ FXString("bash"), FXString("-c"), FXString("smbstatus --json 2>/dev/null | python3 -c \"") + script.c_str() + "\"" }, out1);
-	for (auto& line : splitStr(out1, (char)10)) {
-		if (line.empty()) continue;
-		auto f = splitStr(line, '\t');
-		if (f.size() < 3) continue;
 		OpenFileInfo o;
-		o.path = f[0].c_str(); o.username = f[1].c_str(); o.share = f[2].c_str();
+		o.path = f[0].c_str(); o.username = f[1].c_str(); o.pid = f[3].c_str();
+		o.share = f[2].c_str();
+		for (auto& s : shares) if (s.path == f[2].c_str()) o.share = s.name;
 		out.push_back(o);
 	}
 	return out;
@@ -476,8 +482,7 @@ FXIMPLEMENT(NewUserDialog, FXDialogBox, NewUserDialogMap, ARRAYNUMBER(NewUserDia
 
 // ---------------------------------------------------------------------
 // Dialog "Eigenschaften" eines Benutzers -- Benutzername ist read-only
-// (Umbenennen eines Unix-Kontos ist heikel wegen Home-Verzeichnis/
-// Dateibesitz und wird hier bewusst nicht unterstuetzt), Vollstaendiger
+// (dafuer gibt es wie im Original "Umbenennen"), Vollstaendiger
 // Name/Beschreibung/Deaktiviert sind editierbar.
 // ---------------------------------------------------------------------
 class UserPropertiesDialog : public FXDialogBox {
@@ -494,15 +499,15 @@ public:
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 
 		new FXLabel(main, "Benutzername:");
-		FXTextField* userField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		FXTextField* userField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
 		userField->setText(u.username); userField->disable();
 
 		new FXLabel(main, "Vollständiger Name:");
-		fullNameField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		fullNameField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
 		fullNameField->setText(u.fullName);
 
 		new FXLabel(main, "Beschreibung:");
-		descField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		descField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
 		descField->setText(u.description);
 
 		disabledCheck = new FXCheckButton(main, "Konto ist deaktiviert");
@@ -540,10 +545,10 @@ public:
 		new FXLabel(main, "Neues Kennwort für: " + username);
 
 		new FXLabel(main, "Neues Kennwort:");
-		pwField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
+		pwField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
 
 		new FXLabel(main, "Kennwort bestätigen:");
-		pwConfirmField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
+		pwConfirmField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
 		new FXFrame(btnf, LAYOUT_FILL_X);
@@ -554,6 +559,7 @@ public:
 	}
 	FXString getPassword() const { return pwField->getText(); }
 	FXString getConfirm() const { return pwConfirmField->getText(); }
+	virtual void create() { FXDialogBox::create(); pwField->setFocus(); }
 	virtual ~SetPasswordDialog() {}
 };
 FXIMPLEMENT(SetPasswordDialog, FXDialogBox, NULL, 0)
@@ -850,6 +856,7 @@ private:
 
 	NodeKind currentNodeKind;
 	FXString contextUserName, contextGroupName, contextShareName;
+	int contextRow = -1;
 	bool isDC;
 	bool sambaErrorShown = false;
 	FXLabel* dcNoticeLabel;
@@ -859,7 +866,8 @@ protected:
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT,
 	       ID_NEWUSER, ID_NEWGROUP, ID_USERPROPS, ID_SETPASSWORD, ID_DELETEUSER,
-	       ID_GROUPPROPS, ID_DELETEGROUP, ID_NEWSHARE, ID_SHAREPROPS, ID_DELETESHARE, ID_OPENSNAPIN };
+	       ID_GROUPPROPS, ID_DELETEGROUP, ID_NEWSHARE, ID_SHAREPROPS, ID_DELETESHARE, ID_OPENSNAPIN,
+	       ID_RENAMEUSER, ID_RENAMEGROUP, ID_CLOSESESSION, ID_CLOSEALLSESSIONS, ID_CLOSEFILE, ID_CLOSEALLFILES, ID_EVTCHANGED };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	bool checkSamba();
@@ -879,6 +887,10 @@ public:
 	long onNewShare(FXObject*, FXSelector, void*);
 	long onShareProperties(FXObject*, FXSelector, void*);
 	long onDeleteShare(FXObject*, FXSelector, void*);
+	long onEvtChanged(FXObject*, FXSelector, void*) { statuslbl->setText(evtPanel->statusText()); return 1; }
+	long onRename(FXObject*, FXSelector, void*);
+	long onCloseSession(FXObject*, FXSelector, void*);
+	long onCloseFile(FXObject*, FXSelector, void*);
 
 	CompMgmt(FXApp* a);
 	void loadAll();
@@ -908,6 +920,10 @@ FXDEFMAP(CompMgmt) CompMgmtMap[] = {
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_NEWSHARE, CompMgmt::onNewShare),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_SHAREPROPS, CompMgmt::onShareProperties),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_DELETESHARE, CompMgmt::onDeleteShare),
+	FXMAPFUNCS(SEL_COMMAND, CompMgmt::ID_RENAMEUSER, CompMgmt::ID_RENAMEGROUP, CompMgmt::onRename),
+	FXMAPFUNCS(SEL_COMMAND, CompMgmt::ID_CLOSESESSION, CompMgmt::ID_CLOSEALLSESSIONS, CompMgmt::onCloseSession),
+	FXMAPFUNCS(SEL_COMMAND, CompMgmt::ID_CLOSEFILE, CompMgmt::ID_CLOSEALLFILES, CompMgmt::onCloseFile),
+	FXMAPFUNC(SEL_CHANGED, CompMgmt::ID_EVTCHANGED, CompMgmt::onEvtChanged),
 };
 FXIMPLEMENT(CompMgmt, FXMainWindow, CompMgmtMap, ARRAYNUMBER(CompMgmtMap))
 
@@ -1064,6 +1080,9 @@ CompMgmt::CompMgmt(FXApp* a)
 	// Dieselbe Ereignisansicht wie im eigenen Programm (common/evt).
 	evtPanel = new EvtPanel(rightPane);
 	evtPanel->setConsole(console);
+	evtPanel->setTarget(this);
+	evtPanel->setSelector(ID_EVTCHANGED);
+	console->viewMenu = [this](FXMenuPane* m) { if (rightPane->getCurrent() == 2) evtPanel->fillViewMenu(m); };
 	diskPanel = new DiskPanel(rightPane);   // Seite 3
 	tree->expandTree(rootItem);
 	tree->expandTree(sysToolsItem);
@@ -1117,7 +1136,8 @@ void CompMgmt::showListFor(NodeKind kind) {
 			list->appendItem(txt, icoUser, icoUser);
 		}
 	} else if (kind == NK_OPENFILES) {
-		openFiles = parseOpenFiles();
+		shares = parseShares();
+		openFiles = parseOpenFiles(shares);
 		setListColumns(list, { {"Geöffnete Datei", 240}, {"Benutzer", 140}, {"Freigabe", 140} });
 		for (auto& o : openFiles) {
 			FXString txt = o.path + "\t" + o.username + "\t" + o.share;
@@ -1232,6 +1252,10 @@ void CompMgmt::treeMenu(FXMenuPane* menu) {
 	if (item == usersItem) new FXMenuCommand(menu, "&Neuer Benutzer...", NULL, this, ID_NEWUSER);
 	else if (item == groupsItem) new FXMenuCommand(menu, "Neue &Gruppe...", NULL, this, ID_NEWGROUP);
 	else if (item == sharesItem) new FXMenuCommand(menu, "Neue Datei&freigabe...", NULL, this, ID_NEWSHARE);
+	else if (item == sessionsItem) new FXMenuCommand(menu, "A&lle Sitzungen trennen", NULL, this, ID_CLOSEALLSESSIONS);
+	else if (item == openFilesItem) new FXMenuCommand(menu, "&Alle geöffneten Dateien trennen", NULL, this, ID_CLOSEALLFILES);
+	else if (item && item == eventViewerItem) return;
+	else if (item && item->getParent() == eventViewerItem) evtPanel->fillTreeMenu(menu);
 	else for (auto& si : snapIns)
 		if (item == si.item) {
 			currentSnapIn = &si;
@@ -1270,15 +1294,23 @@ void CompMgmt::listMenu(FXMenuPane* menu) {
 		contextUserName = users[idx].username;
 		new FXMenuCommand(menu, "&Kennwort festlegen...", NULL, this, ID_SETPASSWORD);
 		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETEUSER);
+		new FXMenuCommand(menu, "&Umbenennen", NULL, this, ID_RENAMEUSER);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_USERPROPS);
 	} else if (currentNodeKind == NK_GROUPS && idx < (int)groups.size()) {
 		contextGroupName = groups[idx].groupname;
 		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETEGROUP);
+		new FXMenuCommand(menu, "&Umbenennen", NULL, this, ID_RENAMEGROUP);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_GROUPPROPS);
 	} else if (currentNodeKind == NK_SHARES && idx < (int)shares.size()) {
 		contextShareName = shares[idx].name;
 		new FXMenuCommand(menu, "Freiga&be aufheben", NULL, this, ID_DELETESHARE);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_SHAREPROPS);
+	} else if (currentNodeKind == NK_SESSIONS && idx < (int)sessions.size()) {
+		contextRow = idx;
+		new FXMenuCommand(menu, "&Sitzung schließen", NULL, this, ID_CLOSESESSION);
+	} else if (currentNodeKind == NK_OPENFILES && idx < (int)openFiles.size()) {
+		contextRow = idx;
+		new FXMenuCommand(menu, "&Geöffnete Datei schließen", NULL, this, ID_CLOSEFILE);
 	} else if (currentNodeKind == NK_SNAPIN) {
 		new FXMenuCommand(menu, "Ö&ffnen", NULL, this, ID_OPENSNAPIN);
 	}
@@ -1409,11 +1441,24 @@ long CompMgmt::onSetPassword(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
+// root und die Konten der Dienste (Kennung unter 1000) braucht das System
+// unter genau diesem Namen.
+static bool systemAccount(FXWindow* owner, bool user, const FXString& name) {
+	long id = -1;
+	if (user) { if (struct passwd* p = getpwnam(name.text())) id = p->pw_uid; }
+	else if (struct group* g = getgrnam(name.text())) id = g->gr_gid;
+	if (id < 0 || (id >= 1000 && id != 65534)) return false;
+	ice2kui::error(owner, MBOX_OK, "Lokale Benutzer und Gruppen",
+		"\"%s\" ist ein vordefiniertes Konto des Systems und kann nicht umbenannt oder gelöscht werden.", name.text());
+	return true;
+}
+
 long CompMgmt::onDeleteUser(FXObject*, FXSelector, void*) {
 	if (!g_haveRoot) {
 		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts gelöscht werden.");
 		return 1;
 	}
+	if (systemAccount(this, true, contextUserName)) return 1;
 	if (ice2kui::question(this, MBOX_YES_NO, "Löschen bestätigen",
 	        "Benutzer \"%s\" wirklich löschen? Das Home-Verzeichnis wird mit entfernt.", contextUserName.text())
 	        != MBOX_CLICKED_YES) {
@@ -1427,6 +1472,113 @@ long CompMgmt::onDeleteUser(FXObject*, FXSelector, void*) {
 	} else {
 		statuslbl->setText("Fehler beim Löschen des Benutzers " + contextUserName + ".");
 	}
+	return 1;
+}
+
+// Benutzer und Gruppen umbenennen. Kennung, Kennwort, Mitgliedschaften und
+// Samba-SID bleiben erhalten, das Home-Verzeichnis behält wie der
+// Profilordner unter Windows seinen Namen.
+long CompMgmt::onRename(FXObject*, FXSelector sel, void*) {
+	const bool user = FXSELID(sel) == ID_RENAMEUSER;
+	if (!g_haveRoot) {
+		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts umbenannt werden.");
+		return 1;
+	}
+	const FXString old = user ? contextUserName : contextGroupName;
+	if (systemAccount(this, user, old)) return 1;
+	FXString neu = old;
+	if (!mmc::askText(this, "Umbenennen", user ? "Neuer Benutzername:" : "Neuer Gruppenname:", neu)) return 1;
+	bool valid = neu.length() <= 32 && neu[0] != '-';
+	for (FXint i = 0; i < neu.length(); i++) if (!isalnum((unsigned char)neu[i]) && !strchr("_-.", neu[i])) valid = false;
+	if (!valid) {
+		ice2kui::error(this, MBOX_OK, "Lokale Benutzer und Gruppen",
+			"Der Name \"%s\" ist ungültig. Erlaubt sind bis zu 32 Buchstaben (ohne Umlaute),\nZiffern, Punkt, Bindestrich und Unterstrich.", neu.text());
+		return 1;
+	}
+	std::string out;
+	int rc;
+	if (user) {
+		// pdbedit kann nicht umbenennen und findet ein Konto nur, solange der
+		// Unix-Name stimmt -- also vorher sichern, danach neu einlesen.
+		static const char* SCRIPT =
+			"umask 077; O=$1; N=$2; L=; "
+			"if [ \"$3\" = samba ] && command -v pdbedit >/dev/null; then "
+			"  L=$(pdbedit -L -w -u \"$O\" 2>/dev/null); "
+			"  S=$(pdbedit -L -v -u \"$O\" 2>/dev/null | sed -n 's/^User SID: *//p'); fi; "
+			"G=$(id -g \"$O\"); "
+			"usermod -l \"$N\" \"$O\" || exit 1; "
+			// eigene Gruppe des Benutzers mitziehen, sonst ist der alte Name weiter belegt
+			"E=$(getent group \"$O\"); if [ -n \"$E\" ] && [ \"$(echo \"$E\" | cut -d: -f3)\" = \"$G\" ] && [ -z \"$(echo \"$E\" | cut -d: -f4)\" ]; then groupmod -n \"$N\" \"$O\"; fi; "
+			"[ -n \"$L\" ] || exit 0; "
+			"T=$(mktemp); printf '%s\\n' \"$N${L#\"$O\"}\" > \"$T\"; "
+			"pdbedit -x \"$O\" 2>/dev/null; pdbedit -i \"smbpasswd:$T\"; r=$?; rm -f \"$T\"; "
+			"[ $r = 0 ] || exit 2; pdbedit -u \"$N\" -U \"$S\" >/dev/null || exit 2";
+		rc = runAsRootCaptured({ FXString("bash"), FXString("-c"), FXString(SCRIPT), FXString("bash"), old, neu, FXString(isDC ? "-" : "samba") }, out);
+	} else rc = runAsRootCaptured({ FXString("groupmod"), FXString("-n"), neu, old }, out);
+	if (rc != 0) {
+		std::string why = out;
+		if (out.find("currently used by process") != std::string::npos) why = "Der Benutzer ist gerade angemeldet oder es laufen noch Programme unter seinem Konto.";
+		else if (out.find("already exists") != std::string::npos) why = "Der Name wird bereits verwendet.";
+		ice2kui::error(this, MBOX_OK, "Lokale Benutzer und Gruppen", user && out.find("mporting") != std::string::npos
+			? "\"%s\" wurde umbenannt, das Samba-Konto aber nicht vollständig übernommen.\nLegen Sie das Kennwort neu fest.\n\n%s" : "\"%s\" konnte nicht umbenannt werden:\n\n%s", old.text(), why.c_str());
+	}
+	onRefresh(NULL, 0, NULL);
+	if (rc == 0) statuslbl->setText(old + " in " + neu + " umbenannt.");
+	return 1;
+}
+
+// Jeder Client hat einen eigenen smbd-Prozess; "shutdown" beendet genau ihn.
+long CompMgmt::onCloseSession(FXObject*, FXSelector sel, void*) {
+	const bool all = FXSELID(sel) == ID_CLOSEALLSESSIONS;
+	if (!all && (contextRow < 0 || contextRow >= (int)sessions.size())) return 1;
+	if (!g_haveRoot) {
+		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann keine Sitzung beendet werden.");
+		return 1;
+	}
+	std::vector<SessionInfo> which = all ? parseSessions() : std::vector<SessionInfo>{ sessions[contextRow] };
+	if (which.empty()) return 1;
+	if (ice2kui::question(this, MBOX_YES_NO, "Freigegebene Ordner", "%s",
+	        all ? "Sind Sie sicher, dass Sie alle Sitzungen beenden möchten?" : "Sind Sie sicher, dass Sie die Sitzung beenden möchten?") != MBOX_CLICKED_YES) return 1;
+	FXString failed;
+	std::set<std::string> done;
+	for (auto& s : which) {
+		if (!done.insert(s.pid.text()).second) continue;
+		std::string out;
+		if (runAsRootCaptured({ FXString("smbcontrol"), s.pid, FXString("shutdown") }, out) != 0) failed += s.remoteMachine + ": " + out.c_str() + "\n";
+	}
+	if (!failed.empty()) ice2kui::error(this, MBOX_OK, "Freigegebene Ordner", "Fehler beim Beenden der Sitzung:\n\n%s", failed.text());
+	usleep(300000);
+	onRefresh(NULL, 0, NULL);
+	return 1;
+}
+
+// Samba bietet keinen Befehl für eine einzelne Datei. Getrennt wird deshalb
+// die Freigabe, über die der Client sie offen hat; er verbindet sich bei
+// Bedarf neu.
+long CompMgmt::onCloseFile(FXObject*, FXSelector sel, void*) {
+	const bool all = FXSELID(sel) == ID_CLOSEALLFILES;
+	if (!all && (contextRow < 0 || contextRow >= (int)openFiles.size())) return 1;
+	if (!g_haveRoot) {
+		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann keine Datei geschlossen werden.");
+		return 1;
+	}
+	std::vector<OpenFileInfo> which = all ? parseOpenFiles(shares) : std::vector<OpenFileInfo>{ openFiles[contextRow] };
+	if (which.empty()) return 1;
+	const FXString text = all ? FXString("Sind Sie sicher, dass Sie alle Ressourcen schließen möchten?\n\nNicht gespeicherte Änderungen der Benutzer gehen verloren.")
+		: "Sind Sie sicher, dass Sie die geöffnete Datei schließen möchten?\n\nSamba kann nur die ganze Verbindung zur Freigabe \"" + which[0].share + "\" trennen: Auch andere\n"
+		  "Dateien, die " + (which[0].username.empty() ? FXString("der Benutzer") : which[0].username) + " von diesem Computer aus dort geöffnet hat, werden geschlossen.\n"
+		  "Nicht gespeicherte Änderungen gehen verloren.";
+	if (ice2kui::question(this, MBOX_YES_NO, "Freigegebene Ordner", "%s", text.text()) != MBOX_CLICKED_YES) return 1;
+	FXString failed;
+	std::set<std::string> done;
+	for (auto& o : which) {
+		if (!done.insert(std::string(o.pid.text()) + "/" + o.share.text()).second) continue;
+		std::string out;
+		if (runAsRootCaptured({ FXString("smbcontrol"), o.pid, FXString("close-share"), o.share }, out) != 0) failed += o.path + ": " + out.c_str() + "\n";
+	}
+	if (!failed.empty()) ice2kui::error(this, MBOX_OK, "Freigegebene Ordner", "Fehler beim Schließen der geöffneten Datei:\n\n%s", failed.text());
+	usleep(300000);
+	onRefresh(NULL, 0, NULL);
 	return 1;
 }
 
@@ -1461,6 +1613,7 @@ long CompMgmt::onDeleteGroup(FXObject*, FXSelector, void*) {
 		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts gelöscht werden.");
 		return 1;
 	}
+	if (systemAccount(this, false, contextGroupName)) return 1;
 	if (ice2kui::question(this, MBOX_YES_NO, "Löschen bestätigen",
 	        "Gruppe \"%s\" wirklich löschen?", contextGroupName.text()) != MBOX_CLICKED_YES) {
 		return 1;

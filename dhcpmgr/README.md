@@ -43,7 +43,17 @@ FOX-Toolkit-Muster wie `dnsmgr` in diesem Repo. Backend: **Kea DHCPv4**
   der Lease (Begrenzt auf Tage/Stunden/Minuten oder Unbegrenzt), genau
   wie im Original. Subnetzmaske bleibt Anzeige-only. / **Löschen** je
   Bereich, **Aktualisieren** überall
-- Liest aktive Leases aus `/var/lib/kea/kea-leases4.csv` (reine Anzeige)
+- **Adressleases** aus `/var/lib/kea/kea-leases4.csv` (samt `.1`/`.2` der
+  Bereinigung). Die Datei ist ein Protokoll; es gilt die letzte Zeile je
+  Adresse. **Löschen**: Dienst anhalten, Zeile mit Dauer 0 anhängen, starten
+- **Bereich aktivieren/deaktivieren**: Kea kennt das nicht. Ein deaktivierter
+  Bereich verlangt die nie vergebene Clientklasse `ice2k-deaktiviert` und
+  antwortet damit keinem Client; eine eigene Klasse am Bereich wird beim
+  Aktivieren wiederhergestellt
+- **Statistik** für Server und Bereich, **Reservierungsoptionen**, unter
+  "Alle Tasks" Dienst **Starten/Beenden/Neu starten**
+- Vor dem Speichern prüft `kea-dhcp4 -t` die neue Datei; lehnt Kea sie ab,
+  bleibt die alte bestehen
 - **Dienstprüfung beim Start** (und bei "Aktualisieren"): Ist Kea nicht
   installiert, fragt der DHCP-Manager, ob `kea-dhcp4-server` installiert
   werden soll (`apt-get`, nicht-interaktiv; eine schon vorhandene
@@ -57,8 +67,7 @@ FOX-Toolkit-Muster wie `dnsmgr` in diesem Repo. Backend: **Kea DHCPv4**
   automatisch ausgeführt; schlägt der Neustart fehl, erscheint eine
   Warnung in der Statuszeile statt es stillschweigend zu verschlucken
 
-Jede geschriebene Konfiguration wird mit `kea-dhcp4 -t` gegen den
-echten Kea-Parser validiert getestet, nicht nur auf gültiges JSON.
+Der Kern ohne Oberfläche (`dhcpcore.h`) hat eigene Tests: `make test`.
 
 ## Bauen
 ```sh
@@ -70,12 +79,9 @@ Voraussetzung: `kea-dhcp4-server` und `libboost-json-dev` (+ das
 Boost-Header-Metapaket `libboost1.83-dev`) installiert.
 
 ## Bekannte Grenzen / mögliche nächste Schritte
-- Kein Aktivieren/Deaktivieren eines Bereichs.
 - Bereichsoptionen sind auf Router/DNS-Server/Domänenname/
   Verbindungsdauer beschränkt (kein "Andere Optionen konfigurieren").
 - Kein Steuerkanal/Control-Agent-Reload -- Änderungen wirken erst nach
   einem vollen `systemctl restart kea-dhcp4-server` (wird automatisch
   ausgeführt, siehe oben).
-- Adressleases sind reine Anzeige, kein manuelles Löschen/Freigeben
-  einzelner Leases.
 - Kein Server-Eigenschaften-Dialog (globale Optionen).

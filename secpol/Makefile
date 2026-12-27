@@ -21,7 +21,7 @@ EXECUTABLE = secpol
 CPPFLAGS += `fox-config --cflags`
 CPPFLAGS += $(DEPFLAGS)
 
-vpath %.cpp ../dsadmin ../common/svc ../common/ui
+vpath %.cpp ../dsadmin ../common/mmc ../common/svc ../common/ui
 
 all: $(EXECUTABLE)
 

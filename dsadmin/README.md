@@ -616,6 +616,21 @@ Die Liste zerlegt DNs jetzt maskierungsfest: Objekte mit Komma im Namen
 ("Meier, Hans" -- als `CN=Meier\, Hans`) wurden vorher gar nicht
 angezeigt, weil am ersten Komma getrennt wurde.
 
+## Konten kopieren, deaktivieren, zurücksetzen
+
+Liegt in `adops.h` und ändert das Verzeichnis als root direkt
+(`ldbmodify`/`ldbrename` auf `sam.ldb`), also ohne Administratorkennwort.
+
+- **Kopieren**: neues Konto mit Gruppen, Organisation, Profil- und
+  Basisordner der Vorlage. Schlägt ein Schritt fehl, wird das halbe Konto
+  wieder entfernt.
+- **Konto aktivieren/deaktivieren** für Benutzer und Computer; deaktivierte
+  tragen ein rotes Kreuz. **Konto zurücksetzen** für Computer, nicht für
+  Domänencontroller.
+- **Löschen, Umbenennen, Verschieben** auch für OUs im Baum, Kontakte,
+  Freigaben und Drucker.
+- **Betriebsmaster** (RID, PDC, Infrastruktur) und **Filteroptionen**.
+
 ## Eigenschaften einer Gruppe
 
 Doppelklick oder "Eigenschaften" öffnet wie im Original vier Reiter;

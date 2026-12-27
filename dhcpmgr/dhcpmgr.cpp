@@ -29,8 +29,10 @@
 #include "../common/svcprobe/svcprompt.h"
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
+#include "../common/mmc/overlay.h"
 
 namespace json = boost::json;
+#include "dhcpcore.h"
 
 FXApp* app;
 static bool g_haveRoot = false;
@@ -165,8 +167,25 @@ static bool isValidConfig(const json::value& v) {
 	return subnets && subnets->is_array() && !subnets->as_array().empty();
 }
 
+// Vor dem Überschreiben von Kea selbst prüfen lassen: Mit einer fehlerhaften
+// Datei startete der Dienst nicht mehr, und niemand bekäme eine Adresse.
 static bool saveKeaConfig(const json::value& v) {
-	std::string content = json::serialize(v);
+	const std::string content = json::serialize(v);
+	if (access("/usr/sbin/kea-dhcp4", X_OK) == 0) {
+		const FXString probe = FXString(KEA_CONF) + ".ice2k-pruefung";
+		std::string out;
+		if (!writeFileAsRoot(probe, content)) return false;
+		const int rc = runAsRootCaptured({ FXString("/usr/sbin/kea-dhcp4"), FXString("-t"), probe }, out);
+		runAsRoot({ FXString("rm"), FXString("-f"), probe });
+		if (rc != 0) {
+			std::string why;
+			std::istringstream in(out);
+			for (std::string l; std::getline(in, l); ) if (l.find("rror") != std::string::npos) why = l;
+			ice2kui::error(FXApp::instance()->getActiveWindow(), MBOX_OK, "DHCP",
+				"Kea lehnt die geänderte Konfiguration ab. Sie wurde nicht gespeichert:\n\n%s", (why.empty() ? out : why).c_str());
+			return false;
+		}
+	}
 	return writeFileAsRoot(KEA_CONF, content);
 }
 
@@ -222,7 +241,7 @@ static FXString maskFromCidr(const FXString& cidr) {
 // Datenmodell fuer einen Bereich (Scope), aus dem geparsten Kea-JSON
 // ---------------------------------------------------------------------
 struct PoolRange { FXString start, end; };
-struct Reservation { FXString ip, mac, hostname; };
+struct Reservation { FXString ip, mac, hostname; FXString router, dns, domain; };
 struct ScopeOption { FXString label, value; };
 
 struct ScopeInfo {
@@ -231,6 +250,7 @@ struct ScopeInfo {
 	FXString name;         // aus "user-context"."name" (Kea kennt selbst keinen Bereichsnamen)
 	FXString description;  // aus "user-context"."description"
 	long validLifetime = 86400;
+	bool active = true;
 	std::vector<PoolRange> pools;       // tatsaechlich vergebbare Bloecke (nach Abzug der Ausschluesse)
 	std::vector<PoolRange> exclusions;  // aus "user-context"."exclusions" -- Kea kennt den Begriff selbst nicht
 	std::vector<Reservation> reservations;
@@ -323,6 +343,7 @@ static std::vector<ScopeInfo> parseScopes(const json::value& conf) {
 		ScopeInfo sc;
 		if (auto* id = so.if_contains("id")) sc.id = (int)id->to_number<int64_t>();
 		sc.subnetCidr = jsonStr(so, "subnet");
+		sc.active = dhcp::scopeActive(so);
 		if (auto* uc = so.if_contains("user-context")) {
 			if (uc->is_object()) {
 				sc.name = jsonStr(uc->as_object(), "name", sc.subnetCidr);
@@ -354,6 +375,14 @@ static std::vector<ScopeInfo> parseScopes(const json::value& conf) {
 					r.ip = jsonStr(rv.as_object(), "ip-address");
 					r.mac = jsonStr(rv.as_object(), "hw-address");
 					r.hostname = jsonStr(rv.as_object(), "hostname");
+					if (auto* o = rv.as_object().if_contains("option-data")) if (o->is_array())
+						for (auto& e : o->as_array()) {
+							if (!e.is_object()) continue;
+							const FXString n = jsonStr(e.as_object(), "name"), d = jsonStr(e.as_object(), "data");
+							if (n == "routers") r.router = d;
+							else if (n == "domain-name-servers") r.dns = d;
+							else if (n == "domain-name") r.domain = d;
+						}
 					sc.reservations.push_back(r);
 				}
 			}
@@ -385,36 +414,22 @@ static std::vector<ScopeInfo> parseScopes(const json::value& conf) {
 	return scopes;
 }
 
-// Parst /var/lib/kea/kea-leases4.csv (Memfile-Backend) fuer die Anzeige
-// in "Adressleases". Reines Lesen, kein Schreibzugriff notwendig.
-struct LeaseEntry { FXString ip, mac, hostname, expire; int subnetId = 0; };
-static std::vector<LeaseEntry> parseLeases() {
-	std::vector<LeaseEntry> leases;
-	std::ifstream in("/var/lib/kea/kea-leases4.csv");
-	if (!in.is_open()) return leases;
-	std::string line;
-	bool first = true;
-	while (std::getline(in, line)) {
-		if (first) { first = false; continue; } // Kopfzeile ueberspringen
-		std::vector<std::string> cols;
-		std::string cur;
-		for (char c : line) {
-			if (c == ',') { cols.push_back(cur); cur.clear(); }
-			else cur += c;
+// Leases aus dem Memfile-Backend. ".2" ist der zuletzt aufgeräumte Stand,
+// ".1" das gerade in Arbeit befindliche Protokoll.
+static const char* LEASE_FILE = "/var/lib/kea/kea-leases4.csv";
+
+static std::vector<dhcp::Lease> readLeases() {
+	std::vector<std::string> files;
+	for (const char* suffix : { ".2", ".1", "" }) {
+		const std::string path = std::string(LEASE_FILE) + suffix;
+		std::ifstream in(path);
+		if (in.is_open()) files.push_back(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+		else {   // Debian: Verzeichnis nur für _kea lesbar
+			std::string out;
+			if (runAsRootCaptured({ FXString("cat"), FXString(path.c_str()) }, out) == 0) files.push_back(out);
 		}
-		cols.push_back(cur);
-		// Spalten (Memfile v2): address,hwaddr,client_id,valid_lifetime,expire,
-		// subnet_id,fqdn_fwd,fqdn_rev,hostname,state,user_context,pool_id
-		if (cols.size() < 9) continue;
-		LeaseEntry le;
-		le.ip = cols[0].c_str();
-		le.mac = cols[1].c_str();
-		le.expire = cols[4].c_str();
-		le.subnetId = atoi(cols[5].c_str());
-		le.hostname = cols[8].c_str();
-		leases.push_back(le);
 	}
-	return leases;
+	return dhcp::parseLeases(files, time(NULL));
 }
 
 // ---------------------------------------------------------------------
@@ -631,7 +646,7 @@ public:
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 
 		new FXLabel(main, "Bereichsname:");
-		nameField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		nameField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
 		nameField->setText(sc.name);
 
 		new FXLabel(main, "Erste IP-Adresse:");
@@ -655,11 +670,11 @@ public:
 		long days = lease / 86400, rem = lease % 86400;
 		long hours = rem / 3600; rem %= 3600;
 		long minutes = rem / 60;
-		daysField = new FXTextField(dhm, 4, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X);
+		daysField = new FXTextField(dhm, 4, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | JUSTIFY_CENTER_X);
 		daysField->setText(FXString(std::to_string(unlimited ? 0 : days).c_str()));
-		hoursField = new FXTextField(dhm, 4, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X);
+		hoursField = new FXTextField(dhm, 4, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | JUSTIFY_CENTER_X);
 		hoursField->setText(FXString(std::to_string(unlimited ? 0 : hours).c_str()));
-		minutesField = new FXTextField(dhm, 4, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X);
+		minutesField = new FXTextField(dhm, 4, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | JUSTIFY_CENTER_X);
 		minutesField->setText(FXString(std::to_string(unlimited ? 0 : minutes).c_str()));
 
 		rbUnlimited = new FXRadioButton(leaseFrame, "Unbegrenzt", this, ID_UNLIMITED);
@@ -668,7 +683,7 @@ public:
 		if (unlimited) { daysField->disable(); hoursField->disable(); minutesField->disable(); }
 
 		new FXLabel(main, "Beschreibung:");
-		descField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		descField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
 		descField->setText(sc.description);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
@@ -716,22 +731,24 @@ public:
 		: FXDialogBox(owner, "Bereichsoptionen konfigurieren", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,400,0, 0,0,0,0) {
 
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
-		new FXLabel(main, "Bereichsoptionen für: " + scopeName);
+		if (leaseSeconds < 0) setTitle("Reservierungsoptionen konfigurieren");
+		new FXLabel(main, (leaseSeconds < 0 ? "Optionen für die Reservierung: " : "Bereichsoptionen für: ") + scopeName);
 
 		new FXLabel(main, "003 Router:");
-		routerField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		routerField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
 		routerField->setText(router);
 
 		new FXLabel(main, "006 DNS-Server:");
-		dnsField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		dnsField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
 		dnsField->setText(dns);
 
 		new FXLabel(main, "015 Domänenname:");
-		domainField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		domainField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
 		domainField->setText(domain);
 
-		new FXLabel(main, "051 Verbindungsdauer (Sekunden):");
-		leaseField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		FXLabel* leaseLabel = new FXLabel(main, "051 Verbindungsdauer (Sekunden):");
+		leaseField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
+		if (leaseSeconds < 0) { leaseLabel->hide(); leaseField->hide(); }
 		leaseField->setText(FXString(std::to_string(leaseSeconds).c_str()));
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
@@ -745,9 +762,40 @@ public:
 	FXString getDns() const { return dnsField->getText().trim(); }
 	FXString getDomain() const { return domainField->getText().trim(); }
 	long getLease() const { return atol(leaseField->getText().text()); }
+	std::vector<std::pair<std::string, std::string> > options() const {
+		return { { "routers", getRouter().text() }, { "domain-name-servers", getDns().text() }, { "domain-name", getDomain().text() } };
+	}
+	virtual void create() { FXDialogBox::create(); routerField->setFocus(); }
 	virtual ~ConfigureOptionsDialog() {}
 };
 FXIMPLEMENT(ConfigureOptionsDialog, FXDialogBox, NULL, 0)
+
+// "Statistiken für ..." (Texte 214/215, Bezeichnungen 750-763).
+class StatisticsDialog : public FXDialogBox {
+	std::function<std::vector<std::pair<FXString, FXString> >()> read;
+	FXIconList* list;
+	enum { ID_REFRESH = FXDialogBox::ID_LAST };
+	void fill() {
+		list->clearItems();
+		for (auto& r : read()) list->appendItem(r.first + "\t" + r.second);
+	}
+public:
+	StatisticsDialog(FXWindow* owner, const FXString& title, std::function<std::vector<std::pair<FXString, FXString> >()> read_)
+		: FXDialogBox(owner, title, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE | DECOR_RESIZE, 0,0,360,260), read(read_) {
+		FXHorizontalFrame* b = new FXHorizontalFrame(this, LAYOUT_SIDE_BOTTOM | LAYOUT_CENTER_X | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,6,0, 8,0);
+		new FXButton(b, "&Aktualisieren", NULL, this, ID_REFRESH, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
+		new FXButton(b, "&Schließen", NULL, this, ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
+		FXPacker* p = new FXPacker(this, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
+		list = new FXIconList(p, NULL, 0, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		list->appendHeader("Beschreibung", NULL, 170);
+		list->appendHeader("Details", NULL, 165);
+		fill();
+	}
+	virtual long handle(FXObject* s, FXSelector sel, void* p) {
+		if (sel == FXSEL(SEL_COMMAND, ID_REFRESH)) { fill(); return 1; }
+		return FXDialogBox::handle(s, sel, p);
+	}
+};
 
 // ---------------------------------------------------------------------
 // Dialog "Neue Reservierung" -- wie im Original: "Hinzufügen" legt die
@@ -824,11 +872,11 @@ public:
 		ip.set(r.ip);
 
 		new FXLabel(main, "MAC-Adresse:");
-		macField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		macField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
 		macField->setText(r.mac);
 
 		new FXLabel(main, "Name:");
-		nameField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		nameField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
 		nameField->setText(r.hostname);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,8,0);
@@ -926,6 +974,8 @@ private:
 	std::vector<FXTreeItem*> scopeItems, poolItems, leaseItems, resItems, optItems;
 	std::vector<ScopeOption> serverOptions; // globale Optionen, unabhaengig von einem Bereich
 	std::vector<ScopeInfo> scopes;
+	std::vector<dhcp::Lease> shownLeases;
+	int contextLease = -1;
 
 	FXIcon *icoRoot, *icoServer, *icoFolder, *icoClock, *icoKey, *icoComputer;
 	FXIcon* icoDelete;
@@ -941,7 +991,8 @@ protected:
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT, ID_NEWSCOPE,
 	       ID_NEWRESERVATION, ID_CONFIGOPTIONS, ID_DELETESCOPE, ID_SCOPEPROPS, ID_NEWEXCLUSION,
-	       ID_DELETEEXCLUSION, ID_RESPROPS, ID_DELETERESERVATION, ID_SERVEROPTIONS , ID_SERVICECHECK };
+	       ID_DELETEEXCLUSION, ID_RESPROPS, ID_DELETERESERVATION, ID_SERVEROPTIONS , ID_SERVICECHECK,
+	       ID_ACTIVATE, ID_DEACTIVATE, ID_SCOPESTATS, ID_SERVERSTATS, ID_DELETELEASE, ID_RESOPTIONS, ID_SVCSTART, ID_SVCSTOP, ID_SVCRESTART };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -957,6 +1008,11 @@ public:
 	long onDeleteReservation(FXObject*, FXSelector, void*);
 	long onConfigureOptions(FXObject*, FXSelector, void*);
 	long onServerOptions(FXObject*, FXSelector, void*);
+	long onActivate(FXObject*, FXSelector, void*);
+	long onStatistics(FXObject*, FXSelector, void*);
+	long onDeleteLease(FXObject*, FXSelector, void*);
+	long onReservationOptions(FXObject*, FXSelector, void*);
+	long onServiceControl(FXObject*, FXSelector, void*);
 	long onDeleteScope(FXObject*, FXSelector, void*);
 	long onScopeProperties(FXObject*, FXSelector, void*);
 
@@ -991,6 +1047,11 @@ FXDEFMAP(DhcpManager) DhcpManagerMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_DELETERESERVATION, DhcpManager::onDeleteReservation),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_CONFIGOPTIONS, DhcpManager::onConfigureOptions),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_SERVEROPTIONS, DhcpManager::onServerOptions),
+	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_ACTIVATE, DhcpManager::ID_DEACTIVATE, DhcpManager::onActivate),
+	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_SCOPESTATS, DhcpManager::ID_SERVERSTATS, DhcpManager::onStatistics),
+	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_DELETELEASE, DhcpManager::onDeleteLease),
+	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_RESOPTIONS, DhcpManager::onReservationOptions),
+	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_SVCSTART, DhcpManager::ID_SVCRESTART, DhcpManager::onServiceControl),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_DELETESCOPE, DhcpManager::onDeleteScope),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_SCOPEPROPS, DhcpManager::onScopeProperties),
 };
@@ -1100,11 +1161,10 @@ void DhcpManager::loadScopes() {
 		statuslbl->setText("Keine Root-Rechte -- keine Bereiche geladen (nichts wird geschrieben).");
 	}
 
-	std::vector<LeaseEntry> allLeases = parseLeases();
-
 	for (auto& sc : scopes) {
 		FXString label = "Bereich [" + sc.subnetCidr + "] " + sc.name;
-		FXTreeItem* scopeItem = tree->appendItem(serverItem, label, icoFolder, icoFolder);
+		FXIcon* ico = sc.active ? icoFolder : mmc::disabledIcon(getApp(), resico_folder);
+		FXTreeItem* scopeItem = tree->appendItem(serverItem, label, ico, ico);
 		FXTreeItem* poolItem = tree->appendItem(scopeItem, "Adresspool", icoFolder, icoFolder);
 		FXTreeItem* leaseItem = tree->appendItem(scopeItem, "Adressleases", icoClock, icoClock);
 		FXTreeItem* resItem = tree->appendItem(scopeItem, "Reservierungen", icoKey, icoKey);
@@ -1148,10 +1208,6 @@ void DhcpManager::loadScopes() {
 
 	tree->expandTree(serverItem);
 
-	// Leases den jeweiligen Bereichen zuordnen (fuer showListFor)
-	// -- wir speichern sie einfach in einer statischen Kopie pro Aufruf,
-	// da sich die Zuordnung ueber subnetId in showListFor ergibt.
-	(void)allLeases;
 }
 
 void DhcpManager::showListFor(NodeKind kind, int scopeIdx) {
@@ -1182,10 +1238,13 @@ void DhcpManager::showListFor(NodeKind kind, int scopeIdx) {
 			list->appendItem(txt, icoDelete, icoDelete);
 		}
 	} else if (kind == NK_LEASES) {
-		setListColumns(list, { {"IP-Adresse", 140}, {"MAC-Adresse", 140}, {"Hostname", 140}, {"Ablauf (Unixzeit)", 140} });
-		for (auto& le : parseLeases()) {
+		setListColumns(list, { {"IP-Adresse", 140}, {"MAC-Adresse", 140}, {"Hostname", 140}, {"Leaseablauf", 160} });
+		shownLeases.clear();
+		for (auto& le : readLeases()) {
 			if (le.subnetId != sc.id) continue;
-			FXString txt = le.ip + "\t" + le.mac + "\t" + le.hostname + "\t" + le.expire;
+			shownLeases.push_back(le);
+			FXString txt = FXString(le.ip.c_str()) + "\t" + le.mac.c_str() + "\t" +
+			               (le.declined() ? "(ADRESSE WIRD BEREITS VERWENDET)" : le.hostname.c_str()) + "\t" + dhcp::dateText(le.expire).c_str();
 			list->appendItem(txt, icoClock, icoClock);
 		}
 	} else if (kind == NK_RESERVATIONS) {
@@ -1227,11 +1286,25 @@ long DhcpManager::onTreeChanged(FXObject*, FXSelector, void*) {
 void DhcpManager::treeMenu(FXMenuPane* menu) {
 	FXTreeItem* item = tree->getCurrentItem();
 	contextScopeIdx = -1;
-	if (item == serverItem) { new FXMenuCommand(menu, "Neuer B&ereich...", NULL, this, ID_NEWSCOPE); return; }
+	if (item == serverItem) {
+		new FXMenuCommand(menu, "&Statistik anzeigen...", NULL, this, ID_SERVERSTATS);
+		new FXMenuSeparator(menu);
+		new FXMenuCommand(menu, "Neuer B&ereich...", NULL, this, ID_NEWSCOPE);
+		new FXMenuSeparator(menu);
+		FXMenuPane* tasks = console->submenu(menu, "Alle &Tasks");
+		new FXMenuCommand(tasks, "&Starten", NULL, this, ID_SVCSTART);
+		new FXMenuCommand(tasks, "&Beenden", NULL, this, ID_SVCSTOP);
+		new FXMenuCommand(tasks, "&Neu starten", NULL, this, ID_SVCRESTART);
+		return;
+	}
 	if (item == serverOptionsItem) { new FXMenuCommand(menu, "&Optionen konfigurieren...", NULL, this, ID_SERVEROPTIONS); return; }
 	for (size_t i = 0; i < scopeItems.size(); ++i) {
 		if (scopeItems[i] == item) {
 			contextScopeIdx = (int)i;
+			new FXMenuCommand(menu, "S&tatistiken anzeigen...", NULL, this, ID_SCOPESTATS);
+			new FXMenuSeparator(menu);
+			if (scopes[i].active) new FXMenuCommand(menu, "D&eaktivieren", NULL, this, ID_DEACTIVATE);
+			else new FXMenuCommand(menu, "&Aktivieren", NULL, this, ID_ACTIVATE);
 			new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETESCOPE);
 			new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_SCOPEPROPS);
 		} else if (poolItems[i] == item) {
@@ -1263,8 +1336,12 @@ void DhcpManager::listMenu(FXMenuPane* menu) {
 		contextScopeIdx = currentScopeForList;
 		contextResIp = sc.reservations[row].ip;
 		contextResMac = sc.reservations[row].mac;
+		new FXMenuCommand(menu, "&Optionen konfigurieren...", NULL, this, ID_RESOPTIONS);
 		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETERESERVATION);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_RESPROPS);
+	} else if (currentNodeKind == NK_LEASES && row < (int)shownLeases.size()) {
+		contextLease = row;
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETELEASE);
 	}
 }
 
@@ -1583,14 +1660,7 @@ long DhcpManager::onConfigureOptions(FXObject*, FXSelector, void*) {
 	for (auto& sv : conf.as_object().at("Dhcp4").as_object().at("subnet4").as_array()) {
 		if (!sv.is_object() || jsonStr(sv.as_object(), "subnet") != scopeCidr) continue;
 
-		json::array opts;
-		FXString newRouter = dlg.getRouter();
-		FXString newDns = dlg.getDns();
-		FXString newDomain = dlg.getDomain();
-		if (!newRouter.empty()) opts.push_back(json::object{ {"name","routers"}, {"data", newRouter.text()} });
-		if (!newDns.empty()) opts.push_back(json::object{ {"name","domain-name-servers"}, {"data", newDns.text()} });
-		if (!newDomain.empty()) opts.push_back(json::object{ {"name","domain-name"}, {"data", newDomain.text()} });
-		sv.as_object()["option-data"] = opts;
+		dhcp::setOptions(sv.as_object(), dlg.options());
 		sv.as_object()["valid-lifetime"] = dlg.getLease();
 		break;
 	}
@@ -1603,6 +1673,138 @@ long DhcpManager::onConfigureOptions(FXObject*, FXSelector, void*) {
 	} else {
 		statuslbl->setText("Fehler beim Speichern der Bereichsoptionen.");
 	}
+	return 1;
+}
+
+static bool needRoot(FXWindow* w) {
+	if (g_haveRoot) return true;
+	ice2kui::error(w, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts geändert werden.");
+	return false;
+}
+
+static const char* RESTART_FAILED = " Achtung: kea-dhcp4-server konnte nicht neu gestartet werden -- bitte manuell prüfen.";
+
+long DhcpManager::onActivate(FXObject*, FXSelector sel, void*) {
+	const bool on = FXSELID(sel) == ID_ACTIVATE;
+	if (contextScopeIdx < 0 || contextScopeIdx >= (int)scopes.size() || !needRoot(this)) return 1;
+	const ScopeInfo sc = scopes[contextScopeIdx];
+	if (!on && ice2kui::question(this, MBOX_YES_NO, "DHCP",   // Text 719
+	        "Dieser Bereich ist momentan aktiv. Das Deaktivieren dieses Bereichs führt dazu, dass\n"
+	        "Clients keine IP-Adressen mehr bekommen können. Sind Sie sicher, dass Sie diesen\n"
+	        "Bereich deaktivieren möchten?") != MBOX_CLICKED_YES) return 1;
+	std::string version;
+	runAsRootCaptured({ FXString("/usr/sbin/kea-dhcp4"), FXString("-v") }, version);
+	json::value conf = loadKeaConfig();
+	json::object* s = dhcp::subnet(conf, sc.subnetCidr.text());
+	if (!s) return 1;
+	dhcp::setScopeActive(*s, on, dhcp::wantsClassList(version));
+	if (!saveKeaConfig(conf)) return 1;
+	const bool restarted = restartKeaService();
+	onRefresh(NULL, 0, NULL);
+	statuslbl->setText("Bereich " + sc.name + (on ? " aktiviert." : " deaktiviert.") + (restarted ? "" : RESTART_FAILED));
+	return 1;
+}
+
+long DhcpManager::onStatistics(FXObject*, FXSelector sel, void*) {
+	const bool server = FXSELID(sel) == ID_SERVERSTATS;
+	if (!server && (contextScopeIdx < 0 || contextScopeIdx >= (int)scopes.size())) return 1;
+	const std::vector<ScopeInfo> which = server ? scopes : std::vector<ScopeInfo>{ scopes[contextScopeIdx] };
+	auto read = [=]() {
+		std::vector<std::pair<FXString, FXString> > rows;
+		if (server) {
+			std::string t, up;
+			runAsRootCaptured({ FXString("systemctl"), FXString("show"), FXString("-P"), FXString("ActiveEnterTimestampMonotonic"), FXString("kea-dhcp4-server") }, t);
+			const long since = (long)(atoll(t.c_str()) / 1000000);
+			timespec now;
+			clock_gettime(CLOCK_MONOTONIC, &now);
+			std::string active;
+			runAsRootCaptured({ FXString("systemctl"), FXString("is-active"), FXString("kea-dhcp4-server") }, active);
+			if (since > 0 && active.compare(0, 6, "active") == 0) {
+				const long run = now.tv_sec - since;
+				char b[64];
+				snprintf(b, sizeof(b), "%ld Stunden, %ld Minuten, %ld Sekunden", run / 3600, run / 60 % 60, run % 60);
+				rows.push_back({ "Startzeit", dhcp::dateText(time(NULL) - run).c_str() });
+				rows.push_back({ "Betriebszeit", b });
+			} else rows.push_back({ "Startzeit", "Der Dienst läuft nicht" });
+			rows.push_back({ "Bereiche insgesamt", FXStringVal((FXint)which.size()) });
+		}
+		dhcp::Stats sum;
+		const auto leases = readLeases();
+		for (auto& sc : which) {
+			std::vector<std::pair<std::string, std::string> > r;
+			for (auto& p : sc.pools) r.push_back({ p.start.text(), p.end.text() });
+			const dhcp::Stats s = dhcp::stats(r, leases, sc.id);
+			sum.total += s.total;
+			sum.used += s.used;
+		}
+		auto pct = [&](unsigned long n) { return FXString(std::to_string(n).c_str()) + " (" + FXStringVal(sum.percent(n)) + "%)"; };
+		rows.push_back({ "Adressen insgesamt", std::to_string(sum.total).c_str() });
+		rows.push_back({ "Verwendet", pct(sum.used) });
+		rows.push_back({ "Verfügbar", pct(sum.free()) });
+		return rows;
+	};
+	FXString name = server ? serverItem->getText() : which[0].subnetCidr.section('/', 0);
+	StatisticsDialog(this, (server ? "Statistiken für Server " : "Statistiken für Bereich ") + name, read).execute(PLACEMENT_OWNER);
+	return 1;
+}
+
+// Kea hält die Leases im Speicher; ändern lässt sich die Datei nur, während
+// der Dienst steht. Eine Zeile mit Dauer 0 löscht den Eintrag.
+long DhcpManager::onDeleteLease(FXObject*, FXSelector, void*) {
+	if (contextLease < 0 || contextLease >= (int)shownLeases.size() || !needRoot(this)) return 1;
+	const dhcp::Lease l = shownLeases[contextLease];
+	if (ice2kui::question(this, MBOX_YES_NO, "DHCP",
+	        "Möchten Sie den Lease für %s wirklich löschen?\n\n"
+	        "Der Client behält die Adresse, bis er sie erneuert; bis dahin könnte sie doppelt\n"
+	        "vergeben werden. Der DHCP-Dienst wird dafür kurz angehalten.", l.ip.c_str()) != MBOX_CLICKED_YES) return 1;
+	const std::string line = dhcp::deletionLine(l);
+	std::string out;
+	getApp()->beginWaitCursor();
+	const bool stopped = runAsRoot({ FXString("systemctl"), FXString("stop"), FXString("kea-dhcp4-server") }) == 0;
+	bool ok = false;
+	if (stopped && !line.empty())
+		// $1 statt Einsetzen: der Rechnername in der Zeile kommt vom Client.
+		ok = runAsRootCaptured({ FXString("sh"), FXString("-c"), FXString("printf '%s\\n' \"$1\" >> \"$2\""), FXString("sh"), FXString(line.c_str()), FXString(LEASE_FILE) }, out) == 0;
+	const bool started = !stopped || restartKeaService();
+	getApp()->endWaitCursor();
+	if (!stopped) ice2kui::error(this, MBOX_OK, "DHCP", "Der DHCP-Dienst konnte nicht angehalten werden. Der Lease wurde nicht gelöscht.");
+	else if (!ok) ice2kui::error(this, MBOX_OK, "DHCP", "Der Lease konnte nicht gelöscht werden:\n\n%s", out.c_str());
+	onRefresh(NULL, 0, NULL);
+	if (ok) statuslbl->setText(FXString("Lease für ") + l.ip.c_str() + " gelöscht." + (started ? "" : RESTART_FAILED));
+	return 1;
+}
+
+long DhcpManager::onReservationOptions(FXObject*, FXSelector, void*) {
+	if (contextScopeIdx < 0 || contextScopeIdx >= (int)scopes.size() || !needRoot(this)) return 1;
+	const ScopeInfo sc = scopes[contextScopeIdx];
+	for (auto& r : sc.reservations) {
+		if (r.ip != contextResIp || r.mac != contextResMac) continue;
+		ConfigureOptionsDialog dlg(this, r.hostname.empty() ? r.ip : r.hostname + " (" + r.ip + ")", r.router, r.dns, r.domain, -1);
+		if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+		json::value conf = loadKeaConfig();
+		json::object* s = dhcp::subnet(conf, sc.subnetCidr.text());
+		if (!s || !s->if_contains("reservations") || !s->at("reservations").is_array()) return 1;
+		for (auto& v : s->at("reservations").as_array())
+			if (v.is_object() && jsonStr(v.as_object(), "ip-address") == r.ip && jsonStr(v.as_object(), "hw-address") == r.mac)
+				dhcp::setOptions(v.as_object(), dlg.options());
+		if (!saveKeaConfig(conf)) return 1;
+		const bool restarted = restartKeaService();
+		onRefresh(NULL, 0, NULL);
+		statuslbl->setText("Optionen für " + r.ip + " gespeichert." + (restarted ? "" : RESTART_FAILED));
+		return 1;
+	}
+	return 1;
+}
+
+long DhcpManager::onServiceControl(FXObject*, FXSelector sel, void*) {
+	if (!needRoot(this)) return 1;
+	const char* verb = FXSELID(sel) == ID_SVCSTART ? "start" : FXSELID(sel) == ID_SVCSTOP ? "stop" : "restart";
+	std::string out;
+	getApp()->beginWaitCursor();
+	const int rc = runAsRootCaptured({ FXString("systemctl"), FXString(verb), FXString("kea-dhcp4-server") }, out);
+	getApp()->endWaitCursor();
+	if (rc != 0) ice2kui::error(this, MBOX_OK, "DHCP", "Der DHCP-Dienst hat den Befehl nicht ausgeführt:\n\n%s", out.c_str());
+	else statuslbl->setText(FXSELID(sel) == ID_SVCSTOP ? "Der DHCP-Dienst wurde beendet." : "Der DHCP-Dienst läuft.");
 	return 1;
 }
 
@@ -1628,14 +1830,7 @@ long DhcpManager::onServerOptions(FXObject*, FXSelector, void*) {
 	if (!isValidConfig(conf)) conf = buildSkeletonConfig();
 	auto& dhcp4 = conf.as_object().at("Dhcp4").as_object();
 
-	json::array opts;
-	FXString newRouter = dlg.getRouter();
-	FXString newDns = dlg.getDns();
-	FXString newDomain = dlg.getDomain();
-	if (!newRouter.empty()) opts.push_back(json::object{ {"name","routers"}, {"data", newRouter.text()} });
-	if (!newDns.empty()) opts.push_back(json::object{ {"name","domain-name-servers"}, {"data", newDns.text()} });
-	if (!newDomain.empty()) opts.push_back(json::object{ {"name","domain-name"}, {"data", newDomain.text()} });
-	dhcp4["option-data"] = opts;
+	dhcp::setOptions(dhcp4, dlg.options());
 	dhcp4["valid-lifetime"] = dlg.getLease();
 
 	if (saveKeaConfig(conf)) {

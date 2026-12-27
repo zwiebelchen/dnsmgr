@@ -35,6 +35,7 @@ public:
 	int currentRow() const;                   // markierter Datensatz, sonst -1
 	void selectRow(int row);                  // markieren und sichtbar machen
 	void deselect();
+	std::vector<int> displayedRows() const;   // Datensätze in der angezeigten Reihenfolge
 	FXString rowText(int row) const;          // alle Spalten, mit Tabulatoren
 
 	void sortBy(int column);                  // nochmals dieselbe Spalte: umkehren
@@ -132,6 +133,7 @@ public:
 	MenuBuilder treeMenu, listMenu;
 	MenuBuilder viewMenu;                     // Zusätze in "Ansicht"
 	std::function<List*()> activeList;        // falls die rechte Seite wechselt
+	std::function<void(FXTreeItem*)> expandNode;   // Unterknoten anlegen, falls erst bei Bedarf geladen
 	std::vector<FXString> deleteNames;        // weitere Namen für "Löschen"
 
 	// --- Aufbau ---

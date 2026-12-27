@@ -142,7 +142,30 @@ static void server() {
 	CHECK(s.modifyRecord(z, *find(r, "www", "A"), "www\tIN\tA\t10.0.0.7", e));
 	r = s.records(z);
 	CHECK(find(r, "www", "A", "10.0.0.7") && find(r, "www2", "A", "10.0.0.10"));
-	Soa so; CHECK(s.soa(z, so) && so.serial == 4);
+	// Unterdomänen und Delegierungen als Ordner
+	CHECK(s.addRecord(z, "labor", "pc1\tIN\tA\t10.0.1.1", e) && s.addRecord(z, "labor", "@\tIN\tA\t10.0.1.9", e));
+	CHECK(s.addRecord(z, "tief.labor", "x\tIN\tA\t10.0.1.2", e));
+	r = s.records(z);
+	CHECK(find(r, "labor", "") && find(r, "labor", "")->isFolder && !find(r, "pc1.labor", "A") && !find(r, "labor", "A"));
+	r = s.records(z, "labor");
+	CHECK(r.size() == 3 && find(r, "pc1.labor", "A") && find(r, "pc1.labor", "A")->name == "pc1" && find(r, "labor", "A") && find(r, "tief.labor", ""));
+	CHECK(s.modifyRecord(z, *find(r, "pc1.labor", "A"), "pc1.labor\tIN\tA\t10.0.1.5", e) && find(s.records(z, "labor"), "pc1.labor", "A", "10.0.1.5"));
+	CHECK(!s.createDelegation(z, "", "kind", { { "ns1.kind.firma.test", "" } }, e) && has(e, "IP-Adresse"));
+	CHECK(!s.createDelegation(z, "", "ki nd", { { "ns.x.test", "" } }, e));
+	CHECK(s.createDelegation(z, "", "kind", { { "ns1.kind.firma.test", "10.0.2.1" }, { "ns.fremd.test.", "" } }, e));
+	r = s.records(z);
+	CHECK(find(r, "kind", "") && find(r, "kind", "")->type == "(Delegierung)");
+	r = s.records(z, "kind");
+	CHECK(r.size() == 3 && find(r, "kind", "NS", "ns.fremd.test.") && find(r, "ns1.kind", "A", "10.0.2.1"));
+	CHECK(s.deleteDomain(z, "kind", e) && s.deleteDomain(z, "labor", e) && !s.deleteDomain(z, "", e));
+	r = s.records(z);
+	CHECK(!find(r, "kind", "") && !find(r, "labor", "") && find(r, "www", "A") && find(r, "www2", "A"));
+	CHECK(s.reloadZone(z, e) && has(log.back(), "rndc reload firma.test") && s.writeDataFiles(NULL, e) && log.back() == "rndc sync ");
+	std::ofstream(p.smbConf) << "[global]\n\trealm = X\n[netlogon]\n";
+	CHECK(!s.scavenging() && s.setScavenging(true, e) && s.scavenging() && has(s.readFile(p.smbConf), "[global]\n\tdns zone scavenging = yes\n\trealm"));
+	CHECK(s.setScavenging(false, e) && !s.scavenging());
+	unlink(p.smbConf.c_str());
+	Soa so; CHECK(s.soa(z, so) && so.serial > 4);
 
 	CHECK(!s.createSecondary("b.test", {}, e) && !s.createSecondary("b.test", { "10.0.0" }, e));
 	CHECK(s.createSecondary("b.test", { "10.0.0.5" }, e) && s.createStub("c.test", { "10.0.0.6" }, e));

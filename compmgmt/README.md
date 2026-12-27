@@ -75,6 +75,15 @@ direkt die Freigabe-Abschnitte der `/etc/samba/smb.conf` sowie
   `smbstatus --json`, das über ein kurzes Python-Skript nach TSV
   umgesetzt wird -- robuster als eigenes JSON-Parsing in C++ für eine
   reine Anzeigefunktion.
+- **Sitzung schließen** und **Alle Sitzungen trennen** beenden den
+  smbd-Prozess des Clients (`smbcontrol <pid> shutdown`). **Geöffnete Datei
+  schließen** und **Alle geöffneten Dateien trennen** trennen die Freigabe
+  (`smbcontrol <pid> close-share <freigabe>`): Einen Befehl für eine einzelne
+  Datei hat Samba nicht, die Rückfrage sagt das.
+- **Umbenennen** von Benutzern und Gruppen: Kennung, Kennwort,
+  Mitgliedschaften und Samba-SID bleiben, eine eigene Gruppe gleichen Namens
+  zieht mit, das Home-Verzeichnis behält seinen Namen. Konten des Systems
+  (Kennung unter 1000) lassen sich weder umbenennen noch löschen.
 
 ## Symbole
 
@@ -142,9 +151,7 @@ Löschen) werden übersprungen -- die reine Linux-Kontoverwaltung
 
 ## Bekannte Grenzen / mögliche nächste Schritte
 - Bei Freigaben: keine Berechtigungsverwaltung (Freigabe- und
-  NTFS-Berechtigungen), kein Trennen einzelner Sitzungen und kein
-  Schließen einzelner geöffneter Dateien -- Sitzungen und geöffnete
-  Dateien sind reine Anzeige.
+  NTFS-Berechtigungen).
 - Weitere Zweige der Computerverwaltung (Systeminformationen,
   Leistungsprotokolle und Warnungen, Geräte-Manager, Logische Laufwerke,
   Wechselmedien, Telefonie, WMI-Steuerung, Indexdienst,

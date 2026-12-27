@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <set>
 #include <unistd.h>
 #include <sys/wait.h>
 #include <ctype.h>
@@ -828,6 +829,12 @@ private:
 protected:
 	ZonePropertiesDialog() {}
 public:
+	bool agingWanted = false;
+	enum { ID_AGING = FXDialogBox::ID_LAST };
+	long onAging(FXObject* s, FXSelector, void* p) {
+		agingWanted = true;
+		return FXDialogBox::handle(s, FXSEL(SEL_COMMAND, ID_CANCEL), p);
+	}
 	ZonePropertiesDialog(FXWindow* owner, const dns::Zone& z, const dns::Soa* soa, const FXString& networkId)
 		: FXDialogBox(owner, "Eigenschaften von " + F(z.name), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,440,0, 0,0,0,0) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
@@ -862,6 +869,11 @@ public:
 			masters = new AddressList(main, "IP-Adressen der Masterserver:");
 			masters->set(z.masters);
 		}
+		if (dns::Server::canAge(z)) {
+			FXHorizontalFrame* r = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,8,0);
+			new FXLabel(r, "Klicken Sie auf \"Alterung\", um die Eigenschaften für die\nAlterung/den Aufräumvorgang festzulegen.", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
+			new FXButton(r, "A&lterung...", NULL, this, ID_AGING, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_CENTER_Y, 0,0,0,0, 12,12,3,3);
+		}
 		okCancel(main, this);
 	}
 	std::vector<std::string> getMasters() {
@@ -870,7 +882,10 @@ public:
 	}
 	virtual ~ZonePropertiesDialog() {}
 };
-FXIMPLEMENT(ZonePropertiesDialog, FXDialogBox, NULL, 0)
+FXDEFMAP(ZonePropertiesDialog) ZonePropertiesDialogMap[] = {
+	FXMAPFUNC(SEL_COMMAND, ZonePropertiesDialog::ID_AGING, ZonePropertiesDialog::onAging),
+};
+FXIMPLEMENT(ZonePropertiesDialog, FXDialogBox, ZonePropertiesDialogMap, ARRAYNUMBER(ZonePropertiesDialogMap))
 
 // ---------------------------------------------------------------------
 // Generischer Dialog mit 1-4 Textfeldern -- fuer die Eigenschaften
@@ -888,6 +903,15 @@ private:
 protected:
 	GenericPropsDialog() {}
 public:
+	virtual void create() {
+		for (auto* t : fields) {   // Eingabetaste = OK
+			t->setTarget(this);
+			t->setSelector(ID_ACCEPT);
+			t->setTextStyle(t->getTextStyle() | TEXTFIELD_ENTER_ONLY);
+		}
+		FXDialogBox::create();
+		if (!fields.empty()) { fields[0]->setFocus(); fields[0]->selectAll(); }
+	}
 	GenericPropsDialog(FXWindow* owner, const FXString& title, const FXString& infoLine,
 	                    const std::vector<FXString>& labels, const std::vector<FXString>& initial)
 		: FXDialogBox(owner, title, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 420, 0, 0,0,0,0) {
@@ -959,6 +983,172 @@ FXIMPLEMENT(OtherRecordTypeDialog, FXDialogBox, NULL, 0)
 // Hauptfenster
 // ---------------------------------------------------------------------
 
+// Namensfilterung (Dialog 117 aus dnsmgr.dll). Gilt für alle Zonen;
+// Ordner bleiben sichtbar.
+struct NameFilter { FXint mode = 0; FXString starts, contains; };
+static NameFilter g_filter;
+
+static void applyFilter(std::vector<dns::Record>& v) {
+	if (g_filter.mode == 0) return;
+	const FXString needle = FXString(g_filter.mode == 1 ? g_filter.starts : g_filter.contains).lower();
+	v.erase(std::remove_if(v.begin(), v.end(), [&](const dns::Record& r) {
+		if (r.isFolder || r.rawType == "SOA") return false;
+		const FXint p = F(r.name).lower().find(needle);
+		return g_filter.mode == 1 ? p != 0 : p < 0;
+	}), v.end());
+}
+
+class NameFilterDialog : public FXDialogBox {
+	FXint mode;
+	FXDataTarget target;
+	FXTextField *starts, *contains;
+public:
+	NameFilterDialog(FXWindow* owner) : FXDialogBox(owner, "Namensfilterung", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE), mode(g_filter.mode), target(mode) {
+		FXVerticalFrame* m = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,12, 0,6);
+		new FXLabel(m, "Die ausgewählten Einstellungen gelten für das gesamte DNS-Snap-In.", NULL, JUSTIFY_LEFT);
+		new FXLabel(m, "Folgendes anzeigen:", NULL, JUSTIFY_LEFT);
+		new FXRadioButton(m, "&Alle Namen", &target, FXDataTarget::ID_OPTION + 0);
+		FXMatrix* g = new FXMatrix(m, 2, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 8,6);
+		new FXRadioButton(g, "&Namen, die anfangen mit:", &target, FXDataTarget::ID_OPTION + 1, RADIOBUTTON_NORMAL | LAYOUT_CENTER_Y);
+		starts = new FXTextField(g, 22, this, ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_COLUMN);
+		new FXRadioButton(g, "Na&men, die enthalten:", &target, FXDataTarget::ID_OPTION + 2, RADIOBUTTON_NORMAL | LAYOUT_CENTER_Y);
+		contains = new FXTextField(g, 22, this, ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_COLUMN);
+		starts->setText(g_filter.starts);
+		contains->setText(g_filter.contains);
+		okCancel(m, this);
+	}
+	NameFilter result() const {
+		NameFilter f;
+		f.starts = FXString(starts->getText()).trim();
+		f.contains = FXString(contains->getText()).trim();
+		f.mode = (mode == 1 && f.starts.empty()) || (mode == 2 && f.contains.empty()) ? 0 : mode;
+		return f;
+	}
+};
+
+// Neue Delegierung: der Assistent (Name, dann Namenserver) auf einer Seite.
+class DelegationDialog : public FXDialogBox {
+	FXTextField *name, *server, *address;
+	FXIconList* list;
+	FXString parent;
+	FXLabel* full;
+	enum { ID_NAME = FXDialogBox::ID_LAST, ID_ADD, ID_REMOVE };
+public:
+	DelegationDialog(FXWindow* owner, const FXString& parentDomain)
+		: FXDialogBox(owner, "Neue Delegierung", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,470,0), parent(parentDomain) {
+		FXVerticalFrame* m = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,12, 0,5);
+		new FXLabel(m, "Geben Sie den Namen der DNS-Domäne an, die Sie erstellen möchten.\nDie Autorität für sie geht an die folgenden Namenserver über.", NULL, JUSTIFY_LEFT);
+		new FXLabel(m, "&Delegierte Domäne:", NULL, JUSTIFY_LEFT);
+		name = new FXTextField(m, 30, this, ID_NAME, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		full = new FXLabel(m, "Vollständig qualifizierter Domänenname:   " + parent, NULL, JUSTIFY_LEFT);
+		new FXLabel(m, "Namen&server:", NULL, JUSTIFY_LEFT);
+		FXPacker* p = new FXPacker(m, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,110, 0,0,0,0);
+		list = new FXIconList(p, NULL, 0, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		list->appendHeader("Servername", NULL, 270);
+		list->appendHeader("IP-Adresse", NULL, 150);
+		FXMatrix* g = new FXMatrix(m, 2, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 8,4);
+		new FXLabel(g, "Server&name (vollqualifiziert):", NULL, LAYOUT_CENTER_Y);
+		server = new FXTextField(g, 28, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_COLUMN);
+		new FXLabel(g, "&IP-Adresse:", NULL, LAYOUT_CENTER_Y);
+		address = new FXTextField(g, 28, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_COLUMN);
+		FXHorizontalFrame* b = new FXHorizontalFrame(m, PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 6,0);
+		new FXButton(b, "&Hinzufügen", NULL, this, ID_ADD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 10,10,3,3);
+		new FXButton(b, "&Entfernen", NULL, this, ID_REMOVE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 10,10,3,3);
+		okCancel(m, this);
+	}
+	virtual void create() { FXDialogBox::create(); name->setFocus(); }
+	bool addServer() {
+		const FXString s = FXString(server->getText()).trim(), a = FXString(address->getText()).trim();
+		if (s.empty()) return true;
+		if (!dns::validZoneName(S(s)) || (!a.empty() && !dns::validAddress(S(a)))) {
+			ice2kui::error(this, MBOX_OK, "DNS", "Geben Sie einen vollständigen Servernamen und eine gültige IP-Adresse an.");
+			return false;
+		}
+		for (FXint i = list->getNumItems() - 1; i >= 0; i--)   // Adresse nachgetragen
+			if (comparecase(list->getItemText(i).section('\t', 0), s) == 0) list->removeItem(i);
+		list->appendItem(s + "\t" + a);
+		server->setText("");
+		address->setText("");
+		return true;
+	}
+	virtual long handle(FXObject* s, FXSelector sel, void* p) {
+		if (sel == FXSEL(SEL_CHANGED, ID_NAME)) {
+			const FXString n = FXString(name->getText()).trim();
+			full->setText("Vollständig qualifizierter Domänenname:   " + (n.empty() ? parent : n + "." + parent));
+			return 1;
+		}
+		if (sel == FXSEL(SEL_COMMAND, ID_NAME)) return 1;
+		if (sel == FXSEL(SEL_COMMAND, ID_ADD)) { addServer(); return 1; }
+		if (sel == FXSEL(SEL_COMMAND, ID_REMOVE)) { if (list->getCurrentItem() >= 0) list->removeItem(list->getCurrentItem()); return 1; }
+		// Einen noch nicht übernommenen Server nicht verlieren.
+		if (sel == FXSEL(SEL_COMMAND, ID_ACCEPT) && !addServer()) return 1;
+		return FXDialogBox::handle(s, sel, p);
+	}
+	std::string domain() const { return S(FXString(name->getText()).trim()); }
+	std::vector<dns::NameServer> servers() const {
+		std::vector<dns::NameServer> v;
+		for (FXint i = 0; i < list->getNumItems(); i++)
+			v.push_back({ S(list->getItemText(i).section('\t', 0)), S(list->getItemText(i).section('\t', 1)) });
+		return v;
+	}
+};
+
+// Alterung einer Zone (Dialog 121) bzw. aller Zonen (Dialog 124).
+class AgingDialog : public FXDialogBox {
+	FXCheckButton* on;
+	FXTextField *value[2];
+	FXListBox* unit[2];
+	static void fill(FXTextField* t, FXListBox* u, long hours) {
+		const bool days = hours % 24 == 0;
+		t->setText(FXStringVal((FXint)(days ? hours / 24 : hours)));
+		u->setCurrentItem(days ? 1 : 0);
+	}
+public:
+	AgingDialog(FXWindow* owner, bool all, const dns::Aging& a)
+		: FXDialogBox(owner, all ? "Serveralterung/Eigenschaften für Aufräumvorgang" : "Zonenalterung/Eigenschaften für Aufräumvorgang", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE) {
+		FXVerticalFrame* m = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,12, 0,8);
+		on = new FXCheckButton(m, "Veraltete &Ressourceneinträge aufräumen");
+		on->setCheck(a.on);
+		struct { const char *title, *text, *label; } part[2] = {
+			{ "Kein Aktualisierungsintervall", "Die Zeit zwischen der letzten Aktualisierung des Zeitstempels eines Eintrags\nund dem Zeitpunkt, ab dem der Zeitstempel wieder aktualisiert werden darf.", "&Kein Aktualisierungsintervall:" },
+			{ "Aktualisierungsintervall", "Die Zeit zwischen dem frühesten Zeitpunkt, zu dem der Zeitstempel aktualisiert\nwerden kann, und dem Zeitpunkt, ab dem der Eintrag aufgeräumt werden darf.\nSie muss länger sein als der Abstand, in dem sich Computer neu registrieren.", "&Aktualisierungsintervall:" }
+		};
+		for (int i = 0; i < 2; i++) {
+			FXGroupBox* g = new FXGroupBox(m, part[i].title, GROUPBOX_NORMAL | FRAME_GROOVE | LAYOUT_FILL_X, 0,0,0,0, 10,10,6,8, 0,6);
+			new FXLabel(g, part[i].text, NULL, JUSTIFY_LEFT);
+			FXHorizontalFrame* r = new FXHorizontalFrame(g, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
+			new FXLabel(r, part[i].label, NULL, LAYOUT_CENTER_Y | LAYOUT_FIX_WIDTH | JUSTIFY_LEFT, 0,0,170,0);
+			value[i] = new FXTextField(r, 5, NULL, 0, TEXTFIELD_INTEGER | FRAME_SUNKEN | FRAME_THICK);
+			unit[i] = new FXListBox(r, NULL, 0, LISTBOX_NORMAL | FRAME_SUNKEN | FRAME_THICK);
+			unit[i]->appendItem("Stunden");
+			unit[i]->appendItem("Tage");
+			unit[i]->setNumVisible(2);
+			fill(value[i], unit[i], i ? a.refresh : a.noRefresh);
+		}
+		okCancel(m, this);
+	}
+	dns::Aging result() const {
+		dns::Aging a;
+		a.on = on->getCheck();
+		long h[2];
+		for (int i = 0; i < 2; i++) h[i] = std::min(87600L, std::max(1L, atol(value[i]->getText().text()) * (unit[i]->getCurrentItem() == 1 ? 24 : 1)));
+		a.noRefresh = h[0];
+		a.refresh = h[1];
+		return a;
+	}
+};
+
+// Alterung nützt nur, wenn Samba auch aufräumt.
+static void offerScavenging(FXWindow* owner) {
+	if (server().scavenging()) return;
+	if (ice2kui::question(owner, MBOX_YES_NO, "DNS",
+	        "Samba entfernt veraltete Einträge nur, wenn der Aufräumvorgang auf diesem Server\n"
+	        "eingeschaltet ist (\"dns zone scavenging\" in smb.conf). Das ist er derzeit nicht.\n\n"
+	        "Jetzt einschalten? Wirksam wird es mit dem nächsten Start des Domänencontrollers.") != MBOX_CLICKED_YES) return;
+	std::string err;
+	if (!server().setScavenging(true, err)) ice2kui::error(owner, MBOX_OK, "DNS", "%s", err.c_str());
+}
+
 class DnsManager : public FXMainWindow {
 	FXDECLARE(DnsManager)
 private:
@@ -986,8 +1176,16 @@ private:
 	// und je Zone der gerade angezeigte Pfad.
 	std::map<FXTreeItem*, std::pair<int, std::string>> adSubItems;
 	std::vector<std::string> adPath;
+	// "Neue Domäne": leere Ordner, die erst mit dem ersten Eintrag in die Zone
+	// gelangen. Zonenname -> Pfade.
+	std::map<std::string, std::set<std::string>> newDomains;
+	void loadPath(int zoneIdx, const std::string& path);
+	// Domäne, in der neue Einträge landen: "labor.firma.test"
+	FXString contextDomain() const { return F((contextPath().empty() ? "" : contextPath() + ".") + zones[contextZoneIdx].name); }
+	std::string contextPath() const { return contextZoneIdx >= 0 && contextZoneIdx < (int)adPath.size() ? adPath[contextZoneIdx] : ""; }
 	void addAdSubItems(FXTreeItem* parent, int zoneIdx);
 	void showAdPath(int zoneIdx, const std::string& path);
+	void reloadZoneView(int zoneIdx);
 	std::vector<dns::Zone> zones;
 	std::vector<std::vector<dns::Record> > zoneRecords;
 	bool demoData = false;    // nur Beispieldaten im Speicher
@@ -1007,7 +1205,8 @@ protected:
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT, ID_NEWZONE, ID_NEWHOST,
 	       ID_DELETEZONE, ID_DELETERECORD, ID_PROPERTIES, ID_NEWCNAME, ID_NEWMX, ID_ZONEPROPS, ID_NEWPTR,
-	       ID_NEWOTHER, ID_SERVICECHECK, ID_SERVERPROPS, ID_FLUSH, ID_TRANSFER };
+	       ID_NEWOTHER, ID_SERVICECHECK, ID_SERVERPROPS, ID_FLUSH, ID_TRANSFER,
+	       ID_NEWDOMAIN, ID_NEWDELEGATION, ID_RELOADZONE, ID_WRITEZONE, ID_WRITEALL, ID_AGINGALL, ID_FILTER, ID_DELETEDOMAIN };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -1026,6 +1225,12 @@ public:
 	long onServerProperties(FXObject*, FXSelector, void*);
 	long onFlushCache(FXObject*, FXSelector, void*);
 	long onTransfer(FXObject*, FXSelector, void*);
+	long onNewDomain(FXObject*, FXSelector, void*);
+	long onNewDelegation(FXObject*, FXSelector, void*);
+	long onZoneCommand(FXObject*, FXSelector, void*);
+	long onAgingAll(FXObject*, FXSelector, void*);
+	long onFilter(FXObject*, FXSelector, void*);
+	long onDeleteDomain(FXObject*, FXSelector, void*);
 	long onDeleteRecord(FXObject*, FXSelector, void*);
 	long onProperties(FXObject*, FXSelector, void*);
 
@@ -1066,6 +1271,12 @@ FXDEFMAP(DnsManager) DnsManagerMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_SERVERPROPS, DnsManager::onServerProperties),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_FLUSH, DnsManager::onFlushCache),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_TRANSFER, DnsManager::onTransfer),
+	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_NEWDOMAIN, DnsManager::onNewDomain),
+	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_NEWDELEGATION, DnsManager::onNewDelegation),
+	FXMAPFUNCS(SEL_COMMAND, DnsManager::ID_RELOADZONE, DnsManager::ID_WRITEALL, DnsManager::onZoneCommand),
+	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_AGINGALL, DnsManager::onAgingAll),
+	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_FILTER, DnsManager::onFilter),
+	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_DELETEDOMAIN, DnsManager::onDeleteDomain),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_DELETERECORD, DnsManager::onDeleteRecord),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_PROPERTIES, DnsManager::onProperties),
 };
@@ -1094,6 +1305,15 @@ DnsManager::DnsManager(FXApp* a)
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
 	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
 	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
+	console->viewMenu = [this](FXMenuPane* m) { new FXMenuCommand(m, "&Filter...", NULL, this, ID_FILTER); };
+	// Unterordner werden erst beim Öffnen geladen.
+	console->expandNode = [this](FXTreeItem* item) {
+		if (item->getFirst()) return;
+		auto sub = adSubItems.find(item);
+		if (sub == adSubItems.end()) return;
+		loadPath(sub->second.first, sub->second.second);
+		addAdSubItems(item, sub->second.first);
+	};
 	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
 	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 
@@ -1198,7 +1418,7 @@ void DnsManager::loadZones() {
 		zoneRecords.push_back(dns::parseZoneText(
 			"@ IN SOA win2k-server. admin. 1 604800 86400 2419200 604800\n@ IN NS win2k-server.\nwin2k-server IN A 10.10.10.91\n", demo.name));
 	} else {
-		for (auto& z : zones) zoneRecords.push_back(server().records(z));
+		for (auto& z : zones) { zoneRecords.push_back(server().records(z)); applyFilter(zoneRecords.back()); }
 		if (zones.size() > fileCount)
 			statuslbl->setText(F(std::to_string(zones.size() - fileCount)) + " Active Directory-integrierte Zone(n) geladen.");
 	}
@@ -1209,9 +1429,9 @@ void DnsManager::loadZones() {
 		zoneItems.push_back(tree->appendItem(parent, F(z.name) + (demoData ? " (Beispieldaten)" : ""), icoFolder, icoFolder));
 	}
 	adPath.assign(zones.size(), std::string());
-	// Unterdomänen der AD-Zonen als Unterordner im Baum, wie im Original.
+	// Unterdomänen als Unterordner im Baum, wie im Original.
 	for (size_t i = 0; i < zones.size(); i++)
-		if (zones[i].adIntegrated) addAdSubItems(zoneItems[i], (int)i);
+		addAdSubItems(zoneItems[i], (int)i);
 }
 
 // Rechts die Zonen mit ihrem Typ, wenn links "Forward-" oder
@@ -1245,12 +1465,34 @@ void DnsManager::addAdSubItems(FXTreeItem* parent, int zoneIdx) {
 	}
 }
 
-// Einträge eines Knotens einer AD-Zone laden und anzeigen.
+// Datensätze eines Knotens laden, samt noch leerer neuer Domänen.
+void DnsManager::loadPath(int zoneIdx, const std::string& path) {
+	zoneRecords[zoneIdx] = server().records(zones[zoneIdx], path);
+	auto fresh = newDomains.find(zones[zoneIdx].name);
+	if (fresh != newDomains.end()) {
+		for (auto& d : fresh->second) {
+			const size_t dot = d.find('.');
+			if ((dot == std::string::npos ? std::string() : d.substr(dot + 1)) != path) continue;
+			bool there = false;
+			for (auto& r : zoneRecords[zoneIdx]) if (r.isFolder && comparecase(F(r.rawName), F(d)) == 0) there = true;
+			if (there) continue;
+			dns::Record r;
+			r.name = d.substr(0, dot);
+			r.rawName = d;
+			r.type = "(Unterdomäne)";
+			r.isFolder = true;
+			zoneRecords[zoneIdx].push_back(r);
+		}
+	}
+	applyFilter(zoneRecords[zoneIdx]);
+	adPath[zoneIdx] = path;
+}
+
+// Einträge eines Knotens laden und anzeigen.
 void DnsManager::showAdPath(int zoneIdx, const std::string& path) {
 	getApp()->beginWaitCursor();
-	zoneRecords[zoneIdx] = server().records(zones[zoneIdx], path);
+	loadPath(zoneIdx, path);
 	getApp()->endWaitCursor();
-	adPath[zoneIdx] = path;
 	showZoneRecords(zoneIdx);
 }
 
@@ -1259,7 +1501,7 @@ long DnsManager::onTreeChanged(FXObject*, FXSelector, void*) {
 	if (!cur) return 1;
 	for (size_t i = 0; i < zoneItems.size(); ++i) {
 		if (zoneItems[i] == cur) {
-			if (zones[i].adIntegrated && !adPath[i].empty()) showAdPath((int)i, "");
+			if (!demoData && !adPath[i].empty()) showAdPath((int)i, "");
 			else showZoneRecords((int)i);
 			return 1;
 		}
@@ -1284,6 +1526,10 @@ void DnsManager::treeMenu(FXMenuPane* menu) {
 	const bool subdomain = adSubItems.count(item) != 0;
 	if (item == serverItem) {
 		new FXMenuCommand(menu, "&Neue Zone...", NULL, this, ID_NEWZONE);
+		bool ad = false;
+		for (auto& z : zones) if (dns::Server::canAge(z)) ad = true;
+		if (ad) new FXMenuCommand(menu, "&Alterung/Aufräumvorgang für alle Zonen festlegen...", NULL, this, ID_AGINGALL);
+		new FXMenuCommand(menu, "Ser&verdatendateien aktualisieren", NULL, this, ID_WRITEALL);
 		new FXMenuCommand(menu, "Cache &löschen", NULL, this, ID_FLUSH);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_SERVERPROPS);
 	} else if (item == fwdItem || item == revItem) {
@@ -1293,17 +1539,26 @@ void DnsManager::treeMenu(FXMenuPane* menu) {
 		if (!z.adIntegrated && z.type != dns::ZoneType::Primary) {
 			// Kopie einer fremden Zone: Einträge ändert man auf dem Master.
 			new FXMenuCommand(menu, "Über&tragung vom Master", NULL, this, ID_TRANSFER);
-		} else if (z.isReverse) {
-			new FXMenuCommand(menu, "Neuer &Zeiger...", NULL, this, ID_NEWPTR);
-			new FXMenuCommand(menu, "Andere neue &Einträge...", NULL, this, ID_NEWOTHER);
 		} else {
-			new FXMenuCommand(menu, "Neuer &Host...", NULL, this, ID_NEWHOST);
-			new FXMenuCommand(menu, "Neuer A&lias...", NULL, this, ID_NEWCNAME);
-			new FXMenuCommand(menu, "Neuer &Mail-Exchanger...", NULL, this, ID_NEWMX);
+			if (!z.adIntegrated && !subdomain) {
+				new FXMenuCommand(menu, "&Serverdatendatei aktualisieren", NULL, this, ID_WRITEZONE);
+				new FXMenuCommand(menu, "&Neu laden", NULL, this, ID_RELOADZONE);
+				new FXMenuSeparator(menu);
+			}
+			if (z.isReverse) new FXMenuCommand(menu, "Neuer &Zeiger...", NULL, this, ID_NEWPTR);
+			else {
+				new FXMenuCommand(menu, "Neuer &Host...", NULL, this, ID_NEWHOST);
+				new FXMenuCommand(menu, "Neuer A&lias...", NULL, this, ID_NEWCNAME);
+				new FXMenuCommand(menu, "Neuer &Mail-Exchanger...", NULL, this, ID_NEWMX);
+			}
+			new FXMenuCommand(menu, "Neue D&omäne...", NULL, this, ID_NEWDOMAIN);
+			new FXMenuCommand(menu, "Neue &Delegierung...", NULL, this, ID_NEWDELEGATION);
 			new FXMenuCommand(menu, "Andere neue &Einträge...", NULL, this, ID_NEWOTHER);
 		}
-		// Bei einer Unterdomäne träfen diese Befehle die ganze Zone.
-		if (subdomain) return;
+		if (subdomain) {
+			if (z.editable()) new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETEDOMAIN);
+			return;
+		}
 		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETEZONE);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_ZONEPROPS);
 	}
@@ -1409,27 +1664,24 @@ long DnsManager::onTransfer(FXObject*, FXSelector, void*) {
 
 long DnsManager::onNewHost(FXObject*, FXSelector, void*) {
 	if (!canEdit(contextZoneIdx, "Host")) return 1;
-	const dns::Zone& z = zones[contextZoneIdx];
 
 	// Der Dialog bleibt offen und legt bei jedem Klick auf "Host hinzufügen"
 	// sofort einen weiteren Host an -- genau wie im Original-Assistenten.
-	NewHostDialog dlg(this, this, contextZoneIdx, F(z.name));
+	NewHostDialog dlg(this, this, contextZoneIdx, contextDomain());
 	dlg.execute(PLACEMENT_OWNER);
 	return 1;
 }
 
 long DnsManager::onNewCname(FXObject*, FXSelector, void*) {
 	if (!canEdit(contextZoneIdx, "Alias")) return 1;
-	const dns::Zone& z = zones[contextZoneIdx];
-	NewAliasDialog dlg(this, this, contextZoneIdx, F(z.name));
+	NewAliasDialog dlg(this, this, contextZoneIdx, contextDomain());
 	dlg.execute(PLACEMENT_OWNER);
 	return 1;
 }
 
 long DnsManager::onNewMx(FXObject*, FXSelector, void*) {
 	if (!canEdit(contextZoneIdx, "Mailserver")) return 1;
-	const dns::Zone& z = zones[contextZoneIdx];
-	NewMxDialog dlg(this, this, contextZoneIdx, F(z.name));
+	NewMxDialog dlg(this, this, contextZoneIdx, contextDomain());
 	dlg.execute(PLACEMENT_OWNER);
 	return 1;
 }
@@ -1455,12 +1707,11 @@ long DnsManager::onNewPtr(FXObject*, FXSelector, void*) {
 
 long DnsManager::onNewOther(FXObject*, FXSelector, void*) {
 	if (!canEdit(contextZoneIdx, "Datensatz")) return 1;
-	const dns::Zone& z = zones[contextZoneIdx];
 
 	OtherRecordTypeDialog typeDlg(this);
 	if (!typeDlg.execute(PLACEMENT_OWNER)) return 1;
 	int sel = typeDlg.getSelected();
-	FXString zoneName = F(z.name);
+	FXString zoneName = contextDomain();
 	FXString err;
 
 	if (sel == 0) { // Namenserver (NS)
@@ -1561,17 +1812,54 @@ long DnsManager::onZoneProperties(FXObject*, FXSelector, void*) {
 		}
 		ice2kui::error(this, MBOX_OK, "DNS", "Die Masterserver konnten nicht gespeichert werden:\n\n%s", err.c_str());
 	}
+	if (dlg.agingWanted) {
+		std::string err;
+		dns::Aging a;
+		if (!server().aging(z, a, err)) { ice2kui::error(this, MBOX_OK, "DNS", "%s", err.c_str()); return 1; }
+		AgingDialog ad(this, false, a);
+		if (!ad.execute(PLACEMENT_OWNER)) return 1;
+		if (!server().setAging(z, ad.result(), err)) { ice2kui::error(this, MBOX_OK, "DNS", "Die Einstellungen konnten nicht gespeichert werden:\n\n%s", err.c_str()); return 1; }
+		statuslbl->setText("Alterung für " + F(z.name) + " gespeichert.");
+		if (ad.result().on) offerScavenging(this);
+	}
 	return 1;
 }
 
 // Hängt einen Datensatz an und zeigt die Zone neu an.
+// Nach einer Änderung: denselben Knoten neu anzeigen und seine Unterordner
+// im Baum nachziehen.
+void DnsManager::reloadZoneView(int zoneIdx) {
+	showAdPath(zoneIdx, adPath[zoneIdx]);
+	FXTreeItem* cur = tree->getCurrentItem();
+	if (!cur || currentZoneIdxFromTree() != zoneIdx) return;
+	std::set<std::string> want;
+	for (auto& r : zoneRecords[zoneIdx]) if (r.isFolder) want.insert(r.rawName);
+	for (FXTreeItem *c = cur->getFirst(), *next; c; c = next) {
+		next = c->getNext();
+		auto it = adSubItems.find(c);
+		if (it == adSubItems.end()) continue;
+		if (want.erase(it->second.second)) continue;
+		// samt der Einträge für alles darunter
+		const std::string gone = it->second.second;
+		for (auto s = adSubItems.begin(); s != adSubItems.end(); ) {
+			const std::string& p = s->second.second;
+			const bool under = s->second.first == zoneIdx && (p == gone || (p.size() > gone.size() && p.compare(p.size() - gone.size() - 1, std::string::npos, "." + gone) == 0));
+			if (under) s = adSubItems.erase(s); else ++s;
+		}
+		tree->removeItem(c);
+	}
+	for (auto& r : zoneRecords[zoneIdx]) if (r.isFolder && want.count(r.rawName)) {
+		FXTreeItem* child = tree->appendItem(cur, F(r.name), icoFolder, icoFolder);
+		adSubItems[child] = { zoneIdx, r.rawName };
+	}
+}
+
 bool DnsManager::appendZoneRecord(int zoneIdx, const FXString& fullLine, FXString& errorMsg) {
 	if (zoneIdx < 0 || zoneIdx >= (int)zones.size()) { errorMsg = "Ungültige Zone."; return false; }
 	std::string err;
-	// AD-Zone: in der gerade gewählten Unterdomäne
+	// in der gerade gewählten Unterdomäne
 	if (!server().addRecord(zones[zoneIdx], adPath[zoneIdx], S(fullLine), err)) { errorMsg = F(err); return false; }
-	if (zones[zoneIdx].adIntegrated) showAdPath(zoneIdx, adPath[zoneIdx]);
-	else onRefresh(NULL, 0, NULL);
+	reloadZoneView(zoneIdx);
 	return true;
 }
 
@@ -1601,11 +1889,13 @@ bool DnsManager::createHostRecord(int zoneIdx, const FXString& host, const FXStr
 	if (zoneIdx < 0 || zoneIdx >= (int)zones.size()) { errorMsg = "Ungültige Zone."; return false; }
 	FXString zoneName = F(zones[zoneIdx].name);
 
+	const std::string& path = adPath[zoneIdx];
+	const std::string fqdn = (host == "@" ? "" : S(host) + ".") + (path.empty() ? "" : path + ".") + S(zoneName);
 	FXString fullLine = host + "\tIN\tA\t" + ip;
 	if (!appendZoneRecord(zoneIdx, fullLine, errorMsg)) return false;
 
 	std::string err;
-	if (wantPtr && !setPtr("", S(ip), S(host == "@" ? zoneName : host + "." + zoneName), err)) {
+	if (wantPtr && !setPtr("", S(ip), fqdn, err)) {
 		errorMsg = "Der Host wurde angelegt, der PTR-Eintrag nicht:\n\n" + F(err);
 		return false;
 	}
@@ -1673,10 +1963,7 @@ bool DnsManager::createPtrRecord(int zoneIdx, const FXString& lastOctet, const F
 long NewHostDialog::onAddHost(FXObject*, FXSelector, void*) {
 	FXString host = hostField->getText().trim();
 	FXString ip = ip1->getText() + "." + ip2->getText() + "." + ip3->getText() + "." + ip4->getText();
-	if (host.empty()) {
-		ice2kui::error(this, MBOX_OK, "Name fehlt", "Bitte einen Hostnamen eingeben.");
-		return 1;
-	}
+	if (host.empty()) host = "@";   // der übergeordnete Domänenname
 	FXString errorMsg;
 	if (mgr->createHostRecord(zoneIdx, host, ip, ptrCheck->getCheck(), errorMsg)) {
 		ice2kui::information(this, MBOX_OK, "Neuer Host",
@@ -1876,12 +2163,7 @@ bool DnsManager::modifyRecord(int zoneIdx, const dns::Record& old, const FXStrin
 		ice2kui::error(this, MBOX_OK, "DNS", "Der Eintrag konnte nicht geändert werden:\n\n%s", err.c_str());
 		return false;
 	}
-	if (zones[zoneIdx].adIntegrated) showAdPath(zoneIdx, adPath[zoneIdx]);
-	else {
-		mmc::Console::Path path = console->currentPath();
-		loadZones();
-		console->restore(path);
-	}
+	reloadZoneView(zoneIdx);
 	return true;
 }
 
@@ -1926,8 +2208,9 @@ void DnsManager::listMenu(FXMenuPane* menu) {
 	const int zoneIdx = currentZoneIdxFromTree(), idx = list->currentRow();
 	if (zoneIdx < 0 || idx < 0 || idx >= (int)zoneRecords[zoneIdx].size()) return;
 	const dns::Record& rr = zoneRecords[zoneIdx][idx];
-	if (rr.rawType == "SOA" || rr.isFolder) return;
 	if (!zones[zoneIdx].editable() && !demoData) return;
+	if (rr.isFolder) { new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETEDOMAIN); return; }
+	if (rr.rawType == "SOA") return;
 	new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETERECORD);
 	new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
 }
@@ -1947,10 +2230,7 @@ long DnsManager::onDeleteRecord(FXObject*, FXSelector, void*) {
 		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts gelöscht werden.");
 		return 1;
 	}
-	if (rr.isFolder) {
-		ice2kui::information(this, MBOX_OK, "DNS", "Unterdomänen wie \"%s\" werden hier nicht gelöscht.", rr.rawName.c_str());
-		return 1;
-	}
+	if (rr.isFolder) return onDeleteDomain(NULL, 0, NULL);
 	if (ice2kui::question(this, MBOX_YES_NO, "Löschen bestätigen", "%s-Eintrag \"%s\" (%s) wirklich löschen?",
 	        rr.type.c_str(), rr.rawName.c_str(), rr.data.c_str()) != MBOX_CLICKED_YES) return 1;
 	std::string err;
@@ -1958,13 +2238,127 @@ long DnsManager::onDeleteRecord(FXObject*, FXSelector, void*) {
 		ice2kui::error(this, MBOX_OK, "DNS", "Der Eintrag konnte nicht gelöscht werden:\n\n%s", err.c_str());
 		return 1;
 	}
-	if (z.adIntegrated) showAdPath(zoneIdx, adPath[zoneIdx]);
-	else {
-		mmc::Console::Path path = console->currentPath();
-		loadZones();
-		console->restore(path);
-	}
+	reloadZoneView(zoneIdx);
 	statuslbl->setText(F(rr.type) + "-Eintrag \"" + F(rr.rawName) + "\" gelöscht.");
+	return 1;
+}
+
+// "Neue Domäne..." (Dialog 218). Ein leerer Ordner steht nirgends in der
+// Zone; gespeichert wird er mit dem ersten Eintrag.
+long DnsManager::onNewDomain(FXObject*, FXSelector, void*) {
+	if (!canEdit(contextZoneIdx, "Domäne")) return 1;
+	const int zi = contextZoneIdx;
+	const std::string path = contextPath();
+	GenericPropsDialog dlg(this, "Neue Domäne", "", { zones[zi].isReverse ? "Geben Sie das nächste Oktett in die Adresse ein:" : "Geben Sie den neuen Domänennamen ein:" }, { FXString("") });
+	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+	const std::string name = S(dlg.getValue(0).trim());
+	if (!dns::validLabel(name) || name == "*") { ice2kui::error(this, MBOX_OK, "DNS", "Der Name ist ungültig."); return 1; }
+	newDomains[zones[zi].name].insert(path.empty() ? name : name + "." + path);
+	reloadZoneView(zi);
+	console->openChild(F(name));
+	statuslbl->setText("Die Domäne \"" + F(name) + "\" wird mit ihrem ersten Eintrag gespeichert.");
+	return 1;
+}
+
+long DnsManager::onNewDelegation(FXObject*, FXSelector, void*) {
+	if (!canEdit(contextZoneIdx, "Delegierung")) return 1;
+	const int zi = contextZoneIdx;
+	const dns::Zone z = zones[zi];
+	const std::string path = contextPath();
+	DelegationDialog dlg(this, F((path.empty() ? "" : path + ".") + z.name));
+	while (dlg.execute(PLACEMENT_OWNER)) {
+		std::string err;
+		if (server().createDelegation(z, path, dlg.domain(), dlg.servers(), err)) {
+			reloadZoneView(zi);
+			statuslbl->setText("Die Domäne \"" + F(dlg.domain()) + "\" wurde delegiert.");
+			break;
+		}
+		ice2kui::error(this, MBOX_OK, "DNS", "%s", err.c_str());
+	}
+	return 1;
+}
+
+long DnsManager::onDeleteDomain(FXObject*, FXSelector, void*) {
+	int zi = currentZoneIdxFromTree();
+	if (zi < 0 || demoData) return 1;
+	std::string path = adPath[zi];
+	const bool fromList = console->listSide();
+	if (fromList) {
+		const int row = list->currentRow();
+		if (row < 0 || row >= (int)zoneRecords[zi].size() || !zoneRecords[zi][row].isFolder) return 1;
+		path = zoneRecords[zi][row].rawName;
+	}
+	if (path.empty()) return 1;
+	const dns::Zone z = zones[zi];
+	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts gelöscht werden."); return 1; }
+	// Diese Einträge braucht Active Directory; ohne sie findet niemand mehr
+	// den Domänencontroller.
+	const std::string& realm = server().realm();
+	const std::string last = path.substr(path.rfind('.') == std::string::npos ? 0 : path.rfind('.') + 1);
+	const bool adZone = !realm.empty() && (comparecase(F(z.name), F(realm)) == 0 || comparecase(F(z.name), F("_msdcs." + realm)) == 0);
+	if (adZone && (z.name.compare(0, 7, "_msdcs.") == 0 || last[0] == '_' || last == "DomainDnsZones" || last == "ForestDnsZones")) {
+		ice2kui::error(this, MBOX_OK, "DNS", "Die Domäne \"%s\" gehört zu Active Directory und wird für die Anmeldung benötigt.\nSie lässt sich nicht löschen.", path.c_str());
+		return 1;
+	}
+	if (ice2kui::question(this, MBOX_YES_NO, "DNS", "Möchten Sie die Domäne \"%s\" mit allen Einträgen darunter wirklich löschen?", path.c_str()) != MBOX_CLICKED_YES) return 1;
+	std::string err;
+	getApp()->beginWaitCursor();
+	const bool ok = server().deleteDomain(z, path, err);
+	getApp()->endWaitCursor();
+	if (ok) {
+		auto& fresh = newDomains[z.name];
+		for (auto it = fresh.begin(); it != fresh.end(); )
+			if (*it == path || (it->size() > path.size() && it->compare(it->size() - path.size() - 1, std::string::npos, "." + path) == 0)) it = fresh.erase(it);
+			else ++it;
+	} else ice2kui::error(this, MBOX_OK, "DNS", "Die Domäne konnte nicht vollständig gelöscht werden:\n\n%s", err.c_str());
+	if (!fromList) {
+		mmc::Console::Path p = console->currentPath();
+		p.pop_back();
+		console->restore(p);
+	}
+	reloadZoneView(zi);
+	if (ok) statuslbl->setText("Domäne \"" + F(path) + "\" gelöscht.");
+	return 1;
+}
+
+long DnsManager::onZoneCommand(FXObject*, FXSelector sel, void*) {
+	const FXuint id = FXSELID(sel);
+	if (id != ID_WRITEALL && (contextZoneIdx < 0 || contextZoneIdx >= (int)zones.size())) return 1;
+	std::string err;
+	bool ok;
+	if (id == ID_RELOADZONE) ok = server().reloadZone(zones[contextZoneIdx], err);
+	else ok = server().writeDataFiles(id == ID_WRITEALL ? NULL : &zones[contextZoneIdx], err);
+	if (!ok) { ice2kui::error(this, MBOX_OK, "DNS", "Der DNS-Server hat den Befehl nicht ausgeführt:\n\n%s", err.c_str()); return 1; }
+	onRefresh(NULL, 0, NULL);
+	statuslbl->setText(id == ID_RELOADZONE ? "Die Zone wurde neu geladen." : "Dynamische Änderungen wurden in die Zonendateien geschrieben.");
+	return 1;
+}
+
+long DnsManager::onAgingAll(FXObject*, FXSelector, void*) {
+	std::string err;
+	dns::Aging a;
+	std::vector<dns::Zone> ad;
+	for (auto& z : zones) if (dns::Server::canAge(z)) ad.push_back(z);
+	if (ad.empty()) return 1;
+	server().aging(ad[0], a, err);
+	AgingDialog dlg(this, true, a);
+	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+	std::string failed;
+	getApp()->beginWaitCursor();
+	for (auto& z : ad) if (!server().setAging(z, dlg.result(), err)) failed += z.name + ": " + err + "\n";
+	getApp()->endWaitCursor();
+	if (!failed.empty()) ice2kui::error(this, MBOX_OK, "DNS", "Für diese Zonen konnten die Einstellungen nicht gespeichert werden:\n\n%s", failed.c_str());
+	else statuslbl->setText("Alterung für " + F(std::to_string(ad.size())) + " Zone(n) gespeichert.");
+	if (dlg.result().on) offerScavenging(this);
+	return 1;
+}
+
+long DnsManager::onFilter(FXObject*, FXSelector, void*) {
+	NameFilterDialog dlg(this);
+	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+	g_filter = dlg.result();
+	onRefresh(NULL, 0, NULL);
+	if (g_filter.mode) statuslbl->setText("Filter aktiviert -- nicht alle Einträge werden angezeigt.");
 	return 1;
 }
 

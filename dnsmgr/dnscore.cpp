@@ -42,6 +42,13 @@ std::string displayType(const std::string& kw) {
 	return kw;
 }
 
+bool validLabel(const std::string& s) {
+	if (s.empty() || s.size() > 63 || s.front() == '-' || s.back() == '-') return false;
+	if (s == "*") return true;
+	for (unsigned char c : s) if (!isalnum(c) && c != '-' && c != '_') return false;
+	return true;
+}
+
 bool validZoneName(const std::string& s) {
 	if (s.empty() || s.size() > 253 || s.front() == '.' || s.find("..") != std::string::npos) return false;
 	for (unsigned char c : s)
@@ -437,6 +444,62 @@ std::vector<Record> parseZoneText(const std::string& text, const std::string& zo
 	return v;
 }
 
+static bool below(const std::string& name, const std::string& path) {
+	return lower(name) == lower(path) || endsWith(lower(name), "." + lower(path));
+}
+
+std::vector<Record> level(const std::vector<Record>& all, const std::string& path) {
+	std::vector<Record> direct, folders;
+	std::vector<std::string> branches;       // Knoten eine Ebene tiefer, die selbst etwas enthalten
+	auto isBranch = [&](const std::string& n) { return std::find(branches.begin(), branches.end(), lower(n)) != branches.end(); };
+	auto rel = [&](const Record& r, std::string& out) {
+		if (path.empty()) { out = r.rawName == "@" ? "" : r.rawName; return true; }
+		if (r.rawName == "@" || !below(r.rawName, path)) return false;
+		out = r.rawName.size() == path.size() ? "" : r.rawName.substr(0, r.rawName.size() - path.size() - 1);
+		return true;
+	};
+	std::string n;
+	for (auto& r : all) {
+		if (r.isFolder || !rel(r, n) || n.empty()) continue;
+		const size_t dot = n.rfind('.');
+		const bool delegation = dot == std::string::npos && r.rawType == "NS";
+		if (dot == std::string::npos && !delegation) continue;
+		const std::string child = dot == std::string::npos ? n : n.substr(dot + 1);
+		if (!isBranch(child)) {
+			branches.push_back(lower(child));
+			Record f;
+			f.name = child;
+			f.rawName = path.empty() ? child : child + "." + path;
+			f.type = "(Unterdomäne)";
+			f.isFolder = true;
+			folders.push_back(f);
+		}
+		if (delegation)
+			for (auto& f : folders) if (lower(f.name) == lower(child)) {
+				f.type = "(Delegierung)";
+				f.data += (f.data.empty() ? "" : ", ") + r.data;
+			}
+	}
+	for (auto& r : all) {
+		if (r.isFolder || !rel(r, n) || n.find('.') != std::string::npos) continue;
+		if (!n.empty() && isBranch(n)) continue;   // steht im Ordner
+		Record d = r;
+		if (!n.empty()) d.name = n;
+		else if (!path.empty()) d.name = SAME_AS_PARENT;
+		direct.push_back(d);
+	}
+	direct.insert(direct.end(), folders.begin(), folders.end());
+	return direct;
+}
+
+std::string lineInPath(const std::string& line, const std::string& path) {
+	if (path.empty()) return line;
+	const size_t e = line.find_first_of(" \t");
+	const std::string n = line.substr(0, e), rest = e == std::string::npos ? "" : line.substr(e);
+	if (!n.empty() && n.back() == '.') return line;   // vollständiger Name
+	return (n == "@" || n.empty() ? path : n + "." + path) + rest;
+}
+
 static long seconds(const std::string& s) {
 	long total = 0, cur = 0;
 	bool unit = false;
@@ -725,7 +788,7 @@ std::vector<Record> Server::records(const Zone& z, const std::string& path) {
 		if (samba({ "query", "localhost", z.name, path.empty() ? "@" : path, "ALL" }, out) != 0) return {};
 		return parseSambaQuery(out, path);
 	}
-	return z.file.empty() ? std::vector<Record>() : parseZoneText(readFile(z.file), z.name);
+	return z.file.empty() ? std::vector<Record>() : level(parseZoneText(readFile(z.file), z.name), path);
 }
 
 bool Server::soa(const Zone& z, Soa& s) {
@@ -922,7 +985,7 @@ bool Server::addRecord(const Zone& z, const std::string& path, const std::string
 	if (!z.editable()) { err = "Diese Zone lässt sich hier nicht bearbeiten."; return false; }
 	const std::string old = readFile(z.file);
 	if (old.empty()) { err = "Die Zonendatei " + z.file + " konnte nicht gelesen werden."; return false; }
-	if (!writeFile(z.file, addLine(old, z.name, line))) { err = "Fehler beim Schreiben der Zonendatei."; return false; }
+	if (!writeFile(z.file, addLine(old, z.name, lineInPath(line, path)))) { err = "Fehler beim Schreiben der Zonendatei."; return false; }
 	exec({ "rndc", "reload", z.name });
 	return true;
 }
@@ -949,6 +1012,121 @@ bool Server::deleteRecord(const Zone& z, const Record& rec, std::string& err) {
 	if (samba({ "delete", "localhost", z.name, rec.rawName, rec.rawType, rec.rawData }, out) == 0) return true;
 	err = lastLine(out);
 	return false;
+}
+
+bool Server::deleteDomain(const Zone& z, const std::string& path, std::string& err) {
+	if (path.empty() || path == "@") { err = "Das ist die Zone selbst."; return false; }
+	if (z.adIntegrated) {
+		for (auto& r : records(z, path)) {
+			if (r.isFolder ? !deleteDomain(z, r.rawName, err) : !deleteRecord(z, r, err)) return false;
+		}
+		return true;
+	}
+	if (!z.editable()) { err = "Diese Zone lässt sich hier nicht bearbeiten."; return false; }
+	// Erst alles im Speicher, dann einmal schreiben: ganz oder gar nicht.
+	std::string text = readFile(z.file);
+	bool any = false;
+	for (bool again = true; again; ) {
+		again = false;
+		for (auto& r : parseZoneText(text, z.name)) {
+			if (!below(r.rawName, path)) continue;
+			if (!replaceRecord(text, z.name, r, "")) { err = "Der Eintrag \"" + r.rawName + "\" konnte nicht entfernt werden."; return false; }
+			again = any = true;
+			break;
+		}
+	}
+	if (!any) return true;   // leere Domäne
+	if (!writeFile(z.file, text)) { err = "Fehler beim Schreiben der Zonendatei."; return false; }
+	exec({ "rndc", "reload", z.name });
+	return true;
+}
+
+bool Server::createDelegation(const Zone& z, const std::string& path, const std::string& name,
+                              const std::vector<NameServer>& servers, std::string& err) {
+	if (!validLabel(name)) { err = "\"" + name + "\" ist kein gültiger Domänenname."; return false; }
+	if (servers.empty()) { err = "Geben Sie mindestens einen Namenserver an."; return false; }
+	const std::string sub = path.empty() ? name : name + "." + path, fqdn = sub + "." + noDot(z.name);
+	std::vector<std::string> lines;
+	for (auto& s : servers) {
+		const std::string host = noDot(s.name);
+		if (!validZoneName(host)) { err = "\"" + s.name + "\" ist kein gültiger Servername."; return false; }
+		if (!s.address.empty() && !validAddress(s.address)) { err = "\"" + s.address + "\" ist keine gültige IP-Adresse."; return false; }
+		lines.push_back(sub + "\tIN\tNS\t" + host + ".");
+		if (!below(host, fqdn)) continue;
+		// Der Server liegt in der delegierten Domäne: Ohne seine Adresse hier
+		// wäre er nicht auffindbar (Glue).
+		if (s.address.empty()) { err = "Für \"" + host + "\" wird die IP-Adresse benötigt, weil der Server\nselbst in der delegierten Domäne liegt."; return false; }
+		const std::string rel = host.size() == fqdn.size() ? sub : host.substr(0, host.size() - noDot(z.name).size() - 1);
+		lines.push_back(rel + "\tIN\t" + (s.address.find(':') == std::string::npos ? "A" : "AAAA") + "\t" + s.address);
+	}
+	for (auto& l : lines) if (!addRecord(z, "", l, err)) return false;
+	return true;
+}
+
+bool Server::reloadZone(const Zone& z, std::string& err) {
+	std::string out;
+	if (run({ "rndc", "reload", z.name }, out) == 0) return true;
+	err = lastLine(out);
+	return false;
+}
+
+bool Server::writeDataFiles(const Zone* z, std::string& err) {
+	std::vector<std::string> a = { "rndc", "sync" };
+	if (z) a.push_back(z->name);
+	std::string out;
+	if (run(a, out) == 0) return true;
+	err = lastLine(out);
+	return false;
+}
+
+bool Server::aging(const Zone& z, Aging& a, std::string& err) {
+	std::string out;
+	if (samba({ "zoneinfo", "localhost", z.name }, out) != 0) { err = lastLine(out); return false; }
+	for (auto& line : splitLines(out)) {
+		const size_t c = line.find(':');
+		if (c == std::string::npos) continue;
+		const std::string k = trim(line.substr(0, c)), v = trim(line.substr(c + 1));
+		if (k == "fAging") a.on = v == "TRUE";
+		else if (k == "dwNoRefreshInterval") a.noRefresh = atol(v.c_str());
+		else if (k == "dwRefreshInterval") a.refresh = atol(v.c_str());
+	}
+	return true;
+}
+
+bool Server::setAging(const Zone& z, const Aging& a, std::string& err) {
+	std::string out;
+	if (samba({ "zoneoptions", "localhost", z.name, std::string("--aging=") + (a.on ? "1" : "0"),
+	            "--norefreshinterval=" + std::to_string(a.noRefresh), "--refreshinterval=" + std::to_string(a.refresh) }, out) == 0) return true;
+	err = lastLine(out);
+	return false;
+}
+
+static bool smbKey(const std::string& line, const std::string& key, std::string& value) {
+	const std::string t = trim(line);
+	const size_t eq = t.find('=');
+	if (eq == std::string::npos || t[0] == '#' || t[0] == ';' || lower(trim(t.substr(0, eq))) != key) return false;
+	value = lower(trim(t.substr(eq + 1)));
+	return true;
+}
+
+bool Server::scavenging() {
+	std::string v;
+	for (auto& l : splitLines(readFile(paths.smbConf)))
+		if (smbKey(l, "dns zone scavenging", v)) return v == "yes" || v == "true" || v == "1";
+	return false;
+}
+
+bool Server::setScavenging(bool on, std::string& err) {
+	auto lines = splitLines(readFile(paths.smbConf));
+	const std::string want = std::string("\tdns zone scavenging = ") + (on ? "yes" : "no");
+	std::string v;
+	bool done = false;
+	for (auto& l : lines) if (smbKey(l, "dns zone scavenging", v)) { l = want; done = true; }
+	for (size_t i = 0; !done && i < lines.size(); i++)
+		if (lower(trim(lines[i])) == "[global]") { lines.insert(lines.begin() + i + 1, want); done = true; }
+	if (!done || !writeFile(paths.smbConf, joinLines(lines))) { err = "Konnte " + paths.smbConf + " nicht ändern."; return false; }
+	exec({ "smbcontrol", "all", "reload-config" });
+	return true;
 }
 
 Forwarders Server::forwarders() {

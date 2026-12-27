@@ -59,6 +59,19 @@ Alle privilegierten Schreib-/Löschaktionen laufen über `i2ksudo`
 komplette GUI als root, nur die einzelnen Dateizugriffe.
 
 
+## Unterdomänen, Delegierungen, Alterung
+
+- **Neue Domäne** und **Neue Delegierung** (mit Adressen der Namenserver)
+  in Datei- und AD-Zonen; Unterdomänen stehen als Ordner im Baum und lassen
+  sich samt Inhalt löschen. Die von Active Directory benötigten
+  (`_tcp`, `_sites`, `DomainDnsZones` ...) sind geschützt.
+- **Neu laden** und **Serverdatendatei(en) aktualisieren** über `rndc`.
+- **Alterung/Aufräumvorgang** je AD-Zone oder für alle: Samba räumt nur auf,
+  wenn `dns zone scavenging = yes` in der `smb.conf` steht; das Programm
+  bietet an, es einzutragen. `_msdcs` nimmt Samba davon aus.
+- **Filter** (Menü "Ansicht"): nur Namen mit einem bestimmten Anfang oder
+  Bestandteil zeigen.
+
 ## Weiterleitungen, sekundäre Zonen, Stubzonen
 
 Der Funktionsumfang richtet sich nach dem Versionsschalter
@@ -143,7 +156,6 @@ make
 ```
 
 ## Bekannte Grenzen / mögliche nächste Schritte
-- "Liste exportieren..." (Export der Zone/Ansicht) ist noch offen -- geplant.
 - "Neue Zone"/"Zone löschen" rufen `rndc reconfig` auf -- bei BIND9 mit
   AppArmor muss der Zonendatei-Ordner im `named`-Profil freigegeben sein.
 - Zeiger (PTR) werden beim Anlegen und Ändern eines Hosts nur in
@@ -154,7 +166,7 @@ make
 - Zonen-Eigenschaften sind nur eine Anzeige (SOA-Werte lassen sich noch
   nicht direkt darin bearbeiten).
 - Kein Undo für Löschaktionen.
-- Offen aus Windows 2000: Alterung und Aufräumen, Zonenübertragungen
+- Offen aus Windows 2000: Zonenübertragungen
   einschränken, Registerkarten "Schnittstellen", "Erweitert",
   "Hinweise auf das Stammverzeichnis".
 - Sekundäre Zonen und Stubzonen lassen sich nicht in Active Directory

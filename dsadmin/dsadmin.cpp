@@ -133,6 +133,7 @@ static PolicyState determinePolicyState(const AdmPolicy& pol, const std::string&
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
 #include "../common/exchange/exchange.h"
+#include "../common/svcprobe/svcprompt.h"
 
 FXApp* app;
 static bool g_haveRoot = false;
@@ -319,6 +320,7 @@ struct DirObject {
 	ObjType type;
 	FXString description;
 	long groupType = 0;   // AD-Attribut groupType (nur bei Gruppen), 0 = unbekannt
+	bool disabled = false;     // Konto deaktiviert (userAccountControl)
 	bool advancedOnly = false; // showInAdvancedViewOnly -- nur unter "Ansicht -> Erweiterte Funktionen" sichtbar
 	FXString objectClass;      // speziellste Objektklasse (letzter objectClass-Wert)
 };
@@ -503,8 +505,18 @@ static std::string condenseSambaToolError(const std::string& raw) {
 	static const char* noise[] = {
 		"GENSEC backend", "resolve_lmhosts:", "debug_lookup_classname",
 		"WARNING: Using passwords on command line", "Installing the setproctitle",
-		"registered", "Attempting lmhosts lookup"
+		"registered", "Attempting lmhosts lookup",
+		"GetPassWarning", "fallback_getpass", "Password input may be echoed", "New Password:", "Retype Password:"
 	};
+	// Abgelehnte Kennwörter: was die Richtlinie verlangt, auf Deutsch.
+	if (raw.find("check_password_restrictions") != std::string::npos || raw.find("0000052D") != std::string::npos) {
+		std::string why;
+		if (raw.find("too short") != std::string::npos) why = "Es ist zu kurz.";
+		else if (raw.find("complexity") != std::string::npos) why = "Es ist nicht komplex genug: Verlangt werden drei der vier Zeichenarten\nGroßbuchstaben, Kleinbuchstaben, Ziffern und Sonderzeichen.";
+		else if (raw.find("history") != std::string::npos) why = "Es wurde bereits früher verwendet.";
+		else if (raw.find("too young") != std::string::npos) why = "Das bisherige Kennwort ist noch zu neu, um geändert zu werden.";
+		return "Das Kennwort entspricht nicht der Kennwortrichtlinie der Domäne.\n" + why;
+	}
 	std::string result;
 	for (auto& line : splitLines(raw)) {
 		std::string l = trimStr(line);
@@ -515,17 +527,6 @@ static std::string condenseSambaToolError(const std::string& raw) {
 		result += l + "\n";
 	}
 	return result.empty() ? raw : result;
-}
-
-static bool createUser(const FXString& username, const FXString& password, const FXString& fullName,
-                        const FXString& ouRelDN, FXString& errorMsg) {
-	std::vector<FXString> args = { FXString("samba-tool"), FXString("user"), FXString("create"), username, password };
-	if (!fullName.empty()) { args.push_back(FXString("--given-name=") + fullName); }
-	if (!ouRelDN.empty()) { args.push_back(FXString("--userou=") + ouRelDN); }
-	std::string out;
-	int rc = runAsRootCaptured(args, out);
-	if (rc != 0) { errorMsg = condenseSambaToolError(out).c_str(); return false; }
-	return true;
 }
 
 static bool deleteUser(const FXString& username, FXString& errorMsg) {
@@ -1805,38 +1806,6 @@ static std::vector<AdmCategory> loadMergedAdmCategories(const std::string& wantC
 	return result;
 }
 
-class NewUserDialog : public FXDialogBox {
-	FXDECLARE(NewUserDialog)
-private:
-	FXTextField *fullNameField, *usernameField, *pwField, *pwConfirmField;
-protected:
-	NewUserDialog() {}
-public:
-	NewUserDialog(FXWindow* owner)
-		: FXDialogBox(owner, "Neues Objekt - Benutzer", DECOR_TITLE | DECOR_BORDER, 0,0,380,0) {
-		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
-		new FXLabel(main, "Vollständiger Name:");
-		fullNameField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
-		new FXLabel(main, "Benutzeranmeldename:");
-		usernameField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
-		new FXLabel(main, "Kennwort:");
-		pwField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
-		new FXLabel(main, "Kennwort bestätigen:");
-		pwConfirmField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
-
-		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
-		new FXFrame(btnf, LAYOUT_FILL_X);
-		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
-		new FXButton(btnf, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
-	}
-	FXString getFullName() const { return fullNameField->getText(); }
-	FXString getUsername() const { return usernameField->getText(); }
-	FXString getPassword() const { return pwField->getText(); }
-	FXString getConfirm() const { return pwConfirmField->getText(); }
-	virtual ~NewUserDialog() {}
-};
-FXIMPLEMENT(NewUserDialog, FXDialogBox, NULL, 0)
-
 // ---------------------------------------------------------------------
 // Dialog "Neue Gruppe"
 // ---------------------------------------------------------------------
@@ -2065,16 +2034,19 @@ class SetPasswordDialog : public FXDialogBox {
 	FXDECLARE(SetPasswordDialog)
 private:
 	FXTextField *pwField, *confirmField;
+	FXCheckButton* mustBox;
 protected:
 	SetPasswordDialog() {}
 public:
 	SetPasswordDialog(FXWindow* owner, const FXString& username)
-		: FXDialogBox(owner, "Kennwort für " + username, DECOR_TITLE | DECOR_BORDER, 0,0,340,0) {
+		: FXDialogBox(owner, "Kennwort zurücksetzen", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,420,0) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
-		new FXLabel(main, "Neues Kennwort:");
+		new FXLabel(main, username, NULL, JUSTIFY_LEFT);
+		new FXLabel(main, "&Neues Kennwort:");
 		pwField = new FXTextField(main, 24, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
-		new FXLabel(main, "Kennwort bestätigen:");
+		new FXLabel(main, "Kennwort&bestätigung:");
 		confirmField = new FXTextField(main, 24, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
+		mustBox = new FXCheckButton(main, "Benutzer &muss das Kennwort bei der nächsten Anmeldung ändern");
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,8,0);
 		new FXFrame(btnf, LAYOUT_FILL_X);
 		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
@@ -2082,6 +2054,7 @@ public:
 	}
 	FXString getPassword() const { return pwField->getText(); }
 	FXString getConfirm() const { return confirmField->getText(); }
+	bool mustChange() const { return mustBox->getCheck(); }
 	virtual ~SetPasswordDialog() {}
 };
 FXIMPLEMENT(SetPasswordDialog, FXDialogBox, NULL, 0)
@@ -2181,6 +2154,7 @@ struct LdapChildInfo {
 	std::string description;
 	long groupType = 0;
 	bool advancedOnly = false;
+	bool disabled = false;
 	std::string objectClass; // speziellste Klasse
 };
 
@@ -2196,7 +2170,7 @@ static std::vector<LdapChildInfo> ldapListChildren(const FXString& containerFull
 		FXString("ldapsearch"), FXString("-x"), FXString("-LLL"), FXString("-o"), FXString("ldif-wrap=no"),
 		FXString("-H"), FXString(SAMBA_LDAPI_URL), FXString("-b"), containerFullDN, FXString("-s"), FXString("one"),
 		FXString("(objectClass=*)"), FXString("description"), FXString("groupType"),
-		FXString("showInAdvancedViewOnly"), FXString("objectClass")
+		FXString("showInAdvancedViewOnly"), FXString("objectClass"), FXString("userAccountControl")
 	}, raw);
 	if (rc != 0) return out;
 	ok = true;
@@ -2211,6 +2185,7 @@ static std::vector<LdapChildInfo> ldapListChildren(const FXString& containerFull
 		ci.description = ldifFirst(rec, "description");
 		try { ci.groupType = std::stol(ldifFirst(rec, "groupType")); } catch (...) {}
 		ci.advancedOnly = lowerCopy(ldifFirst(rec, "showInAdvancedViewOnly")) == "true";
+		ci.disabled = (strtoul(ldifFirst(rec, "userAccountControl").c_str(), NULL, 10) & 0x2) != 0;
 		// multimap haengt gleiche Schluessel in Einfuegereihenfolge an --
 		// ldapsearch liefert objectClass von "top" bis zur speziellsten.
 		auto range = rec.equal_range("objectclass");
@@ -2240,6 +2215,7 @@ static void enrichFromLdap(std::vector<DirObject>& objects, const FXString& cont
 		obj.description = ci.description.c_str();
 		obj.groupType = ci.groupType;
 		obj.advancedOnly = ci.advancedOnly;
+		obj.disabled = ci.disabled;
 		obj.objectClass = ci.objectClass.c_str();
 		// Die Klassifizierung aus samba-tool kennt Container nur am Namen --
 		// die echte Objektklasse ist verlaesslicher (z.B. ist
@@ -3016,6 +2992,9 @@ static DirObject dirObjectFromDn(const std::string& dn, const DomainInfo& domain
 // Texte aus der deutschen exadmin.dll (Exchange 2000): Dialog 4014,
 // Texte 4830-4855.
 // ---------------------------------------------------------------------
+static const char* const CANNOT_CHANGE_ACE_SELF = "(OD;;CR;ab721a53-1e2f-11d0-9819-00aa0040529b;;PS)";
+static const char* const CANNOT_CHANGE_ACE_WORLD = "(OD;;CR;ab721a53-1e2f-11d0-9819-00aa0040529b;;WD)";
+
 static int exchRun(const std::vector<std::string>& args, std::string& out) {
 	std::vector<FXString> a;
 	for (auto& x : args) a.push_back(FXString(x.c_str()));
@@ -3621,8 +3600,6 @@ public:
 		for (auto it = range.first; it != range.second; ++it) reports->appendItem(dnLeafName(it->second));
 	}
 
-	static constexpr const char* CANNOT_CHANGE_ACE_SELF = "(OD;;CR;ab721a53-1e2f-11d0-9819-00aa0040529b;;PS)";
-	static constexpr const char* CANNOT_CHANGE_ACE_WORLD = "(OD;;CR;ab721a53-1e2f-11d0-9819-00aa0040529b;;WD)";
 
 	long onOther(FXObject* sender, FXSelector, void*) {
 		auto it = otherButtons.find((FXButton*)sender);
@@ -10525,6 +10502,10 @@ static std::string rdnEscape(const std::string& v) {
 // ---------------------------------------------------------------------
 // Hauptfenster
 // ---------------------------------------------------------------------
+#include "adops.h"
+
+static bool isOU(const FXString& relDN);
+
 class DsAdminWindow : public FXMainWindow {
 	FXDECLARE(DsAdminWindow)
 private:
@@ -10539,6 +10520,8 @@ private:
 	mmc::Console* console = nullptr;
 	void treeMenu(FXMenuPane* menu);
 	void listMenu(FXMenuPane* menu);
+	adops::Filter filter;
+	bool selectedObject(DirObject& obj);   // Eintrag der Liste bzw. OU im Baum
 
 	FXIcon *icoRoot, *icoFolder, *icoUser, *icoUsers, *icoServer;
 
@@ -10559,7 +10542,8 @@ public:
 		ID_NEW_USER, ID_NEW_GROUP, ID_NEW_OU, ID_NEW_COMPUTER, ID_DELETE_OBJECT, ID_PROPERTIES, ID_GROUP_PROPS,
 		ID_USER_PROPS, ID_MOVE_OBJECT, ID_RENAME_OBJECT, ID_RESET_PASSWORD, ID_ADVANCED_VIEW,
 		ID_FIND,
-		ID_ADD_TO_GROUP, ID_NEW_CONTACT, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK
+		ID_ADD_TO_GROUP, ID_NEW_CONTACT, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK,
+		ID_ENABLE_ACCOUNT, ID_DISABLE_ACCOUNT, ID_RESET_COMPUTER, ID_COPY_USER, ID_OPSMASTER, ID_FILTER
 	};
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -10581,6 +10565,11 @@ public:
 	long onMoveObject(FXObject*, FXSelector, void*);
 	long onRenameObject(FXObject*, FXSelector, void*);
 	long onFind(FXObject*, FXSelector, void*);
+	long onEnableAccount(FXObject*, FXSelector, void*);
+	long onResetComputer(FXObject*, FXSelector, void*);
+	long onCopyUser(FXObject*, FXSelector, void*);
+	long onOpsMaster(FXObject*, FXSelector, void*);
+	long onFilter(FXObject*, FXSelector, void*);
 	long onAddToGroup(FXObject*, FXSelector, void*);
 	long onUpdAddToGroup(FXObject*, FXSelector, void*);
 	long onUpdSelObject(FXObject*, FXSelector, void*);
@@ -10618,6 +10607,11 @@ FXDEFMAP(DsAdminWindow) DsAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_USER_PROPS, DsAdminWindow::onUserProperties),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_MOVE_OBJECT, DsAdminWindow::onMoveObject),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_RENAME_OBJECT, DsAdminWindow::onRenameObject),
+	FXMAPFUNCS(SEL_COMMAND, DsAdminWindow::ID_ENABLE_ACCOUNT, DsAdminWindow::ID_DISABLE_ACCOUNT, DsAdminWindow::onEnableAccount),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_RESET_COMPUTER, DsAdminWindow::onResetComputer),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_COPY_USER, DsAdminWindow::onCopyUser),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_OPSMASTER, DsAdminWindow::onOpsMaster),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_FILTER, DsAdminWindow::onFilter),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_FIND, DsAdminWindow::onFind),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_ADD_TO_GROUP, DsAdminWindow::onAddToGroup),
 	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_ADD_TO_GROUP, DsAdminWindow::onUpdAddToGroup),
@@ -10645,7 +10639,16 @@ DsAdminWindow::DsAdminWindow(FXApp* a)
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
 	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
 	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
-	console->viewMenu = [this](FXMenuPane* m) { new FXMenuCheck(m, "Erwe&iterte Funktionen", this, ID_ADVANCED_VIEW); };
+	console->viewMenu = [this](FXMenuPane* m) {
+		new FXMenuCheck(m, "Erwe&iterte Funktionen", this, ID_ADVANCED_VIEW);
+		new FXMenuCommand(m, "&Filteroptionen...", NULL, this, ID_FILTER);
+	};
+	filter.all = !a->reg().readBoolEntry("Filter", "Aktiv", false);
+	filter.max = a->reg().readIntEntry("Filter", "Maximum", 2000);
+	{
+		FXString kinds = a->reg().readStringEntry("Filter", "Typen", "");
+		for (int i = 0; !kinds.section(',', i).empty(); i++) filter.kinds.insert(kinds.section(',', i).text());
+	}
 	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
 	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 	hilfemenu = new FXMenuPane(this);
@@ -10795,6 +10798,17 @@ void DsAdminWindow::showContainer(FXString relDN) {
 		currentObjects.erase(std::remove_if(currentObjects.begin(), currentObjects.end(),
 		                     [](const DirObject& o) { return o.advancedOnly; }), currentObjects.end());
 	}
+	size_t hidden = 0;
+	if (filter.active()) {
+		const size_t before = currentObjects.size();
+		currentObjects.erase(std::remove_if(currentObjects.begin(), currentObjects.end(), [this](const DirObject& o) {
+			const std::string k = adops::kindOf(o);
+			return k != "container" && !filter.kinds.count(k);
+		}), currentObjects.end());
+		hidden = before - currentObjects.size();
+	}
+	const bool tooMany = (int)currentObjects.size() > filter.max;
+	if (tooMany) currentObjects.resize(filter.max);
 
 	// Container, die (noch) nicht im Baum stehen -- z.B. unterhalb von
 	// CN=System in der erweiterten Ansicht --, beim Oeffnen einhaengen,
@@ -10819,9 +10833,9 @@ void DsAdminWindow::showContainer(FXString relDN) {
 		const char* typeName = "Objekt";
 		FXIcon* ic = icoFolder;
 		switch (obj.type) {
-			case OBJ_USER: typeName = "Benutzer"; ic = icoUser; break;
+			case OBJ_USER: typeName = "Benutzer"; ic = obj.disabled ? adops::disabledIcon(resico_user) : icoUser; break;
 			case OBJ_GROUP: typeName = groupTypeName(obj.groupType); ic = icoUsers; break;
-			case OBJ_COMPUTER: typeName = "Computer"; ic = icoServer; break;
+			case OBJ_COMPUTER: typeName = "Computer"; ic = obj.disabled ? adops::disabledIcon(resico_server) : icoServer; break;
 			case OBJ_OU: typeName = "Organisationseinheit"; ic = icoFolder; break;
 			case OBJ_CONTAINER: typeName = "Container"; ic = icoFolder; break;
 			default: {
@@ -10837,9 +10851,15 @@ void DsAdminWindow::showContainer(FXString relDN) {
 		list->appendItem(txt, ic, ic);
 	}
 	if (!directoryOk) return; // Statuszeile nennt bereits den Ausfall
-	char buf[64];
+	char buf[160];
 	snprintf(buf, sizeof(buf), "%d Objekt(e)", (int)currentObjects.size());
-	statusLabel->setText(buf);
+	FXString status = buf;
+	if (filter.active()) {
+		snprintf(buf, sizeof(buf), "  [Filter aktiviert, %d ausgeblendet]", (int)hidden);
+		status += buf;
+	}
+	if (tooMany) status += "  -- nicht alle Objekte werden angezeigt, siehe Ansicht, Filteroptionen";
+	statusLabel->setText(status);
 }
 
 long DsAdminWindow::onTreeChanged(FXObject*, FXSelector, void*) {
@@ -10899,6 +10919,12 @@ void DsAdminWindow::treeMenu(FXMenuPane* menu) {
 	new FXMenuCommand(menu, "&Suchen...", NULL, this, ID_FIND);
 	new FXMenuSeparator(menu);
 	fillNewMenu(console->submenu(menu, "&Neu"));
+	if (relDN.empty()) new FXMenuCommand(menu, "Betriebs&master...", NULL, this, ID_OPSMASTER);
+	if (isOU(relDN)) {
+		new FXMenuCommand(menu, "V&erschieben...", NULL, this, ID_MOVE_OBJECT);
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_OBJECT);
+		new FXMenuCommand(menu, "&Umbenennen", NULL, this, ID_RENAME_OBJECT);
+	}
 	if (relDN.empty() || isOU(relDN)) {
 		propertiesFromList = false;
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
@@ -10909,10 +10935,16 @@ void DsAdminWindow::listMenu(FXMenuPane* menu) {
 	const int idx = selectedListIndex();
 	if (idx < 0) return;
 	const DirObject& obj = currentObjects[idx];
-	const bool known = obj.type == OBJ_USER || obj.type == OBJ_GROUP || obj.type == OBJ_COMPUTER || obj.type == OBJ_OU;
+	const std::string kind = adops::kindOf(obj);
+	const bool known = obj.type == OBJ_USER || obj.type == OBJ_GROUP || obj.type == OBJ_COMPUTER || obj.type == OBJ_OU ||
+	                   kind == "contact" || kind == "volume" || kind == "printqueue";
+	if (obj.type == OBJ_USER) new FXMenuCommand(menu, "Kop&ieren...", NULL, this, ID_COPY_USER);
 	if (obj.type == OBJ_USER || obj.type == OBJ_GROUP || obj.type == OBJ_COMPUTER)
 		new FXMenuCommand(menu, "Mitglieder einer &Gruppe hinzufügen...", NULL, this, ID_ADD_TO_GROUP);
+	if (obj.type == OBJ_USER || obj.type == OBJ_COMPUTER)
+		new FXMenuCommand(menu, obj.disabled ? "K&onto aktivieren" : "K&onto deaktivieren", NULL, this, obj.disabled ? ID_ENABLE_ACCOUNT : ID_DISABLE_ACCOUNT);
 	if (obj.type == OBJ_USER) new FXMenuCommand(menu, "Kenn&wort zurücksetzen...", NULL, this, ID_RESET_PASSWORD);
+	if (obj.type == OBJ_COMPUTER) new FXMenuCommand(menu, "&Konto zurücksetzen", NULL, this, ID_RESET_COMPUTER);
 	if (!known) return;
 	new FXMenuCommand(menu, "V&erschieben...", NULL, this, ID_MOVE_OBJECT);
 	new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_OBJECT);
@@ -10930,19 +10962,117 @@ long DsAdminWindow::onListRightClick(FXObject*, FXSelector, void* ptr) { return 
 
 long DsAdminWindow::onNewUser(FXObject*, FXSelector, void*) {
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann kein Benutzer angelegt werden."); return 1; }
-	NewUserDialog dlg(this);
-	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
-	if (dlg.getUsername().trim().empty()) return 1;
-	if (dlg.getPassword() != dlg.getConfirm()) {
-		ice2kui::error(this, MBOX_OK, "Fehler", "Die Kennwörter stimmen nicht überein.");
+	const FXString container = relDNToFullDN(currentContainerRelDN, domain);
+	adops::AccountDialog dlg(this, dnToFolder(("CN=x," + container).text()), "", adops::NewAccount());
+	// Bei einem Fehler (z.B. Kennwortrichtlinie) bleiben die Eingaben stehen.
+	while (dlg.execute(PLACEMENT_OWNER)) {
+		FXString errorMsg;
+		getApp()->beginWaitCursor();
+		bool ok = adops::createAccount(this, domain, dlg.result(), currentContainerRelDN, "", errorMsg);
+		getApp()->endWaitCursor();
+		if (ok) { onRefresh(NULL, 0, NULL); break; }
+		ice2kui::error(this, MBOX_OK, "Active Directory", "%s", errorMsg.text());
+	}
+	return 1;
+}
+
+long DsAdminWindow::onCopyUser(FXObject*, FXSelector, void*) {
+	int idx = selectedListIndex();
+	if (idx < 0 || currentObjects[idx].type != OBJ_USER) return 1;
+	const DirObject src = currentObjects[idx];
+	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann kein Benutzer angelegt werden."); return 1; }
+	const std::string srcDn = relDNToFullDN(src.dn, domain).text();
+	adops::NewAccount preset;
+	unsigned long uac = strtoul(ldapiReadAttr(srcDn, "userAccountControl").c_str(), NULL, 10);
+	preset.neverExpires = (uac & 0x10000) != 0;
+	preset.disabled = (uac & 0x2) != 0;
+	preset.cannotChange = adops::cannotChangePassword(srcDn);
+	preset.mustChange = !preset.neverExpires && !preset.cannotChange;
+	const FXString container = relDNToFullDN(currentContainerRelDN, domain);
+	adops::AccountDialog dlg(this, dnToFolder(("CN=x," + container).text()), src.name, preset);
+	while (dlg.execute(PLACEMENT_OWNER)) {
+		FXString errorMsg;
+		getApp()->beginWaitCursor();
+		bool ok = adops::createAccount(this, domain, dlg.result(), currentContainerRelDN, srcDn, errorMsg);
+		getApp()->endWaitCursor();
+		if (ok) { onRefresh(NULL, 0, NULL); break; }
+		ice2kui::error(this, MBOX_OK, "Active Directory", "%s", errorMsg.text());
+	}
+	return 1;
+}
+
+// Texte 74/84 bzw. 228-232.
+long DsAdminWindow::onEnableAccount(FXObject*, FXSelector sel, void*) {
+	const bool on = FXSELID(sel) == ID_ENABLE_ACCOUNT;
+	int idx = selectedListIndex();
+	if (idx < 0) return 1;
+	const DirObject obj = currentObjects[idx];
+	if (obj.type != OBJ_USER && obj.type != OBJ_COMPUTER) return 1;
+	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
+	if (!on && obj.type == OBJ_COMPUTER && ice2kui::question(this, MBOX_YES_NO, "Active Directory",
+	        "Wenn Sie dieses Computerkonto (%s) deaktivieren, können sich Benutzer auf dem Computer\n"
+	        "nicht mehr in dieser Domäne anmelden. Möchten Sie dieses Computerkonto deaktivieren?", obj.name.text()) != MBOX_CLICKED_YES) return 1;
+	FXString errorMsg;
+	const bool ok = adops::setEnabled(obj, on, errorMsg);
+	showContainer(currentContainerRelDN);
+	list->selectRow(idx);
+	if (ok) ice2kui::information(this, MBOX_OK, "Active Directory", "Das Objekt %s wurde %s.", obj.name.text(), on ? "aktiviert" : "deaktiviert");
+	else ice2kui::error(this, MBOX_OK, "Active Directory", "Das Objekt %s konnte aufgrund folgenden Problems nicht %s werden:\n%s", obj.name.text(), on ? "aktiviert" : "deaktiviert", errorMsg.text());
+	return 1;
+}
+
+// Texte 299, 78, 79 und 7.
+long DsAdminWindow::onResetComputer(FXObject*, FXSelector, void*) {
+	int idx = selectedListIndex();
+	if (idx < 0 || currentObjects[idx].type != OBJ_COMPUTER) return 1;
+	const DirObject obj = currentObjects[idx];
+	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
+	// SERVER_TRUST_ACCOUNT: ein Domänencontroller verlöre damit sein Konto.
+	if (strtoul(ldapiReadAttr(relDNToFullDN(obj.dn, domain).text(), "userAccountControl").c_str(), NULL, 10) & 0x2000) {
+		ice2kui::error(this, MBOX_OK, "Active Directory", "%s ist ein Domänencontroller. Das Kennwort dieses Objekts kann nicht geändert werden.", obj.name.text());
 		return 1;
 	}
+	if (ice2kui::question(this, MBOX_YES_NO, "Active Directory", "Sind Sie sicher, dass dieses Computerkonto zurückgesetzt werden soll?") != MBOX_CLICKED_YES) return 1;
 	FXString errorMsg;
-	if (!createUser(dlg.getUsername().trim(), dlg.getPassword(), dlg.getFullName(), currentContainerRelDN, errorMsg)) {
-		ice2kui::error(this, MBOX_OK, "Fehler", "%s", errorMsg.text());
-	}
+	if (adops::resetComputer(obj, errorMsg)) ice2kui::information(this, MBOX_OK, "Active Directory", "Das Konto %s wurde ordnungsgemäß zurückgesetzt.", obj.name.text());
+	else ice2kui::error(this, MBOX_OK, "Active Directory", "Das Konto %s konnte aufgrund folgenden Problems nicht zurückgesetzt werden:\n%s", obj.name.text(), errorMsg.text());
+	return 1;
+}
+
+long DsAdminWindow::onOpsMaster(FXObject*, FXSelector, void*) {
+	if (domain.isDC) adops::OperationsMasterDialog(this).execute(PLACEMENT_OWNER);
+	return 1;
+}
+
+long DsAdminWindow::onFilter(FXObject*, FXSelector, void*) {
+	adops::FilterDialog dlg(this, filter);
+	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+	filter = dlg.result();
+	FXString kinds;
+	for (auto& k : filter.kinds) kinds += (kinds.empty() ? "" : ",") + FXString(k.c_str());
+	getApp()->reg().writeBoolEntry("Filter", "Aktiv", filter.active());
+	getApp()->reg().writeIntEntry("Filter", "Maximum", filter.max);
+	getApp()->reg().writeStringEntry("Filter", "Typen", kinds.text());
+	getApp()->reg().write();
 	onRefresh(NULL, 0, NULL);
 	return 1;
+}
+
+// Worauf sich Löschen, Umbenennen und Verschieben beziehen.
+bool DsAdminWindow::selectedObject(DirObject& obj) {
+	if (console->listSide()) {
+		int idx = selectedListIndex();
+		if (idx < 0) return false;
+		obj = currentObjects[idx];
+		return true;
+	}
+	auto it = itemToRelDN.find(tree->getCurrentItem());
+	if (it == itemToRelDN.end() || !isOU(it->second)) return false;
+	obj = DirObject();
+	obj.type = OBJ_OU;
+	obj.dn = it->second;
+	obj.name = dnLeafLabel(it->second);
+	return true;
 }
 
 long DsAdminWindow::onNewGroup(FXObject*, FXSelector, void*) {
@@ -10975,23 +11105,29 @@ long DsAdminWindow::onNewOU(FXObject*, FXSelector, void*) {
 }
 
 long DsAdminWindow::onDeleteObject(FXObject*, FXSelector, void*) {
-	int idx = list->currentRow();
-	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
-	DirObject obj = currentObjects[idx];
+	DirObject obj;
+	if (!selectedObject(obj)) return 1;
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts gelöscht werden."); return 1; }
-	if (ice2kui::question(this, MBOX_YES_NO, "Löschen bestätigen",
-	        "\"%s\" wirklich löschen?", obj.name.text()) != MBOX_CLICKED_YES) return 1;
-
+	const std::string fullDn = relDNToFullDN(obj.dn, domain).text();
+	if (ice2kui::question(this, MBOX_YES_NO, "Active Directory",
+	        "%s\n\nSind Sie sicher, dass dieses Objekt gelöscht werden soll?", obj.name.text()) != MBOX_CLICKED_YES) return 1;
+	bool subtree = false;
+	if (obj.type == OBJ_OU && adops::hasChildren(fullDn)) {   // Text 620
+		if (ice2kui::question(this, MBOX_YES_NO, "Active Directory",
+		        "Das Objekt %s ist ein Container und enthält andere Objekte. Sind Sie sicher, dass Sie\n"
+		        "das Objekt %s und die darin enthaltenen Objekte löschen möchten?", obj.name.text(), obj.name.text()) != MBOX_CLICKED_YES) return 1;
+		subtree = true;
+	}
 	FXString errorMsg;
 	bool ok = false;
 	switch (obj.type) {
 		case OBJ_USER: ok = deleteUser(obj.accountName, errorMsg); break;
 		case OBJ_GROUP: ok = deleteGroup(obj.accountName, errorMsg); break;
-		case OBJ_OU: ok = deleteOU(relDNToFullDN(obj.dn, domain), errorMsg); break;
+		case OBJ_OU: ok = subtree ? adops::deleteOuTree(fullDn, errorMsg) : deleteOU(fullDn.c_str(), errorMsg); break;
 		case OBJ_COMPUTER: ok = deleteComputer(obj.accountName, errorMsg); break;
-		default: errorMsg = "Dieser Objekttyp kann hier noch nicht gelöscht werden."; break;
+		default: ok = adops::deleteDn(this, fullDn, errorMsg); break;
 	}
-	if (!ok) ice2kui::error(this, MBOX_OK, "Fehler", "%s", errorMsg.text());
+	if (!ok) ice2kui::error(this, MBOX_OK, "Active Directory", "Das Objekt %s konnte aufgrund folgenden Problems nicht gelöscht werden:\n%s", obj.name.text(), errorMsg.text());
 	onRefresh(NULL, 0, NULL);
 	return 1;
 }
@@ -11040,7 +11176,7 @@ long DsAdminWindow::onResetPassword(FXObject*, FXSelector, void*) {
 	FXString pw = dlg.getPassword(), confirm = dlg.getConfirm();
 	if (pw != confirm) { ice2kui::error(this, MBOX_OK, "Active Directory", "Die Kennwörter stimmen nicht überein."); return 1; }
 	FXString errorMsg;
-	if (setUserPassword(obj.accountName, pw, errorMsg)) {
+	if (adops::setPassword(obj.accountName, pw, dlg.mustChange(), errorMsg)) {
 		ice2kui::information(this, MBOX_OK, "Active Directory", "Das Kennwort für %s wurde geändert.", obj.name.text());
 	} else {
 		ice2kui::error(this, MBOX_OK, "Fehler", "%s", errorMsg.text());
@@ -11081,9 +11217,8 @@ long DsAdminWindow::onListDoubleClick(FXObject*, FXSelector, void*) {
 }
 
 long DsAdminWindow::onMoveObject(FXObject*, FXSelector, void*) {
-	int idx = list->currentRow();
-	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
-	DirObject obj = currentObjects[idx];
+	DirObject obj;
+	if (!selectedObject(obj)) return 1;
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts verschoben werden."); return 1; }
 
 	MoveObjectDialog dlg(this, obj.name, domain.realm);
@@ -11091,19 +11226,29 @@ long DsAdminWindow::onMoveObject(FXObject*, FXSelector, void*) {
 	FXString targetDN = dlg.getTargetFullDN();
 	if (targetDN.empty()) targetDN = domain.baseDN; // Domaenenwurzel gewaehlt
 
+	const std::string fullDn = relDNToFullDN(obj.dn, domain).text();
+	const std::string target = targetDN.text();
 	FXString errorMsg;
-	FXString identifier = (obj.type == OBJ_OU) ? relDNToFullDN(obj.dn, domain) : obj.accountName;
-	if (!moveObject(obj.type, identifier, targetDN, errorMsg)) {
-		ice2kui::error(this, MBOX_OK, "Fehler", "%s", errorMsg.text());
+	bool ok;
+	// Eine OU lässt sich nicht in sich selbst verschieben.
+	if (obj.type == OBJ_OU && (target == fullDn || (target.size() > fullDn.size() &&
+	        target.compare(target.size() - fullDn.size() - 1, std::string::npos, "," + fullDn) == 0))) {
+		ok = false;
+		errorMsg = "Das Ziel liegt innerhalb des Objekts.";
+	} else if (obj.type == OBJ_OTHER) {
+		ok = adops::renameDn(this, fullDn, splitDnEscaped(fullDn)[0] + "," + target, errorMsg);
+	} else {
+		ok = moveObject(obj.type, obj.type == OBJ_OU ? FXString(fullDn.c_str()) : obj.accountName, targetDN, errorMsg);
 	}
+	if (!ok) ice2kui::error(this, MBOX_OK, "Active Directory", "Das Objekt %s konnte nicht verschoben werden:\n%s", obj.name.text(), errorMsg.text());
 	onRefresh(NULL, 0, NULL);
 	return 1;
 }
 
 long DsAdminWindow::onRenameObject(FXObject*, FXSelector, void*) {
-	int idx = list->currentRow();
-	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
-	DirObject obj = currentObjects[idx];
+	DirObject obj;
+	if (!selectedObject(obj)) return 1;
+	const bool inTree = !console->listSide();
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts umbenannt werden."); return 1; }
 
 	FXString newName = obj.name;
@@ -11113,10 +11258,16 @@ long DsAdminWindow::onRenameObject(FXObject*, FXSelector, void*) {
 
 	FXString errorMsg;
 	FXString currentFullDN = relDNToFullDN(obj.dn, domain);
-	if (!renameObject(this, domain, obj.type, obj.accountName, currentFullDN, newName, errorMsg)) {
-		ice2kui::error(this, MBOX_OK, "Fehler", "%s", errorMsg.text());
-	}
+	mmc::Console::Path path = console->currentPath();
+	bool ok = obj.type == OBJ_OTHER
+		? adops::renameDn(this, currentFullDN.text(), "CN=" + rdnEscape(newName.text()) + "," + adops::dnRest(currentFullDN.text()), errorMsg)
+		: renameObject(this, domain, obj.type, obj.accountName, currentFullDN, newName, errorMsg);
+	if (!ok) ice2kui::error(this, MBOX_OK, "Active Directory", "Ein Name konnte aufgrund folgenden Problems nicht geändert werden:\n%s", errorMsg.text());
 	onRefresh(NULL, 0, NULL);
+	if (ok && inTree) {   // die umbenannte OU bleibt gewählt
+		path.back() = newName.text();
+		console->restore(path);
+	}
 	return 1;
 }
 
@@ -11243,7 +11394,8 @@ long DsAdminWindow::onUpdAddToGroup(FXObject* sender, FXSelector, void*) {
 }
 
 long DsAdminWindow::onUpdSelObject(FXObject* sender, FXSelector, void*) {
-	sender->handle(this, FXSEL(SEL_COMMAND, selectedListIndex() >= 0 ? ID_ENABLE : ID_DISABLE), NULL);
+	DirObject o;
+	sender->handle(this, FXSEL(SEL_COMMAND, selectedObject(o) ? ID_ENABLE : ID_DISABLE), NULL);
 	return 1;
 }
 

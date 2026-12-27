@@ -12,8 +12,11 @@ Kategorie, Ereignis, Benutzer, Computer. Doppelklick öffnet die
 den Pfeiltasten zum Blättern und "Kopieren" (legt das Ereignis im Format
 des Originals in der Zwischenablage ab).
 
-Menü "Vorgang": Alle Ereignisse löschen, Aktualisieren, Eigenschaften.
-Menü "Ansicht": Filter (Ereignistypen, Quelle, Anzahl der Ereignisse).
+Menü "Vorgang": Protokolldatei speichern unter (Text oder CSV, mit
+Beschreibung), Alle Ereignisse löschen, Aktualisieren, Eigenschaften.
+Menü "Ansicht": Alle Einträge, Filter (Ereignistypen, Quelle, Anzahl der
+Ereignisse), Neuere/Ältere zuerst, Suchen (nach oben oder unten, in der
+Reihenfolge der Liste).
 
 ## Woher die Ereignisse kommen
 
@@ -50,7 +53,7 @@ im Text entschieden.
   Bitmap-Streifen der deutschen `els.dll` (Windows 2000 SP4), ebenso das
   Symbol der Protokolle; die DLL selbst liegt nicht im Repository.
 - Noch nicht umgesetzt: Protokolleigenschaften (Größe, Überschreiben),
-  Speichern unter, Sortieren nach Spalten, Suchen.
+  gespeicherte Protokolle öffnen. Das EVT-Format gibt es nicht.
 
 ## Gemeinsam mit der Computerverwaltung
 

@@ -39,4 +39,18 @@ std::vector<EventEntry> readAllEvents(int maxEntries, bool& fromJournal);
 // es nicht geklappt hat.
 bool clearJournal(std::string& output);
 
+// Suchmaske; leere Felder passen immer, Groß-/Kleinschreibung zählt nicht.
+struct Search {
+	bool info = true, warning = true, error = true;
+	std::string source, eventId, user, computer, text;
+	bool down = true;   // Richtung in der Liste
+};
+bool matches(const EventEntry& e, const Search& s);
+
+// Nächster Treffer hinter "from" (-1 = noch keiner markiert), sonst -1.
+int findNext(const std::vector<EventEntry>& list, const Search& s, int from);
+
+// Textdatei (Tabulatoren) oder CSV wie beim Original, mit Beschreibung.
+std::string exportText(const std::vector<EventEntry>& list, bool csv);
+
 } // namespace evt

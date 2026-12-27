@@ -36,7 +36,7 @@ private:
 protected:
 	EventViewer() {}
 public:
-	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_PROPERTIES, ID_FILTER, ID_CLEAR, ID_ABOUT };
+	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_PROPERTIES, ID_PANEL, ID_ABOUT };
 
 	EventViewer(FXApp* a);
 	virtual void create();
@@ -44,8 +44,7 @@ public:
 	long onTreeRight(FXObject*, FXSelector, void* p) { return console->treeRightClick(p); }
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onProperties(FXObject*, FXSelector, void*);
-	long onFilter(FXObject*, FXSelector, void*);
-	long onClear(FXObject*, FXSelector, void*);
+	long onPanel(FXObject*, FXSelector, void*) { statusbar->setText(panel->statusText()); return 1; }
 	long onAbout(FXObject*, FXSelector, void*);
 	void reload();
 	virtual ~EventViewer() {}
@@ -56,8 +55,7 @@ FXDEFMAP(EventViewer) EventViewerMap[] = {
 	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, EventViewer::ID_TREE, EventViewer::onTreeRight),
 	FXMAPFUNC(SEL_COMMAND, EventViewer::ID_REFRESH, EventViewer::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, EventViewer::ID_PROPERTIES, EventViewer::onProperties),
-	FXMAPFUNC(SEL_COMMAND, EventViewer::ID_FILTER, EventViewer::onFilter),
-	FXMAPFUNC(SEL_COMMAND, EventViewer::ID_CLEAR, EventViewer::onClear),
+	FXMAPFUNC(SEL_CHANGED, EventViewer::ID_PANEL, EventViewer::onPanel),
 	FXMAPFUNC(SEL_COMMAND, EventViewer::ID_ABOUT, EventViewer::onAbout),
 };
 FXIMPLEMENT(EventViewer, FXMainWindow, EventViewerMap, ARRAYNUMBER(EventViewerMap))
@@ -72,10 +70,10 @@ EventViewer::EventViewer(FXApp* a)
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
 	// Beschriftungen aus els.dll (217, 222).
 	console->treeMenu = [this](FXMenuPane* m) {
-		if (tree->getCurrentItem() != rootItem) new FXMenuCommand(m, "Alle Ereignisse &löschen", NULL, this, ID_CLEAR);
+		if (tree->getCurrentItem() != rootItem) panel->fillTreeMenu(m);
 	};
 	console->listMenu = [this](FXMenuPane* m) { panel->fillMenu(m); };
-	console->viewMenu = [this](FXMenuPane* m) { new FXMenuCommand(m, "&Filter...", NULL, this, ID_FILTER); };
+	console->viewMenu = [this](FXMenuPane* m) { panel->fillViewMenu(m); };
 	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
 	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
 	FXMenuPane* hilfe = new FXMenuPane(this);
@@ -94,6 +92,8 @@ EventViewer::EventViewer(FXApp* a)
 	                      LAYOUT_FILL_X | LAYOUT_FILL_Y | TREELIST_SHOWS_BOXES | TREELIST_SHOWS_LINES | TREELIST_BROWSESELECT | TREELIST_ROOT_BOXES);
 	panel = new EvtPanel(splitter);
 	panel->setConsole(console);
+	panel->setTarget(this);
+	panel->setSelector(ID_PANEL);
 	console->attach(tree, treeframe, panel->listWidget());
 	console->part("Standardsym&bolleiste", toolbar);
 	console->part("&Statusleiste", statusbar);
@@ -134,18 +134,6 @@ long EventViewer::onTree(FXObject*, FXSelector, void*) {
 long EventViewer::onProperties(FXObject*, FXSelector, void*) { panel->openProperties(); return 1; }
 
 long EventViewer::onRefresh(FXObject*, FXSelector, void*) { reload(); return 1; }
-
-long EventViewer::onFilter(FXObject*, FXSelector, void*) {
-	panel->editFilter(this);
-	statusbar->setText(panel->statusText());
-	return 1;
-}
-
-long EventViewer::onClear(FXObject*, FXSelector, void*) {
-	panel->clearLog(this);
-	statusbar->setText(panel->statusText());
-	return 1;
-}
 
 long EventViewer::onAbout(FXObject*, FXSelector, void*) {
 	ice2kui::information(this, MBOX_OK, "Info",

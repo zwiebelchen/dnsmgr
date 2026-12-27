@@ -263,6 +263,12 @@ void List::setViewMode(ViewMode m) {
 	recalc();
 }
 
+std::vector<int> List::displayedRows() const {
+	std::vector<int> v;
+	for (FXint i = 0; i < getNumItems(); i++) v.push_back(static_cast<Item*>(getItem(i))->row);
+	return v;
+}
+
 std::string List::exportText(bool csv) const {
 	auto field = [&](const FXString& v) -> std::string {
 		std::string t = v.text();
@@ -315,12 +321,48 @@ void clearPane(FXMenuPane* pane, std::vector<FXMenuPane*>& subs) {
 }
 } // namespace
 
-class DynamicPane : public FXMenuPane {
+// Menü, in dem der unterstrichene Buchstabe allein genügt. FOX verlangt auch
+// im offenen Menü Alt dazu.
+struct Letter : FXMenuCaption {   // der unterstrichene Buchstabe ist in FOX nicht öffentlich
+	static FXuint of(FXMenuCaption* c) { return (c->*(&Letter::hotkey)) & 0xffff; }
+};
+
+class Pane : public FXMenuPane {
+public:
+	Pane(FXWindow* owner) : FXMenuPane(owner) {}
+	virtual long handle(FXObject* s, FXSelector sel, void* p) {
+		const FXuint type = FXSELTYPE(sel);
+		if (type == SEL_KEYPRESS || type == SEL_KEYRELEASE) {
+			FXEvent ev = *(FXEvent*)p;
+			if (!(ev.state & (ALTMASK | CONTROLMASK)) && ev.code > ' ' && ev.code < 0x100) {
+				// Mehrere Befehle mit demselben Buchstaben: wie unter Windows
+				// nur weiterspringen, ausgelöst wird mit der Eingabetaste.
+				std::vector<FXWindow*> same;
+				for (FXWindow* w = getFirst(); w; w = w->getNext()) {
+					FXMenuCaption* c = dynamic_cast<FXMenuCaption*>(w);
+					if (c && c->shown() && c->isEnabled() && Letter::of(c) == (FXuint)(ev.code >= 'A' && ev.code <= 'Z' ? ev.code + 32 : ev.code)) same.push_back(w);
+				}
+				if (same.size() > 1) {
+					if (type == SEL_KEYRELEASE) return 1;
+					size_t next = 0;
+					for (size_t i = 0; i < same.size(); i++) if (same[i] == getFocus()) next = (i + 1) % same.size();
+					same[next]->setFocus();
+					return 1;
+				}
+				ev.state |= ALTMASK;
+				if (FXMenuPane::handle(s, sel, &ev)) return 1;
+			}
+		}
+		return FXMenuPane::handle(s, sel, p);
+	}
+};
+
+class DynamicPane : public Pane {
 	Console* con;
 	Console::Kind kind;
 	std::vector<FXMenuPane*> subs;
 public:
-	DynamicPane(FXWindow* owner, Console* c, Console::Kind k) : FXMenuPane(owner), con(c), kind(k) {}
+	DynamicPane(FXWindow* owner, Console* c, Console::Kind k) : Pane(owner), con(c), kind(k) {}
 	virtual void popup(FXWindow* grabto, FXint x, FXint y, FXint w = 0, FXint h = 0) {
 		con->sync();
 		clearPane(this, subs);
@@ -389,7 +431,7 @@ void Console::toolbar(FXComposite* bar) {
 }
 
 FXMenuPane* Console::submenu(FXMenuPane* parent, const char* label) {
-	FXMenuPane* pane = new FXMenuPane(win);
+	FXMenuPane* pane = new Pane(win);
 	new FXMenuCascade(parent, label, NULL, pane);
 	if (subs) subs->push_back(pane);
 	return pane;
@@ -564,6 +606,7 @@ bool Console::navigate(const Path& path) {
 		while (level && name != level->getText().text()) level = level->getNext();
 		if (!level) return false;
 		item = level;
+		if (expandNode && &name != &path.back()) expandNode(item);
 		level = item->getFirst();
 	}
 	if (!item) return false;
@@ -621,7 +664,7 @@ void Console::sync() {
 }
 
 void Console::popupAt(FXint x, FXint y) {
-	FXMenuPane pane(win);
+	Pane pane(win);
 	std::vector<FXMenuPane*> tmp;
 	build(ACTION, &pane, tmp);
 	for (FXMenuPane* s : tmp) s->create();

@@ -52,3 +52,5 @@ exadmin/exsetup
 # Python
 __pycache__/
 common/edition/test_edition
+dhcpmgr/test_dhcpcore
+common/evt/test_evtcore

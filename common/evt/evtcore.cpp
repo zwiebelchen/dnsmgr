@@ -1,7 +1,8 @@
 // evtcore.cpp -- siehe evtcore.h
 #include "evtcore.h"
-
 #include <algorithm>
+#include <initializer_list>
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -245,6 +246,49 @@ std::string formatTime(time_t t) {
 bool clearJournal(std::string& output) {
 	if (runAsRootCaptured({ "journalctl", "--rotate" }, output) != 0) return false;
 	return runAsRootCaptured({ "journalctl", "--vacuum-time=1s" }, output) == 0;
+}
+
+static bool contains(const std::string& hay, const std::string& needle) {
+	if (needle.empty()) return true;
+	return std::search(hay.begin(), hay.end(), needle.begin(), needle.end(),
+		[](unsigned char a, unsigned char b) { return tolower(a) == tolower(b); }) != hay.end();
+}
+
+bool matches(const EventEntry& e, const Search& s) {
+	if ((e.type == EVT_INFO && !s.info) || (e.type == EVT_WARNING && !s.warning) || (e.type == EVT_ERROR && !s.error)) return false;
+	return contains(e.source, s.source) && (s.eventId.empty() || s.eventId == e.eventId) &&
+	       contains(e.user, s.user) && contains(e.computer, s.computer) && contains(e.message, s.text);
+}
+
+int findNext(const std::vector<EventEntry>& list, const Search& s, int from) {
+	const int n = (int)list.size();
+	if (s.down) { for (int i = from + 1; i < n; i++) if (matches(list[i], s)) return i; }
+	else for (int i = (from < 0 ? n : from) - 1; i >= 0; i--) if (matches(list[i], s)) return i;
+	return -1;
+}
+
+std::string exportText(const std::vector<EventEntry>& list, bool csv) {
+	auto field = [&](std::string v) {
+		if (!csv) {
+			for (char& c : v) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+			return v;
+		}
+		if (v.find_first_of(",\"\r\n") == std::string::npos) return v;
+		std::string q = "\"";
+		for (char c : v) { if (c == '"') q += '"'; q += c; }
+		return q + "\"";
+	};
+	const char sep = csv ? ',' : '\t';
+	std::string out;
+	auto row = [&](std::initializer_list<std::string> cells) {
+		bool first = true;
+		for (auto& c : cells) { if (!first) out += sep; out += field(c); first = false; }
+		out += "\r\n";
+	};
+	row({ "Datum", "Uhrzeit", "Typ", "Quelle", "Kategorie", "Ereignis", "Benutzer", "Computer", "Beschreibung" });
+	for (auto& e : list)
+		row({ formatDate(e.when), formatTime(e.when), typeName(e.type), e.source, "Keine", e.eventId, e.user, e.computer, e.message });
+	return out;
 }
 
 } // namespace evt

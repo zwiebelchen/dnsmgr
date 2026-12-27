@@ -1,4 +1,4 @@
-.PHONY: clean install uninstall
+.PHONY: clean test install uninstall
 
 CC = g++
 
@@ -36,8 +36,11 @@ res/foxres.h: $(ICONS)
 $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
 
+test:
+	$(CC) -std=c++17 -Wall test_dhcpcore.cpp -lboost_json -o test_dhcpcore && ./test_dhcpcore
+
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE)
+	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_dhcpcore
 
 install:
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)
