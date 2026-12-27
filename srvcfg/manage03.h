@@ -45,6 +45,10 @@ static const Role ROLES[] = {
 	  "Terminalserver lassen Benutzer auf\ndiesem Server arbeiten, als säßen sie\ndavor (xrdp).",
 	  [](const ServerFacts& f) { return f.xrdp; }, "termsvc",
 	  "Die Terminaldienste (xrdp) auf diesem Computer einrichten", "Terminaldienstekonfiguration öffnen", "Terminaldiensteverwaltung öffnen|tsadmin" },
+	{ "RemoteApp-Server", "RemoteApp-Server",
+	  "RemoteApp-Server stellen einzelne\nProgramme bereit, die sich wie lokale\nverhalten (weston-rail). Windows\nkannte das erst ab Server 2008.",
+	  [](const ServerFacts& f) { return f.rail; }, "remoteapp",
+	  "Den RemoteApp-Manager öffnen, um die RemoteApp-Dienste zu installieren und Programme zu veröffentlichen", "RemoteApp-Programme verwalten", "Terminaldiensteverwaltung öffnen|tsadmin" },
 	{ "RAS/VPN-Server", "RAS/VPN-Server",
 	  "RAS/VPN-Server verbinden entfernte\nBenutzer und Netzwerke mit dem\ninternen Netzwerk.",
 	  [](const ServerFacts& f) { return f.rras; }, "rras",
@@ -561,7 +565,7 @@ public:
 			popup(sender, { { "Active Directory-Benutzer und -Computer", "dsadmin" }, { "Active Directory-Domänen und -Vertrauensstellungen", "domadmin" },
 				{ "Active Directory-Standorte und -Dienste", "dssite" }, { "Computerverwaltung", "compmgmt" }, { "DHCP", "dhcpmgr" }, { "Dienste", "services" },
 				{ "DNS", "dnsmgr" }, { "Ereignisanzeige", "eventvwr" }, { "Lokale Sicherheitsrichtlinie", "secpol --local" }, { "Routing und RAS", "rras" },
-				{ "Systemmonitor", "perfmon" }, { "Terminaldienstekonfiguration", "termsvc" }, { "Terminaldiensteverwaltung", "tsadmin" }, { "Verteiltes Dateisystem (DFS)", "dfs" }, { "Zertifizierungsstelle", "certsrv" } });
+				{ "Systemmonitor", "perfmon" }, { "RemoteApp-Manager", "remoteapp" }, { "Terminaldienstekonfiguration", "termsvc" }, { "Terminaldiensteverwaltung", "tsadmin" }, { "Verteiltes Dateisystem (DFS)", "dfs" }, { "Zertifizierungsstelle", "certsrv" } });
 		} else if (t == "more") {
 			popup(sender, { { "Datenträgerverwaltung", "diskmgmt" }, { "Exchange System-Manager", "exadmin" }, { "Sicherheitsrichtlinie für Domänen", "secpol --domain" },
 				{ "Sicherheitsrichtlinie für Domänencontroller", "secpol --dc" }, { "Task-Manager", "taskmgr" } });

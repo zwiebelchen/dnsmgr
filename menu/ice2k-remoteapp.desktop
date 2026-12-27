@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=RemoteApp Manager
+Name[de]=RemoteApp-Manager
+Comment=RemoteApp Manager (ice2k)
+Comment[de]=RemoteApp-Manager (ice2k)
+Exec=remoteapp
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-remoteapp.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

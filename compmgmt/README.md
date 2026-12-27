@@ -161,8 +161,6 @@ Löschen) werden übersprungen -- die reine Linux-Kontoverwaltung
 - Kein "Benutzer muss Kennwort bei der nächsten Anmeldung ändern" /
   "Kennwort läuft nie ab" (chage-basierte Flags) -- nur "Konto ist
   deaktiviert" wird abgebildet.
-- Benutzername lässt sich nicht nachträglich ändern (bewusst, siehe
-  oben).
 - Keine Prüfung, ob eine Gruppe noch die primäre Gruppe eines
   Benutzers ist, bevor sie gelöscht wird (schlägt dann einfach mit
   Fehlermeldung von `groupdel` fehl).

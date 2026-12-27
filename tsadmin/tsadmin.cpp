@@ -16,6 +16,7 @@
 #include "tscore.h"
 #include "../common/edition/edition.h"
 #include "../common/mmc/mmc.h"
+#include "../common/svcprobe/svcprobe.h"
 #include "../common/ui/msgbox.h"
 
 #include <cstring>
@@ -206,6 +207,66 @@ public:
 	}
 };
 
+static bool launch(FXWindow* owner, const char* program) {
+	std::string out;
+	if (run({ "sh", "-c", "command -v \"$1\"", "sh", program }, out, false) != 0) {
+		ice2kui::error(owner, MBOX_OK, programTitle().text(), "Das Programm \"%s\" wurde nicht gefunden.\n\nInstallieren Sie das Paket ice2k-%s.", program, program);
+		return false;
+	}
+	pid_t pid = fork();
+	if (pid == 0) {
+		setsid();
+		if (fork() == 0) { execlp(program, program, (char*)NULL); _exit(127); }
+		_exit(0);
+	}
+	if (pid > 0) waitpid(pid, NULL, 0);
+	return true;
+}
+
+// Welche Terminaldienste gibt es hier? Fehlt einer oder steht er, zeigt
+// das Programm beim Start diesen Hinweis (an der Stelle des Originals, das
+// dort über die Grenzen in einer Konsolensitzung aufklärt).
+struct Host { const char *unit, *name, *what, *program; };
+static const Host HOSTS[] = {
+	{ "xrdp", "Terminaldienste (xrdp)", "ganzer Desktop", "termsvc" },
+	{ "weston-rail-broker", "RemoteApp (weston-rail)", "einzelne Programme", "remoteapp" },
+};
+
+class HostDialog : public FXDialogBox {
+	FXCheckButton* never;
+	enum { ID_SETUP = FXDialogBox::ID_LAST, ID_SETUP_LAST = ID_SETUP + 1 };
+public:
+	static bool complete() {
+		for (auto& h : HOSTS) { const svcprobe::UnitState s = svcprobe::unitState(svcprobe::localRunner(), h.unit); if (s.known && !s.running()) return false; }
+		return true;
+	}
+	HostDialog(FXWindow* owner, FXIcon* ic, bool suppressed) : FXDialogBox(owner, programTitle(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,0,0, 14,14,14,12, 0,10) {
+		FXHorizontalFrame* b = new FXHorizontalFrame(this, LAYOUT_SIDE_BOTTOM | LAYOUT_CENTER_X, 0,0,0,0, 0,0,4,0);
+		new FXButton(b, "OK", NULL, this, ID_ACCEPT, BUTTON | BUTTON_DEFAULT | BUTTON_INITIAL, 0,0,0,0, 26,26,3,3);
+		FXHorizontalFrame* h = new FXHorizontalFrame(this, 0, 0,0,0,0, 0,0,0,0, 12,0);
+		new FXLabel(h, "", ic, LAYOUT_TOP);
+		new FXLabel(h, "Benutzer können sich auf zwei Wegen anmelden: mit einem ganzen Desktop oder mit\neinzelnen Programmen (RemoteApp). Hier sehen Sie, was auf diesem Server eingerichtet ist.", NULL, JUSTIFY_LEFT);
+		FXMatrix* m = new FXMatrix(this, 4, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 28,0,0,0, 16,8);
+		for (int i = 0; i < 2; i++) {
+			const svcprobe::UnitState s = svcprobe::unitState(svcprobe::localRunner(), HOSTS[i].unit);
+			new FXLabel(m, HOSTS[i].name, NULL, LAYOUT_CENTER_Y | JUSTIFY_LEFT);
+			new FXLabel(m, HOSTS[i].what, NULL, LAYOUT_CENTER_Y | JUSTIFY_LEFT);
+			new FXLabel(m, !s.known ? "Unbekannt" : s.running() ? "Wird ausgeführt" : s.installed() ? "Beendet" : "Nicht installiert", NULL, LAYOUT_CENTER_Y | JUSTIFY_LEFT);
+			new FXButton(m, s.running() ? "Verwalten..." : "Einrichten...", NULL, this, ID_SETUP + i, BUTTON | LAYOUT_FILL_COLUMN | LAYOUT_RIGHT, 0,0,0,0, 10,10,2,2);
+		}
+		never = new FXCheckButton(this, "&Diese Meldung nicht mehr anzeigen");
+		never->setCheck(suppressed);
+	}
+	bool suppress() const { return never->getCheck(); }
+	virtual long handle(FXObject* s, FXSelector sel, void* p) {
+		if (FXSELTYPE(sel) == SEL_COMMAND && FXSELID(sel) >= ID_SETUP && FXSELID(sel) <= ID_SETUP_LAST) {
+			if (launch(this, HOSTS[FXSELID(sel) - ID_SETUP].program)) return FXDialogBox::handle(s, FXSEL(SEL_COMMAND, ID_ACCEPT), p);
+			return 1;
+		}
+		return FXDialogBox::handle(s, sel, p);
+	}
+};
+
 // ---------------------------------------------------------------------
 // Hauptfenster
 // ---------------------------------------------------------------------
@@ -253,10 +314,10 @@ protected:
 	TsAdmin() : tab{} {}
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_LIST_LAST = ID_LIST + 8, ID_TABS, ID_REFRESH, ID_DISCONNECT, ID_MESSAGE, ID_RESET, ID_STATUS,
-	       ID_LOGOFF, ID_KILL, ID_EXPAND, ID_COLLAPSE, ID_SYSTEM, ID_OPTIONS, ID_ABOUT, ID_TIMER_P, ID_TIMER_S };
+	       ID_LOGOFF, ID_KILL, ID_EXPAND, ID_COLLAPSE, ID_SYSTEM, ID_OPTIONS, ID_ABOUT, ID_HOSTS, ID_FIRST, ID_TIMER_P, ID_TIMER_S };
 	TsAdmin(FXApp* a);
 	virtual void create();
-	virtual ~TsAdmin() { getApp()->removeTimeout(this, ID_TIMER_P); getApp()->removeTimeout(this, ID_TIMER_S); }
+	virtual ~TsAdmin() { getApp()->removeChore(this, ID_FIRST); getApp()->removeTimeout(this, ID_TIMER_P); getApp()->removeTimeout(this, ID_TIMER_S); }
 	void reload();
 	long onRefresh(FXObject*, FXSelector, void*) { reload(); return 1; }
 	long onTree(FXObject*, FXSelector, void*);
@@ -270,6 +331,7 @@ public:
 	long onSystem(FXObject*, FXSelector, void*) { systemProcesses = !systemProcesses; fillLists(); return 1; }
 	long onUpdSystem(FXObject* o, FXSelector, void*) { o->handle(this, FXSEL(SEL_COMMAND, systemProcesses ? ID_CHECK : ID_UNCHECK), NULL); return 1; }
 	long onOptions(FXObject*, FXSelector, void*);
+	long onHosts(FXObject*, FXSelector, void*);
 	long onTimer(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
 	virtual FXbool close(FXbool notify = FALSE) { if (options.save) options.write(getApp()->reg()); return FXMainWindow::close(notify); }
@@ -291,6 +353,8 @@ FXDEFMAP(TsAdmin) TsAdminMap[] = {
 	FXMAPFUNC(SEL_COMMAND, TsAdmin::ID_SYSTEM, TsAdmin::onSystem),
 	FXMAPFUNC(SEL_UPDATE, TsAdmin::ID_SYSTEM, TsAdmin::onUpdSystem),
 	FXMAPFUNC(SEL_COMMAND, TsAdmin::ID_OPTIONS, TsAdmin::onOptions),
+	FXMAPFUNC(SEL_COMMAND, TsAdmin::ID_HOSTS, TsAdmin::onHosts),
+	FXMAPFUNC(SEL_CHORE, TsAdmin::ID_FIRST, TsAdmin::onHosts),
 	FXMAPFUNC(SEL_COMMAND, TsAdmin::ID_ABOUT, TsAdmin::onAbout),
 	FXMAPFUNCS(SEL_TIMEOUT, TsAdmin::ID_TIMER_P, TsAdmin::ID_TIMER_S, TsAdmin::onTimer),
 };
@@ -338,6 +402,7 @@ TsAdmin::TsAdmin(FXApp* a) : FXMainWindow(a, programTitle(), NULL, NULL, DECOR_A
 	m = mmc::newMenuPane(this);
 	new FXMenuTitle(menubar, "&Extras", NULL, m);
 	new FXMenuCommand(m, "&Optionen...", NULL, this, ID_OPTIONS);
+	new FXMenuCommand(m, "&Terminaldienste einrichten...", NULL, this, ID_HOSTS);
 	m = mmc::newMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, m);
 	new FXMenuCommand(m, "Inf&o...", NULL, this, ID_ABOUT);
@@ -393,6 +458,7 @@ void TsAdmin::create() {
 	onTree(tree, 0, NULL);
 	startTimers();
 	show(PLACEMENT_SCREEN);
+	if (!getApp()->reg().readIntEntry("Optionen", "HinweisAus", 0)) getApp()->addChore(this, ID_FIRST);
 }
 
 void TsAdmin::startTimers() {
@@ -710,6 +776,15 @@ long TsAdmin::onView(FXObject*, FXSelector sel, void*) {
 long TsAdmin::onOptions(FXObject*, FXSelector, void*) {
 	OptionsDialog dlg(this, options);
 	if (dlg.execute(PLACEMENT_OWNER)) { options = dlg.result(); startTimers(); }
+	return 1;
+}
+
+long TsAdmin::onHosts(FXObject*, FXSelector sel, void*) {
+	if (FXSELTYPE(sel) == SEL_CHORE && HostDialog::complete()) return 1;
+	HostDialog dlg(this, ice2kui::boxIcon(getApp(), 3), getApp()->reg().readIntEntry("Optionen", "HinweisAus", 0));
+	dlg.execute(PLACEMENT_OWNER);
+	getApp()->reg().writeIntEntry("Optionen", "HinweisAus", dlg.suppress());
+	getApp()->reg().write();
 	return 1;
 }
 

@@ -28,6 +28,7 @@ jeweiligen Unterordner.
 | [`owa/`](owa/README.md) | Outlook Web Access 2000 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
 | [`logon/`](logon/README.md) | Windows-Anmeldung (LightDM-Greeter) | LightDM (`liblightdm-gobject`), PAM/winbind | Strg+Alt+Entf, Anmeldedialog mit "Anmelden an:", Herunterfahren |
 | [`plymouth/`](plymouth/README.md) | Startbildschirm (Plymouth-Theme) | Plymouth (Script-Plugin) | Startbildschirm aus `ntoskrnl.exe`, drehendes Farbband, Fortschrittsbalken, Kennwortabfrage |
+| [`remoteapp/`](remoteapp/README.md) | RemoteApp-Manager (Zusatz, bei Windows erst ab 2008) | weston-rail (`weston-mirror`, `weston-rail-web`) | einrichten, Port, Programme veröffentlichen, RDP-Dateien |
 | [`rras/`](rras/README.md) | Routing und RAS | Kernel-Routing, nftables, WireGuard/OpenVPN/strongSwan | Routingschnittstellen, statische Routen, Paketfilter, VPN-Server mit Clientverwaltung |
 | [`secpol/`](secpol/README.md) | Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) | wie `dsadmin` (GPO-Sicherheitseinstellungen) | drei Konsolen über `--local`, `--domain`, `--dc` |
 | [`services/`](services/README.md) | Dienste | systemd | auflisten, starten/beenden, Starttyp, Konto, Wiederherstellung, Abhängigkeiten |
@@ -114,9 +115,77 @@ Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 | Startbildschirm (`ntoskrnl.exe`, als Plymouth-Theme) | [`plymouth/`](plymouth/README.md) | **umgesetzt**: Original-Startbildschirm (Serverfamilie, wahlweise Professional/Windows Powered) bildschirmfüllend ohne schwarzen Rand, drehendes Farbband, Fortschrittsbalken "Startvorgang..." in der Kernel-Farbe, Kennwortabfrage (LUKS) als Dialogfeld; stiller Start (GRUB ohne Menü und Meldungen, Kernel ohne Textmodus); Bitmaps per `extract-ntoskrnl.sh` aus `ntoskrnl.exe`. Herunterfahren: schwarz wie im Original. Offen: "Welcome to GRUB!" (nur mit selbst gebautem GRUB) |
 | Exchange System-Manager (Exchange 2000, `exadmin.dll`) | [`exadmin/`](exadmin/README.md) | **teilweise**: Installation über den *Exchange 2000-Installations-Assistenten* (`exsetup`, auch `/forestprep` und `/domainprep`: Organisation im Konfigurationscontainer des AD, Gruppen "Exchange Domain Servers"/"Exchange Enterprise Servers", Komponentenauswahl); Baum, Menüs und Symbole wie im Original; *SMTP* (Postfix) mit Eigenschaften und Warteschlangen, *POP3/IMAP4* (Dovecot 2.3/2.4), Anmeldung mit dem AD-Konto, Postfächer unter `/var/vmail`, *Empfängerrichtlinien* und *Empfängeraktualisierungsdienst* (Adressen in `proxyAddresses`), *Instant Messaging (RVP)* über Prosody (XMPP) mit Assistent des Originals, eigenen oder AD-Konten, Anmeldung mit dem MSN Messenger Service aus Windows 2000 (Prosody-Modul `mod_msnp`). *HTTP*: Outlook Web Access unter `/exchange` (eigene OWA-2000-Oberfläche, [`owa/`](owa/README.md)) mit SOGo im Hintergrund für Kalender, Kontakte und ActiveSync; Weboberfläche umschaltbar zwischen OWA 2000 und SOGos eigener Oberfläche. Offen: Roundcube-Skin "owa2000", NNTP, Connectors, Nachrichtenverfolgung |
 | Gruppenrichtlinienobjekt-Editor (aus AD-Benutzer und -Computer heraus) | [`dsadmin/`](dsadmin/README.md) | **umgesetzt**: Softwareinstallation, Skripts, Sicherheitseinstellungen (Kennwort-, Kontosperrungs-, Kerberos-, Überwachungs- und Ereignisprotokoll-Richtlinien, Benutzerrechte, Sicherheitsoptionen, eingeschränkte Gruppen, Systemdienste, Registrierung, Dateisystem), Administrative Vorlagen, Ordnerumleitung. Offen: Richtlinien öffentlicher Schlüssel, IP-Sicherheitsrichtlinien, Internet Explorer-Wartung, Remoteinstallationsdienste |
+| RemoteApp-Manager (Server 2008, `tsremoteapp`) | [`remoteapp/`](remoteapp/README.md) | **teilweise**, vorgezogen als Zusatz: weston-rail einrichten und aktualisieren, Port, Programme veröffentlichen, RDP-Dateien. Offen: siehe "Was noch fehlt" |
 
 Geräte-Manager, Systemeigenschaften und ähnliche Systemsteuerungs-
 Werkzeuge kommen aus ice2k selbst und sind nicht Teil dieses Repos.
+
+## Was noch fehlt
+
+Stand der offenen Arbeiten, in der geplanten Reihenfolge. **Bei jeder
+Änderung mitzupflegen.** Einzelne fehlende Befehle stehen im
+[Menüabgleich](docs/menueabgleich.md), weitere Grenzen in der README des
+jeweiligen Programms.
+
+### 1. Programme aus Windows 2000
+
+| Fehlt | Backend | Anmerkung |
+|---|---|---|
+| Internetdienste-Manager | Apache oder nginx | als Nächstes |
+| Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS | |
+| Druckserver (Ordner "Drucker", Servereigenschaften) | CUPS, Samba | in 2000 kein Eintrag unter "Verwaltung" |
+| WINS | Samba (`nmbd`) | |
+
+### 2. Größere Lücken in vorhandenen Programmen
+
+| Programm | Fehlt |
+|---|---|
+| alle Konsolen | Ausschneiden/Kopieren/Einfügen, Drag & Drop, Verbindung mit einem anderen Server, eigene Konsolendateien (`.msc`) |
+| Computerverwaltung | Systeminformationen, Leistungsprotokolle und Warnungen als Zweig (gibt es im Systemmonitor), Logische Laufwerke, Wechselmedien, Berechtigungen von Freigaben, Kennwortoptionen lokaler Konten |
+| DHCP | Bereichsgruppierungen, Multicast, Klassen, freie Optionen |
+| DNS | Zonenübertragungen einschränken, SOA in den Eigenschaften ändern, Register "Schnittstellen", "Erweitert", "Hinweise auf das Stammverzeichnis" |
+| AD-Standorte und -Dienste | Verknüpfungsbrücken, Server verschieben, Zeitpläne |
+| AD-Installation | Domänencontroller wieder herabstufen |
+| Gruppenrichtlinien | Richtlinien öffentlicher Schlüssel, IP-Sicherheit; lokale Richtlinien werden gespeichert, aber nicht angewendet |
+| Zertifizierungsstelle | Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
+| DFS | domänenbasierte Stämme, Replikation der Inhalte |
+| Routing und RAS | Adressumsetzung (NAT), Routingprotokolle, Einwahl, IPv6-Paketfilter, Sperrliste für OpenVPN |
+| Ereignisanzeige | Protokolleigenschaften, gespeicherte Protokolle öffnen |
+| Systemmonitor | Ablaufverfolgung, binäre Protokolle |
+| Terminaldienste | Verbindungseigenschaften, Sitzungsgrenzen, Berechtigungen, Remoteüberwachung |
+| RemoteApp | fertige Debian-Pakete für weston-rail, Zertifikate, Kennwörter des Arbeitsbereichs, Trennen einer Sitzung (braucht einen Befehl im Broker) |
+| Exchange | Exchange-Aufgaben in `dsadmin`, Nachrichtenverfolgung, Connectors |
+
+### 3. Windows Server 2003 und R2
+
+- gespeicherte Abfragen und Mehrfachauswahl in AD-Benutzer und -Computer
+- Gruppenrichtlinienverwaltung (GPMC)
+- DHCP sichern und wiederherstellen
+- Original-Banner der 2003-Anmeldung
+- der ice2k-Desktop selbst liest `/etc/ice2k/edition` noch nicht
+
+### 4. Ab Windows Server 2008
+
+- Server-Manager mit Rollen und Features
+- Remotedesktopdienste als vollständige Rolle; der RemoteApp-Manager ist der
+  vorgezogene Anfang
+
+### 5. Eingebaut, aber noch nicht am echten Dienst geprüft
+
+Entwickelt wird in einer Umgebung ohne systemd und ohne Debian 13.
+Rückmeldungen von echten Servern sind hier besonders nützlich.
+
+| Programm | Ungeprüft |
+|---|---|
+| alle | Dienste starten/beenden über ein laufendes systemd |
+| Terminaldiensteverwaltung | xrdp 0.10 (Debian 13), Konsolen- und SSH-Sitzungen über logind, Abmelden von RemoteApp-Sitzungen |
+| RemoteApp-Manager | Einrichtung unter Debian 13, Web Access |
+| Systemmonitor | Protokolle nach Zeitplan und über einen Neustart hinweg, Größenbegrenzung |
+| AD-Benutzer und -Computer | Konto zurücksetzen, Verschieben, Kontakte löschen |
+| DNS | Zone neu laden, Serverdatendateien aktualisieren |
+| Computerverwaltung | Gruppen umbenennen, "Alle Sitzungen trennen" |
+| Ereignisanzeige | Protokoll leeren mit vorherigem Speichern |
+| Datenträgerverwaltung | LVM-Volumes (nur Befehlsvorschau) |
 
 ## Gemeinsame Bausteine
 
@@ -192,6 +261,9 @@ cd certsrv && make && ./certsrv
 cd domadmin && make && ./domadmin
 cd diskmgmt && make && ./diskmgmt
 cd exadmin && make && ./exadmin
+cd tsadmin && make && ./tsadmin
+cd remoteapp && make && ./remoteapp
+cd perfmon && make && ./perfmon
 cd logon && make && ./ice2k-logon --demo
 ```
 
@@ -209,7 +281,8 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | certsrv | `openssl` |
 | exadmin | `prosody`, `lua-ldap`, `postfix`, `dovecot-imapd`, `dovecot-pop3d`, `dovecot-lmtpd`, `dovecot-ldap`, `ldap-utils`, `ldb-tools`, `openssl` |
 | dfs | `samba` |
-| termsvc | `xrdp` |
+| termsvc, tsadmin | `xrdp`, `iproute2` |
+| remoteapp | `git`, `iproute2`; alles Weitere holt die Einrichtung |
 | logon | `lightdm`, `polkitd`, `liblightdm-gobject-dev` (zum Bauen); für die Original-Banner `icoutils`, `imagemagick` |
 
 Startmenü: [`menu/`](menu/) enthält für jedes Programm eine

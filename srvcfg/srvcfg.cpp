@@ -136,7 +136,7 @@ struct ServerFacts {
 	bool dns = false, dhcp = false, smb = false, cups = false, web = false;
 	bool rras = false, mail = false;
 	std::string rrasRole;
-	bool xrdp = false;
+	bool xrdp = false, rail = false;
 };
 
 static ServerFacts collectFacts() {
@@ -157,6 +157,7 @@ static ServerFacts collectFacts() {
 	f.cups = unitActive("cups");
 	f.web = unitActive("apache2") || unitActive("nginx");
 	f.xrdp = unitActive("xrdp");
+	f.rail = unitActive("weston-rail-broker");
 	f.mail = unitActive("postfix") && unitActive("dovecot");
 	for (auto& line : splitLines(readFileUnprivileged("/etc/ice2k/rras.conf"))) {
 		size_t eq = line.find('=');
@@ -424,7 +425,9 @@ Page SrvCfgWindow::makePage(int id) {
 				           : FXString("Auf diesem Server sind die Terminaldienste (xrdp) nicht eingerichtet."),
 				"Wählen Sie aus folgenden Verwaltungsfunktionen, um mit den\n"
 				"Terminaldiensten zu starten:" };
-			p.links = { { "Konfiguration des Terminaldienstes", "termsvc", "" }, { "Terminaldiensteverwaltung", "tsadmin", "" } };
+			p.links = { { "Konfiguration des Terminaldienstes", "termsvc", "" }, { "Terminaldiensteverwaltung", "tsadmin", "" }, { "RemoteApp-Programme (Zusatz)", "remoteapp", "" } };
+			p.after = { facts.rail ? FXString("RemoteApp ist eingerichtet: Benutzer können einzelne Programme dieses\nServers wie lokale Programme verwenden.")
+			                       : FXString("RemoteApp stellt einzelne Programme statt eines ganzen Desktops bereit.\nWindows konnte das erst ab Server 2008; hier ist es ein Zusatz.") };
 			break;
 		case PG_DATABASE:
 			p.title = "Datenbankserver";
@@ -492,7 +495,7 @@ void SrvCfgWindow::buildPage(int id, const Page& p) {
 		// MMC-Symbol.
 		bool console = link.program == "dsadmin" || link.program == "compmgmt" || link.program == "services" ||
 		               link.program == "dnsmgr" || link.program == "dhcpmgr" || link.program == "rras" ||
-		               link.program == "secpol" || link.program == "termsvc" || link.program == "tsadmin";
+		               link.program == "secpol" || link.program == "termsvc" || link.program == "tsadmin" || link.program == "remoteapp";
 		FXLabel* ic = new FXLabel(row, "", console ? icoConsole : icoLink, LAYOUT_CENTER_Y);
 		ic->setBackColor(PAGE_BG);
 		// Verweise wie im Original: blau und anklickbar.

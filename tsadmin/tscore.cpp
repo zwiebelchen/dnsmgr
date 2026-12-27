@@ -227,7 +227,6 @@ Snapshot build(const std::string& collected, long now) {
 		if (s.apps >= 0) s.comment = std::to_string(s.apps) + (s.apps == 1 ? " Programm" : " Programme");
 		if (s.state == ACTIVE) s.name = "RAIL#" + std::to_string(s.id);
 		if (Process* l = proc(s.leader)) s.scope = l->scope;
-		if (s.state == ACTIVE) { fillTcp(s, s.leader); }
 		if (!s.scope.empty()) scopes.insert(s.scope);
 		snap.sessions.push_back(s);
 	}
@@ -282,7 +281,7 @@ Snapshot build(const std::string& collected, long now) {
 		s.state = LISTENING;
 		s.id = 65536;
 		for (auto& o : snap.sessions) if (o.kind == LISTENER) s.id++;
-		s.name = "RDP-Tcp";
+		s.name = l.find("\"xrdp\"") != std::string::npos ? "RDP-Tcp" : "RAIL-Tcp";
 		auto w = words(l);
 		if (w.size() > 3) s.comment = "Port " + w[3].substr(w[3].rfind(':') + 1);
 		snap.sessions.push_back(s);
@@ -306,6 +305,9 @@ Snapshot build(const std::string& collected, long now) {
 		// Vom Benutzer abgekoppelte Programme und seine Dienste (user@.service)
 		if (p.session < 0 && p.uid >= 1000 && byUser.count(p.user) && byUser[p.user].size() == 1) p.session = byUser[p.user][0];
 	}
+	// Die Verbindung hält Weston selbst, ein Kind des gemeldeten Prozesses.
+	for (size_t i = 0; i < snap.sessions.size(); i++) if (snap.sessions[i].kind == RAIL && snap.sessions[i].state == ACTIVE)
+		for (auto& p : snap.processes) if (p.session == (int)i && p.name == "weston") fillTcp(snap.sessions[i], p.pid);
 	for (auto& s : snap.sessions) if (s.kind == SSH && s.tty.empty())
 		for (auto& p : snap.processes) if (p.session == &s - &snap.sessions[0] && !p.tty.empty()) { s.tty = p.tty; break; }
 	snap.complete = part.count("end") > 0;

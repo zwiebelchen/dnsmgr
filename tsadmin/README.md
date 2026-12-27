@@ -21,6 +21,13 @@ Bildschirm-Socket offen hält, sonst **getrennt**. Adresse des Clients,
 übertragene Bytes und Leerlaufzeit (zuletzt vom Client empfangen) liefert die
 TCP-Verbindung (`ss`).
 
+## Hinweis beim Start
+
+Laufen xrdp oder der RemoteApp-Sitzungshost nicht, zeigt das Programm beim
+Öffnen den Zustand beider und bietet an, sie einzurichten (`termsvc` bzw.
+[`remoteapp`](../remoteapp/README.md)). "Diese Meldung nicht mehr anzeigen"
+schaltet das ab; "Extras → Terminaldienste einrichten..." öffnet es wieder.
+
 ## Befehle
 
 | Befehl | Wirkung |
@@ -40,6 +47,7 @@ ohne Sitzung zeigt "Ansicht → Systemprozesse anzeigen".
 - Remoteüberwachung (Mitsehen) und "Verbinden" mit einer fremden Sitzung
   fehlen; xrdp bietet dafür nichts Fertiges.
 - Nur dieser Server, keine Liste weiterer Server und Domänen.
-- Geprüft mit xrdp 0.9.24 und echten RDP-Verbindungen. xrdp 0.10 (Debian 13),
-  logind und RemoteApp sind bisher nur mit nachgestellten Ausgaben getestet
-  (`make test`).
+- Geprüft mit xrdp 0.9.24 und einer echten RemoteApp-Sitzung (Anzeige,
+  Prozesse). Nur mit nachgestellten Ausgaben (`make test`): xrdp 0.10
+  (Debian 13) und logind. Noch nicht geprüft: Abmelden einer
+  RemoteApp-Sitzung über die Oberfläche.
