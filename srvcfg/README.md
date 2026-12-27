@@ -62,6 +62,33 @@ Programms, statt still nichts zu tun.
 "Dialog beim Start anzeigen" merkt sich die Einstellung in
 `~/.ice2k-srvcfg-off`; ausgewertet wird sie vom Autostart in ice2k.
 
+## Windows Server 2003: Serververwaltung
+
+Steht der [Versionsschalter](../README.md#versionsschalter) auf 2003 oder
+später, erscheint statt "Konfiguration des Servers" die **Serververwaltung**
+(`manage03.h`), Layout und Texte nach Bildschirmfotos eines deutschen
+Windows Server 2003 R2:
+
+![Serververwaltung](../docs/srvcfg/screenshots/srv03-serververwaltung.png)
+![Eingerichtete Funktionen](../docs/srvcfg/screenshots/srv03-serverfunktionen.png)
+
+- **Funktion hinzufügen oder entfernen** öffnet den
+  **Serverkonfigurations-Assistenten**: Vorbereitung, Liste der zwölf
+  Serverfunktionen mit "Konfiguriert: Ja/Nein", Zusammenfassung. Er
+  startet das passende Programm (`dcpromo`, `dnsmgr`, `dhcpmgr`, `rras`,
+  `termsvc`, `exsetup`, `compmgmt`), wartet auf dessen Ende und prüft dann,
+  ob die Funktion wirklich eingerichtet ist.
+- Eingerichtete Funktionen stehen danach auf der Startseite, mit Verweisen
+  auf ihre Verwaltungsprogramme.
+
+![Serverkonfigurations-Assistent](../docs/srvcfg/screenshots/srv03-assistent.png)
+
+Offen: Entfernen geht nur beim Domänencontroller; Druck- und
+Anwendungsserver haben noch kein Programm; SharePoint, Streaming Media und
+WINS sind nicht vorgesehen. Die Seite "Netzwerkverbindungen werden
+ermittelt" des Originals fehlt. Symbole und die Beschreibungen der
+Funktionen (außer "Domänencontroller") sind eigenes Material.
+
 ## Bauen
 
 ```sh

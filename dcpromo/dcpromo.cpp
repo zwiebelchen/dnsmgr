@@ -36,6 +36,8 @@
 #include <sstream>
 #include <algorithm>
 #include "../common/ui/msgbox.h"
+#include "../common/ui/wizard03.h"
+#include "../common/edition/edition.h"
 
 FXApp* app;
 static bool g_haveRoot = false;
@@ -1147,8 +1149,51 @@ enum {
 	PAGE_DNSCHOICE,
 	PAGE_SUMMARY,
 	PAGE_RUNNING,
-	PAGE_FINISH
+	PAGE_FINISH,
+	// Zusätzliche Seiten ab Windows Server 2003
+	PAGE03_COMPAT,
+	PAGE03_DCTYPE,
+	PAGE03_DOMAINTYPE,
+	PAGE03_DNSNAME,
+	PAGE03_NETBIOS,
+	PAGE03_FOLDERS,
+	PAGE03_SYSVOL,
+	PAGE03_DNSDIAG,
+	PAGE03_PERMISSIONS,
+	PAGE03_PASSWORD,
+	PAGE_COUNT
 };
+
+// Ab Server 2003 gelten Aufbau, Reihenfolge und Texte des dortigen
+// Assistenten (nach Bildschirmfotos eines deutschen 2003 R2).
+static const bool V03 = ice2kedition::tools() >= ice2kedition::Srv03;
+
+static const int ORDER03[] = {
+	PAGE_WELCOME, PAGE03_COMPAT, PAGE03_DCTYPE, PAGE03_DOMAINTYPE, PAGE03_DNSNAME, PAGE03_NETBIOS,
+	PAGE03_FOLDERS, PAGE03_SYSVOL, PAGE03_DNSDIAG, PAGE03_PERMISSIONS, PAGE03_PASSWORD,
+	PAGE_SUMMARY, PAGE_RUNNING, PAGE_FINISH
+};
+
+// Titel und Untertitel der Kopfleiste
+static void header03(int page, FXString& t, FXString& sub) {
+	switch (page) {
+	case PAGE_STATUS:         t = "Active Directory ist bereits installiert"; sub = "Dieser Server ist ein Domänencontroller."; break;
+	case PAGE03_COMPAT:       t = "Betriebssystemkompatibilität"; sub = "Erhöhte Sicherheitseinstellungen in Windows Server 2003 haben Auswirkungen\nauf ältere Windows-Versionen."; break;
+	case PAGE03_DCTYPE:       t = "Typ des Domänencontrollers"; sub = "Geben Sie an, in welcher Funktion dieser Server eingesetzt werden soll."; break;
+	case PAGE03_DOMAINTYPE:   t = "Neue Domänenstruktur erstellen"; sub = "Wählen Sie den Domänentyp, der erstellt werden soll."; break;
+	case PAGE03_DNSNAME:      t = "Name der neuen Domäne"; sub = "Geben Sie einen Namen für die neue Domäne an."; break;
+	case PAGE03_NETBIOS:      t = "NetBIOS-Domänenname"; sub = "Geben Sie einen NetBIOS-Namen für die neue Domäne an."; break;
+	case PAGE03_FOLDERS:      t = "Datenbank und Protokollordner"; sub = "Ordner, die die Active Directory-Datenbank und -Protokolldateien enthalten."; break;
+	case PAGE03_SYSVOL:       t = "Freigegebenes Systemvolume"; sub = "Ordner, der als Systemvolume freigegeben wird."; break;
+	case PAGE03_DNSDIAG:      t = "DNS-Registrierungsdiagnose"; sub = "Vergewissern Sie sich, dass DNS auf diesem Computer unterstützt wird.\nFalls nicht, muss DNS installiert werden."; break;
+	case PAGE03_PERMISSIONS:  t = "Berechtigungen"; sub = "Wählen Sie die Standardberechtigungen für die Benutzer- und Gruppenobjekte."; break;
+	case PAGE03_PASSWORD:     t = "Administratorkennwort der Domäne"; sub = "Dieses Kennwort bekommt das Konto \"Administrator\" der neuen Domäne."; break;
+	case PAGE_SUMMARY:        t = "Zusammenfassung"; sub = "Stellen Sie sicher, dass die gewählten Optionen richtig sind."; break;
+	case PAGE_RUNNING:        t = "Active Directory wird konfiguriert"; sub = "Der Vorgang kann einige Minuten in Anspruch nehmen oder, abhängig von der\nAuswahl der Optionen, auch erheblich länger dauern."; break;
+	case PAGE_FINISH:         t = "Fertigstellen des Assistenten"; sub = ""; break;
+	default:                  t = ""; sub = ""; break;
+	}
+}
 
 class DcPromoWizard : public FXMainWindow {
 	FXDECLARE(DcPromoWizard)
@@ -1182,12 +1227,27 @@ private:
 	time_t runStartTime = 0;
 	int initialPage = 0;
 
+	// Windows Server 2003
+	FXSwitcher* headSwitcher = NULL;
+	wiz03::Header* header = NULL;
+	FXText* diagText = NULL;
+	FXRadioButton* rbDiag[3] = { NULL, NULL, NULL };
+	int diagRuns = 0;
+	FXTextField* pathFields[3] = { NULL, NULL, NULL };
+	void build03();
+	void runDiagnosis();
+	bool checkHostName();
+	bool checkDnsName();
+	bool checkNetbios();
+	bool checkPassword();
+	void showSummary();
+
 protected:
 	DcPromoWizard() {}
 public:
 	enum {
 		ID_BACK = FXMainWindow::ID_LAST, ID_NEXT, ID_CANCEL, ID_FINISH, ID_MIGRATE, ID_REMOVE_AD,
-		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER
+		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_FIXED
 	};
 
 	long onBack(FXObject*, FXSelector, void*);
@@ -1200,6 +1260,8 @@ public:
 	long onDnsChoice(FXObject*, FXSelector, void*);
 	long onDnsNameChanged(FXObject*, FXSelector, void*);
 	long onNetbiosChanged(FXObject*, FXSelector, void*);
+	long onFixedChoice(FXObject*, FXSelector, void*);
+	long onNext03();
 
 	DcPromoWizard(FXApp* a);
 	void gotoPage(int page);
@@ -1220,6 +1282,7 @@ FXDEFMAP(DcPromoWizard) DcPromoWizardMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_DNSCHOICE_MODERN, DcPromoWizard::onDnsChoice),
 	FXMAPFUNC(SEL_CHANGED, DcPromoWizard::ID_DNSNAME_CHANGED, DcPromoWizard::onDnsNameChanged),
 	FXMAPFUNC(SEL_CHANGED, DcPromoWizard::ID_NETBIOS_CHANGED, DcPromoWizard::onNetbiosChanged),
+	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_FIXED, DcPromoWizard::onFixedChoice),
 	FXMAPFUNC(SEL_TIMEOUT, DcPromoWizard::ID_POLLTIMER, DcPromoWizard::onPollTimer),
 };
 FXIMPLEMENT(DcPromoWizard, FXMainWindow, DcPromoWizardMap, ARRAYNUMBER(DcPromoWizardMap))
@@ -1229,6 +1292,11 @@ DcPromoWizard::DcPromoWizard(FXApp* a)
 	  netbiosAutoFilled(true), migrating(false) {
 
 	domainState = detectDomainState();
+	initialPage = domainState.isProvisioned ? PAGE_STATUS : PAGE_WELCOME;
+	if (V03) {
+		build03();
+		return;
+	}
 
 	FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0);
 
@@ -1330,11 +1398,203 @@ DcPromoWizard::DcPromoWizard(FXApp* a)
 	btnNext = new FXButton(btnf, "&Weiter >", NULL, this, ID_NEXT, BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	btnCancel = new FXButton(btnf, "&Abbrechen", NULL, this, ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	btnFinish = new FXButton(btnf, "&Schließen", NULL, this, ID_FINISH, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
+}
 
-	initialPage = domainState.isProvisioned ? PAGE_STATUS : PAGE_WELCOME;
+// ---------------------------------------------------------------------
+// Aufbau ab Windows Server 2003: 499 Pixel breit, Kopfleiste 58, Inhalt
+// 252, Knopfleiste 47; "Willkommen" weiß mit Bild am linken Rand.
+// ---------------------------------------------------------------------
+void DcPromoWizard::build03() {
+	using namespace wiz03;
+	const int W = 499, BODY = 252;
+	const FXColor face = getApp()->getBaseColor();
+	setDecorations(DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE | DECOR_MINIMIZE);
+	FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0);
+
+	headSwitcher = new FXSwitcher(main, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,W,58 + 2 + BODY, 0,0,0,0);
+	// 0: Willkommen
+	{
+		FXPacker* p = new FXPacker(headSwitcher, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0);
+		p->setBackColor(WHITE);
+		new FXLabel(p, "", new FXPNGIcon(getApp(), resico_srv03_side, 0, IMAGE_OPAQUE), LAYOUT_FIX_X | LAYOUT_FIX_Y, 0,0,0,0, 0,0,0,0);
+		text(p, "Willkommen", 174, 14, WHITE, font(getApp(), 120, false));
+		text(p, "Mit diesem Assistenten werden die Active Directory-Dienste\nauf diesem Server installiert und der Server zu einem\nDomänencontroller heraufgestuft.", 174, 66, WHITE);
+		text(p, "Grundlage ist Samba; DNS übernimmt BIND, die Zeit ntpsec.\nFehlende Pakete werden auf Nachfrage installiert.", 174, 216, WHITE);
+		text(p, "Klicken Sie auf \"Weiter\", um den Vorgang fortzusetzen.", 174, 276, WHITE);
+	}
+	// 1: Kopfleiste und wechselnder Inhalt
+	FXVerticalFrame* std = new FXVerticalFrame(headSwitcher, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0);
+	header = new Header(std, new FXPNGIcon(getApp(), resico_srv03_ad, 0, IMAGE_OPAQUE), W, 58, 23, 45);
+	new FXHorizontalSeparator(std, SEPARATOR_GROOVE | LAYOUT_FILL_X);
+	switcher = new FXSwitcher(std, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
+
+	FXPacker* pg[PAGE_COUNT];
+	for (auto& p : pg) p = new FXPacker(switcher, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0);
+	auto field = [&](FXComposite* p, int x, int y, int w, FXSelector sel = 0, FXuint o = 0) {
+		return new FXTextField(p, 10, sel ? this : NULL, sel, FRAME_SUNKEN | FRAME_THICK | LAYOUT_EXPLICIT | o, x, y, w, 22, 2,2,1,1);
+	};
+	auto radio = [&](FXComposite* p, const char* t, int x, int y, bool on, bool enabled) {
+		FXRadioButton* b = new FXRadioButton(p, t, this, ID_FIXED, RADIOBUTTON_NORMAL | JUSTIFY_LEFT | LAYOUT_FIX_X | LAYOUT_FIX_Y, x, y, 0, 0, 0,0,0,0);
+		b->setCheck(on);
+		if (!enabled) b->disable();
+		return b;
+	};
+	FXPacker* p;
+
+	p = pg[PAGE_STATUS];
+	statusLabel = text(p, "", 44, 16, face);
+	btnMigrate = new FXButton(p, "&Windows-2000-Kompatibilität aufheben...", NULL, this, ID_MIGRATE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,70,250,23, 2,2,1,1);
+	btnRemoveAD = new FXButton(p, "&Active Directory entfernen...", NULL, this, ID_REMOVE_AD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,101,250,23, 2,2,1,1);
+
+	p = pg[PAGE03_COMPAT];
+	text(p, "Domänencontroller, auf denen Windows Server 2003 ausgeführt wird, implementieren\nSicherheitseinstellungen, die für die sicherere Kommunikation zwischen Clients und\nanderen Servern mit diesen Domänencontrollern erforderlich sind.", 44, 12, face);
+	text(p, "Einige ältere Windows-Versionen, einschließlich Windows 95 und Windows NT 4.0 SP3\noder früher, entsprechen diesen Anforderungen nicht.", 44, 73, face);
+	// Eigener Hinweis: gilt für die hier verwendete Samba-Einrichtung.
+	text(p, "Das gilt hier auch für Windows 2000 (SMB1, NTLMv1): Sollen solche Clients der\nDomäne beitreten, stellen Sie in /etc/ice2k/edition vor der Installation \"tools=2k\"\nein und wählen \"Windows-2000-kompatibel\".", 44, 121, face);
+
+	p = pg[PAGE03_DCTYPE];
+	text(p, "Soll dieser Server zu einem Domänencontroller für eine neue Domäne oder zu einem\nzusätzlichen Domänencontroller für eine bestehende Domäne werden?", 44, 12, face);
+	radio(p, "D&omänencontroller für eine neue Domäne", 45, 44, true, true);
+	text(p, "Wählen Sie diese Option, um eine neue untergeordnete Domäne, eine neue\nDomänenstruktur oder eine neue Domänengesamtstruktur zu erstellen. Dieser Server\nwird der primäre Domänencontroller der neuen Domäne werden.", 62, 64, face);
+	radio(p, "Z&usätzlicher Domänencontroller für eine bestehende Domäne", 45, 111, false, false);
+	text(p, "Diese Option ist in diesem Programm noch nicht umgesetzt.", 62, 131, face);
+
+	p = pg[PAGE03_DOMAINTYPE];
+	text(p, "Folgenden Domänentyp erstellen:", 44, 12, face);
+	radio(p, "Domäne in einer &neuen Gesamtstruktur", 45, 33, true, true);
+	text(p, "Wählen Sie diese Option, wenn dies die erste Domäne in der Organisation ist, oder\nwenn die neue Domänenstruktur vollkommen unabhängig sein soll.", 62, 52, face);
+	radio(p, "&Untergeordnete Domäne in einer bestehenden Domänenstruktur", 45, 90, false, false);
+	radio(p, "Domänenstruktur in einer &bestehenden Gesamtstruktur", 45, 117, false, false);
+	text(p, "Die beiden unteren Optionen unterstützt Samba nicht (nur eine Domäne je\nGesamtstruktur).", 62, 143, face);
+
+	p = pg[PAGE03_DNSNAME];
+	text(p, "Geben Sie den vollständigen DNS-Namen der neuen Domäne ein\n (z. B. hauptsitz.beispiel.microsoft.com).", 44, 12, face);
+	text(p, "&Vollständiger DNS-Name für die neue Domäne:", 44, 49, face);
+	dnsNameField = field(p, 44, 64, 413, ID_DNSNAME_CHANGED);
+
+	p = pg[PAGE03_NETBIOS];
+	text(p, "Dieser Name wird von Benutzern von früheren Windows-Versionen verwendet, um die\nneue Domäne zu identifizieren. Klicken Sie auf \"Weiter\", um den angezeigten Namen\nzu übernehmen, oder geben Sie einen neuen Namen ein.", 44, 12, face);
+	text(p, "&NetBIOS-Domänenname:", 44, 65, face);
+	netbiosField = field(p, 200, 59, 257, ID_NETBIOS_CHANGED);
+
+	// Samba legt die Ordner selbst fest -- anzeigen, aber nicht ändern lassen.
+	p = pg[PAGE03_FOLDERS];
+	text(p, "Samba speichert die Active Directory-Datenbank an festen Orten auf diesem Server.", 44, 13, face);
+	text(p, "Wo wird die Datenbank von Active Directory gespeichert?", 44, 51, face);
+	text(p, "Datenbankordner:", 44, 75, face);
+	pathFields[0] = field(p, 44, 90, 329);
+	text(p, "Wo wird die Protokolldatei von Active Directory gespeichert?", 44, 130, face);
+	text(p, "Protokollordner:", 44, 155, face);
+	pathFields[1] = field(p, 44, 170, 329);
+	pathFields[0]->setText("/var/lib/samba/private");
+	pathFields[1]->setText("/var/log/samba");
+
+	p = pg[PAGE03_SYSVOL];
+	text(p, "Im Ordner \"SYSVOL\" wird die Kopie des Servers von den öffentlichen Dateien der\nDomäne gespeichert (Gruppenrichtlinien, Anmeldeskripts).", 44, 12, face);
+	text(p, "Der Ordner \"SYSVOL\" muss sich auf einem Dateisystem mit erweiterten Attributen\nund ACLs befinden (ext4, XFS, Btrfs).", 44, 49, face);
+	text(p, "Pfad:", 44, 111, face);
+	pathFields[2] = field(p, 44, 126, 329);
+	pathFields[2]->setText("/var/lib/samba/sysvol");
+	for (auto f : pathFields) { f->setEditable(FALSE); f->setBackColor(face); }
+
+	p = pg[PAGE03_DNSDIAG];
+	{
+		FXPacker* f = new FXPacker(p, FRAME_SUNKEN | LAYOUT_EXPLICIT, 44, 11, 413, 150, 0,0,0,0);
+		diagText = new FXText(f, NULL, 0, TEXT_READONLY | TEXT_WORDWRAP | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		diagText->setBackColor(face);
+	}
+	rbDiag[0] = radio(p, "Der &Fehler wurde behoben; DNS-Diagnosetest erneut ausführen", 45, 168, false, true);
+	rbDiag[1] = radio(p, "Den &DNS-Server auf diesem Computer installieren und konfigurieren und diesen\nDNS-Server als den bevorzugten DNS-Server auf diesem Computer verwenden", 45, 190, true, true);
+	rbDiag[2] = radio(p, "Den F&ehler später durch manuelle DNS-Konfiguration beheben (Erweitert)", 45, 224, false, false);
+
+	p = pg[PAGE03_PERMISSIONS];
+	text(p, "Einige Serverprogramme, wie z. B. Windows NT-RAS, lesen Informationen, die auf\nDomänencontrollern gespeichert sind.", 44, 12, face);
+	radio(p, "&Mit Prä-Windows 2000-Serverbetriebssystemen kompatible Berechtigungen", 45, 49, false, false);
+	text(p, "Anonyme Benutzer könnten Informationen auf dieser Domäne lesen. Diese Option\nwird hier nicht angeboten.", 62, 69, face);
+	radio(p, "N&ur mit Windows 2000- oder Windows Server 2003-Betriebssystemen kompatible\nBerechtigungen", 45, 106, true, true);
+	text(p, "Nur authentifizierte Benutzer können Informationen auf dieser Domäne lesen.", 62, 138, face);
+
+	p = pg[PAGE03_PASSWORD];
+	text(p, "Geben Sie das Kennwort ein, das dem Administratorkonto der neuen Domäne zugewiesen\nwird. Es muss mindestens 7 Zeichen lang sein und drei von vier Zeichenarten enthalten\n(Klein-, Großbuchstaben, Ziffern, Sonderzeichen).", 44, 12, face);
+	text(p, "&Kennwort:", 44, 84, face);
+	adminPwField = field(p, 195, 79, 222, 0, TEXTFIELD_PASSWD);
+	text(p, "Kennwort &bestätigen:", 44, 114, face);
+	adminPwConfirmField = field(p, 195, 109, 222, 0, TEXTFIELD_PASSWD);
+	text(p, "Einen Modus \"Verzeichnisdienste wiederherstellen\" mit eigenem Kennwort gibt es bei\nSamba nicht; zum Sichern dient \"samba-tool domain backup\".", 44, 153, face);
+
+	p = pg[PAGE_SUMMARY];
+	text(p, "Folgendes wurde gewählt:", 44, 12, face);
+	{
+		FXPacker* f = new FXPacker(p, FRAME_SUNKEN | LAYOUT_EXPLICIT, 44, 27, 413, 182, 0,0,0,0);
+		summaryText = new FXText(f, NULL, 0, TEXT_READONLY | TEXT_WORDWRAP | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		summaryText->setBackColor(face);
+	}
+	text(p, "Klicken Sie auf \"Zurück\", um eine Option zu ändern, oder auf \"Weiter\", um den\nVorgang zu starten.", 44, 213, face);
+
+	p = pg[PAGE_RUNNING];
+	{
+		FXPacker* f = new FXPacker(p, FRAME_SUNKEN | FRAME_THICK | LAYOUT_EXPLICIT, 12, 12, W - 24, BODY - 24, 0,0,0,0);
+		logText = new FXText(f, NULL, 0, TEXT_READONLY | TEXT_WORDWRAP | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	}
+	finishLabel = text(pg[PAGE_FINISH], "", 44, 16, face);
+
+	// Unsichtbar: ab 2003 gibt es nur die Integration über BIND9-DLZ.
+	rbWin2k = new FXRadioButton(pg[PAGE_DNSCHOICE], "");
+	rbModern = new FXRadioButton(pg[PAGE_DNSCHOICE], "");
+	rbModern->setCheck(TRUE);
+
+	new FXHorizontalSeparator(main, SEPARATOR_GROOVE | LAYOUT_FILL_X);
+	FXPacker* foot = new FXPacker(main, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,W,47, 0,0,0,0);
+	auto btn = [&](const char* t, FXSelector sel, int x, FXuint o = 0) {
+		return new FXButton(foot, t, NULL, this, sel, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT | o, x, 12, 75, 23, 2,2,1,1);
+	};
+	btnBack = btn("< &Zurück", ID_BACK, 254);
+	btnNext = btn("&Weiter >", ID_NEXT, 329, BUTTON_DEFAULT | BUTTON_INITIAL);
+	btnCancel = btn("Abbrechen", ID_CANCEL, 414);
+	btnFinish = btn("&Schließen", ID_FINISH, 414);
+	setWidth(getDefaultWidth());
+	setHeight(getDefaultHeight());
+}
+
+// Nur die drei Diagnose-Optionen sind umschaltbar; auf den anderen Seiten
+// ist genau eine Option möglich und bleibt gewählt.
+long DcPromoWizard::onFixedChoice(FXObject* sender, FXSelector, void*) {
+	bool diag = false;
+	for (auto r : rbDiag) if (r == sender) diag = true;
+	if (diag) for (auto r : rbDiag) r->setCheck(r == sender);
+	else ((FXRadioButton*)sender)->setCheck(TRUE);
+	return 1;
+}
+
+// Wohin zeigt /etc/resolv.conf, und kennt dieser Server die Domäne schon?
+void DcPromoWizard::runDiagnosis() {
+	diagRuns++;
+	std::string servers;
+	std::istringstream in(readFile("/etc/resolv.conf"));
+	std::string w;
+	bool self = false;
+	while (in >> w) if (w == "nameserver" && in >> w) {
+		servers += (servers.empty() ? "" : ", ") + w;
+		if (w.compare(0, 4, "127.") == 0 || w == "::1") self = true;
+	}
+	const FXString dom = dnsNameField->getText();
+	FXString t = "Die Registrierungsdiagnose wurde " + FXString(std::to_string(diagRuns).c_str()) + " Mal ausgeführt.\n\n";
+	t += servers.empty() ? FXString("In /etc/resolv.conf ist kein DNS-Server eingetragen.") : FXString("Eingetragener DNS-Server: ") + servers.c_str();
+	t += self ? " (dieser Computer).\n\n" : "\n\n";
+	t += "Für \"" + dom + "\" ist auf diesem Computer noch kein DNS-Server für Active Directory eingerichtet. Domänencontrollerfunktionen, "
+	     "wie das Beitreten zu einer Domäne und das Anmelden an einer Domäne, sind erst verfügbar, wenn DNS richtig konfiguriert ist.\n\n"
+	     "Der Assistent richtet BIND für die neue Domäne ein und trägt diesen Computer als bevorzugten DNS-Server ein. "
+	     "Die bisherigen DNS-Server werden als Weiterleitungen übernommen.";
+	diagText->setText(t);
 }
 
 void DcPromoWizard::gotoPage(int page) {
+	if (V03) {
+		FXString t, sub;
+		header03(page, t, sub);
+		header->set(t, sub);
+		headSwitcher->setCurrent(page == PAGE_WELCOME ? 0 : 1);
+	}
 	switcher->setCurrent(page);
 
 	// Standard-Sichtbarkeit: Zurueck/Weiter/Abbrechen an, Schliessen aus.
@@ -1354,6 +1614,14 @@ void DcPromoWizard::gotoPage(int page) {
 		btnFinish->show();
 	} else if (page == PAGE_WELCOME) {
 		btnBack->disable();
+	} else if (page == PAGE03_DNSNAME) {
+		if (dnsNameField->getText().empty()) btnNext->disable();
+		dnsNameField->setFocus();
+	} else if (page == PAGE03_NETBIOS) {
+		netbiosField->setFocus();
+		netbiosField->selectAll();
+	} else if (page == PAGE03_PASSWORD) {
+		adminPwField->setFocus();
 	} else if (page == PAGE_RUNNING) {
 		btnBack->disable();
 		btnCancel->hide();
@@ -1401,6 +1669,7 @@ void DcPromoWizard::gotoPage(int page) {
 }
 
 long DcPromoWizard::onDnsNameChanged(FXObject*, FXSelector, void*) {
+	if (V03) { if (dnsNameField->getText().empty()) btnNext->disable(); else btnNext->enable(); }
 	if (!netbiosAutoFilled) return 1;
 	FXString dns = dnsNameField->getText();
 	int dot = dns.find('.');
@@ -1424,165 +1693,230 @@ long DcPromoWizard::onDnsChoice(FXObject* sender, FXSelector, void*) {
 
 long DcPromoWizard::onBack(FXObject*, FXSelector, void*) {
 	int cur = switcher->getCurrent();
+	if (V03) {
+		for (size_t i = 1; i < sizeof(ORDER03) / sizeof(ORDER03[0]); i++)
+			if (ORDER03[i] == cur) { gotoPage(ORDER03[i - 1]); break; }
+		return 1;
+	}
 	if (cur > PAGE_WELCOME) gotoPage(cur - 1);
+	return 1;
+}
+
+bool DcPromoWizard::checkHostName() {
+	// Ein Domaenencontroller braucht einen Computernamen, der als
+	// NetBIOS-Name taugt (hoechstens 15 Zeichen). Laenger kuerzt Samba
+	// ihn stillschweigend -- aus "debian13-win2k-lightdm" wird
+	// "DEBIAN13-WIN2K-", und unter genau diesem Namen (samt ungueltigem
+	// Bindestrich am Ende) traegt sich der DC dann im DNS und in AD ein.
+	// Einmal provisioniert, laesst sich das nicht mehr sauber aendern.
+	char host[256] = "";
+	gethostname(host, sizeof(host) - 1);
+	std::string h = host;
+	size_t dot = h.find('.');
+	if (dot != std::string::npos) h = h.substr(0, dot);
+	if (h.length() > 15 || h.empty() || h.back() == '-') {
+		ice2kui::error(this, MBOX_OK, "Computername ungeeignet",
+			"Der Computername \"%s\" ist für einen Domänencontroller zu lang\n"
+			"(höchstens 15 Zeichen, NetBIOS). Samba würde ihn auf \"%s\" kürzen\n"
+			"und den Domänencontroller unter diesem Namen im DNS eintragen.\n\n"
+			"Bitte zuerst den Computernamen ändern, z.B.:\n"
+			"    sudo hostnamectl set-hostname dc01\n"
+			"und den Namen in /etc/hosts (Zeile 127.0.1.1) anpassen,\n"
+			"dann neu starten und den Assistenten erneut ausführen.",
+			h.c_str(), h.substr(0, 15).c_str());
+		return false;
+	}
+	return true;
+}
+
+bool DcPromoWizard::checkDnsName() {
+	if (dnsNameField->getText().trim().empty()) {
+		ice2kui::error(this, MBOX_OK, "Angaben fehlen", "Bitte den DNS-Namen der Domäne angeben.");
+		return false;
+	}
+	// Vor dem Provisionieren pruefen, was samba-tool sonst erst nach
+	// Paketinstallation ablehnt -- z.B. "guess_names: Realm
+	// 'ZWIEBELCHEN' must not be equal to short domain name": Ein
+	// einteiliger DNS-Name ergibt als Realm denselben Namen wie die
+	// NetBIOS-Domaene.
+	std::string dns = dnsNameField->getText().trim().lower().text();
+	while (!dns.empty() && dns.back() == '.') dns.pop_back();
+	if (dns.find('.') == std::string::npos) {
+		ice2kui::error(this, MBOX_OK, "Ungültiger DNS-Name",
+			"\"%s\" ist ein einteiliger Name. Active Directory braucht einen\n"
+			"vollständigen DNS-Namen aus mindestens zwei Teilen, z.B.\n"
+			"    ad.%s.de  oder  %s.lan\n\n"
+			"Am besten eignet sich eine Unterdomäne einer Domäne, die Ihnen\n"
+			"gehört (z.B. ad.beispiel.de). Vermeiden Sie \".local\" -- das ist\n"
+			"für Multicast-DNS (Avahi/Bonjour) reserviert.",
+			dns.c_str(), dns.c_str(), dns.c_str());
+		return false;
+	}
+	// Teile: 1-63 Zeichen, nur a-z, 0-9 und "-", nicht am Rand
+	size_t start = 0;
+	while (start <= dns.size()) {
+		size_t end = dns.find('.', start);
+		if (end == std::string::npos) end = dns.size();
+		std::string label = dns.substr(start, end - start);
+		bool ok = !label.empty() && label.size() <= 63 && label.front() != '-' && label.back() != '-';
+		for (char c : label) if (!(isalnum((unsigned char)c) || c == '-')) ok = false;
+		if (!ok) {
+			ice2kui::error(this, MBOX_OK, "Ungültiger DNS-Name",
+				"Der DNS-Name \"%s\" ist ungültig.\n\n"
+				"Jeder Teil darf nur Buchstaben (a-z), Ziffern und Bindestriche\n"
+				"enthalten, höchstens 63 Zeichen lang sein und nicht mit einem\n"
+				"Bindestrich beginnen oder enden.", dns.c_str());
+			return false;
+		}
+		start = end + 1;
+	}
+	// Bereinigt zurückschreiben (Kleinschreibung, ohne Schlusspunkt)
+	dnsNameField->setText(dns.c_str());
+	return true;
+}
+
+bool DcPromoWizard::checkNetbios() {
+	std::string dns = dnsNameField->getText().trim().lower().text();
+	std::string nb = netbiosField->getText().trim().upper().text();
+	if (nb.empty()) {
+		ice2kui::error(this, MBOX_OK, "Angaben fehlen", "Bitte den NetBIOS-Namen der Domäne angeben.");
+		return false;
+	}
+	bool nbOk = nb.size() <= 15 && nb.find('.') == std::string::npos;
+	for (char c : nb) if (!(isalnum((unsigned char)c) || c == '-' || c == '_')) nbOk = false;
+	if (!nbOk) {
+		ice2kui::error(this, MBOX_OK, "Ungültiger NetBIOS-Name",
+			"Der NetBIOS-Domänenname \"%s\" ist ungültig.\n\n"
+			"Er darf höchstens 15 Zeichen lang sein und nur Buchstaben,\n"
+			"Ziffern, \"-\" und \"_\" enthalten (keine Punkte).", nb.c_str());
+		return false;
+	}
+	std::string realmUp = dns;
+	for (auto& c : realmUp) c = toupper((unsigned char)c);
+	if (realmUp == nb) {
+		ice2kui::error(this, MBOX_OK, "Ungültiger NetBIOS-Name",
+			"Der NetBIOS-Domänenname darf nicht dem gesamten DNS-Namen entsprechen.");
+		return false;
+	}
+	// samba-tool: "Domain ... must not be equal to short host name"
+	char host[256] = "";
+	gethostname(host, sizeof(host) - 1);
+	std::string h = host;
+	if (h.find('.') != std::string::npos) h = h.substr(0, h.find('.'));
+	for (auto& c : h) c = toupper((unsigned char)c);
+	if (h == nb) {
+		ice2kui::error(this, MBOX_OK, "Ungültiger NetBIOS-Name",
+			"Der NetBIOS-Domänenname \"%s\" ist gleich dem Namen dieses Computers.\n\n"
+			"Domäne und Computer brauchen unterschiedliche Namen. Wählen Sie\n"
+			"einen anderen Domänennamen oder benennen Sie den Computer um\n"
+			"(z.B. sudo hostnamectl set-hostname dc01).", nb.c_str());
+		return false;
+	}
+	netbiosField->setText(nb.c_str());
+	return true;
+}
+
+bool DcPromoWizard::checkPassword() {
+	if (adminPwField->getText().empty()) {
+		ice2kui::error(this, MBOX_OK, "Kennwort fehlt", "Bitte ein Administrator-Kennwort angeben.");
+		return false;
+	}
+	if (adminPwField->getText() != adminPwConfirmField->getText()) {
+		ice2kui::error(this, MBOX_OK, "Kennwörter stimmen nicht überein", "Die beiden eingegebenen Kennwörter sind unterschiedlich.");
+		return false;
+	}
+	{
+		// Samba lehnt zu kurze/zu einfache Administrator-Kennwoerter beim
+		// Provisionieren ab ("does not meet the default minimum password
+		// length requirement") -- lieber vorher pruefen als das erst nach
+		// Paketinstallation+Provisionierungsversuch scheitern zu lassen.
+		FXString pw = adminPwField->getText();
+		bool hasLower = false, hasUpper = false, hasDigit = false, hasSpecial = false;
+		for (FXint i = 0; i < pw.length(); ++i) {
+			FXchar c = pw[i];
+			if (islower((unsigned char)c)) hasLower = true;
+			else if (isupper((unsigned char)c)) hasUpper = true;
+			else if (isdigit((unsigned char)c)) hasDigit = true;
+			else hasSpecial = true;
+		}
+		int classes = (hasLower ? 1 : 0) + (hasUpper ? 1 : 0) + (hasDigit ? 1 : 0) + (hasSpecial ? 1 : 0);
+		if (pw.length() < 7 || classes < 3) {
+			ice2kui::error(this, MBOX_OK, "Kennwort zu einfach",
+				"Das Administrator-Kennwort muss mindestens 7 Zeichen lang sein und\n"
+				"mindestens 3 der 4 folgenden Kategorien enthalten: Kleinbuchstaben,\n"
+				"Großbuchstaben, Ziffern, Sonderzeichen.\n\n"
+				"(Das verlangt Samba selbst beim Provisionieren -- ohne diese Prüfung\n"
+				"würde der Assistent erst nach der Paketinstallation scheitern.)");
+			return false;
+		}
+	}
+	return true;
+}
+
+void DcPromoWizard::showSummary() {
+	if (V03) {
+		summaryText->setText(
+			"Dieser Server wird als primärer Domänencontroller in einer neuen Gesamtstruktur von Domänenstrukturen konfiguriert.\n\n"
+			"Der neue Domänenname ist \"" + dnsNameField->getText() + "\". Dies ist auch der Name der neuen Gesamtstruktur.\n\n"
+			"Der NetBIOS-Name der Domäne ist \"" + netbiosField->getText() + "\".\n\n"
+			"Datenbankordner: " + pathFields[0]->getText() + "\n"
+			"Protokolldateiordner: " + pathFields[1]->getText() + "\n"
+			"Ordner \"SYSVOL\": " + pathFields[2]->getText() + "\n\n"
+			"Der DNS-Dienst wird auf diesem Computer installiert und konfiguriert. Dieser Computer wird diesen DNS-Server als bevorzugten DNS-Server verwenden.\n\n"
+			"Funktionsebene der Domäne und der Gesamtstruktur: Windows Server 2003");
+		return;
+	}
+	FXString mode = rbWin2k->getCheck() ? FXString("Windows-2000-kompatibel (Funktionsebene 2000, Sambas eigener DNS-Server)")
+	                                     : FXString("Moderne AD-Integration (Funktionsebene 2003, BIND9-DLZ)");
+	FXString summary =
+		"Folgendes wurde gewählt:\n\n"
+		"Dieser Server wird als erster Domänencontroller in einer neuen\n"
+		"Gesamtstruktur von Domänenstrukturen konfiguriert.\n\n"
+		"Der neue Domänenname ist \"" + dnsNameField->getText() + "\".\n"
+		"Dies ist auch der Name der neuen Gesamtstruktur.\n\n"
+		"Der NetBIOS-Name der Domäne ist \"" + netbiosField->getText() + "\".\n\n"
+		"DNS-Integration: " + mode + "\n\n"
+		"Klicken Sie auf \"Weiter\", um den Assistenten die Konfiguration\n"
+		"jetzt durchführen zu lassen.";
+	summaryText->setText(summary);
+}
+
+// Ab Server 2003: nach Prüfung der Seite weiter in der Reihenfolge ORDER03.
+long DcPromoWizard::onNext03() {
+	const int cur = switcher->getCurrent();
+	if (cur == PAGE_WELCOME && !checkHostName()) return 1;
+	if (cur == PAGE03_DNSNAME && !checkDnsName()) return 1;
+	if (cur == PAGE03_NETBIOS && !checkNetbios()) return 1;
+	if (cur == PAGE03_PASSWORD && !checkPassword()) return 1;
+	if (cur == PAGE03_DNSDIAG && rbDiag[0]->getCheck()) {
+		runDiagnosis();
+		rbDiag[0]->setCheck(FALSE);
+		rbDiag[1]->setCheck(TRUE);
+		return 1;
+	}
+	for (size_t i = 0; i + 1 < sizeof(ORDER03) / sizeof(ORDER03[0]); i++) {
+		if (ORDER03[i] != cur) continue;
+		const int next = ORDER03[i + 1];
+		if (next == PAGE03_DNSDIAG) runDiagnosis();
+		if (next == PAGE_SUMMARY) showSummary();
+		gotoPage(next);
+		break;
+	}
 	return 1;
 }
 
 long DcPromoWizard::onNext(FXObject*, FXSelector, void*) {
 	int cur = switcher->getCurrent();
+	if (V03 && cur != PAGE_SUMMARY && cur != PAGE_RUNNING) return onNext03();
 
 	if (cur == PAGE_WELCOME) {
-		// Ein Domaenencontroller braucht einen Computernamen, der als
-		// NetBIOS-Name taugt (hoechstens 15 Zeichen). Laenger kuerzt Samba
-		// ihn stillschweigend -- aus "debian13-win2k-lightdm" wird
-		// "DEBIAN13-WIN2K-", und unter genau diesem Namen (samt ungueltigem
-		// Bindestrich am Ende) traegt sich der DC dann im DNS und in AD ein.
-		// Einmal provisioniert, laesst sich das nicht mehr sauber aendern.
-		char host[256] = "";
-		gethostname(host, sizeof(host) - 1);
-		std::string h = host;
-		size_t dot = h.find('.');
-		if (dot != std::string::npos) h = h.substr(0, dot);
-		if (h.length() > 15 || h.empty() || h.back() == '-') {
-			ice2kui::error(this, MBOX_OK, "Computername ungeeignet",
-				"Der Computername \"%s\" ist für einen Domänencontroller zu lang\n"
-				"(höchstens 15 Zeichen, NetBIOS). Samba würde ihn auf \"%s\" kürzen\n"
-				"und den Domänencontroller unter diesem Namen im DNS eintragen.\n\n"
-				"Bitte zuerst den Computernamen ändern, z.B.:\n"
-				"    sudo hostnamectl set-hostname dc01\n"
-				"und den Namen in /etc/hosts (Zeile 127.0.1.1) anpassen,\n"
-				"dann neu starten und den Assistenten erneut ausführen.",
-				h.c_str(), h.substr(0, 15).c_str());
-			return 1;
-		}
-		gotoPage(PAGE_DOMAINDATA);
+		if (checkHostName()) gotoPage(PAGE_DOMAINDATA);
 
 	} else if (cur == PAGE_DOMAINDATA) {
-		if (dnsNameField->getText().trim().empty() || netbiosField->getText().trim().empty()) {
-			ice2kui::error(this, MBOX_OK, "Angaben fehlen", "Bitte DNS-Namen und NetBIOS-Namen der Domäne angeben.");
-			return 1;
-		}
-		{
-			// Vor dem Provisionieren pruefen, was samba-tool sonst erst nach
-			// Paketinstallation ablehnt -- z.B. "guess_names: Realm
-			// 'ZWIEBELCHEN' must not be equal to short domain name": Ein
-			// einteiliger DNS-Name ergibt als Realm denselben Namen wie die
-			// NetBIOS-Domaene.
-			std::string dns = dnsNameField->getText().trim().lower().text();
-			std::string nb = netbiosField->getText().trim().upper().text();
-			while (!dns.empty() && dns.back() == '.') dns.pop_back();
-			if (dns.find('.') == std::string::npos) {
-				ice2kui::error(this, MBOX_OK, "Ungültiger DNS-Name",
-					"\"%s\" ist ein einteiliger Name. Active Directory braucht einen\n"
-					"vollständigen DNS-Namen aus mindestens zwei Teilen, z.B.\n"
-					"    ad.%s.de  oder  %s.lan\n\n"
-					"Am besten eignet sich eine Unterdomäne einer Domäne, die Ihnen\n"
-					"gehört (z.B. ad.beispiel.de). Vermeiden Sie \".local\" -- das ist\n"
-					"für Multicast-DNS (Avahi/Bonjour) reserviert.",
-					dns.c_str(), dns.c_str(), dns.c_str());
-				return 1;
-			}
-			// Teile: 1-63 Zeichen, nur a-z, 0-9 und "-", nicht am Rand
-			size_t start = 0;
-			while (start <= dns.size()) {
-				size_t end = dns.find('.', start);
-				if (end == std::string::npos) end = dns.size();
-				std::string label = dns.substr(start, end - start);
-				bool ok = !label.empty() && label.size() <= 63 && label.front() != '-' && label.back() != '-';
-				for (char c : label) if (!(isalnum((unsigned char)c) || c == '-')) ok = false;
-				if (!ok) {
-					ice2kui::error(this, MBOX_OK, "Ungültiger DNS-Name",
-						"Der DNS-Name \"%s\" ist ungültig.\n\n"
-						"Jeder Teil darf nur Buchstaben (a-z), Ziffern und Bindestriche\n"
-						"enthalten, höchstens 63 Zeichen lang sein und nicht mit einem\n"
-						"Bindestrich beginnen oder enden.", dns.c_str());
-					return 1;
-				}
-				start = end + 1;
-			}
-			bool nbOk = nb.size() <= 15 && nb.find('.') == std::string::npos;
-			for (char c : nb) if (!(isalnum((unsigned char)c) || c == '-' || c == '_')) nbOk = false;
-			if (!nbOk) {
-				ice2kui::error(this, MBOX_OK, "Ungültiger NetBIOS-Name",
-					"Der NetBIOS-Domänenname \"%s\" ist ungültig.\n\n"
-					"Er darf höchstens 15 Zeichen lang sein und nur Buchstaben,\n"
-					"Ziffern, \"-\" und \"_\" enthalten (keine Punkte).", nb.c_str());
-				return 1;
-			}
-			std::string realmUp = dns;
-			for (auto& c : realmUp) c = toupper((unsigned char)c);
-			if (realmUp == nb) {
-				ice2kui::error(this, MBOX_OK, "Ungültiger NetBIOS-Name",
-					"Der NetBIOS-Domänenname darf nicht dem gesamten DNS-Namen entsprechen.");
-				return 1;
-			}
-			// samba-tool: "Domain ... must not be equal to short host name"
-			char host[256] = "";
-			gethostname(host, sizeof(host) - 1);
-			std::string h = host;
-			if (h.find('.') != std::string::npos) h = h.substr(0, h.find('.'));
-			for (auto& c : h) c = toupper((unsigned char)c);
-			if (h == nb) {
-				ice2kui::error(this, MBOX_OK, "Ungültiger NetBIOS-Name",
-					"Der NetBIOS-Domänenname \"%s\" ist gleich dem Namen dieses Computers.\n\n"
-					"Domäne und Computer brauchen unterschiedliche Namen. Wählen Sie\n"
-					"einen anderen Domänennamen oder benennen Sie den Computer um\n"
-					"(z.B. sudo hostnamectl set-hostname dc01).", nb.c_str());
-				return 1;
-			}
-			// Bereinigt zurückschreiben (Kleinschreibung, ohne Schlusspunkt)
-			dnsNameField->setText(dns.c_str());
-			netbiosField->setText(nb.c_str());
-		}
-		if (adminPwField->getText().empty()) {
-			ice2kui::error(this, MBOX_OK, "Kennwort fehlt", "Bitte ein Administrator-Kennwort angeben.");
-			return 1;
-		}
-		if (adminPwField->getText() != adminPwConfirmField->getText()) {
-			ice2kui::error(this, MBOX_OK, "Kennwörter stimmen nicht überein", "Die beiden eingegebenen Kennwörter sind unterschiedlich.");
-			return 1;
-		}
-		{
-			// Samba lehnt zu kurze/zu einfache Administrator-Kennwoerter beim
-			// Provisionieren ab ("does not meet the default minimum password
-			// length requirement") -- lieber vorher pruefen als das erst nach
-			// Paketinstallation+Provisionierungsversuch scheitern zu lassen.
-			FXString pw = adminPwField->getText();
-			bool hasLower = false, hasUpper = false, hasDigit = false, hasSpecial = false;
-			for (FXint i = 0; i < pw.length(); ++i) {
-				FXchar c = pw[i];
-				if (islower((unsigned char)c)) hasLower = true;
-				else if (isupper((unsigned char)c)) hasUpper = true;
-				else if (isdigit((unsigned char)c)) hasDigit = true;
-				else hasSpecial = true;
-			}
-			int classes = (hasLower ? 1 : 0) + (hasUpper ? 1 : 0) + (hasDigit ? 1 : 0) + (hasSpecial ? 1 : 0);
-			if (pw.length() < 7 || classes < 3) {
-				ice2kui::error(this, MBOX_OK, "Kennwort zu einfach",
-					"Das Administrator-Kennwort muss mindestens 7 Zeichen lang sein und\n"
-					"mindestens 3 der 4 folgenden Kategorien enthalten: Kleinbuchstaben,\n"
-					"Großbuchstaben, Ziffern, Sonderzeichen.\n\n"
-					"(Das verlangt Samba selbst beim Provisionieren -- ohne diese Prüfung\n"
-					"würde der Assistent erst nach der Paketinstallation scheitern.)");
-				return 1;
-			}
-		}
-		gotoPage(PAGE_DNSCHOICE);
+		if (checkDnsName() && checkNetbios() && checkPassword()) gotoPage(PAGE_DNSCHOICE);
 
 	} else if (cur == PAGE_DNSCHOICE) {
-		FXString mode = rbWin2k->getCheck() ? FXString("Windows-2000-kompatibel (Funktionsebene 2000, Sambas eigener DNS-Server)")
-		                                     : FXString("Moderne AD-Integration (Funktionsebene 2003, BIND9-DLZ)");
-		FXString summary =
-			"Folgendes wurde gewählt:\n\n"
-			"Dieser Server wird als erster Domänencontroller in einer neuen\n"
-			"Gesamtstruktur von Domänenstrukturen konfiguriert.\n\n"
-			"Der neue Domänenname ist \"" + dnsNameField->getText() + "\".\n"
-			"Dies ist auch der Name der neuen Gesamtstruktur.\n\n"
-			"Der NetBIOS-Name der Domäne ist \"" + netbiosField->getText() + "\".\n\n"
-			"DNS-Integration: " + mode + "\n\n"
-			"Klicken Sie auf \"Weiter\", um den Assistenten die Konfiguration\n"
-			"jetzt durchführen zu lassen.";
-		summaryText->setText(summary);
+		showSummary();
 		gotoPage(PAGE_SUMMARY);
 
 	} else if (cur == PAGE_SUMMARY) {

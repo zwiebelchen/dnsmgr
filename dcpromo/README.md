@@ -172,6 +172,25 @@ eingetragen und das Protokoll weist darauf hin. In der DLZ-Variante
 passiert dasselbe, dort ist BIND9 der einzige DNS-Server und braucht
 die Weiterleitung genauso.
 
+## Windows Server 2003
+
+Ab Version 2003 ([Versionsschalter](../README.md#versionsschalter)) folgt der
+Assistent dem Original von 2003: Betriebssystemkompatibilität, Typ des
+Domänencontrollers, Domänentyp, DNS-Name, NetBIOS-Name, Ordner, SYSVOL,
+DNS-Registrierungsdiagnose, Berechtigungen, Kennwort, Zusammenfassung.
+
+![Willkommen](../docs/dcpromo/screenshots/srv03-willkommen.png)
+![DNS-Registrierungsdiagnose](../docs/dcpromo/screenshots/srv03-dns-diagnose.png)
+
+- Es entsteht immer eine Domäne mit Funktionsebene 2003 und BIND9-DLZ. Für
+  Windows-2000-Clients (SMB1, NTLMv1) vorher `tools=2k` einstellen.
+- Optionen, die Samba nicht kann oder die noch fehlen (zusätzlicher
+  Domänencontroller, untergeordnete Domäne, anonymer Lesezugriff), sind
+  ausgegraut und begründet; die Ordner legt Samba fest.
+- Statt des Kennworts für "Verzeichnisdienste wiederherstellen" fragt der
+  Assistent das Administratorkennwort der neuen Domäne ab -- diesen Modus
+  gibt es bei Samba nicht.
+
 ## Bauen
 ```sh
 cd dcpromo

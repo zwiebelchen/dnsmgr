@@ -9,6 +9,9 @@
 // dhcpmgr, rras, compmgmt, services, termsvc, secpol, dcpromo). Fuer
 // Dienste, die es hier (noch) nicht gibt, sagt die Seite das ausdruecklich
 // und nennt, was unter Linux an deren Stelle traete.
+//
+// Ab Windows Server 2003 (common/edition/) erscheint stattdessen die
+// "Serververwaltung" samt Serverkonfigurations-Assistent, siehe manage03.h.
 
 #include <fx.h>
 #include <FXPNGIcon.h>
@@ -131,7 +134,7 @@ struct ServerFacts {
 	bool isDC = false;
 	std::string realm;
 	bool dns = false, dhcp = false, smb = false, cups = false, web = false;
-	bool rras = false;
+	bool rras = false, mail = false;
 	std::string rrasRole;
 	bool xrdp = false;
 };
@@ -154,6 +157,7 @@ static ServerFacts collectFacts() {
 	f.cups = unitActive("cups");
 	f.web = unitActive("apache2") || unitActive("nginx");
 	f.xrdp = unitActive("xrdp");
+	f.mail = unitActive("postfix") && unitActive("dovecot");
 	for (auto& line : splitLines(readFileUnprivileged("/etc/ice2k/rras.conf"))) {
 		size_t eq = line.find('=');
 		if (eq == std::string::npos) continue;
@@ -163,6 +167,8 @@ static ServerFacts collectFacts() {
 	}
 	return f;
 }
+
+#include "manage03.h"   // Serververwaltung (ab Server 2003)
 
 // ---------------------------------------------------------------------
 // Inhaltsseiten
@@ -629,7 +635,9 @@ int main(int argc, char* argv[]) {
 	FXApp application("SrvCfg", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);
-	new SrvCfgWindow(&application);
+	// Ab Server 2003 heißt das Programm "Serververwaltung" und sieht anders aus.
+	if (ice2kedition::tools() >= ice2kedition::Srv03) new ManageServerWindow(&application);
+	else new SrvCfgWindow(&application);
 	application.create();
 	return application.run();
 }
