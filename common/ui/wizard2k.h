@@ -30,12 +30,16 @@ class Wizard : public Dlg {
 		page = n;
 		if (list[n].enter) list[n].enter();
 		pages->setCurrent(n);
-		setOn(back, n > 0 && !last);
+		setOn(back, n > 0 && (!last || pending));
 		next->setText(last ? "&Fertig stellen" : "&Weiter >");
 		FXWindow* f = list[n].focus ? list[n].focus : next;
 		if (f->id()) f->setFocus();
 	}
 public:
+	// Die Arbeit beginnt erst nach "Fertig stellen": Auf der letzten Seite gehen
+	// dann "Zurück" und "Abbrechen" noch. Sonst ist dort schon alles getan.
+	bool pending = false;
+
 	Wizard(FXWindow* owner, const FXString& title, const unsigned char* markPng, const unsigned char* headPng) : Dlg(owner, title, 0) {
 		mark = new FXPNGImage(getApp(), markPng, IMAGE_NEAREST);
 		head = new FXPNGImage(getApp(), headPng, IMAGE_NEAREST);
@@ -54,7 +58,7 @@ public:
 		};
 		next = button(b, "&Weiter >", enter, BUTTON_DEFAULT | BUTTON_INITIAL);
 		new FXFrame(b, LAYOUT_FIX_WIDTH, 0,0,10,0);
-		button(b, "Abbrechen", [this] { finish(page == (int)list.size() - 1); });
+		button(b, "Abbrechen", [this] { finish(!pending && page == (int)list.size() - 1); });
 	}
 	virtual ~Wizard() { delete mark; delete head; delete bold; }
 

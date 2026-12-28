@@ -36,6 +36,7 @@ Nachschlagen:
 | [`fsrm/`](fsrm/README.md) | Ressourcen-Manager für Dateiserver (ab 2003 R2) | btrfs, ext4/XFS (Projektkontingente), Samba (`veto files`) | Kontingente mit Vorlagen und Schwellenwerten, Dateiprüfungen, acht Speicherberichte nach Zeitplan, Ereignisprotokoll und E-Mail |
 | [`gpmc/`](gpmc/README.md) | Gruppenrichtlinienverwaltung (Zusatz zu 2003, ab 2008 fest) | wie `dsadmin` | Verknüpfungen, Vererbung, Sicherheitsfilterung, Berichte, Sichern, Wiederherstellen und Kopieren von GPOs |
 | [`exadmin/`](exadmin/README.md) | Exchange System-Manager, Exchange-Installation (`exsetup`) | Postfix, Dovecot, Prosody (XMPP), SOGo, Apache, Samba AD | Installations-Assistent mit ForestPrep/DomainPrep und Wahl der Weboberfläche; Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Verteilergruppen, Warteschlangen, ab Exchange 2003 Mailfilter; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
+| [`ntbackup/`](ntbackup/README.md) | Sicherung | restic, Relax-and-Recover, btrfs/LVM-Snapshots, samba-tool | Sichern und Wiederherstellen mit Assistenten, Zeitplan, Systemstatus samt Active Directory, Ziele Ordner, Windows-Freigabe, SFTP und S3, Automatische Systemwiederherstellung mit Startabbild |
 | [`owa/`](owa/README.md) | Outlook Web Access 2000 und 2003 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
 | [`cli/`](cli/README.md) | (Zusatz) | BIND, Samba, Kea, libvirt, Proxmox | `ice2k-dns`, `ice2k-dhcp`, `ice2k-hv`: dieselben Kerne ohne Oberfläche, Ausgabe als JSON |
 | [`wac/`](wac/README.md) | Admin Center (ab 2018) | Cockpit | Server im Browser verwalten, mehrere Server: Übersicht, Dateien, Dienste, Ereignisse, Updates, Active Directory, Terminal |
@@ -141,6 +142,7 @@ Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 | Druckserver (Ordner "Drucker" bzw. "Drucker und Faxgeräte", ab 2003 R2 "Druckverwaltung") | [`printmgr/`](printmgr/README.md) | **teilweise**: Druckerinstallations-Assistent, Warteschlangen, Eigenschaften (Freigabe über Samba, Anschlüsse, Treiber, Trennseiten, Berechtigungen, Geräteeinstellungen), Servereigenschaften, Zusatz IPP-Freigabe. Offen: Treiberverteilung an Clients, Verfügbarkeitszeiten, Druckerpool, Veröffentlichung in AD |
 | Exchange System-Manager (Exchange 2000, `exadmin.dll`) | [`exadmin/`](exadmin/README.md) | **teilweise**: Installation über den *Exchange 2000-Installations-Assistenten* (`exsetup`, auch `/forestprep` und `/domainprep`: Organisation im Konfigurationscontainer des AD, Gruppen "Exchange Domain Servers"/"Exchange Enterprise Servers", Komponentenauswahl); Baum, Menüs und Symbole wie im Original; *SMTP* (Postfix) mit Eigenschaften und Warteschlangen, *POP3/IMAP4* (Dovecot 2.3/2.4), Anmeldung mit dem AD-Konto, Postfächer unter `/var/vmail`, *Empfängerrichtlinien* und *Empfängeraktualisierungsdienst* (Adressen in `proxyAddresses`), *Instant Messaging (RVP)* über Prosody (XMPP) mit Assistent des Originals, eigenen oder AD-Konten, Anmeldung mit dem MSN Messenger Service aus Windows 2000 (Prosody-Modul `mod_msnp`). *HTTP*: Outlook Web Access unter `/exchange` (eigene OWA-2000-Oberfläche, [`owa/`](owa/README.md)) mit SOGo im Hintergrund für Kalender, Kontakte und ActiveSync; Weboberfläche umschaltbar zwischen OWA 2000 und SOGos eigener Oberfläche. Offen: Roundcube-Skin "owa2000", NNTP, Connectors, Nachrichtenverfolgung |
 | Ressourcen-Manager für Dateiserver (2003 R2, `fsrm.msc`) | [`fsrm/`](fsrm/README.md) | **teilweise**: Kontingente (hart und weich, automatisch für Unterordner), Kontingent- und Dateiprüfungsvorlagen, Dateiprüfungen (aktiv über Samba, passiv per Durchlauf), Dateigruppen, Berichtsaufträge. Offen: Ausnahmen, Befehle bei Schwellenwerten, E-Mail an den Benutzer, CSV/XML |
+| Sicherung (`ntbackup.exe`) | [`ntbackup/`](ntbackup/README.md) | **teilweise**: Sichern, Wiederherstellen und Planen mit Assistenten, Systemstatus, Volumeschattenkopie, Berichte, Automatische Systemwiederherstellung. Offen: Active Directory in der Oberfläche zurückspielen, Bandlaufwerke und Medienpools, `.bkf`-Dateien |
 | Gruppenrichtlinienobjekt-Editor (aus AD-Benutzer und -Computer heraus) | [`dsadmin/`](dsadmin/README.md) | **umgesetzt**: Softwareinstallation, Skripts, Sicherheitseinstellungen (Kennwort-, Kontosperrungs-, Kerberos-, Überwachungs- und Ereignisprotokoll-Richtlinien, Benutzerrechte, Sicherheitsoptionen, eingeschränkte Gruppen, Systemdienste, Registrierung, Dateisystem), Administrative Vorlagen, Ordnerumleitung. Offen: Richtlinien öffentlicher Schlüssel, IP-Sicherheitsrichtlinien, Internet Explorer-Wartung, Remoteinstallationsdienste |
 | RemoteApp-Manager (Server 2008 und 2008 R2, `remoteprograms.msc`) | [`remoteapp/`](remoteapp/README.md) | **teilweise**, vorgezogen als Zusatz: weston-rail einrichten und aktualisieren, Port, Programme veröffentlichen, RDP-Dateien. Offen: siehe "Was noch fehlt" |
 
@@ -204,12 +206,12 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 **Schattenkopien** mit "Vorherige Versionen" für die Clients sind da
 ([`common/shadow/`](common/shadow/README.md)), ebenso der **Ressourcen-Manager für
-Dateiserver** ([`fsrm/`](fsrm/README.md)) und **DFS** mit domänenbasierten Stämmen und
-Replikation ([`dfs/`](dfs/README.md)). Von den Neuerungen aus 2003 und R2 fehlen noch, in der geplanten Reihenfolge:
+Dateiserver** ([`fsrm/`](fsrm/README.md)), **DFS** mit domänenbasierten Stämmen und
+Replikation ([`dfs/`](dfs/README.md)) und die **Sicherung** mit Automatischer
+Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Von den Neuerungen aus 2003 und R2 fehlen noch, in der geplanten Reihenfolge:
 
 | Neuerung | Möglicher Unterbau |
 |---|---|
-| Sicherung (`ntbackup`) mit Automatischer Systemwiederherstellung (ASR) | offen, z.B. restic oder borg; `samba-tool domain backup` |
 | Gesamtstruktur-Vertrauensstellungen anlegen (`domadmin` zeigt sie nur an) | `samba-tool domain trust` |
 | Domäne umbenennen (`rendom`, `gpfixup`) und Domänencontroller umbenennen (`netdom computername`) | `samba-tool domain backup rename` erzeugt nur eine umbenannte Kopie für einen neuen Domänencontroller; Clients müssten neu beitreten |
 | Active Directory-Schema: Klassen und Attribute, auch deaktivieren | LDAP |
@@ -229,6 +231,7 @@ Dazu kommt in vorhandenen Programmen:
 - Schattenkopien: ganzes Volume zurücksetzen ("Wiederherstellen..."), `[homes]`,
   Freigaben aus dem Admin Center erst nach dem nächsten Speichern der Einstellungen
 - Ressourcen-Manager: Dateiprüfungsausnahmen, Ausschlussmuster in Dateigruppen, Prüfung einzelner Unterordner einer Freigabe, Befehle bei Schwellenwerten, E-Mail an den Benutzer, Berichte als CSV/XML
+- Sicherung: Active Directory aus der Oberfläche heraus zurückspielen, Bandlaufwerke, `.bkf`-Dateien
 - Schattenkopien von Ordnern in eigenen btrfs-Untervolumes (dort liegen Ordner mit harter Grenze)
 - Gruppenrichtlinienverwaltung: Richtlinienergebnisse (Abfrage des Clients über WMI)
 - Original-Banner der 2003-Anmeldung
@@ -366,6 +369,7 @@ cd srvcfg && make && ./srvcfg
 cd eventvwr && make && ./eventvwr
 cd dfs && make && ./dfs
 cd fsrm && make && ./fsrm
+cd ntbackup && make && ./ntbackup
 cd dssite && make && ./dssite
 cd certsrv && make && ./certsrv
 cd domadmin && make && ./domadmin
@@ -395,6 +399,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | exadmin | `prosody`, `lua-ldap`, `postfix`, `dovecot-imapd`, `dovecot-pop3d`, `dovecot-lmtpd`, `dovecot-ldap`, `ldap-utils`, `ldb-tools`, `openssl` |
 | dfs | `samba`, für die Replikation `syncthing`, für mehrere Server `openssh-client` |
 | fsrm | `python3`, `samba`; für harte Grenzen `btrfs-progs` bzw. `quota` und `e2fsprogs` |
+| ntbackup | `restic` (am besten ab 0.17), `python3`; für ASR `rear`, für Windows-Freigaben `cifs-utils` |
 | termsvc, tsadmin | `xrdp`, `iproute2` |
 | inetmgr | `apache2`, `openssl` (optional `libapache2-mod-authnz-external`, `pwauth`); für FTP `proftpd-core`, `proftpd-mod-crypto`, `proftpd-mod-vroot` |
 | ias | `freeradius`, `openssl`; für Domänenkonten `winbind`, `libpam-winbind`, `libnss-winbind` |

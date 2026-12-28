@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Backup
+Name[de]=Sicherung
+Comment=Backup (ice2k)
+Comment[de]=Sicherung (ice2k)
+Exec=ntbackup
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-ntbackup.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

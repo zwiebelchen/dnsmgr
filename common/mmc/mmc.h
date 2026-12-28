@@ -40,6 +40,7 @@ public:
 	std::vector<int> selectedRows() const;    // bei Mehrfachauswahl alle markierten
 	void selectRow(int row);                  // markieren und sichtbar machen
 	void markRow(int row);                    // zusätzlich markieren
+	void setRowIcon(int row, FXIcon* icon);   // z.B. Kontrollkästchen
 	void deselect();
 	std::vector<int> displayedRows() const;   // Datensätze in der angezeigten Reihenfolge
 	FXString rowText(int row) const;          // alle Spalten, mit Tabulatoren

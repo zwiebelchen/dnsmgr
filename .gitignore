@@ -86,5 +86,8 @@ common/shadow/test_shadowcore
 fsrm/fsrm
 fsrm/agent.h
 fsrm/test_fsrmcore
+ntbackup/ntbackup
+ntbackup/agent.h
+ntbackup/test_backupcore
 dfs/agent.h
 dfs/test_dfsdomain

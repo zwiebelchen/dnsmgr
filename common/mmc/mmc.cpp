@@ -133,6 +133,12 @@ void List::selectRow(int row) {
 	makeItemVisible(i);
 }
 
+void List::setRowIcon(int row, FXIcon* icon) {
+	const int i = indexOf(row);
+	if (i < 0) return;
+	setItemBigIcon(i, icon);
+	setItemMiniIcon(i, icon);
+}
 void List::markRow(int row) {
 	int i = indexOf(row);
 	if (i < 0) return;

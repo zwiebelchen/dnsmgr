@@ -41,6 +41,7 @@ Zurück/Vorwärts/Nach oben, Konsolenstruktur ein-/ausblenden.
 | `inetmgr` (`inetmgr.dll`) | Verbinden (3100), Trennen (3115), Anhalten (3105), Berechtigungs-Assistent (3116), Computereigenschaften (3014), Taskpadansicht (3114) |
 | `hvmgr` | Original lag nicht vor (`C:\Program Files\Hyper-V`, erst ab 2008); noch kein Abgleich |
 | `fsrm` | Original lag nicht vor (`fsrm.msc`, Server 2003 R2); noch kein Abgleich |
+| `ntbackup` | Original lag nicht vor (`ntbackup.exe`); noch kein Abgleich. Bekannt: Sicherungsarten, Medienpool, "Katalog", Auswahl speichern und laden (`.bks`) |
 | `ias` | Original lag nicht vor (`iassnap.dll`, `rasuser.dll`); noch kein Abgleich |
 | `printmgr` | Original lag nicht vor (`printui.dll`, `pmcsnap.dll`); noch kein Abgleich. Bekannt: "Drucker offline verwenden", "Verknüpfung erstellen", eigene Filter |
 | `services` (`filemgmt.dll`) | Anhalten/Fortsetzen (142, 143) -- kennt systemd nicht |

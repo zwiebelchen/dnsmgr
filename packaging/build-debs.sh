@@ -131,6 +131,7 @@ exadmin|Exchange System-Manager und Installations-Assistent (SMTP/POP3/IMAP4 üb
 perfmon|Systemmonitor (Leistungsindikatoren, Protokolle und Warnungen)|
 inetmgr|Internetdienste-Manager (Websites von Apache, FTP-Sites von ProFTPD)|apache2, iproute2, openssl
 fsrm|Ressourcen-Manager für Dateiserver (Kontingente, Dateiprüfung, Speicherberichte)|python3, samba, btrfs-progs, quota, e2fsprogs
+ntbackup|Sicherung mit Zeitplan und Automatischer Systemwiederherstellung|python3, restic, rear, cifs-utils, btrfs-progs
 gpmc|Gruppenrichtlinienverwaltung (Verknüpfungen, Berichte, Sicherungen)|samba, ldb-tools, ldap-utils
 hvmgr|Hyper-V-Manager (virtuelle Computer mit QEMU/KVM oder Proxmox)|libvirt-daemon-system, libvirt-clients, qemu-system-x86, qemu-utils
 ias|Internetauthentifizierungsdienst (RADIUS mit FreeRADIUS)|freeradius, openssl, winbind, libpam-winbind, libnss-winbind

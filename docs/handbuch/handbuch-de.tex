@@ -38,6 +38,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \prog{diskmgmt} & Datenträgerverwaltung & parted, LVM \\
 \prog{dfs} & Verteiltes Dateisystem & Samba \\
 \prog{fsrm} & Ressourcen-Manager für Dateiserver & btrfs, ext4, XFS, Samba \\
+\prog{ntbackup} & Sicherung, Automatische Systemwiederherstellung & restic, Relax-and-Recover \\
 \prog{printmgr} & Druckserver & CUPS, Samba \\
 \prog{inetmgr} & Internetdienste-Manager (Websites, FTP-Sites) & Apache, ProFTPD \\
 \prog{certsrv} & Zertifizierungsstelle & OpenSSL \\
@@ -640,6 +641,7 @@ Intern & virtuelle Computer und den Server miteinander \\
 Privat & nur die virtuellen Computer untereinander \\
 NAT (Zusatz) & wie intern, dazu Zugang nach außen über die Adresse des Servers \\
 \end{tab}
+Beim Starten eines virtuellen Computers startet das Programm sein Netzwerk mit. Läuft auf dem Server schon ein DHCP-Server, etwa Kea aus \prog{dhcpmgr}, richtet das Programm für die virtuellen Computer von selbst einen zweiten, getrennten ein. Er bedient nur dieses eine Netzwerk; die Bereiche in \prog{dhcpmgr} bleiben unberührt. Er braucht das Paket \prog{kea-dhcp4-server} und läuft als Dienst \prog{ice2k-vmdhcp-virbr0}.
 
 \subsection*{Snapshots}
 \ui{Snapshot} hält den ganzen Computer fest, auch im Betrieb. \ui{Wiederherstellen...} kehrt zum letzten zurück, \ui{Anwenden...} zu einem beliebigen. Mit \prog{tools=srv12r2} oder höher heißen sie \ui{Prüfpunkte}.
@@ -686,32 +688,101 @@ Das Plus in der Symbolleiste fügt Leistungsindikatoren hinzu, etwa Prozessorzei
 
 % =====================================================================
 \chapter{Sicherung und Wiederherstellung}\label{ch:sicherung}
+\prog{ntbackup} sichert Dateien, Einstellungen und auf Wunsch das ganze System, nach Zeitplan und verschlüsselt. Es braucht das Paket \prog{restic}, für die Systemwiederherstellung zusätzlich \prog{rear}:
+\begin{lstlisting}
+sudo apt install restic rear cifs-utils
+\end{lstlisting}
+\shot[0.8]{sicherung}{Auswählen, was gesichert werden soll}
+Jede Sicherung ist vollständig, übertragen wird aber nur, was neu ist. Die Unterscheidung zwischen normaler, inkrementeller und differenzieller Sicherung entfällt deshalb.
 
-\section{Was gesichert werden muss}
-\begin{tab}{L{45mm}L{105mm}}{\textbf{Bereich} & \textbf{Dateien}}
-Active Directory & Sicherung mit \prog{samba-tool} (siehe unten), \file{/etc/samba} \\
-DNS & \file{/etc/bind} \\
-DHCP & \file{/etc/kea}, \file{/var/lib/kea} \\
-Websites & \file{/etc/apache2} und die Ordner der Sites \\
-Zertifizierungsstelle & \file{/etc/ice2k/ca} (verschlüsselt aufbewahren) \\
-E-Mail & \file{/var/vmail}, \file{/etc/postfix}, \file{/etc/dovecot} (Skript in Kapitel~\ref{ch:mailbetrieb}) \\
-Kalender, Kontakte & PostgreSQL-Datenbank \prog{sogo}, \file{/etc/sogo} \\
-Chat & \file{/etc/prosody}, \file{/var/lib/prosody} \\
-VPN & \file{/etc/wireguard}, \file{/etc/openvpn}, \file{/etc/swanctl} \\
-Virtuelle Computer & \file{/etc/libvirt}, \file{/var/lib/libvirt/images} (ausgeschaltet kopieren oder exportieren) \\
-Freigaben & Ihre Datenordner, zum Beispiel \file{/srv/daten}, samt Rechten (\prog{rsync -aAX}) \\
-ice2k & \file{/etc/ice2k}, \file{/var/lib/ice2k} \\
+\section{Sicherungsmedium einrichten}
+\ui{Extras\then Sicherungsmedien...\then Hinzufügen...}
+\begin{tab}{L{38mm}L{112mm}}{\textbf{Art} & \textbf{Angaben}}
+Ordner & leerer Ordner auf einer zweiten Festplatte, einem USB-Laufwerk oder eingehängten Netzlaufwerk. Tragen Sie das Laufwerk mit der Option \prog{nofail} in \file{/etc/fstab} ein. \\
+Windows-Freigabe & \prog{\textbackslash\textbackslash nas\textbackslash sicherung\textbackslash srv1}, Benutzer und Kennwort \\
+SFTP-Server & Server, Ordner, Benutzer. Den angezeigten öffentlichen Schlüssel dort in \file{.ssh/authorized_keys} eintragen. \\
+S3-Speicher & Adresse mit Bucket, Zugriffsschlüssel, geheimer Schlüssel \\
 \end{tab}
+\begin{achtung}
+Am Ende zeigt das Programm den \textbf{Schlüssel} des Mediums. Bewahren Sie ihn außerhalb des Servers auf, zum Beispiel ausgedruckt. Ohne ihn kommt nach einem Totalausfall niemand mehr an die Sicherungen. Später finden Sie ihn unter \ui{Schlüssel anzeigen...}
+\end{achtung}
 Eine Sicherung auf demselben Server schützt nicht vor Diebstahl, Brand oder Verschlüsselungstrojanern. Bewährt hat sich: drei Kopien, auf zwei Arten von Medien, eine davon außer Haus und nicht dauernd verbunden.
 
-\section{Active Directory sichern}
-Kopieren Sie die Datenbank nicht im laufenden Betrieb. Samba bringt dafür einen Befehl mit:
+\section{Regelmäßig sichern}
+\begin{enumerate}
+\item \ui{Willkommen\then Sicherungs-Assistent}.
+\item \ui{Alles auf diesem Computer sichern} ist für die meisten Server richtig. Wer auswählt, sollte den \ui{Systemstatus} immer mitnehmen.
+\item Medium und Namen angeben. \ui{Volumeschattenkopie verwenden} angehakt lassen: Auf btrfs und LVM mit Thin-Pool sichert das auch geöffnete Dateien in einem zusammengehörigen Stand.
+\item \ui{Regelmäßig nach Zeitplan}, Tage und Uhrzeit. War der Server zu der Zeit aus, holt er die Sicherung nach.
+\item \ui{Aufbewahren}: 7 Tage, 4 Wochen und 6 Monate sind ein guter Anfang.
+\end{enumerate}
+\shot[0.8]{sicherungsauftraege}{Geplante Aufträge mit letztem Ergebnis}
+Tragen Sie unter \ui{Extras\then Optionen...} eine E-Mail-Adresse ein, dann erfahren Sie von Fehlern. Im Ereignisprotokoll steht jedes Ergebnis (Quelle \prog{ice2k-backup}), Einzelheiten zeigt \ui{Extras\then Bericht...}
+
+\subsection*{Was im Systemstatus steckt}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Bereich} & \textbf{Inhalt}}
+Active Directory & Abzug der Datenbank mit SYSVOL, im laufenden Betrieb erstellt \\
+Datenbanken & PostgreSQL (Kalender und Kontakte von SOGo) und MariaDB als SQL-Abzug \\
+Einstellungen & \file{/etc}, \file{/root}, \file{/usr/local}, \file{/var/lib/ice2k}: alle Dienste, die Zertifizierungsstelle, VPN \\
+Dienste & DHCP-Leases, DNS-Zonen, Chat, Druckserver \\
+System & Paketliste, Datenträger, Partitionstabelle \\
+\end{tab}
+Nicht enthalten: Freigaben und andere Datenordner, der Inhalt der Websites und die Festplatten virtueller Computer (\file{/var/lib/libvirt/images}). Postfächer wählen Sie als \ui{Exchange-Postfächer}. Virtuelle Computer sichern Sie ausgeschaltet oder über Proxmox, sonst ist ihr Stand nicht verlässlich.
+
+\section{Dateien zurückholen}
+\begin{enumerate}
+\item \ui{Willkommen\then Wiederherstellungs-Assistent}.
+\item Sicherung nach dem Zeitpunkt wählen, dann Ordner und Dateien ankreuzen.
+\item \ui{Alternativer Bereich} ist der sichere Weg: Die Dateien landen in einem eigenen Ordner, und Sie vergleichen in Ruhe.
+\item Bei \ui{Ursprünglicher Bereich} entscheiden Sie, was mit vorhandenen Dateien geschieht. Voreingestellt bleiben sie, wie sie sind.
+\end{enumerate}
+Rechte, Besitzer und Windows-Berechtigungen kommen mit zurück. Ordner wie \file{/etc} lassen sich im laufenden Betrieb nicht im Ganzen am alten Ort ersetzen. Holen Sie einzelne Dateien daraus.
+
+Auf einem neuen Server fügen Sie zuerst das alte Medium hinzu und geben bei \ui{Vorhandener Schlüssel} den aufbewahrten Schlüssel ein.
+
+\section{Automatische Systemwiederherstellung (ASR)}\label{sec:asr}
+ASR baut den ganzen Server auf einer leeren Festplatte wieder auf. An die Stelle der Diskette tritt ein Startabbild für USB-Stick oder CD.
+
+\subsection*{Vorbereiten}
+\begin{enumerate}
+\item \ui{Willkommen\then Assistent für die automatische Systemwiederherstellung}. Das Medium darf nicht auf der Systemfestplatte liegen.
+\item Die ISO-Datei liegt danach auf dem Server in \file{/var/lib/ice2k/backup/asr}. Kopieren Sie sie auf einen anderen Rechner und schreiben Sie sie auf einen Stick:
 \begin{lstlisting}
-sudo install -d -m 700 /var/backups/samba
-sudo samba-tool domain backup online --server=srv1 \
-     --targetdir=/var/backups/samba -UAdministrator
+sudo dd if=srv1-asr.iso of=/dev/sdX bs=4M status=progress conv=fsync
 \end{lstlisting}
-Zum Zurücksichern dient \prog{samba-tool domain backup restore}, beschrieben in der Dokumentation von Samba. Der Befehl richtet einen \emph{neuen} Domänencontroller ein. Üben Sie das einmal, bevor Sie es brauchen.
+\prog{/dev/sdX} ist der Stick, sein Inhalt wird überschrieben.
+\item Legen Sie den Stick weg. Er enthält den Schlüssel zu Ihren Sicherungen.
+\item Probieren Sie aus, ob der Server davon startet. Das Menü allein ändert nichts.
+\end{enumerate}
+Wiederholen Sie das, wenn sich Festplatten, Partitionen, der Kernel oder das Medium ändern, sonst alle paar Monate. Zurückgespielt wird der Stand der letzten ASR-Sicherung; neuere Dateien holen Sie danach aus den täglichen Sicherungen.
+
+\subsection*{Im Notfall}
+\begin{achtung}
+Der folgende Ablauf \textbf{löscht die Festplatten} des Servers. Ziehen Sie vorher alles ab, was erhalten bleiben soll, außer dem Sicherungsmedium.
+\end{achtung}
+\begin{enumerate}
+\item Sicherungsmedium anschließen, vom Stick starten, \ui{Recover srv1} wählen.
+\item Als \prog{root} anmelden (ohne Kennwort) und eingeben:
+\begin{lstlisting}
+rear recover
+\end{lstlisting}
+\item Weichen die Festplatten ab, fragt das Programm nach der Zuordnung. Lesen Sie genau, welche Platte neu eingerichtet wird.
+\item Nach der Meldung \prog{Finished recovering your system}: \prog{reboot}
+\end{enumerate}
+Ist das Medium nicht erreichbar, sagt das Programm, was es sucht, und wartet.
+
+\section{Active Directory wiederherstellen}
+\textbf{Einziger Domänencontroller:} Mit ASR ist er samt Active Directory wieder da.
+
+\textbf{Es laufen noch andere Domänencontroller:} Spielen Sie den ausgefallenen \emph{nicht} aus einer alten Sicherung zurück, auch nicht mit ASR oder einem Schnappschuss. Entfernen Sie ihn aus der Domäne und richten Sie ihn neu ein. Die Daten bekommt er von den anderen.
+
+\textbf{Nur die Datenbank ist beschädigt:} Holen Sie \file{/var/lib/ice2k/backup/systemstatus} in einen anderen Ordner. Aus dem Abzug entsteht ein \emph{neuer} Domänencontroller mit neuem Namen, die alten werden dabei aus der Domäne entfernt:
+\begin{lstlisting}
+sudo samba-tool domain backup restore --newservername=srv2 \
+     --backup-file=/srv/wiederhergestellt/.../samba-backup-....tar.bz2 \
+     --targetdir=/var/lib/samba-neu
+\end{lstlisting}
+Üben Sie das einmal auf einem getrennten Testserver, bevor Sie es brauchen.
 
 \section{Websites}
 \prog{inetmgr} sichert die Konfiguration der Websites und FTP-Sites auf Knopfdruck: Server wählen, \ui{Sicherungskopie erstellen/Konfiguration wiederherstellen...}. Die Kopien liegen unter \file{/var/lib/ice2k/inetmgr}. Der Inhalt der Sites gehört \emph{nicht} dazu.
@@ -772,6 +843,7 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \file{/etc/ice2k/ca/} & Zertifizierungsstelle \\
 \file{/etc/ice2k/dfsr.conf} & Replikationsgruppen (DFS) \\
 \file{/etc/ice2k/fsrm.conf} & Kontingente, Dateiprüfungen, Berichtsaufträge \\
+\file{/etc/ice2k/backup/} & Sicherungsmedien, Aufträge, Schlüssel \\
 \file{/etc/ice2k/shadowcopy/} & Schattenkopien \\
 \file{/etc/ice2k/ftp.conf} & FTP-Sites \\
 \file{/etc/ice2k/hvmgr.conf} & Standardordner für virtuelle Festplatten \\

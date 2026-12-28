@@ -21,6 +21,7 @@ ice2k-termsvc|termsvc
 ice2k-tsadmin|tsadmin
 ice2k-dfs|dfs
 ice2k-fsrm|fsrm
+ice2k-ntbackup|ntbackup
 ice2k-certsrv|certsrv
 ice2k-secpol-domain|secpol
 ice2k-secpol-dc|secpol
