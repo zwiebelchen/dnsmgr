@@ -626,6 +626,22 @@ Issued certificates are valid for about two years. To renew one, publish again.
 The service itself only listens on \prog{127.0.0.1:8081}. Without publishing it can therefore only be reached on the server. A subfolder of an existing website does not work; it needs its own name. If \ui{RemoteApp- und Desktopverbindung} \en{RemoteApp and Desktop Connection} already occupies port 443, choose a different one for Web Access, such as 8443.
 \end{hinweis}
 
+\subsubsection*{Who can log on?}
+Every account the server knows: local users and, on a domain controller, domain users as well. The user name is enough; \prog{FIRMA\textbackslash name} works too. \prog{root} cannot start programs.
+\begin{achtung}
+Access cannot be limited to a group yet, and wrong passwords do not lock anyone out. Do not make Web Access reachable directly from the internet; use it in your own network or over VPN (chapter~\ref{ch:vpn}).
+\end{achtung}
+
+\subsubsection*{Working in the browser}
+Each program opens its own tab. Closing the tab ends the program, so save first. When you quit the program itself, the tab closes. The session keeps the size it was started with. If you resize the browser window, the picture is scaled to fit.
+
+\subsubsection*{If something goes wrong}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Symptom} & \textbf{Remedy}}
+The browser stays black & Select \ui{Web Access}, then \ui{Neue Version...} \en{New Version}. Older builds show no picture. Then reload the page with Ctrl+F5. \\\addlinespace
+Program ends at once & The message shows the exit code and the last output. Details are in \file{/run/user/UID/weston-rail-web-NAME.log}; \prog{id -u user} shows the UID. \\\addlinespace
+Name not found & Check the DNS record (section DNS). \\
+\end{tab}
+
 \section{Managing sessions (tsadmin)}
 \shot{tsadmin}{At startup, Terminal Services Manager reports which services are missing}
 \begin{tab}{L{62mm}L{88mm}}{\textbf{Command} & \textbf{Effect}}
@@ -882,11 +898,11 @@ Report bugs at \url{https://github.com/zwiebelchen/dnsmgr/issues}. Please includ
 \item \textbf{Other servers:} each window manages one server, and not all programs can connect (Section~\ref{sec:remote}).
 \item \textbf{One domain controller:} \prog{dcpromo} creates new domains only, no additional domain controllers and no child domains.
 \item \textbf{German user interface only.}
-\item \textbf{Hyper-V Manager:} tested in emulation with Linux, not with KVM, Windows guests or a real Proxmox node. UEFI machines cannot be created yet.
+\item \textbf{Hyper-V Manager:} tested in emulation with Linux, not with KVM, Windows guests or a real Proxmox node.
 \item \textbf{Part II:} users, groups, share permissions, the software package and joining a Linux machine were carried out in a test domain (Samba 4.19). The steps on current Windows clients describe the usual procedure and have not been verified.
 \item \textbf{Not available yet:} network address translation (NAT).
 \item \textbf{The local security policy} is saved but not applied.
-\item \textbf{Not yet verified on real servers:} LVM volumes, Terminal Services Manager with xrdp 0.10, RemoteApp setup on Debian 13, scheduled performance logs, starting and stopping services in several programs.
+\item \textbf{Not yet verified on real servers:} LVM volumes, Terminal Services Manager with xrdp 0.10, scheduled performance logs, starting and stopping services in several programs.
 \end{itemize}
 The complete and current list is in the project's \file{README.md} under \emph{Was noch fehlt} (what is still missing).
 

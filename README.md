@@ -170,7 +170,7 @@ nächsten Abschnitt.
 | DHCP | Bereichsgruppierungen, Multicast, Klassen, freie Optionen |
 | DNS | Zonenübertragungen einschränken, SOA in den Eigenschaften ändern, Register "Schnittstellen", "Erweitert", "Hinweise auf das Stammverzeichnis" |
 | AD-Standorte und -Dienste | Verknüpfungsbrücken, Server verschieben, Zeitpläne |
-| AD-Installation | Domänencontroller wieder herabstufen |
+| AD-Installation | zusätzlicher Domänencontroller für eine bestehende Domäne, Unterdomänen und weitere Strukturen |
 | Gruppenrichtlinien | Richtlinien öffentlicher Schlüssel, IP-Sicherheit; lokale Richtlinien werden gespeichert, aber nicht angewendet |
 | Zertifizierungsstelle | Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | DFS | Status überprüfen, Zeitpläne und Topologien der Replikation |
@@ -181,7 +181,7 @@ nächsten Abschnitt.
 | Internetdienste | Eigenschaften und Assistenten nach `w3scfg.dll` und `fscfg.dll`, Kerberos-Anmeldung, Übernahme vorhandener ProFTPD-Server |
 | Internetauthentifizierungsdienst | Texte und Symbole des Originals (`iassnap.dll`, `rasuser.dll`), EAP-TLS (Smartcard, Zertifikat), Register "Einwählen" in `dsadmin`, RADIUS-Proxy, Protokoll in SQL |
 | Druckserver | Texte und Symbole des Originals (`printui.dll`, `pmcsnap.dll`), Treiberverteilung (`print$`), Verfügbarkeitszeiten, Druckerpool, eigene Formulare, Veröffentlichung in AD, Bereitstellung über Gruppenrichtlinien |
-| RemoteApp | Dialoge und RemoteApp-Assistent nach dem Original aus Server 2008 R2 (bisher eigene), fertige Debian-Pakete für weston-rail, Zertifikate, Kennwörter des Arbeitsbereichs, Trennen einer Sitzung (braucht einen Befehl im Broker) |
+| RemoteApp | Web Access: Anmeldung prüfen, Zugang auf eine Gruppe beschränken, Bremse gegen Kennwortraten; Dialoge und RemoteApp-Assistent nach dem Original aus Server 2008 R2 (bisher eigene), fertige Debian-Pakete für weston-rail, Zertifikate, Kennwörter des Arbeitsbereichs, Trennen einer Sitzung (braucht einen Befehl im Broker) |
 | Exchange | Exchange-Aufgaben in `dsadmin`, Nachrichtenverfolgung, Connectors |
 
 #### Mehrere Server
@@ -212,8 +212,8 @@ Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Von den Neuerungen 
 
 | Neuerung | Möglicher Unterbau |
 |---|---|
-| Gesamtstruktur-Vertrauensstellungen anlegen (`domadmin` zeigt sie nur an) | `samba-tool domain trust` |
 | Domäne umbenennen (`rendom`, `gpfixup`) und Domänencontroller umbenennen (`netdom computername`) | `samba-tool domain backup rename` erzeugt nur eine umbenannte Kopie für einen neuen Domänencontroller; Clients müssten neu beitreten |
+| Gesamtstruktur-Vertrauensstellungen anlegen (`domadmin` zeigt sie nur an) | `samba-tool domain trust` |
 | Active Directory-Schema: Klassen und Attribute, auch deaktivieren | LDAP |
 | Befehlszeilentools `dsquery`, `dsadd`, `dsmod`, `gpresult`, `schtasks` | vorhandene Kerne, systemd-Timer |
 | Active Directory-Verbunddienste (AD FS, R2) | offen, z.B. Keycloak |

@@ -626,6 +626,22 @@ Ausgestellte Zertifikate gelten rund zwei Jahre. Zum Erneuern veröffentlichen S
 Der Dienst selbst lauscht nur auf \prog{127.0.0.1:8081}. Ohne Veröffentlichung ist er deshalb nur auf dem Server erreichbar. Ein Unterordner einer vorhandenen Website geht nicht, es muss ein eigener Name sein. Belegt die \ui{RemoteApp- und Desktopverbindung} schon Port 443, wählen Sie für Web Access einen anderen, zum Beispiel 8443.
 \end{hinweis}
 
+\subsubsection*{Wer darf sich anmelden?}
+Jedes Konto, das der Server kennt: lokale Benutzer und, auf einem Domänencontroller, auch Domänenbenutzer. Der Benutzername genügt; \prog{FIRMA\textbackslash name} geht ebenfalls. \prog{root} kann keine Programme starten.
+\begin{achtung}
+Der Zugang lässt sich noch nicht auf eine Gruppe beschränken, und falsche Kennwörter sperren niemanden aus. Machen Sie Web Access deshalb nicht direkt aus dem Internet erreichbar, sondern nur im eigenen Netz oder über VPN (Kapitel~\ref{ch:vpn}).
+\end{achtung}
+
+\subsubsection*{Arbeiten im Browser}
+Jedes Programm öffnet einen eigenen Tab. Schließen Sie den Tab, endet das Programm; speichern Sie vorher. Beenden Sie das Programm selbst, schließt sich der Tab. Die Sitzung behält die Größe, mit der sie gestartet wurde. Ändern Sie das Browserfenster, wird das Bild eingepasst.
+
+\subsubsection*{Wenn etwas nicht klappt}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Anzeichen} & \textbf{Abhilfe}}
+Der Browser bleibt schwarz & \ui{Web Access} markieren, \ui{Neue Version...}. Ältere Stände zeigen kein Bild. Danach die Seite mit Strg+F5 neu laden. \\\addlinespace
+Programm sofort wieder beendet & Die Meldung nennt den Code und die letzten Ausgaben. Mehr steht in \file{/run/user/UID/weston-rail-web-NAME.log}; die UID zeigt \prog{id -u benutzer}. \\\addlinespace
+Name nicht gefunden & DNS-Eintrag prüfen (Abschnitt DNS). \\
+\end{tab}
+
 \section{Sitzungen verwalten (tsadmin)}
 \shot{tsadmin}{Die Terminaldiensteverwaltung meldet beim Start, welche Dienste fehlen}
 \begin{tab}{L{38mm}L{112mm}}{\textbf{Befehl} & \textbf{Wirkung}}
@@ -882,11 +898,11 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \item \textbf{Andere Server:} Jedes Fenster verwaltet einen Server, und nicht alle Programme können sich verbinden (Abschnitt~\ref{sec:remote}).
 \item \textbf{Ein Domänencontroller:} \prog{dcpromo} legt nur neue Domänen an, keine zusätzlichen Domänencontroller und keine Unterdomänen.
 \item \textbf{Oberfläche nur auf Deutsch.}
-\item \textbf{Hyper-V-Manager:} geprüft in Emulation mit Linux, nicht mit KVM, Windows-Gästen oder einem echten Proxmox-Knoten. UEFI-Computer lassen sich noch nicht anlegen.
+\item \textbf{Hyper-V-Manager:} geprüft in Emulation mit Linux, nicht mit KVM, Windows-Gästen oder einem echten Proxmox-Knoten.
 \item \textbf{Teil II:} Benutzer, Gruppen, Rechte an Freigaben, Softwarepaket und Beitritt eines Linux-Rechners sind an einer Testdomäne nachvollzogen (Samba 4.19). Die Schritte auf aktuellen Windows-Clients beschreiben das übliche Vorgehen und sind nicht nachgeprüft.
 \item \textbf{Noch nicht vorhanden:} Adressumsetzung (NAT).
 \item \textbf{Lokale Sicherheitsrichtlinie} wird gespeichert, aber nicht angewendet.
-\item \textbf{Noch nicht auf echten Servern geprüft:} LVM-Datenträger, Terminaldiensteverwaltung mit xrdp 0.10, RemoteApp-Einrichtung unter Debian 13, Leistungsprotokolle nach Zeitplan, das Starten und Beenden von Diensten in mehreren Programmen.
+\item \textbf{Noch nicht auf echten Servern geprüft:} LVM-Datenträger, Terminaldiensteverwaltung mit xrdp 0.10, Leistungsprotokolle nach Zeitplan, das Starten und Beenden von Diensten in mehreren Programmen.
 \end{itemize}
 Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts unter \emph{Was noch fehlt}.
 
