@@ -74,6 +74,11 @@ Aktualisieren und Eigenschaften.
     - *strongSwan*: legt einen EAP-Benutzer mit Kennwort in
       `/etc/swanctl/conf.d/ice2k-users.conf` an und lädt die Zugangsdaten
       neu.
+  - *Angaben für Clients...*: öffentliche Adresse, Netze, DNS-Server und
+    Domäne für alle neuen Clientkonfigurationen (Zusatz, gespeichert in
+    `rras.conf`). Netze, DNS und Domäne schlägt das Programm vor. Bei
+    strongSwan erscheint nur die Adresse; DNS bekommt der Client dort noch
+    nicht mitgeteilt. Kern mit Test: `vpnclient.h`.
   - **Exportieren** über das Kontextmenü: "Konfiguration exportieren..."
     baut für OpenVPN die vollständige `.ovpn`-Datei aus den gespeicherten
     Dateien neu auf, für WireGuard eine Vorlage mit Serverschlüssel und

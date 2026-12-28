@@ -31,6 +31,8 @@
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
 #include "../common/remote/connect.h"
+#include "../common/ui/dlg.h"
+#include "vpnclient.h"
 
 static FXApp* app = NULL;
 static bool g_haveRoot = false;
@@ -139,6 +141,7 @@ struct RrasState {
 	bool forwarding = false;    // net.ipv4.ip_forward des laufenden Systems
 	// Nur bei role = vpn gefuellt.
 	std::string vpnBackend, vpnName, vpnPort, vpnSubnet, vpnServerIp;
+	vpnclient::Net clientNet;   // Angaben für die Clientkonfiguration
 	bool configured() const { return role != ROLE_NONE; }
 };
 
@@ -155,6 +158,10 @@ static RrasState readState() {
 			else if (key == "vpn-port") st.vpnPort = val;
 			else if (key == "vpn-subnet") st.vpnSubnet = val;
 			else if (key == "vpn-server-ip") st.vpnServerIp = val;
+			else if (key == "client-endpoint") st.clientNet.endpoint = val;
+			else if (key == "client-nets") st.clientNet.lans = vpnclient::words(val);
+			else if (key == "client-dns") st.clientNet.dns = vpnclient::words(val);
+			else if (key == "client-domain") st.clientNet.domain = val;
 			continue;
 		}
 		if (val == "router-lan") st.role = ROLE_ROUTER_LAN;
@@ -205,7 +212,9 @@ static bool writeState(const RrasState& st, FXString& errorMsg) {
 	                   "role = " + std::string(roleKeyword(st.role)) + "\n";
 	if (st.role == ROLE_VPN)
 		conf += "vpn = " + st.vpnBackend + "\nvpn-name = " + st.vpnName + "\nvpn-port = " + st.vpnPort +
-		        "\nvpn-subnet = " + st.vpnSubnet + "\nvpn-server-ip = " + st.vpnServerIp + "\n";
+		        "\nvpn-subnet = " + st.vpnSubnet + "\nvpn-server-ip = " + st.vpnServerIp + "\n"
+		        "client-endpoint = " + st.clientNet.endpoint + "\nclient-nets = " + vpnclient::joined(st.clientNet.lans) +
+		        "\nclient-dns = " + vpnclient::joined(st.clientNet.dns) + "\nclient-domain = " + st.clientNet.domain + "\n";
 	return writeFileAsRoot(RRAS_CONF, conf, errorMsg);
 }
 
@@ -969,9 +978,7 @@ static bool addVpnClient(const RrasState& st, const std::string& name, const std
 		// Sofort wirksam, falls die Schnittstelle laeuft.
 		rootShell("wg set " + st.vpnName + " peer " + pub + " allowed-ips " + addr + "/32 2>/dev/null", out);
 		clientConfig =
-			"[Interface]\nPrivateKey = " + key + "\nAddress = " + addr + "/32\n\n"
-			"[Peer]\nPublicKey = " + serverPub + "\nEndpoint = <Serveradresse>:" + st.vpnPort + "\n"
-			"AllowedIPs = " + st.vpnSubnet + "\nPersistentKeepalive = 25\n";
+			vpnclient::wireguard(st.clientNet, key, addr + "/32", serverPub, st.vpnPort, st.vpnSubnet);
 		return true;
 	}
 	if (st.vpnBackend == "openvpn") {
@@ -991,8 +998,7 @@ static bool addVpnClient(const RrasState& st, const std::string& name, const std
 		rootShell("cat " + std::string(OVPN_PKI) + "/issued/" + name + ".crt", crt);
 		rootShell("cat " + std::string(OVPN_PKI) + "/private/" + name + ".key", keyText);
 		clientConfig =
-			"client\ndev tun\nproto udp\nremote <Serveradresse> " + st.vpnPort + "\n"
-			"resolv-retry infinite\nnobind\npersist-key\npersist-tun\nremote-cert-tls server\nverb 3\n\n"
+			vpnclient::openvpnHead(st.clientNet, st.vpnPort) +
 			"<ca>\n" + ca + "</ca>\n<cert>\n" + crt + "</cert>\n<key>\n" + keyText + "</key>\n";
 		return true;
 	}
@@ -1086,8 +1092,7 @@ static bool buildOvpnProfile(const RrasState& st, const std::string& name, std::
 		return false;
 	}
 	config =
-		"client\ndev tun\nproto udp\nremote <Serveradresse> " + st.vpnPort + "\n"
-		"resolv-retry infinite\nnobind\npersist-key\npersist-tun\nremote-cert-tls server\nverb 3\n\n"
+		vpnclient::openvpnHead(st.clientNet, st.vpnPort) +
 		"<ca>\n" + ca + "</ca>\n<cert>\n" + crt + "</cert>\n<key>\n" + key + "</key>\n";
 	return true;
 }
@@ -1100,6 +1105,11 @@ private:
 protected:
 	NewVpnClientDialog() {}
 public:
+	virtual void create() {
+		FXDialogBox::create();
+		for (FXTextField* f : { nameField, passField }) if (f) { f->setTextStyle(f->getTextStyle() | TEXTFIELD_ENTER_ONLY); f->setTarget(this); f->setSelector(ID_OK); }
+		nameField->setFocus();
+	}
 	enum { ID_OK = FXDialogBox::ID_LAST };
 	NewVpnClientDialog(FXWindow* owner, const FXString& backendLabel, bool needPassword)
 		: FXDialogBox(owner, "Neuer Client", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,420,0) {
@@ -1617,7 +1627,7 @@ protected:
 	RrasWindow() {}
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_CONFIGURE, ID_DEACTIVATE, ID_PROPERTIES, ID_REFRESH, ID_ABOUT,
-	       ID_LIST, ID_NEW_ROUTE, ID_DELETE_ROUTE, ID_IN_FILTER, ID_OUT_FILTER, ID_NEW_CLIENT, ID_DELETE_CLIENT,
+	       ID_LIST, ID_NEW_ROUTE, ID_DELETE_ROUTE, ID_IN_FILTER, ID_OUT_FILTER, ID_NEW_CLIENT, ID_CLIENT_SETTINGS, ID_DELETE_CLIENT,
 	       ID_EXPORT_CLIENT, ID_EXPORT_CA, ID_EXPORT_SERVER, ID_SERVICECHECK };
 	bool serviceAsked = false;
 	void checkVpnService();
@@ -1639,6 +1649,8 @@ public:
 	long onNewRoute(FXObject*, FXSelector, void*);
 	long onFilter(FXObject*, FXSelector, void*);
 	long onNewClient(FXObject*, FXSelector, void*);
+	bool clientSettings(bool force);
+	long onClientSettings(FXObject*, FXSelector, void*);
 	long onDeleteClient(FXObject*, FXSelector, void*);
 	long onExportClient(FXObject*, FXSelector, void*);
 	long onExportCa(FXObject*, FXSelector, void*);
@@ -1666,6 +1678,7 @@ FXDEFMAP(RrasWindow) RrasWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_NEW_ROUTE, RrasWindow::onNewRoute),
 	FXMAPFUNCS(SEL_COMMAND, RrasWindow::ID_IN_FILTER, RrasWindow::ID_OUT_FILTER, RrasWindow::onFilter),
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_NEW_CLIENT, RrasWindow::onNewClient),
+	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_CLIENT_SETTINGS, RrasWindow::onClientSettings),
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_DELETE_CLIENT, RrasWindow::onDeleteClient),
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_EXPORT_CLIENT, RrasWindow::onExportClient),
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_EXPORT_CA, RrasWindow::onExportCa),
@@ -1925,6 +1938,7 @@ void RrasWindow::treeMenu(FXMenuPane* menu) {
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
 	} else if (item && item == clientsItem) {
 		new FXMenuCommand(menu, "&Neuer Client...", NULL, this, ID_NEW_CLIENT);
+		new FXMenuCommand(menu, "&Angaben für Clients...", NULL, this, ID_CLIENT_SETTINGS);
 		if (!caCertificatePath(state).empty()) {
 			new FXMenuSeparator(menu);
 			new FXMenuCommand(menu, "&CA-Zertifikat exportieren...", NULL, this, ID_EXPORT_CA);
@@ -2157,10 +2171,58 @@ long RrasWindow::onFilter(FXObject* , FXSelector sel, void*) {
 	return 1;
 }
 
+// Öffentliche Adresse, Firmennetze und DNS für die Clientkonfiguration.
+// force: auch fragen, wenn die Angaben schon da sind
+bool RrasWindow::clientSettings(bool force) {
+	if (!force && !state.clientNet.empty()) return true;
+	vpnclient::Net n = state.clientNet;
+	if (n.empty()) {      // Vorschläge aus dem Server
+		std::string addr, out;
+		rootShell("ip -4 -o addr show", addr);
+		n.lans = vpnclient::localNets(addr, state.vpnSubnet);
+		// DNS: dieser Server, wenn er selbst antwortet, sonst sein eigener Eintrag
+		rootShell("if ss -lunH 'sport = :53' | grep -v '127\\.' | grep -q .; then ip -4 route get 192.0.2.1 | sed -n 's/.* src \\([0-9.]*\\).*/\\1/p'; else sed -n 's/^nameserver \\([0-9.]*\\)$/\\1/p' /etc/resolv.conf | grep -v '^127\\.'; fi", out);
+		for (auto& d : vpnclient::words(out)) if (vpnclient::ipv4(d)) n.dns.push_back(d);
+		out.clear();
+		rootShell("d=$(hostname -d); [ -n \"$d\" ] || d=$(testparm -s --parameter-name=realm 2>/dev/null </dev/null | tr A-Z a-z); echo \"$d\"", out);
+		out = svcprobe::trimmed(out);
+		if (vpnclient::hostName(out)) n.domain = out;
+	}
+	ice2kui::Dlg d(this, "Angaben für Clients");
+	FXTextField *end = nullptr, *lans = nullptr, *dns = nullptr, *domain = nullptr;
+	d.okCancel([&] {
+		n.endpoint = ice2kui::trimmed(end->getText()); n.lans = vpnclient::words(lans->getText().text()); n.dns = vpnclient::words(dns->getText().text()); n.domain = ice2kui::trimmed(domain->getText());
+		const std::string bad = vpnclient::problem(n, state.vpnSubnet);
+		if (!bad.empty()) return d.fail(bad);
+		return !vpnclient::privateAddress(n.endpoint) || ice2kui::question(&d, MBOX_YES_NO, "Angaben für Clients",
+			"%s ist eine interne Adresse. Von außen ist der Server darüber nicht erreichbar.\n\nMöchten Sie sie trotzdem verwenden?", n.endpoint.c_str()) == MBOX_CLICKED_YES;
+	});
+	new FXFrame(&d, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,430,1);
+	ice2kui::text(&d, "Diese Angaben stehen in jeder Clientkonfiguration, die Sie ab jetzt erstellen.\nSchon verteilte Dateien ändern sich nicht.");
+	ice2kui::text(&d, "&Öffentliche Adresse dieses Servers (Name oder IP-Adresse):"); end = ice2kui::field(&d, n.endpoint);
+	ice2kui::text(&d, "&Netze, die Clients erreichen sollen:"); lans = ice2kui::field(&d, vpnclient::joined(n.lans));
+	ice2kui::text(&d, "&DNS-Server:"); dns = ice2kui::field(&d, vpnclient::joined(n.dns));
+	ice2kui::text(&d, "DNS-D&omäne:"); domain = ice2kui::field(&d, n.domain);
+	d.focus(end);
+	if (!d.execute(PLACEMENT_OWNER)) return false;
+	FXString errorMsg;
+	RrasState st = state;
+	st.clientNet = n;
+	if (!writeState(st, errorMsg)) { ice2kui::error(this, MBOX_OK, "Angaben für Clients", "%s", errorMsg.text()); return false; }
+	state = st;
+	return true;
+}
+long RrasWindow::onClientSettings(FXObject*, FXSelector, void*) {
+	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Routing und RAS", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
+	clientSettings(true);
+	return 1;
+}
+
 // Neuer Peer (WireGuard), neues Clientzertifikat (OpenVPN) oder neuer
 // EAP-Benutzer (strongSwan).
 long RrasWindow::onNewClient(FXObject*, FXSelector, void*) {
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Routing und RAS", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
+	if (!clientSettings(false)) return 1;
 	bool needPassword = state.vpnBackend == "strongswan";
 	FXString backendLabel = state.vpnBackend == "wireguard" ? "WireGuard" : state.vpnBackend == "openvpn" ? "OpenVPN" : "strongSwan";
 	NewVpnClientDialog dlg(this, backendLabel, needPassword);
@@ -2201,7 +2263,8 @@ long RrasWindow::onDeleteClient(FXObject*, FXSelector, void*) {
 long RrasWindow::onExportClient(FXObject*, FXSelector, void*) {
 	int idx = itemList->currentRow();
 	if (idx < 0 || idx >= (int)shownClients.size()) return 1;
-	const VpnClient& c = shownClients[idx];
+	if (g_haveRoot && !clientSettings(false)) return 1;
+	const VpnClient c = shownClients[idx];
 	FXString errorMsg;
 	if (state.vpnBackend == "openvpn") {
 		std::string config;
@@ -2218,17 +2281,14 @@ long RrasWindow::onExportClient(FXObject*, FXSelector, void*) {
 		rootShell("sed -n 's/^PrivateKey *= *//p' /etc/wireguard/" + state.vpnName + ".conf | head -1 | wg pubkey", serverPub);
 		std::string config =
 			"# Vorlage für " + c.name + " -- der private Schlüssel dieses Clients wird auf dem\n"
-			"# Server nicht gespeichert. Tragen Sie ihn hier ein oder legen Sie den Client neu an.\n"
-			"[Interface]\nPrivateKey = <privater Schlüssel des Clients>\nAddress = " + c.detail + "\n\n"
-			"[Peer]\nPublicKey = " + svcprobe::trimmed(serverPub) + "\nEndpoint = <Serveradresse>:" + state.vpnPort + "\n"
-			"AllowedIPs = " + state.vpnSubnet + "\nPersistentKeepalive = 25\n";
+			"# Server nicht gespeichert. Tragen Sie ihn hier ein oder legen Sie den Client neu an.\n" + vpnclient::wireguard(state.clientNet, "<privater Schlüssel des Clients>", c.detail, svcprobe::trimmed(serverPub), state.vpnPort, state.vpnSubnet);
 		ClientConfigDialog dlg(this, FXString("Clientkonfiguration für ") + c.name.c_str(), config, c.name + ".conf");
 		dlg.execute(PLACEMENT_OWNER);
 		return 1;
 	}
 	std::string config =
 		"# Angaben für " + c.name + " (strongSwan, IKEv2/EAP)\n"
-		"Server:        <Serveradresse>\n"
+		"Server:        " + (state.clientNet.empty() ? "<Serveradresse>" : state.clientNet.endpoint) + "\n"
 		"Benutzername:  " + c.name + "\n"
 		"Kennwort:      <beim Anlegen vergeben>\n"
 		"Zertifikat:    das CA-Zertifikat dieses Servers (siehe \"CA-Zertifikat exportieren...\")\n";

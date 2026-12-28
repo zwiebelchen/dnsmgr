@@ -148,8 +148,9 @@ WireGuard knows no users, only keys. If you disable an account, the VPN access s
 \section{Step 3: creating a client}
 \begin{enumerate}
 \item \ui{RAS-Clients\then Neuer Client...} \en{Remote Access Clients, New Client}: name of the person \emph{and} the device, for example \prog{cberg-notebook}. Every device gets a client of its own.
+\item The first time, the program asks for \ui{Angaben für Clients} \en{details for clients}. It suggests the networks, DNS servers and domain. It does not know your public address, so enter it, for example \prog{vpn.company.example}. You can change this later by right-clicking \ui{RAS-Clients}.
 \item Save the configuration right away. The server does not keep the private key.
-\item Complete the file before passing it on. The program knows neither your public address nor the company network:
+\item The file looks like this:
 \end{enumerate}
 \begin{lstlisting}
 [Interface]
@@ -165,8 +166,8 @@ PersistentKeepalive = 25
 \end{lstlisting}
 \begin{tab}{L{34mm}L{116mm}}{\textbf{Line} & \textbf{Why}}
 \prog{DNS} & The notebook finds the server and the domain by name. \\
-\prog{Endpoint} & Your public address instead of the placeholder. \\
-\prog{AllowedIPs} & Add the company network, otherwise only the VPN server is reachable. \\
+\prog{Endpoint} & The server must be reachable from the internet at this address. \\
+\prog{AllowedIPs} & VPN and company network. Without the company network, only the VPN server is reachable. \\
 \end{tab}
 
 \section{Step 4: on the notebook}

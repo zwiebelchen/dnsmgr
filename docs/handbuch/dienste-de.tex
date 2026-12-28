@@ -148,8 +148,9 @@ WireGuard kennt keine Benutzer, nur Schlüssel. Deaktivieren Sie ein Konto, blei
 \section{Schritt 3: Client anlegen}
 \begin{enumerate}
 \item \ui{RAS-Clients\then Neuer Client...}: Name der Person \emph{und} des Geräts, etwa \prog{cberg-notebook}. Jedes Gerät bekommt einen eigenen Client.
+\item Beim ersten Mal fragt das Programm nach den \ui{Angaben für Clients}. Netze, DNS-Server und Domäne schlägt es vor. Ihre öffentliche Adresse kennt es nicht, tragen Sie sie ein, etwa \prog{vpn.firma.example}. Ändern können Sie das später mit Rechtsklick auf \ui{RAS-Clients}.
 \item Die Konfiguration sofort speichern. Der Server behält den privaten Schlüssel nicht.
-\item Die Datei vor der Weitergabe ergänzen. Das Programm kennt weder Ihre öffentliche Adresse noch das Firmennetz:
+\item So sieht die Datei aus:
 \end{enumerate}
 \begin{lstlisting}
 [Interface]
@@ -165,8 +166,8 @@ PersistentKeepalive = 25
 \end{lstlisting}
 \begin{tab}{L{34mm}L{116mm}}{\textbf{Zeile} & \textbf{Warum}}
 \prog{DNS} & Das Notebook findet Server und Domäne über ihren Namen. \\
-\prog{Endpoint} & Ihre öffentliche Adresse statt des Platzhalters. \\
-\prog{AllowedIPs} & Das Firmennetz ergänzen, sonst ist nur der VPN-Server erreichbar. \\
+\prog{Endpoint} & Unter dieser Adresse muss der Server aus dem Internet erreichbar sein. \\
+\prog{AllowedIPs} & VPN und Firmennetz. Fehlt das Firmennetz, ist nur der VPN-Server erreichbar. \\
 \end{tab}
 
 \section{Schritt 4: Auf dem Notebook}
