@@ -760,7 +760,8 @@ std::string networkXml(const Network& n) {
 		return x + "<forward mode='bridge'><interface dev='" + xml::escape(n.device) + "'/></forward></network>";
 	}
 	if (n.type == Network::NAT) x += "<forward mode='nat'/>";
-	x += "<bridge stp='on' delay='0'/>";
+	// ohne Namen vergibt libvirt bei jedem Speichern einen neuen
+	x += "<bridge" + (n.bridge.empty() ? "" : " name='" + xml::escape(n.bridge) + "'") + " stp='on' delay='0'/>";
 	unsigned a; int b;
 	if (n.type != Network::PRIVATE && cidr(n.address, a, b)) {
 		const unsigned mask = ~0u << (32 - b), net = a & mask;
@@ -796,7 +797,7 @@ bool Libvirt::saveNetwork(const Network* old, const Network& now, std::string& e
 	std::string o, i;
 	Network n = now;
 	n.uuid = old ? old->uuid : "";
-	n.bridge = old ? old->bridge : "";
+	n.bridge = old && n.type != Network::EXTERNAL ? old->bridge : "";
 	// Verteilt auf dem Server schon Kea Adressen, gleich den eigenen DHCP-Server
 	// nehmen: Umgekehrt käme Kea nach einem Neustart nicht mehr hoch.
 	bool own = n.dhcp && run({ "systemctl", "is-enabled", "-q", "kea-dhcp4-server" }, i, i, NULL) == 0;
@@ -815,6 +816,7 @@ bool Libvirt::saveNetwork(const Network* old, const Network& now, std::string& e
 		std::vector<Network> all;
 		if ((up = networks(all, e))) for (auto& x : all) if (x.name == n.name) n.bridge = x.bridge;
 		if (up && !n.bridge.empty()) up = ownDhcp(n, own, e);
+		if (up && old && !old->bridge.empty() && old->bridge != n.bridge) up = ownDhcp(*old, false, e);
 	}
 	if (!up) {
 		// Ein neues Netz, das nicht startet, nicht liegen lassen; ein geändertes zurücksetzen
