@@ -673,6 +673,15 @@ Der Dienst selbst lauscht nur auf \prog{127.0.0.1:8081}. Ohne Veröffentlichung 
 \subsubsection*{Wer darf sich anmelden?}
 Die bestehende Anmeldung bleibt erhalten: Der Broker prüft Benutzername, Kennwort und Kontostatus über PAM. Lokale Konten und Domänenkonten, die das Linux-System über NSS (etwa Winbind oder SSSD) auflösen kann, werden unterstützt. Verwenden Sie den tatsächlichen NSS-Anmeldenamen, den \prog{id BENUTZER} kennt. Eine Domänenangabe wird nicht mehr stillschweigend entfernt. \prog{root} ist ausgeschlossen.
 
+Beim Web-Login prüft der Broker zuerst die PAM-Anmeldung einschließlich des Kontostatus und erst danach die konfigurierten Web-Zugriffsgruppen über NSS. So kann Winbind bei der Anmeldung einen veralteten Gruppentoken aktualisieren. Ein gültiges Kennwort allein reicht bei aktivierter Gruppenbeschränkung nicht aus.
+
+\begin{achtung}
+Gleichnamige lokale und AD-Konten sind nicht zwangsläufig dieselbe Identität. Verwenden Sie für die Domäne den eindeutigen NSS-Namen, z.B. \prog{DOMÄNE\textbackslash benutzer}, sofern NSS diesen kennt. Prüfen Sie mit \prog{getent passwd BENUTZER} und \prog{id BENUTZER} beide Konten getrennt (UID, Homeverzeichnis und Gruppen). Die Rechteprüfung verwendet die von NSS gelieferten numerischen Gruppen-IDs; sie unterscheidet nicht nach der Herkunft des Kontos. Bei Namenskollisionen kann NSS auch für einen lokalen Benutzer AD-Gruppen melden. Vermeiden Sie solche Kollisionen insbesondere bei reinem AD-Zugriff und prüfen Sie, dass lokale Konten nicht die freigegebenen Gruppen besitzen.
+\end{achtung}
+
+\textbf{Fehlersuche bei abgelehnter Anmeldung:} Das Portal unterscheidet absichtlich nicht öffentlich zwischen falschen Zugangsdaten und fehlenden Rechten. \prog{journalctl -u weston-rail-broker} zeigt, ob die Gruppenprüfung nach erfolgreicher PAM-Anmeldung abgelehnt hat. Bei Winbind: Sicherheitsgruppe und Mitgliedschaft im AD prüfen, dann \prog{getent group GRUPPE}, \prog{id 'DOMÄNE\textbackslash benutzer'} und \prog{wbinfo -r 'DOMÄNE\textbackslash benutzer'} auf dem Sitzungshost vergleichen. Fehlt die Gruppe dort weiterhin, Winbind-Cache, Domänenverbindung und AD-Replikation prüfen. Mit \prog{weston-rail-access --ready} und \prog{weston-rail-access --validate} \prog{/etc/weston-rail/apps.conf} Broker und Richtlinie prüfen.
+
+
 \subsubsection*{Anwendungsgruppen und Berechtigungen}
 \begin{enumerate}
 \item Bei bestehenden Installationen zuerst den Sitzungshost (einschließlich Arbeitsbereich) und Web Access über \ui{Neue Version...} aktualisieren. Alle bisherigen RemoteApp-Sitzungen abmelden; alte Weston-Prozesse kennen die neue Rechteprüfung nicht.
@@ -685,6 +694,9 @@ Die bestehende Anmeldung bleibt erhalten: Der Broker prüft Benutzername, Kennwo
 Die logischen Anwendungsgruppen sind keine IIS-Anwendungspools und keine Sammlung von Sitzungshosts. Sie werden im Browser als Gruppen dargestellt. Der Windows-Arbeitsbereich verwendet HTTPS mit HTTP-Basic-Anmeldung (PAM) und liefert nur erlaubte Programme samt RDP-Dateien und Symbolen; Browserzugang und Windows-Arbeitsbereich haben getrennte Zugangsvoraussetzungen. Der native RAIL-Start prüft dieselben Anwendungsrechte auf dem Host.
 
 Ohne konfigurierte Rechte bleibt die alte Programmliste für authentifizierte Konten erhalten. Sobald Anwendungsrechte aktiv sind, werden nicht zugewiesene Programme gesperrt, außer sie besitzen eigene Rechte. Der Manager validiert die Konfiguration vor dem Speichern; bei unauflösbaren Gruppen werden Zugriffe auf die betreffenden Ressourcen verweigert. Gruppenmitgliedschaften werden für neue Zugriffe erneut über NSS abgefragt; dessen Cache kann Änderungen verzögern. Bereits laufende Programme müssen bei einem Rechteentzug separat beendet werden. Bei aktiver Anwendungsrichtlinie sind nur RDP-Aliase erlaubt, keine ausführbaren Pfade.
+
+\textbf{Praxistest (28.12.2026):} Web-Anmeldung und Start von Dia gelangen sowohl mit einem domänenqualifizierten AD-Konto als auch mit einem gleichnamigen lokalen Konto; Dia zeigte das jeweilige getrennte Homeverzeichnis. Damit sind die beiden positiven Web-Pfade praktisch erprobt, nicht aber sämtliche UID-, Negativ- und Windows-Client-Tests. Prüfen Sie vor dem produktiven Einsatz insbesondere Konten ohne Web-Berechtigung, Konten ohne Anwendungsberechtigung und direkte RAIL-Starts sowie den Feed.
+
 
 \begin{achtung}
 Die Richtlinie beschränkt den Start veröffentlichter RemoteApps, nicht sämtliche Betriebssystemzugriffe. Programme mit Shell-, Makro- oder Startfunktionen sind entsprechend abzusichern. Web Access und Feed nur mit vertrauenswürdigem HTTPS-Zertifikat und über das eigene Netz oder VPN betreiben (Kapitel~\ref{ch:vpn}); eine eigene Bremse gegen Kennwortraten ist noch nicht implementiert.

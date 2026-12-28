@@ -64,9 +64,28 @@ Befehl, Eigenschaften, Entfernen, RDP-Datei erstellen.
    authentifizierten Nicht-root-Konten; leer = niemand.
 5. Mit verschiedenen Konten Anmeldung, Liste, Feed und direkten RAIL-Start prüfen.
 
-Bestehende Anmeldung über PAM bleibt unverändert. Tatsächlichen NSS-Anmeldenamen
-verwenden, kein stilles Entfernen von Domänenpräfixen. Der Windows-Feed verlangt
-jetzt HTTPS-Basic-Anmeldung beim Broker; die Web-Access-Zugangsliste gilt nur für
+Die bestehende PAM-Anmeldung bleibt erhalten. Der Broker prüft beim Web-Login
+zuerst PAM (Kennwort und Kontostatus), danach die Web-Gruppen über NSS, damit
+Winbind gegebenenfalls seinen Gruppentoken aktualisieren kann. Ein gültiges
+Kennwort ersetzt keine Gruppenberechtigung. Tatsächlichen NSS-Anmeldenamen
+verwenden, kein stilles Entfernen von Domänenpräfixen.
+
+Bei gleichnamigen lokalen und AD-Konten beide Identitäten separat prüfen, z. B.
+`getent passwd user` / `getent passwd 'DOMAIN\user'` und `id user` /
+`id 'DOMAIN\user'`. Die UID, das Homeverzeichnis und die NSS-Gruppen können
+verschieden sein; NSS kann bei Namenskollisionen auch AD-Gruppen für lokale
+Konten melden. Die Regel prüft Gruppen-IDs, nicht die Kontenherkunft. Für
+AD-only-Zugriff solche Kollisionen vermeiden und lokale Mitgliedschaften prüfen.
+Bei Ablehnung `journalctl -u weston-rail-broker` auswerten. AD-Sicherheitsgruppe
+und NSS mit `getent group GRUPPE`, `id 'DOMAIN\user'` und
+`wbinfo -r 'DOMAIN\user'` prüfen. Fehlt die Mitgliedschaft dort weiterhin,
+Winbind-Cache, Domänenverbindung und AD-Replikation prüfen.
+
+Praxistest 28.12.2026: Beide Kontoarten konnten sich im Webportal anmelden und
+Dia im jeweils eigenen Homeverzeichnis öffnen. Negativtests, tatsächliche
+Prozess-UIDs und Windows-Feed/RAIL-Integration sind gesondert zu prüfen.
+
+Der Windows-Feed verlangt jetzt HTTPS-Basic-Anmeldung beim Broker; die Web-Access-Zugangsliste gilt nur für
 das Browserportal. Die Anwendungsrechte gelten für beide und für native RAIL-
 Starts. Nicht zugewiesene Programme sind bei aktiver Anwendungsrichtlinie gesperrt,
 es sei denn, sie haben eigene Rechte. Ohne Richtlinie bleibt die alte App-Freigabe
@@ -91,9 +110,29 @@ in the program properties. The optional additional group restriction is an
 intersection (AND); comma-separated group names within one rule are OR.
 `*` permits all authenticated non-root accounts; an empty list denies access.
 
-The existing PAM login remains. Use the actual NSS login name; domain prefixes
-are no longer silently removed. The HTTPS workspace feed authenticates via
-HTTP Basic and PAM. The portal admission rule applies only to the browser;
+The existing PAM login remains. For web login, the broker checks PAM
+(password and account status) first, then the web groups through NSS, allowing
+Winbind to refresh a stale group token. A valid password does not replace
+group permission. Use the actual NSS login name; domain prefixes are no longer
+silently removed.
+
+For local and AD accounts sharing a short name, check both separately, e.g.
+`getent passwd user` / `getent passwd 'DOMAIN\user'` and `id user` /
+`id 'DOMAIN\user'`. UIDs, home directories and NSS groups may differ; NSS can
+also report AD groups for a local account when names collide. Rules check group
+IDs, not account origin. For AD-only access, avoid such collisions and verify
+local memberships. If login is denied, inspect
+`journalctl -u weston-rail-broker`. Check the AD security group and NSS using
+`getent group GROUP`, `id 'DOMAIN\user'` and `wbinfo -r 'DOMAIN\user'`.
+If the membership is still missing, investigate the Winbind cache, domain
+connection and AD replication.
+
+Field test on 28 December 2026: both account types logged into the web portal
+and opened Dia in their respective home directories. Negative-access tests,
+actual process UIDs and Windows feed/RAIL integration remain to be verified
+separately.
+
+The HTTPS workspace feed authenticates via HTTP Basic and PAM. The portal admission rule applies only to the browser;
 application permissions apply to the feed, browser and native RAIL launches.
 Unassigned apps are denied with application policy enabled unless they have a
 separate rule. Legacy app configurations without policy retain their original
@@ -139,11 +178,12 @@ for more details.
   eigenem Zertifikat gehört dort `2` hin
 - Kennwörter für den Arbeitsbereich (`weston-rail-passwd`) und der Port von
   `weston-rail-feed`
-- Bremse gegen Kennwortraten und vollständiger Integrationstest der neuen Gruppenrechte mit AD und Windows-Clients
+- Bremse gegen Kennwortraten; positive Web-Tests mit AD- und lokalem Konto erfolgt, Negativtests und vollständige Windows-Client-Integration noch offen
 
 Geprüft: Bau und Aktualisierung des Sitzungshosts über die Oberfläche (unter
 Ubuntu 24.04), Port, Programme, RDP-Datei, Veröffentlichen des Web Access mit
-Apache 2.4 (Startseite, WebSocket, Zurückrollen), DNS-Eintrag im AD und in BIND. Programmsitzungen im Browser (Dia, XTerm, Chromium). Nicht geprüft: Installation des
-Web Access über die Oberfläche, Debian 13, echtes systemd.
+Apache 2.4 (Startseite, WebSocket, Zurückrollen), DNS-Eintrag im AD und in BIND. Programmsitzungen im Browser (Dia, XTerm, Chromium). Web-Anmeldung und Dia-Start
+mit AD- und lokalem Konto auf Debian 13 mit systemd in einer Praxisinstallation.
+Nicht geprüft: Installation des Web Access über die Oberfläche auf Debian 13.
 
 `make test` prüft den Kern (`railcore`) ohne Oberfläche.

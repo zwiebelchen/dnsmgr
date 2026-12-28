@@ -673,6 +673,15 @@ The service itself only listens on \prog{127.0.0.1:8081}. Without publishing it 
 \subsubsection*{Who can log on?}
 The existing login remains in place: the broker checks the user name, password and account status through PAM. Local accounts and domain accounts which the Linux system can resolve through NSS (for example Winbind or SSSD) are supported. Use the actual NSS login name recognised by \prog{id USER}. A domain prefix is no longer silently discarded. \prog{root} is excluded.
 
+For web login, the broker first checks PAM authentication and account status, then evaluates the configured web access groups through NSS. This allows Winbind to refresh a stale group token during authentication. A valid password alone is not sufficient when the group restriction is enabled.
+
+\begin{achtung}
+Local and AD accounts with the same short name are not necessarily the same identity. For the domain, use its unambiguous NSS name, e.g. \prog{DOMAIN\textbackslash user}, if NSS recognises it. Use \prog{getent passwd USER} and \prog{id USER} to check each account separately (UID, home directory and groups). Access checks use numeric group IDs returned by NSS and do not distinguish account origin. With name collisions, NSS can report AD groups for a local user too. Avoid such collisions particularly for AD-only access and verify that local accounts do not have the permitted groups.
+\end{achtung}
+
+\textbf{Troubleshooting a refused login:} The portal intentionally does not publicly distinguish incorrect credentials from denied access. \prog{journalctl -u weston-rail-broker} records whether the group check denied access after successful PAM authentication. With Winbind, check the AD security group and membership, then compare \prog{getent group GROUP}, \prog{id 'DOMAIN\textbackslash user'} and \prog{wbinfo -r 'DOMAIN\textbackslash user'} on the session host. If the group is still missing, investigate the Winbind cache, domain connection and AD replication. Use \prog{weston-rail-access --ready} and \prog{weston-rail-access --validate} \prog{/etc/weston-rail/apps.conf} to check the broker and policy.
+
+
 \subsubsection*{Application groups and permissions}
 \begin{enumerate}
 \item For existing installations, update the session host (including the workspace) and Web Access using \ui{Neue Version...} \en{New Version}. Log off all previous RemoteApp sessions; old Weston processes do not know the new access checks.
@@ -685,6 +694,9 @@ The existing login remains in place: the broker checks the user name, password a
 Logical application groups are neither IIS application pools nor collections of session hosts. They appear as groups in the browser. The Windows workspace uses HTTPS with HTTP Basic authentication (via PAM) and delivers only authorised programs, RDP files and icons; browser admission and workspace access are separate. Native RAIL launches check the same program permissions on the host.
 
 Without configured permissions, the legacy program list remains available to authenticated accounts. Once application policy is active, unassigned apps are denied unless they have an explicit rule. The manager validates the configuration before saving; unresolvable groups deny access to the affected resources. Group memberships are queried again through NSS on new requests; its cache may delay changes. Already running programs must be terminated separately when access is revoked. With application policy active, RDP aliases are mandatory, not executable paths.
+
+\textbf{Field test (28 December 2026):} Web login and launching Dia succeeded with both a domain-qualified AD account and a local account with the same short name; Dia displayed the respective separate home directories. Both positive web paths have therefore been exercised in practice, but not all UID, negative-access and Windows client tests. Before production use, especially test accounts without web or application permission, direct RAIL launches and the feed.
+
 
 \begin{achtung}
 The policy controls launching published RemoteApps, not all operating-system access. Secure programs that expose shells, macros or other program-launching features accordingly. Use Web Access and the feed only with a trusted HTTPS certificate and within the private network or VPN (chapter~\ref{ch:vpn}); dedicated password-guessing throttling is not implemented yet.
