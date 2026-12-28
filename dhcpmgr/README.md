@@ -69,6 +69,14 @@ FOX-Toolkit-Muster wie `dnsmgr` in diesem Repo. Backend: **Kea DHCPv4**
 
 Der Kern ohne Oberfläche (`dhcpcore.h`) hat eigene Tests: `make test`.
 
+## Sichern und Wiederherstellen (ab Windows Server 2003)
+
+`tools=srv03` in `/etc/ice2k/edition` ergänzt am Server "Sichern..." und
+"Wiederherstellen...": Konfiguration und Leases in einem Ordner je Sicherung,
+Vorgabe `/var/lib/ice2k/dhcp-sicherung`. Vor dem Zurückspielen prüft Kea die
+gesicherte Konfiguration, und der jetzige Stand wird gesichert. Die stündliche
+automatische Sicherung des Originals gibt es nicht.
+
 ## Bauen
 ```sh
 cd dhcpmgr

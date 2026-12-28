@@ -10550,6 +10550,7 @@ static std::string rdnEscape(const std::string& v) {
 // Hauptfenster
 // ---------------------------------------------------------------------
 #include "adops.h"
+#include "w2003.h"
 
 static bool isOU(const FXString& relDN);
 
@@ -10569,6 +10570,18 @@ private:
 	void listMenu(FXMenuPane* menu);
 	adops::Filter filter;
 	bool selectedObject(DirObject& obj);   // Eintrag der Liste bzw. OU im Baum
+	std::vector<DirObject> selectedObjects();   // mehrere: ab Windows Server 2003
+	// Gespeicherte Abfragen (ab 2003): Baum-Item -> Ordner bzw. Abfrage
+	struct QueryNode { std::string folder, query; };   // query leer: Ordner
+	const bool srv03 = ice2kedition::tools() >= ice2kedition::Srv03;
+	std::map<FXTreeItem*, QueryNode> queryItems;
+	QueryNode* queryNode() { auto it = queryItems.find(tree->getCurrentItem()); return it == queryItems.end() ? nullptr : &it->second; }
+	void addQueryItems(FXTreeItem* root);
+	void showQueryNode(const QueryNode& n);
+	void fillList();
+	void reshow();                         // Container bzw. Abfrage neu anzeigen
+	void queriesChanged(const w2003::sq::Store& s, const std::string& select);
+	bool queryObjects = false;             // Liste zeigt Objekte einer Abfrage
 
 	FXIcon *icoRoot, *icoFolder, *icoUser, *icoUsers, *icoServer;
 
@@ -10590,7 +10603,8 @@ public:
 		ID_USER_PROPS, ID_MOVE_OBJECT, ID_RENAME_OBJECT, ID_RESET_PASSWORD, ID_ADVANCED_VIEW,
 		ID_FIND,
 		ID_ADD_TO_GROUP, ID_NEW_CONTACT, ID_NEW_DYNGROUP, ID_CONTACT_PROPS, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK,
-		ID_ENABLE_ACCOUNT, ID_DISABLE_ACCOUNT, ID_RESET_COMPUTER, ID_COPY_USER, ID_OPSMASTER, ID_FILTER
+		ID_ENABLE_ACCOUNT, ID_DISABLE_ACCOUNT, ID_RESET_COMPUTER, ID_COPY_USER, ID_OPSMASTER, ID_FILTER,
+		ID_NEW_QUERY, ID_NEW_QFOLDER, ID_EDIT_QUERY, ID_EXPORT_QUERY, ID_IMPORT_QUERY, ID_DELETE_QUERY, ID_RENAME_QUERY, ID_MULTI_PROPS
 	};
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -10617,6 +10631,15 @@ public:
 	long onCopyUser(FXObject*, FXSelector, void*);
 	long onOpsMaster(FXObject*, FXSelector, void*);
 	long onFilter(FXObject*, FXSelector, void*);
+	long onNewQuery(FXObject*, FXSelector, void*);
+	long onNewQueryFolder(FXObject*, FXSelector, void*);
+	long onEditQuery(FXObject*, FXSelector, void*);
+	long onExportQuery(FXObject*, FXSelector, void*);
+	long onImportQuery(FXObject*, FXSelector, void*);
+	long onDeleteQuery(FXObject*, FXSelector, void*);
+	long onRenameQuery(FXObject*, FXSelector, void*);
+	long onMultiProps(FXObject*, FXSelector, void*);
+	long onUpdNew(FXObject*, FXSelector, void*);
 	long onAddToGroup(FXObject*, FXSelector, void*);
 	long onUpdAddToGroup(FXObject*, FXSelector, void*);
 	long onUpdSelObject(FXObject*, FXSelector, void*);
@@ -10662,6 +10685,15 @@ FXDEFMAP(DsAdminWindow) DsAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_OPSMASTER, DsAdminWindow::onOpsMaster),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_FILTER, DsAdminWindow::onFilter),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_FIND, DsAdminWindow::onFind),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_NEW_QUERY, DsAdminWindow::onNewQuery),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_NEW_QFOLDER, DsAdminWindow::onNewQueryFolder),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_EDIT_QUERY, DsAdminWindow::onEditQuery),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_EXPORT_QUERY, DsAdminWindow::onExportQuery),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_IMPORT_QUERY, DsAdminWindow::onImportQuery),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_DELETE_QUERY, DsAdminWindow::onDeleteQuery),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_RENAME_QUERY, DsAdminWindow::onRenameQuery),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_MULTI_PROPS, DsAdminWindow::onMultiProps),
+	FXMAPFUNCS(SEL_UPDATE, DsAdminWindow::ID_NEW_USER, DsAdminWindow::ID_NEW_OU, DsAdminWindow::onUpdNew),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_ADD_TO_GROUP, DsAdminWindow::onAddToGroup),
 	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_ADD_TO_GROUP, DsAdminWindow::onUpdAddToGroup),
 	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_MOVE_OBJECT, DsAdminWindow::onUpdSelObject),
@@ -10735,6 +10767,7 @@ DsAdminWindow::DsAdminWindow(FXApp* a)
 	list->appendHeader("Name", NULL, 200);
 	list->appendHeader("Typ", NULL, 260);
 	list->appendHeader("Beschreibung", NULL, 260);
+	if (srv03) list->setMultiSelect(true);
 
 	statusLabel = new FXLabel(main, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
 	console->part("Standardsym&bolleiste", toolbar);
@@ -10776,6 +10809,7 @@ bool DsAdminWindow::checkDirectory() {
 void DsAdminWindow::loadTree() {
 	tree->clearItems();
 	itemToRelDN.clear();
+	queryItems.clear();
 	checkDirectory();
 	if (!domain.isDC) {
 		FXTreeItem* it = tree->appendItem(0, "Kein Domänencontroller -- dieser Server hat keine Active-Directory-Domäne.", icoRoot, icoRoot);
@@ -10784,6 +10818,7 @@ void DsAdminWindow::loadTree() {
 	}
 	FXString rootLabel = "Active Directory-Benutzer und -Computer [" + domain.realm + "]";
 	FXTreeItem* rootIt = tree->appendItem(0, rootLabel, icoRoot, icoRoot);
+	if (srv03) addQueryItems(rootIt);
 	FXIcon* icoDomain = sharedPngIcon(resico_dsadmin_domain);
 	domainRootItem = tree->appendItem(rootIt, domain.realm, icoDomain, icoDomain);
 	itemToRelDN[domainRootItem] = "";
@@ -10841,6 +10876,7 @@ void DsAdminWindow::loadTree() {
 }
 
 void DsAdminWindow::showContainer(FXString relDN) {
+	queryObjects = false;
 	currentContainerRelDN = relDN;
 	bool directoryOk = checkDirectory();
 	currentObjects = listContainerObjects(relDN, domain);
@@ -10879,6 +10915,20 @@ void DsAdminWindow::showContainer(FXString relDN) {
 		}
 	}
 
+	fillList();
+	if (!directoryOk) return; // Statuszeile nennt bereits den Ausfall
+	char buf[160];
+	snprintf(buf, sizeof(buf), "%d Objekt(e)", (int)currentObjects.size());
+	FXString status = buf;
+	if (filter.active()) {
+		snprintf(buf, sizeof(buf), "  [Filter aktiviert, %d ausgeblendet]", (int)hidden);
+		status += buf;
+	}
+	if (tooMany) status += "  -- nicht alle Objekte werden angezeigt, siehe Ansicht, Filteroptionen";
+	statusLabel->setText(status);
+}
+
+void DsAdminWindow::fillList() {
 	list->clearItems();
 	for (auto& obj : currentObjects) {
 		const char* typeName = "Objekt";
@@ -10901,26 +10951,19 @@ void DsAdminWindow::showContainer(FXString relDN) {
 		FXString txt = obj.name + "\t" + typeName + "\t" + obj.description;
 		list->appendItem(txt, ic, ic);
 	}
-	if (!directoryOk) return; // Statuszeile nennt bereits den Ausfall
-	char buf[160];
-	snprintf(buf, sizeof(buf), "%d Objekt(e)", (int)currentObjects.size());
-	FXString status = buf;
-	if (filter.active()) {
-		snprintf(buf, sizeof(buf), "  [Filter aktiviert, %d ausgeblendet]", (int)hidden);
-		status += buf;
-	}
-	if (tooMany) status += "  -- nicht alle Objekte werden angezeigt, siehe Ansicht, Filteroptionen";
-	statusLabel->setText(status);
 }
 
 long DsAdminWindow::onTreeChanged(FXObject*, FXSelector, void*) {
 	FXTreeItem* cur = tree->getCurrentItem();
 	if (!cur) return 1;
+	if (QueryNode* n = queryNode()) { showQueryNode(*n); return 1; }
 	if (!itemToRelDN.count(cur)) {   // Snap-In-Knoten: darunter steht die Domäne
+		queryObjects = false;
 		currentObjects.clear();
 		currentContainerRelDN = "";
 		list->clearItems();
 		if (domain.isDC) {
+			if (srv03) list->appendItem("Gespeicherte Abfragen\t\tOrdner für Ihre bevorzugten Abfragen", icoFolder, icoFolder);
 			FXIcon* ic = sharedPngIcon(resico_dsadmin_domain);
 			list->appendItem(domain.realm + "\tDomäne", ic, ic);
 		}
@@ -10965,6 +11008,22 @@ static FXString relDNToFullDN(const FXString& relDN, const DomainInfo& domain) {
 // Beschriftungen aus dsadmin.dll (deutsches Windows 2000 SP4).
 void DsAdminWindow::treeMenu(FXMenuPane* menu) {
 	FXTreeItem* item = tree->getCurrentItem();
+	if (QueryNode* n = queryNode()) {
+		if (n->query.empty()) {
+			FXMenuPane* neu = console->submenu(menu, "&Neu");
+			new FXMenuCommand(neu, "&Abfrage", NULL, this, ID_NEW_QUERY);
+			new FXMenuCommand(neu, "&Ordner", NULL, this, ID_NEW_QFOLDER);
+			new FXMenuCommand(menu, "Abfragedefinition &importieren...", NULL, this, ID_IMPORT_QUERY);
+		} else {
+			new FXMenuCommand(menu, "&Bearbeiten...", NULL, this, ID_EDIT_QUERY);
+			new FXMenuCommand(menu, "Abfragedefinition e&xportieren...", NULL, this, ID_EXPORT_QUERY);
+		}
+		if (!n->query.empty() || !n->folder.empty()) {
+			new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_QUERY);
+			new FXMenuCommand(menu, "&Umbenennen", NULL, this, ID_RENAME_QUERY);
+		}
+		return;
+	}
 	if (!item || !itemToRelDN.count(item)) return;
 	const FXString relDN = itemToRelDN[item];
 	new FXMenuCommand(menu, "&Suchen...", NULL, this, ID_FIND);
@@ -10983,6 +11042,24 @@ void DsAdminWindow::treeMenu(FXMenuPane* menu) {
 }
 
 void DsAdminWindow::listMenu(FXMenuPane* menu) {
+	const std::vector<DirObject> many = selectedObjects();
+	if (many.size() > 1) {   // nur, was sich auf alle anwenden lässt
+		bool accounts = true, members = true, users = true;
+		for (auto& o : many) {
+			accounts &= o.type == OBJ_USER || o.type == OBJ_COMPUTER;
+			members &= o.type == OBJ_USER || o.type == OBJ_COMPUTER || o.type == OBJ_GROUP;
+			users &= o.type == OBJ_USER;
+		}
+		if (members) new FXMenuCommand(menu, "Mitglieder einer &Gruppe hinzufügen...", NULL, this, ID_ADD_TO_GROUP);
+		if (accounts) {
+			new FXMenuCommand(menu, "K&onto aktivieren", NULL, this, ID_ENABLE_ACCOUNT);
+			new FXMenuCommand(menu, "Konto &deaktivieren", NULL, this, ID_DISABLE_ACCOUNT);
+		}
+		new FXMenuCommand(menu, "V&erschieben...", NULL, this, ID_MOVE_OBJECT);
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_OBJECT);
+		if (users) new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_MULTI_PROPS);
+		return;
+	}
 	const int idx = selectedListIndex();
 	if (idx < 0) return;
 	const DirObject& obj = currentObjects[idx];
@@ -11040,12 +11117,13 @@ long DsAdminWindow::onCopyUser(FXObject*, FXSelector, void*) {
 	preset.disabled = (uac & 0x2) != 0;
 	preset.cannotChange = adops::cannotChangePassword(srcDn);
 	preset.mustChange = !preset.neverExpires && !preset.cannotChange;
-	const FXString container = relDNToFullDN(currentContainerRelDN, domain);
+	const FXString target = queryObjects ? dnParent(src.dn) : currentContainerRelDN;
+	const FXString container = relDNToFullDN(target, domain);
 	adops::AccountDialog dlg(this, dnToFolder(("CN=x," + container).text()), src.name, preset);
 	while (dlg.execute(PLACEMENT_OWNER)) {
 		FXString errorMsg;
 		getApp()->beginWaitCursor();
-		bool ok = adops::createAccount(this, domain, dlg.result(), currentContainerRelDN, srcDn, errorMsg);
+		bool ok = adops::createAccount(this, domain, dlg.result(), target, srcDn, errorMsg);
 		getApp()->endWaitCursor();
 		if (ok) { onRefresh(NULL, 0, NULL); break; }
 		ice2kui::error(this, MBOX_OK, "Active Directory", "%s", errorMsg.text());
@@ -11057,6 +11135,24 @@ long DsAdminWindow::onCopyUser(FXObject*, FXSelector, void*) {
 long DsAdminWindow::onEnableAccount(FXObject*, FXSelector sel, void*) {
 	const bool on = FXSELID(sel) == ID_ENABLE_ACCOUNT;
 	int idx = selectedListIndex();
+	const std::vector<DirObject> many = selectedObjects();
+	if (many.size() > 1) {
+		if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
+		if (!on && ice2kui::question(this, MBOX_YES_NO, "Active Directory", "Möchten Sie die %d ausgewählten Konten deaktivieren?", (int)many.size()) != MBOX_CLICKED_YES) return 1;
+		std::string failed;
+		int done = 0;
+		getApp()->beginWaitCursor();
+		for (auto& o : many) {
+			FXString e;
+			if (o.type != OBJ_USER && o.type != OBJ_COMPUTER) continue;
+			if (adops::setEnabled(o, on, e)) done++; else failed += std::string(o.name.text()) + ": " + e.text() + "\n";
+		}
+		reshow();
+		getApp()->endWaitCursor();
+		if (failed.empty()) ice2kui::information(this, MBOX_OK, "Active Directory", "%d Konten wurden %s.", done, on ? "aktiviert" : "deaktiviert");
+		else ice2kui::error(this, MBOX_OK, "Active Directory", "%d Konten wurden %s, folgende nicht:\n\n%s", done, on ? "aktiviert" : "deaktiviert", failed.c_str());
+		return 1;
+	}
 	if (idx < 0) return 1;
 	const DirObject obj = currentObjects[idx];
 	if (obj.type != OBJ_USER && obj.type != OBJ_COMPUTER) return 1;
@@ -11066,8 +11162,8 @@ long DsAdminWindow::onEnableAccount(FXObject*, FXSelector sel, void*) {
 	        "nicht mehr in dieser Domäne anmelden. Möchten Sie dieses Computerkonto deaktivieren?", obj.name.text()) != MBOX_CLICKED_YES) return 1;
 	FXString errorMsg;
 	const bool ok = adops::setEnabled(obj, on, errorMsg);
-	showContainer(currentContainerRelDN);
-	list->selectRow(idx);
+	reshow();
+	for (int i = 0; i < (int)currentObjects.size(); i++) if (currentObjects[i].dn == obj.dn) list->selectRow(i);
 	if (ok) ice2kui::information(this, MBOX_OK, "Active Directory", "Das Objekt %s wurde %s.", obj.name.text(), on ? "aktiviert" : "deaktiviert");
 	else ice2kui::error(this, MBOX_OK, "Active Directory", "Das Objekt %s konnte aufgrund folgenden Problems nicht %s werden:\n%s", obj.name.text(), on ? "aktiviert" : "deaktiviert", errorMsg.text());
 	return 1;
@@ -11108,6 +11204,12 @@ long DsAdminWindow::onFilter(FXObject*, FXSelector, void*) {
 	getApp()->reg().write();
 	onRefresh(NULL, 0, NULL);
 	return 1;
+}
+
+std::vector<DirObject> DsAdminWindow::selectedObjects() {
+	std::vector<DirObject> out;
+	if (console->listSide()) for (int row : list->selectedRows()) if (row >= 0 && row < (int)currentObjects.size()) out.push_back(currentObjects[row]);
+	return out;
 }
 
 // Worauf sich Löschen, Umbenennen und Verschieben beziehen.
@@ -11162,29 +11264,43 @@ long DsAdminWindow::onNewOU(FXObject*, FXSelector, void*) {
 }
 
 long DsAdminWindow::onDeleteObject(FXObject*, FXSelector, void*) {
-	DirObject obj;
-	if (!selectedObject(obj)) return 1;
+	std::vector<DirObject> objs = selectedObjects();
+	if (objs.empty()) {
+		DirObject obj;
+		if (!selectedObject(obj)) return 1;
+		objs.push_back(obj);
+	}
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts gelöscht werden."); return 1; }
-	const std::string fullDn = relDNToFullDN(obj.dn, domain).text();
-	if (ice2kui::question(this, MBOX_YES_NO, "Active Directory",
-	        "%s\n\nSind Sie sicher, dass dieses Objekt gelöscht werden soll?", obj.name.text()) != MBOX_CLICKED_YES) return 1;
-	bool subtree = false;
-	if (obj.type == OBJ_OU && adops::hasChildren(fullDn)) {   // Text 620
-		if (ice2kui::question(this, MBOX_YES_NO, "Active Directory",
-		        "Das Objekt %s ist ein Container und enthält andere Objekte. Sind Sie sicher, dass Sie\n"
-		        "das Objekt %s und die darin enthaltenen Objekte löschen möchten?", obj.name.text(), obj.name.text()) != MBOX_CLICKED_YES) return 1;
-		subtree = true;
+	if (objs.size() > 1) {
+		if (ice2kui::question(this, MBOX_YES_NO, "Active Directory", "Sind Sie sicher, dass diese %d Objekte gelöscht werden sollen?", (int)objs.size()) != MBOX_CLICKED_YES) return 1;
+	} else if (ice2kui::question(this, MBOX_YES_NO, "Active Directory",
+	        "%s\n\nSind Sie sicher, dass dieses Objekt gelöscht werden soll?", objs[0].name.text()) != MBOX_CLICKED_YES) return 1;
+	std::string failed;
+	for (auto& obj : objs) {
+		const std::string fullDn = relDNToFullDN(obj.dn, domain).text();
+		bool subtree = false;
+		if (obj.type == OBJ_OU && adops::hasChildren(fullDn)) {   // Text 620
+			if (ice2kui::question(this, MBOX_YES_NO, "Active Directory",
+			        "Das Objekt %s ist ein Container und enthält andere Objekte. Sind Sie sicher, dass Sie\n"
+			        "das Objekt %s und die darin enthaltenen Objekte löschen möchten?", obj.name.text(), obj.name.text()) != MBOX_CLICKED_YES) continue;
+			subtree = true;
+		}
+		FXString errorMsg;
+		bool ok = false;
+		getApp()->beginWaitCursor();
+		switch (obj.type) {
+			case OBJ_USER: ok = deleteUser(obj.accountName, errorMsg); break;
+			case OBJ_GROUP: ok = deleteGroup(obj.accountName, errorMsg); break;
+			case OBJ_OU: ok = subtree ? adops::deleteOuTree(fullDn, errorMsg) : deleteOU(fullDn.c_str(), errorMsg); break;
+			case OBJ_COMPUTER: ok = deleteComputer(obj.accountName, errorMsg); break;
+			default: ok = adops::deleteDn(this, fullDn, errorMsg); break;
+		}
+		getApp()->endWaitCursor();
+		if (ok) continue;
+		if (objs.size() == 1) ice2kui::error(this, MBOX_OK, "Active Directory", "Das Objekt %s konnte aufgrund folgenden Problems nicht gelöscht werden:\n%s", obj.name.text(), errorMsg.text());
+		else failed += std::string(obj.name.text()) + ": " + errorMsg.text() + "\n";
 	}
-	FXString errorMsg;
-	bool ok = false;
-	switch (obj.type) {
-		case OBJ_USER: ok = deleteUser(obj.accountName, errorMsg); break;
-		case OBJ_GROUP: ok = deleteGroup(obj.accountName, errorMsg); break;
-		case OBJ_OU: ok = subtree ? adops::deleteOuTree(fullDn, errorMsg) : deleteOU(fullDn.c_str(), errorMsg); break;
-		case OBJ_COMPUTER: ok = deleteComputer(obj.accountName, errorMsg); break;
-		default: ok = adops::deleteDn(this, fullDn, errorMsg); break;
-	}
-	if (!ok) ice2kui::error(this, MBOX_OK, "Active Directory", "Das Objekt %s konnte aufgrund folgenden Problems nicht gelöscht werden:\n%s", obj.name.text(), errorMsg.text());
+	if (!failed.empty()) ice2kui::error(this, MBOX_OK, "Active Directory", "Folgende Objekte konnten nicht gelöscht werden:\n\n%s", failed.c_str());
 	onRefresh(NULL, 0, NULL);
 	return 1;
 }
@@ -11246,8 +11362,8 @@ long DsAdminWindow::onResetPassword(FXObject*, FXSelector, void*) {
 // Original -- im Baum geoeffnet.
 long DsAdminWindow::onListDoubleClick(FXObject*, FXSelector, void*) {
 	int idx = list->currentRow();   // nicht die gemeldete Position: die Liste kann sortiert sein
-	if (idx == 0 && currentObjects.empty() && tree->getCurrentItem() && !itemToRelDN.count(tree->getCurrentItem()))
-		{ console->openChild(domain.realm); return 1; }
+	if (idx >= 0 && !queryObjects && currentObjects.empty() && tree->getCurrentItem() && !itemToRelDN.count(tree->getCurrentItem()))
+		{ console->openChild(list->rowText(idx).section('\t', 0)); return 1; }
 	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
 	DirObject obj = currentObjects[idx];
 	switch (obj.type) {
@@ -11274,30 +11390,40 @@ long DsAdminWindow::onListDoubleClick(FXObject*, FXSelector, void*) {
 }
 
 long DsAdminWindow::onMoveObject(FXObject*, FXSelector, void*) {
-	DirObject obj;
-	if (!selectedObject(obj)) return 1;
+	std::vector<DirObject> objs = selectedObjects();
+	if (objs.empty()) {
+		DirObject obj;
+		if (!selectedObject(obj)) return 1;
+		objs.push_back(obj);
+	}
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts verschoben werden."); return 1; }
 
-	MoveObjectDialog dlg(this, obj.name, domain.realm);
+	MoveObjectDialog dlg(this, objs.size() == 1 ? objs[0].name : FXStringVal((FXint)objs.size()) + " Objekten", domain.realm);
 	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
 	FXString targetDN = dlg.getTargetFullDN();
 	if (targetDN.empty()) targetDN = domain.baseDN; // Domaenenwurzel gewaehlt
-
-	const std::string fullDn = relDNToFullDN(obj.dn, domain).text();
 	const std::string target = targetDN.text();
-	FXString errorMsg;
-	bool ok;
-	// Eine OU lässt sich nicht in sich selbst verschieben.
-	if (obj.type == OBJ_OU && (target == fullDn || (target.size() > fullDn.size() &&
-	        target.compare(target.size() - fullDn.size() - 1, std::string::npos, "," + fullDn) == 0))) {
-		ok = false;
-		errorMsg = "Das Ziel liegt innerhalb des Objekts.";
-	} else if (obj.type == OBJ_OTHER) {
-		ok = adops::renameDn(this, fullDn, splitDnEscaped(fullDn)[0] + "," + target, errorMsg);
-	} else {
-		ok = moveObject(obj.type, obj.type == OBJ_OU ? FXString(fullDn.c_str()) : obj.accountName, targetDN, errorMsg);
+
+	std::string failed;
+	getApp()->beginWaitCursor();
+	for (auto& obj : objs) {
+		const std::string fullDn = relDNToFullDN(obj.dn, domain).text();
+		FXString errorMsg;
+		bool ok;
+		// Eine OU lässt sich nicht in sich selbst verschieben.
+		if (obj.type == OBJ_OU && (target == fullDn || (target.size() > fullDn.size() &&
+		        target.compare(target.size() - fullDn.size() - 1, std::string::npos, "," + fullDn) == 0))) {
+			ok = false;
+			errorMsg = "Das Ziel liegt innerhalb des Objekts.";
+		} else if (obj.type == OBJ_OTHER) {
+			ok = adops::renameDn(this, fullDn, splitDnEscaped(fullDn)[0] + "," + target, errorMsg);
+		} else {
+			ok = moveObject(obj.type, obj.type == OBJ_OU ? FXString(fullDn.c_str()) : obj.accountName, targetDN, errorMsg);
+		}
+		if (!ok) failed += "Das Objekt " + std::string(obj.name.text()) + " konnte nicht verschoben werden:\n" + errorMsg.text() + "\n";
 	}
-	if (!ok) ice2kui::error(this, MBOX_OK, "Active Directory", "Das Objekt %s konnte nicht verschoben werden:\n%s", obj.name.text(), errorMsg.text());
+	getApp()->endWaitCursor();
+	if (!failed.empty()) ice2kui::error(this, MBOX_OK, "Active Directory", "%s", failed.c_str());
 	onRefresh(NULL, 0, NULL);
 	return 1;
 }
@@ -11426,21 +11552,230 @@ long DsAdminWindow::onFind(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
+// ---------------------------------------------------------------------
+// Gespeicherte Abfragen (ab Windows Server 2003)
+// ---------------------------------------------------------------------
+long DsAdminWindow::onUpdNew(FXObject* sender, FXSelector, void*) {
+	sender->handle(this, FXSEL(SEL_COMMAND, itemToRelDN.count(tree->getCurrentItem()) ? ID_ENABLE : ID_DISABLE), NULL);
+	return 1;
+}
+
+void DsAdminWindow::addQueryItems(FXTreeItem* root) {
+	w2003::sq::Store s = w2003::load();
+	std::map<std::string, FXTreeItem*> at;
+	at[""] = tree->appendItem(root, "Gespeicherte Abfragen", icoFolder, icoFolder);
+	queryItems[at[""]] = { "", "" };
+	for (auto& f : s.folders) {
+		size_t p = f.rfind('/');
+		auto parent = at.find(p == std::string::npos ? "" : f.substr(0, p));
+		if (parent == at.end()) continue;
+		at[f] = tree->appendItem(parent->second, f.substr(p == std::string::npos ? 0 : p + 1).c_str(), icoFolder, icoFolder);
+		queryItems[at[f]] = { f, "" };
+	}
+	std::sort(s.queries.begin(), s.queries.end(), [](const w2003::sq::Query& a, const w2003::sq::Query& b) { return germanLess(a.name.c_str(), b.name.c_str()); });
+	FXIcon* ic = sharedPngIcon(resico_dsadmin_find);
+	for (auto& q : s.queries) if (at.count(q.folder)) queryItems[tree->appendItem(at[q.folder], q.name.c_str(), ic, ic)] = { q.folder, q.name };
+}
+
+void DsAdminWindow::showQueryNode(const QueryNode& n) {
+	queryObjects = !n.query.empty();
+	currentObjects.clear();
+	currentContainerRelDN = "";
+	w2003::sq::Store s = w2003::load();
+	if (n.query.empty()) {
+		list->clearItems();
+		int count = 0;
+		for (FXTreeItem* c = tree->getCurrentItem()->getFirst(); c; c = c->getNext(), count++) {
+			const QueryNode& k = queryItems[c];
+			w2003::sq::Query* q = k.query.empty() ? nullptr : s.find(k.folder, k.query);
+			list->appendItem(c->getText() + "\t" + (q ? "Abfrage" : "Ordner") + "\t" + (q ? q->description.c_str() : ""), c->getOpenIcon(), c->getOpenIcon());
+		}
+		statusLabel->setText(FXStringVal(count) + " Objekt(e)");
+		return;
+	}
+	w2003::sq::Query* q = s.find(n.folder, n.query);
+	std::string error;
+	getApp()->beginWaitCursor();
+	if (q) currentObjects = w2003::run(domain, *q, error); else error = "Die Abfrage gibt es nicht mehr.";
+	const bool tooMany = (int)currentObjects.size() > filter.max;
+	if (tooMany) currentObjects.resize(filter.max);
+	fillList();
+	getApp()->endWaitCursor();
+	std::replace(error.begin(), error.end(), '\n', ' ');
+	statusLabel->setText(!error.empty() ? FXString(error.c_str()) : FXStringVal((FXint)currentObjects.size()) + " Objekt(e)" + (tooMany ? "  -- nicht alle Objekte werden angezeigt, siehe Ansicht, Filteroptionen" : ""));
+}
+
+void DsAdminWindow::reshow() {
+	if (QueryNode* n = queryNode()) showQueryNode(*n); else showContainer(currentContainerRelDN);
+}
+
+// Baum neu aufbauen und den Eintrag wählen ("Ordner/Name")
+void DsAdminWindow::queriesChanged(const w2003::sq::Store& s, const std::string& select) {
+	if (!w2003::save(this, s)) return;
+	mmc::Console::Path path = console->currentPath();
+	if (path.size() > 2) path.resize(2);
+	for (size_t a = 0; a < select.size();) {
+		size_t e = select.find('/', a);
+		if (e == std::string::npos) e = select.size();
+		path.push_back(select.substr(a, e - a));
+		a = e + 1;
+	}
+	loadTree();
+	console->restore(path);
+}
+
+static std::string joinPath(const std::string& folder, const std::string& name) { return folder.empty() ? name : folder + "/" + name; }
+
+long DsAdminWindow::onNewQuery(FXObject*, FXSelector, void*) {
+	QueryNode* n = queryNode();
+	if (!n || !n->query.empty()) return 1;
+	w2003::sq::Store s = w2003::load();
+	w2003::sq::Query q;
+	q.folder = n->folder;
+	if (!w2003::queryDialog(this, domain, s, q, true)) return 1;
+	s.queries.push_back(q);
+	queriesChanged(s, joinPath(q.folder, q.name));
+	return 1;
+}
+
+long DsAdminWindow::onNewQueryFolder(FXObject*, FXSelector, void*) {
+	QueryNode* n = queryNode();
+	if (!n || !n->query.empty()) return 1;
+	w2003::sq::Store s = w2003::load();
+	FXString name = "Neuer Ordner";
+	if (!mmc::askText(this, "Neuer Ordner", "Name des Ordners:", name)) return 1;
+	const std::string v = name.trim().text();
+	std::string e = w2003::nameProblem(v);
+	if (e.empty() && s.taken(n->folder, v)) e = "In diesem Ordner gibt es bereits einen Eintrag mit dem Namen \"" + v + "\".";
+	if (!e.empty()) { ice2kui::error(this, MBOX_OK, "Active Directory", "%s", e.c_str()); return 1; }
+	s.folders.push_back(joinPath(n->folder, v));
+	queriesChanged(s, s.folders.back());
+	return 1;
+}
+
+long DsAdminWindow::onEditQuery(FXObject*, FXSelector, void*) {
+	QueryNode* n = queryNode();
+	if (!n || n->query.empty()) return 1;
+	w2003::sq::Store s = w2003::load();
+	w2003::sq::Query* q = s.find(n->folder, n->query);
+	if (!q) { onRefresh(NULL, 0, NULL); return 1; }
+	w2003::sq::Query e = *q;
+	if (!w2003::queryDialog(this, domain, s, e, false)) return 1;
+	*q = e;
+	queriesChanged(s, joinPath(e.folder, e.name));
+	return 1;
+}
+
+long DsAdminWindow::onRenameQuery(FXObject*, FXSelector, void*) {
+	QueryNode* n = queryNode();
+	if (!n || (n->query.empty() && n->folder.empty())) return 1;
+	w2003::sq::Store s = w2003::load();
+	const size_t p = n->folder.rfind('/');
+	const std::string old = !n->query.empty() ? n->query : n->folder.substr(p == std::string::npos ? 0 : p + 1);
+	const std::string parent = !n->query.empty() ? n->folder : p == std::string::npos ? "" : n->folder.substr(0, p);
+	FXString name = old.c_str();
+	if (!mmc::askText(this, "Umbenennen", "Neuer Name für \"" + name + "\":", name)) return 1;
+	const std::string v = name.trim().text();
+	if (v == old) return 1;
+	std::string e = w2003::nameProblem(v);
+	if (e.empty() && s.taken(parent, v)) e = "In diesem Ordner gibt es bereits einen Eintrag mit dem Namen \"" + v + "\".";
+	if (!e.empty()) { ice2kui::error(this, MBOX_OK, "Active Directory", "%s", e.c_str()); return 1; }
+	if (n->query.empty()) w2003::sq::renameFolder(s, n->folder, joinPath(parent, v));
+	else if (w2003::sq::Query* q = s.find(n->folder, n->query)) q->name = v;
+	queriesChanged(s, joinPath(parent, v));
+	return 1;
+}
+
+long DsAdminWindow::onDeleteQuery(FXObject*, FXSelector, void*) {
+	QueryNode* n = queryNode();
+	if (!n || (n->query.empty() && n->folder.empty())) return 1;
+	const QueryNode k = *n;
+	const bool folder = k.query.empty();
+	if (ice2kui::question(this, MBOX_YES_NO, "Active Directory", folder ? "Möchten Sie den Ordner \"%s\" mit allen Abfragen darin löschen?" : "Möchten Sie die Abfrage \"%s\" löschen?",
+	        tree->getCurrentItem()->getText().text()) != MBOX_CLICKED_YES) return 1;
+	w2003::sq::Store s = w2003::load();
+	if (folder) w2003::sq::removeFolder(s, k.folder);
+	else s.queries.erase(std::remove_if(s.queries.begin(), s.queries.end(), [&](const w2003::sq::Query& q) { return q.folder == k.folder && q.name == k.query; }), s.queries.end());
+	const size_t p = k.folder.rfind('/');
+	queriesChanged(s, !folder ? k.folder : p == std::string::npos ? "" : k.folder.substr(0, p));
+	return 1;
+}
+
+long DsAdminWindow::onExportQuery(FXObject*, FXSelector, void*) {
+	QueryNode* n = queryNode();
+	if (!n || n->query.empty()) return 1;
+	w2003::sq::Store s = w2003::load();
+	w2003::sq::Query* q = s.find(n->folder, n->query);
+	if (!q) return 1;
+	FXString f = FXFileDialog::getSaveFilename(this, "Abfragedefinition exportieren", (q->name + ".abfrage").c_str(), "Abfragedefinition (*.abfrage)\nAlle Dateien (*)");
+	if (f.empty()) return 1;
+	if (FXStat::exists(f) && ice2kui::question(this, MBOX_YES_NO, "Active Directory", "Die Datei %s ist bereits vorhanden.\nMöchten Sie sie ersetzen?", f.text()) != MBOX_CLICKED_YES) return 1;
+	w2003::sq::Query e = *q;
+	e.folder = "";
+	std::ofstream out(f.text());
+	out << w2003::sq::renderQuery(e);
+	out.close();
+	if (!out.good()) ice2kui::error(this, MBOX_OK, "Active Directory", "Die Datei %s konnte nicht geschrieben werden.", f.text());
+	return 1;
+}
+
+long DsAdminWindow::onImportQuery(FXObject*, FXSelector, void*) {
+	QueryNode* n = queryNode();
+	if (!n || !n->query.empty()) return 1;
+	FXString f = FXFileDialog::getOpenFilename(this, "Abfragedefinition importieren", "", "Abfragedefinition (*.abfrage)\nAlle Dateien (*)");
+	if (f.empty()) return 1;
+	w2003::sq::Store in = w2003::sq::parse(w2003::slurp(f.text())), s = w2003::load();
+	if (in.queries.empty()) { ice2kui::error(this, MBOX_OK, "Active Directory", "Die Datei %s enthält keine Abfragedefinition.", f.text()); return 1; }
+	w2003::sq::Query q = in.queries[0];
+	const std::string wanted = q.name;
+	q.folder = n->folder;
+	for (int i = 2; s.taken(q.folder, q.name); i++) q.name = wanted + " (" + std::to_string(i) + ")";
+	// Zeigen, bevor sie gilt: Der Stamm kann aus einer anderen Domäne stammen
+	if (!w2003::queryDialog(this, domain, s, q, false)) return 1;
+	s.queries.push_back(q);
+	queriesChanged(s, joinPath(q.folder, q.name));
+	return 1;
+}
+
+long DsAdminWindow::onMultiProps(FXObject*, FXSelector, void*) {
+	std::vector<DirObject> objs = selectedObjects();
+	for (auto& o : objs) if (o.type != OBJ_USER) return 1;
+	if (objs.size() < 2) return 1;
+	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
+	FXString error;
+	if (w2003::multiProperties(this, domain, objs, error)) reshow();
+	return 1;
+}
+
 long DsAdminWindow::onAddToGroup(FXObject*, FXSelector, void*) {
 	int idx = selectedListIndex();
 	if (idx < 0) return 1;
-	DirObject obj = currentObjects[idx];
-	std::string objDn = std::string((obj.dn + "," + domain.baseDN).text());
+	std::vector<DirObject> objs = selectedObjects();
+	if (objs.empty()) objs.push_back(currentObjects[idx]);
+	std::set<std::string> own;
+	for (auto& o : objs) own.insert(lowerCopy(relDNToFullDN(o.dn, domain).text()));
 	getApp()->beginWaitCursor();
 	std::vector<GroupEntry> groups;
 	for (auto& c : listMemberCandidates(domain))
-		if (c.icon == resico_users && lowerCopy(c.dn) != lowerCopy(objDn)) groups.push_back(c);
+		if (c.icon == resico_users && !own.count(lowerCopy(c.dn))) groups.push_back(c);
 	getApp()->endWaitCursor();
 	GroupPickerDialog dlg(this, domain.realm, groups, "Gruppen auswählen", resico_users);
 	if (!dlg.execute(PLACEMENT_OWNER) || dlg.getResult().empty()) return 1;
 	std::string ldif;
-	for (int gi : dlg.getResult())
-		ldif += "dn: " + groups[gi].dn + "\nchangetype: modify\nadd: member\n" + ldifAttrLine("member", objDn) + "-\n\n";
+	for (int gi : dlg.getResult()) {
+		// Bei mehreren kann ein Teil schon Mitglied sein; nur die übrigen hinzufügen
+		std::set<std::string> have;
+		if (objs.size() > 1) for (auto& r : ldapiSearch(groups[gi].dn, "base", "(objectClass=group)", { "member" })) {
+			auto range = r.equal_range("member");
+			for (auto it = range.first; it != range.second; ++it) have.insert(lowerCopy(it->second));
+		}
+		for (auto& o : objs) {
+			const std::string dn = relDNToFullDN(o.dn, domain).text();
+			if (!have.count(lowerCopy(dn)))
+				ldif += "dn: " + groups[gi].dn + "\nchangetype: modify\nadd: member\n" + ldifAttrLine("member", dn) + "-\n\n";
+		}
+	}
+	if (ldif.empty()) { ice2kui::information(this, MBOX_OK, "Active Directory", "Alle ausgewählten Objekte sind bereits Mitglied."); return 1; }
 	std::string log;
 	FXString errorMsg;
 	if (!runLdapChange(this, domain.realm, ldif, false, log, errorMsg)) {

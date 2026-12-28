@@ -276,6 +276,20 @@ In andere OU verschieben & Rechtsklick\then \ui{Verschieben...} \\
 E-Mail-Adresse vergeben & \ui{Eigenschaften\then E-Mail-Adressen} (Kapitel~\ref{ch:exchange}) \\
 \end{tab}
 
+\subsection*{Gespeicherte Abfragen (ab 2003)}
+\shot{abfragen}{Eine gespeicherte Abfrage zeigt alle deaktivierten Benutzer}
+Eine Abfrage findet Objekte in der ganzen Domäne, egal in welcher Organisationseinheit sie liegen. Sie gehört zu Ihrem Benutzerkonto auf diesem Server, andere sehen sie nicht.
+\begin{enumerate}
+\item \ui{Gespeicherte Abfragen} wählen, \ui{Vorgang\then Neu\then Abfrage}, Namen eingeben.
+\item \ui{Abfrage definieren...}: zum Beispiel auf \ui{Benutzer} \ui{Deaktivierte Konten} ankreuzen oder \ui{Tage seit letzter Anmeldung} auf 90 stellen. \ui{Benutzerdefinierte Suche} nimmt eine LDAP-Abfrage an.
+\item \ui{Abfragestamm} bei Bedarf auf eine Organisationseinheit einschränken, \ui{OK}.
+\end{enumerate}
+Im Ergebnis arbeiten Sie wie in jedem Container: Kontextmenü, Eigenschaften, Löschen. Konten, an denen sich noch nie jemand angemeldet hat, erscheinen bei \ui{Tage seit letzter Anmeldung} nicht.
+
+\subsection*{Mehrere Objekte auf einmal (ab 2003)}
+\shot[0.6]{mehrere}{Nur angehakte Zeilen werden geändert}
+Markieren Sie mehrere Einträge mit gedrückter \key{Strg}- oder \key{Umschalt}-Taste. Das Kontextmenü zeigt dann, was sich auf alle anwenden lässt: in Gruppen aufnehmen, aktivieren, deaktivieren, verschieben, löschen. Sind es nur Benutzer, ändert \ui{Eigenschaften} Adresse, Abteilung, Ablaufdatum oder Basisordner bei allen zugleich. \prog{\%username\%} steht dabei für den jeweiligen Anmeldenamen.
+
 \section{Gruppenrichtlinien}\label{sec:gpo}
 Eine Einführung steht in Kapitel~\ref{ch:gpo}. Gruppenrichtlinien hängen an der Domäne oder an einer Organisationseinheit: \ui{Eigenschaften\then Gruppenrichtlinie}. \ui{Neu} legt ein Objekt an, \ui{Bearbeiten} öffnet den Editor. Dort gibt es:
 \begin{itemize}
@@ -332,6 +346,8 @@ Vor jeder Übernahme prüft \prog{named-checkconf} die Konfiguration. Lehnt es s
 \item Bei Bedarf \ui{Neue Reservierung...} für Geräte, die immer dieselbe Adresse erhalten sollen, und \ui{Neuer ausgeschlossener Bereich...} für fest vergebene Adressen.
 \end{enumerate}
 Optionen unter \ui{Serveroptionen} gelten für alle Bereiche. \ui{Adressleases} zeigt die vergebenen Adressen. Jede Änderung prüft Kea vorab, danach startet der Dienst neu.
+
+Ab \prog{tools=srv03} speichert \ui{Vorgang\then Sichern...} am Server Bereiche, Reservierungen und Leases in einem neuen Ordner. \ui{Wiederherstellen...} spielt eine Sicherung zurück, prüft sie vorher und hebt den jetzigen Stand auf.
 \begin{achtung}
 In einem Netz darf nur ein DHCP-Server Adressen vergeben. Schalten Sie den DHCP-Server des Routers vorher ab.
 \end{achtung}

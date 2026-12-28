@@ -30,6 +30,7 @@
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
 #include "../common/mmc/overlay.h"
+#include "../common/edition/edition.h"
 
 namespace json = boost::json;
 #include "dhcpcore.h"
@@ -999,7 +1000,7 @@ public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT, ID_NEWSCOPE,
 	       ID_NEWRESERVATION, ID_CONFIGOPTIONS, ID_DELETESCOPE, ID_SCOPEPROPS, ID_NEWEXCLUSION,
 	       ID_DELETEEXCLUSION, ID_RESPROPS, ID_DELETERESERVATION, ID_SERVEROPTIONS , ID_SERVICECHECK,
-	       ID_ACTIVATE, ID_DEACTIVATE, ID_SCOPESTATS, ID_SERVERSTATS, ID_DELETELEASE, ID_RESOPTIONS, ID_SVCSTART, ID_SVCSTOP, ID_SVCRESTART };
+	       ID_ACTIVATE, ID_DEACTIVATE, ID_SCOPESTATS, ID_SERVERSTATS, ID_DELETELEASE, ID_RESOPTIONS, ID_SVCSTART, ID_SVCSTOP, ID_SVCRESTART, ID_BACKUP, ID_RESTORE };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -1020,6 +1021,7 @@ public:
 	long onDeleteLease(FXObject*, FXSelector, void*);
 	long onReservationOptions(FXObject*, FXSelector, void*);
 	long onServiceControl(FXObject*, FXSelector, void*);
+	long onBackup(FXObject*, FXSelector, void*);
 	long onDeleteScope(FXObject*, FXSelector, void*);
 	long onScopeProperties(FXObject*, FXSelector, void*);
 
@@ -1059,6 +1061,7 @@ FXDEFMAP(DhcpManager) DhcpManagerMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_DELETELEASE, DhcpManager::onDeleteLease),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_RESOPTIONS, DhcpManager::onReservationOptions),
 	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_SVCSTART, DhcpManager::ID_SVCRESTART, DhcpManager::onServiceControl),
+	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_BACKUP, DhcpManager::ID_RESTORE, DhcpManager::onBackup),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_DELETESCOPE, DhcpManager::onDeleteScope),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_SCOPEPROPS, DhcpManager::onScopeProperties),
 };
@@ -1298,6 +1301,11 @@ void DhcpManager::treeMenu(FXMenuPane* menu) {
 		new FXMenuCommand(menu, "&Statistik anzeigen...", NULL, this, ID_SERVERSTATS);
 		new FXMenuSeparator(menu);
 		new FXMenuCommand(menu, "Neuer B&ereich...", NULL, this, ID_NEWSCOPE);
+		if (ice2kedition::tools() >= ice2kedition::Srv03) {
+			new FXMenuSeparator(menu);
+			new FXMenuCommand(menu, "Si&chern...", NULL, this, ID_BACKUP);
+			new FXMenuCommand(menu, "&Wiederherstellen...", NULL, this, ID_RESTORE);
+		}
 		new FXMenuSeparator(menu);
 		FXMenuPane* tasks = console->submenu(menu, "Alle &Tasks");
 		new FXMenuCommand(tasks, "&Starten", NULL, this, ID_SVCSTART);
@@ -1690,6 +1698,8 @@ static bool needRoot(FXWindow* w) {
 	return false;
 }
 
+#include "backup.h"
+
 static const char* RESTART_FAILED = " Achtung: kea-dhcp4-server konnte nicht neu gestartet werden -- bitte manuell prüfen.";
 
 long DhcpManager::onActivate(FXObject*, FXSelector sel, void*) {
@@ -1801,6 +1811,13 @@ long DhcpManager::onReservationOptions(FXObject*, FXSelector, void*) {
 		statuslbl->setText("Optionen für " + r.ip + " gespeichert." + (restarted ? "" : RESTART_FAILED));
 		return 1;
 	}
+	return 1;
+}
+
+long DhcpManager::onBackup(FXObject*, FXSelector sel, void*) {
+	if (!needRoot(this)) return 1;
+	if (FXSELID(sel) == ID_BACKUP) dhcpbackup::backup(this);
+	else if (dhcpbackup::restore(this)) onRefresh(NULL, 0, NULL);
 	return 1;
 }
 

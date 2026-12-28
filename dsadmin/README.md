@@ -631,6 +631,23 @@ Liegt in `adops.h` und ändert das Verzeichnis als root direkt
   Freigaben und Drucker.
 - **Betriebsmaster** (RID, PDC, Infrastruktur) und **Filteroptionen**.
 
+## Ab Windows Server 2003
+
+Eingeschaltet mit `tools=srv03` in `/etc/ice2k/edition` (zum Ausprobieren
+`ICE2K_TOOLS=srv03 dsadmin`).
+
+- **Gespeicherte Abfragen**: Ordner und Abfragen über dem Domänenknoten;
+  "Abfrage definieren" mit Benutzer, Computer, Gruppen und
+  benutzerdefinierter LDAP-Suche; bearbeiten, umbenennen, importieren und
+  exportieren. Gespeichert je Benutzer in
+  `~/.config/ice2k/gespeicherte-abfragen` (Kern: `common/ad/savedquery.h`,
+  Test daneben). "Tage seit letzter Anmeldung" wird bei jedem Öffnen neu
+  berechnet; die Exportdatei ist nicht mit dem Original austauschbar (dort XML)
+- **Mehrfachauswahl**: zu Gruppen hinzufügen, aktivieren, deaktivieren,
+  verschieben, löschen und **Eigenschaften für mehrere Objekte** (nur
+  Benutzer). Es fehlen dort Anmeldezeiten, Anmeldearbeitsstationen, UPN-Suffix,
+  Vorgesetzte und "Benutzer kann Kennwort nicht ändern"
+
 ## Verteilergruppen und Kontakte (Mail)
 
 - **Neue Gruppe**: Bereich, Typ (Sicherheit/Verteiler) und E-Mail-Adresse

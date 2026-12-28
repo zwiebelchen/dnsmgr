@@ -276,6 +276,20 @@ Move to another OU & right-click\then \ui{Verschieben...} \en{Move} \\
 Assign an e-mail address & \ui{Eigenschaften\then E-Mail-Adressen} (Chapter~\ref{ch:exchange}) \\
 \end{tab}
 
+\subsection*{Saved queries (2003 or later)}
+\shot{abfragen}{A saved query lists all disabled users}
+A query finds objects in the whole domain, no matter which organizational unit they are in. It belongs to your user account on this server; others do not see it.
+\begin{enumerate}
+\item Select \ui{Gespeicherte Abfragen} \en{Saved Queries}, \ui{Vorgang\then Neu\then Abfrage} \en{Action, New, Query}, and enter a name.
+\item \ui{Abfrage definieren...} \en{Define Query}: for example, tick \ui{Deaktivierte Konten} \en{Disabled accounts} on the \ui{Benutzer} \en{Users} tab, or set \ui{Tage seit letzter Anmeldung} \en{Days since last logon} to 90. \ui{Benutzerdefinierte Suche} \en{Custom Search} accepts an LDAP query.
+\item If you like, limit \ui{Abfragestamm} \en{Query root} to an organizational unit, then \ui{OK}.
+\end{enumerate}
+The result works like any container: context menu, properties, delete. Accounts nobody has ever logged on with do not appear under \ui{Tage seit letzter Anmeldung}.
+
+\subsection*{Several objects at once (2003 or later)}
+\shot[0.6]{mehrere}{Only ticked lines are changed}
+Select several entries while holding down \key{Ctrl} or \key{Shift}. The context menu then offers what can be applied to all of them: add to groups, enable, disable, move, delete. If they are all users, \ui{Eigenschaften} \en{Properties} changes address, department, expiry date or home folder for all of them together. \prog{\%username\%} stands for the logon name of each user.
+
 \section{Group Policy}\label{sec:gpo}
 Chapter~\ref{ch:gpo} is an introduction. Group Policy objects are linked to the domain or to an organizational unit: \ui{Eigenschaften\then Gruppenrichtlinie} \en{Properties, Group Policy}. \ui{Neu} \en{New} creates an object, \ui{Bearbeiten} \en{Edit} opens the editor. It offers:
 \begin{itemize}
@@ -332,6 +346,8 @@ Right-click the server\then \ui{Eigenschaften\then Weiterleitungen} \en{Properti
 \item If needed, use \ui{Neue Reservierung...} \en{New Reservation} for devices that should always get the same address, and \ui{Neuer ausgeschlossener Bereich...} \en{New Exclusion Range} for addresses assigned by hand.
 \end{enumerate}
 Settings under \ui{Serveroptionen} \en{Server Options} apply to all scopes. \ui{Adressleases} \en{Address Leases} shows the assigned addresses. Kea checks every change first, then the service restarts.
+
+With \prog{tools=srv03} or later, \ui{Vorgang\then Sichern...} \en{Action, Backup} on the server saves scopes, reservations and leases to a new folder. \ui{Wiederherstellen...} \en{Restore} brings a backup back, checks it first and keeps the current state.
 \begin{achtung}
 Only one DHCP server may assign addresses on a network. Turn off the DHCP server in your router first.
 \end{achtung}

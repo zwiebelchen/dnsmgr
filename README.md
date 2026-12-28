@@ -197,9 +197,7 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 ### 3. Windows Server 2003 und R2
 
-- gespeicherte Abfragen und Mehrfachauswahl in AD-Benutzer und -Computer
 - Gruppenrichtlinienverwaltung (GPMC)
-- DHCP sichern und wiederherstellen
 - Original-Banner der 2003-Anmeldung
 - der ice2k-Desktop selbst liest `/etc/ice2k/edition` noch nicht
 
