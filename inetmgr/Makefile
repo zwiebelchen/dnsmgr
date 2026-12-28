@@ -9,7 +9,7 @@ LDFLAGS = `fox-config --libs`
 PREFIX = /usr/local
 
 ICONS = res/*/*.png res/*.gif
-SOURCES = inetmgr.cpp iiscore.cpp apply.cpp ../common/sysrun/sysrun.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
+SOURCES = inetmgr.cpp iiscore.cpp ftpcore.cpp ftpdialogs.cpp apply.cpp ../common/sysrun/sysrun.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 DEPS = $(OBJECTS:.o=.d)
 
@@ -37,9 +37,10 @@ $(EXECUTABLE): $(OBJECTS)
 
 test:
 	$(CC) -Wall -std=c++17 test_iiscore.cpp iiscore.cpp -o test_iiscore && ./test_iiscore
+	$(CC) -Wall -std=c++17 test_ftpcore.cpp ftpcore.cpp iiscore.cpp -o test_ftpcore && ./test_ftpcore
 
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_iiscore
+	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_iiscore test_ftpcore
 
 install:
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)

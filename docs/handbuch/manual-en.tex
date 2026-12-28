@@ -36,7 +36,7 @@ Some features of Windows Server 2003 are available as well. The edition switch t
 \prog{diskmgmt} & Disk Management & parted, LVM \\
 \prog{dfs} & Distributed File System & Samba \\
 \prog{printmgr} & Print server & CUPS, Samba \\
-\prog{inetmgr} & Internet Services Manager & Apache \\
+\prog{inetmgr} & Internet Services Manager (websites, FTP sites) & Apache, ProFTPD \\
 \prog{certsrv} & Certification Authority & OpenSSL \\
 \prog{termsvc} & Terminal Services Configuration & xrdp \\
 \prog{tsadmin} & Terminal Services Manager & xrdp, logind, weston-rail \\
@@ -449,6 +449,30 @@ Basic authentication sends passwords unencrypted. Use it over the SSL port only.
 \subsection*{Manual changes}
 Manual edits to the files in \file{/etc/apache2/sites-available} are preserved. Exception: sections with the comment \prog{ice2k-ssl} are rewritten by the program at every change. If Apache rejects a change, the previous state is restored.
 
+\subsection*{FTP sites}
+\shot{ftp}{Properties of an FTP site}
+FTP sites run on ProFTPD. The program offers to install it when you create the first site.
+\begin{enumerate}
+\item Select the server, then \ui{Vorgang\then Neu\then FTP-Site...} \en{Action, New, FTP Site}.
+\item Enter the description, IP address and port, usually 21.
+\item From \prog{tools=srv03} on: choose user isolation. It cannot be changed later.
+\item Set the home directory and permissions. Linux file permissions apply as well.
+\end{enumerate}
+If the main server in \file{proftpd.conf} uses the port, the program asks whether it may switch it off. If you have set up your own FTP server there, choose \ui{Nein} \en{No} and use a different port.
+
+With user isolation, users see only their own folder. \ui{Neu\then Benutzerordner (Zusatz)...} \en{New, User Folder (Extra)} creates it. Users without a folder cannot log on.
+
+The original had neither FTPS nor SFTP. Both are therefore kept apart under \ui{Sicherheit (Zusatz)} \en{Security (Extra)} and are switched off at first:
+\begin{itemize}
+\item \ui{FTPS}: needs a certificate, for example from \prog{certsrv}. With \ui{Verlangen} \en{Require}, the server rejects unencrypted connections.
+\item \ui{SFTP}: needs a port of its own; 2222 is suggested. Anonymous users are not supported there.
+\item \ui{Firewall und NAT}: define a range for passive connections and open it in the firewall.
+\end{itemize}
+\begin{achtung}
+Without FTPS, FTP transfers passwords in plain text. Require FTPS as soon as users log on with their accounts.
+\end{achtung}
+Changes restart ProFTPD. Transfers in progress are interrupted.
+
 \section{Certification Authority (certsrv)}
 \ui{Zertifizierungsstelle einrichten...} \en{Set Up Certification Authority} creates your own authority in \file{/etc/ice2k/ca}. After that:
 \begin{itemize}
@@ -580,7 +604,7 @@ sudo samba-tool domain backup online --server=srv1 \
 To restore, use \prog{samba-tool domain backup restore}, described in the Samba documentation. The command sets up a \emph{new} domain controller. Practise it once before you need it.
 
 \section{Websites}
-\prog{inetmgr} backs up the Apache configuration at the push of a button: select the server, then \ui{Sicherungskopie erstellen/Konfiguration wiederherstellen...} \en{Backup/Restore Configuration}. The copies are stored in \file{/var/lib/ice2k/inetmgr}. The content of the sites is \emph{not} included.
+\prog{inetmgr} backs up the configuration of websites and FTP sites at the push of a button: select the server, then \ui{Sicherungskopie erstellen/Konfiguration wiederherstellen...} \en{Backup/Restore Configuration}. The copies are stored in \file{/var/lib/ice2k/inetmgr}. The content of the sites is \emph{not} included.
 
 \section{Virtual machines}
 If the server is a virtual machine, backing up the whole machine is the simplest solution. However, never restore a single domain controller from an old snapshot while other domain controllers are running.
@@ -621,7 +645,7 @@ Report bugs at \url{https://github.com/zwiebelchen/dnsmgr/issues}. Please includ
 \item \textbf{This server only:} no program can manage other servers.
 \item \textbf{One domain controller:} \prog{dcpromo} creates new domains only, no additional domain controllers and no child domains.
 \item \textbf{German user interface only.}
-\item \textbf{Not available yet:} FTP sites, network address translation (NAT).
+\item \textbf{Not available yet:} network address translation (NAT).
 \item \textbf{The local security policy} is saved but not applied.
 \item \textbf{Not yet verified on real servers:} LVM volumes, Terminal Services Manager with xrdp 0.10, RemoteApp setup on Debian 13, scheduled performance logs, starting and stopping services in several programs.
 \end{itemize}
@@ -634,6 +658,7 @@ The complete and current list is in the project's \file{README.md} under \emph{W
 \begin{tab}{L{78mm}L{72mm}}{\textbf{File or folder} & \textbf{Contents}}
 \file{/etc/ice2k/edition} & edition switch \\
 \file{/etc/ice2k/ca/} & certification authority \\
+\file{/etc/ice2k/ftp.conf} & FTP sites \\
 \file{/etc/ice2k/ias.conf} & RADIUS clients, shared secrets, policies \\
 \file{/etc/ice2k/rras.conf}, \file{rras-filters}, \file{rras-routes} & Routing and Remote Access \\
 \file{/etc/ice2k/perflogs/} & performance logs and alerts \\
@@ -641,7 +666,7 @@ The complete and current list is in the project's \file{README.md} under \emph{W
 \file{/etc/ice2k/exchange-policies.conf} & recipient policies \\
 \file{/etc/lightdm/ice2k-logon.conf} & logon screen \\
 \file{/etc/weston-rail/apps.conf} & RemoteApp programs \\
-\file{/var/lib/ice2k/inetmgr/} & backups of the Apache configuration \\
+\file{/var/lib/ice2k/inetmgr/} & backups of the website and FTP configuration \\
 \file{/var/lib/ice2k/secpol/local.inf} & local security policy \\
 \file{/var/vmail/} & mailboxes \\
 \end{tab}
@@ -655,6 +680,7 @@ LDAP, LDAPS, global catalog & 389 TCP/UDP, 636, 3268, 3269 TCP \\
 File shares (SMB) & 445, 139 TCP \\
 RPC & 135 and 49152--65535 TCP \\
 Time service & 123 UDP \\
+FTP & 21 TCP plus the range for passive connections; SFTP (extra) 2222 TCP \\
 Web & 80, 443 TCP \\
 Terminal Services, RemoteApp & 3389 TCP, RemoteApp possibly 3390 \\
 SMTP, submission & 25, 587 TCP \\

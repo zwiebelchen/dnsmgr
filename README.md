@@ -33,7 +33,7 @@ Installation, Verwaltung, Sicherung und Fehlersuche:
 | [`eventvwr/`](eventvwr/README.md) | Ereignisanzeige | systemd-Journal, ersatzweise `/var/log` | drei Protokolle, Eigenschaften, Filter |
 | [`exadmin/`](exadmin/README.md) | Exchange System-Manager, Exchange-Installation (`exsetup`) | Postfix, Dovecot, Prosody (XMPP), SOGo, Apache, Samba AD | Installations-Assistent mit ForestPrep/DomainPrep und Wahl der Weboberfläche; Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Warteschlangen; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
 | [`owa/`](owa/README.md) | Outlook Web Access 2000 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
-| [`inetmgr/`](inetmgr/README.md) | Internetdienste-Manager | Apache | Websites, virtuelle Verzeichnisse, SSL, Zugriff, Sicherungskopien |
+| [`inetmgr/`](inetmgr/README.md) | Internetdienste-Manager | Apache, ProFTPD | Websites und FTP-Sites, virtuelle Verzeichnisse, SSL, Zugriff, Sicherungskopien |
 | [`ias/`](ias/README.md) | Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS, winbind | Clients, RAS-Richtlinien, Profile, Protokollierung |
 | [`printmgr/`](printmgr/README.md) | Druckserver | CUPS, Samba | Ordner "Drucker" mit Assistent, Warteschlangen, Freigaben; ab 2003 R2 "Druckverwaltung" |
 | [`logon/`](logon/README.md) | Windows-Anmeldung (LightDM-Greeter) | LightDM (`liblightdm-gobject`), PAM/winbind | Strg+Alt+Entf, Anmeldedialog mit "Anmelden an:", Herunterfahren |
@@ -47,6 +47,16 @@ Installation, Verwaltung, Sicherung und Fehlersuche:
 | [`tsadmin/`](tsadmin/README.md) | Terminaldiensteverwaltung | xrdp, logind, weston-rail | Sitzungen anzeigen, trennen, abmelden, Nachrichten senden |
 
 Alle Programme holen sich Root-Rechte über `i2ksudo` (siehe unten).
+
+## Wenn Linux mehr kann als das Original
+
+- Die Dialoge des Originals bleiben, wie sie sind.
+- Was darüber hinausgeht, steht getrennt davon und heißt sichtbar "Zusatz":
+  ein eigenes Register, ein eigener Knoten oder ein eigener Befehl. Beispiele:
+  FTPS und SFTP, die IPP-Freigabe von Druckern, "Letzte Anmeldungen" bei RADIUS.
+- Zusätze, die einen Dienst nach außen öffnen, sind anfangs ausgeschaltet.
+- Funktionen späterer Windows-Versionen erscheinen erst mit dem passenden Wert
+  im Versionsschalter.
 
 ## Versionsschalter
 
@@ -106,7 +116,7 @@ aber es fehlen noch Befehle -- welche, steht im
 | 26 | WINS | -- | nicht geplant (heute ohne Bedeutung) |
 | 27 | Zertifizierungsstelle | [`certsrv/`](certsrv/README.md) | **teilweise**: eigene openssl-CA einrichten, Zertifikate ausstellen (Server, Client, Benutzer), sperren mit Grund, Sperrliste erzeugen und exportieren; Texte und Symbole aus `certmmc.dll`. Offen: Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | 28 | Internetauthentifizierungsdienst | [`ias/`](ias/README.md) | **teilweise**: RADIUS über FreeRADIUS mit Clients, RAS-Richtlinien (Gruppen, Tageszeiten, Client- und Anschlussattribute), Profilen (Zeitgrenzen, VLAN, PEAP/MS-CHAP v2/PAP, eigene Attribute), Protokollierung, Zertifikat und Anzeige der letzten Anmeldungen. Offen: EAP-TLS, Einwählberechtigung im Benutzerkonto, RADIUS-Proxy |
-| 29 | Internetdienste-Manager | [`inetmgr/`](inetmgr/README.md) | **teilweise**: Websites und virtuelle Verzeichnisse von Apache mit Assistenten, Start/Stopp, Eigenschaften (Identität, SSL, Bandbreite, Umleitung, Standarddokumente, Anmeldung, IP-Beschränkung, Header, Fehlerseiten), Sicherungskopien; Texte und Symbole aus `inetmgr.dll`. Offen: FTP, SMTP, NNTP, Berechtigungs-Assistent, Kerberos-Anmeldung |
+| 29 | Internetdienste-Manager | [`inetmgr/`](inetmgr/README.md) | **teilweise**: Websites und virtuelle Verzeichnisse von Apache mit Assistenten, Start/Stopp, Eigenschaften (Identität, SSL, Bandbreite, Umleitung, Standarddokumente, Anmeldung, IP-Beschränkung, Header, Fehlerseiten), Sicherungskopien; FTP-Sites von ProFTPD mit Benutzerisolierung (ab 2003), Zusatz FTPS und SFTP; Texte und Symbole aus `inetmgr.dll`. Offen: SMTP, NNTP, Berechtigungs-Assistent, Kerberos-Anmeldung |
 | 30 | QoS-Zugangssteuerung | -- | nicht geplant |
 | 31 | Remotespeicher | -- | nicht geplant |
 | 32 | Sicherheitsrichtlinie für Domänen | [`secpol/`](secpol/README.md) `--domain` | **umgesetzt**: Zweig "Sicherheitseinstellungen" der Default Domain Policy |
@@ -159,7 +169,7 @@ nächsten Abschnitt.
 | Ereignisanzeige | Protokolleigenschaften, gespeicherte Protokolle öffnen |
 | Systemmonitor | Ablaufverfolgung, binäre Protokolle |
 | Terminaldienste | Verbindungseigenschaften, Sitzungsgrenzen, Berechtigungen, Remoteüberwachung |
-| Internetdienste | Eigenschaften und Assistenten nach `w3scfg.dll`, FTP-Sites, Kerberos-Anmeldung |
+| Internetdienste | Eigenschaften und Assistenten nach `w3scfg.dll` und `fscfg.dll`, Kerberos-Anmeldung, Übernahme vorhandener ProFTPD-Server |
 | Internetauthentifizierungsdienst | Texte und Symbole des Originals (`iassnap.dll`, `rasuser.dll`), EAP-TLS (Smartcard, Zertifikat), Register "Einwählen" in `dsadmin`, RADIUS-Proxy, Protokoll in SQL |
 | Druckserver | Texte und Symbole des Originals (`printui.dll`, `pmcsnap.dll`), Treiberverteilung (`print$`), Verfügbarkeitszeiten, Druckerpool, eigene Formulare, Veröffentlichung in AD, Bereitstellung über Gruppenrichtlinien |
 | RemoteApp | Dialoge und RemoteApp-Assistent nach dem Original aus Server 2008 R2 (bisher eigene), fertige Debian-Pakete für weston-rail, Zertifikate, Kennwörter des Arbeitsbereichs, Trennen einer Sitzung (braucht einen Befehl im Broker) |
@@ -302,7 +312,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | exadmin | `prosody`, `lua-ldap`, `postfix`, `dovecot-imapd`, `dovecot-pop3d`, `dovecot-lmtpd`, `dovecot-ldap`, `ldap-utils`, `ldb-tools`, `openssl` |
 | dfs | `samba` |
 | termsvc, tsadmin | `xrdp`, `iproute2` |
-| inetmgr | `apache2`, `openssl` (optional `libapache2-mod-authnz-external`, `pwauth`) |
+| inetmgr | `apache2`, `openssl` (optional `libapache2-mod-authnz-external`, `pwauth`); für FTP `proftpd-core`, `proftpd-mod-crypto`, `proftpd-mod-vroot` |
 | ias | `freeradius`, `openssl`; für Domänenkonten `winbind`, `libpam-winbind`, `libnss-winbind` |
 | printmgr | `cups`, `cups-client`, `cups-filters`, für Windows-Freigaben `samba`; zum Bauen `libcups2-dev` |
 | remoteapp | `git`, `iproute2`; alles Weitere holt die Einrichtung |

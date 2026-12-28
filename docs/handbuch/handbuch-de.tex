@@ -36,7 +36,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \prog{diskmgmt} & Datenträgerverwaltung & parted, LVM \\
 \prog{dfs} & Verteiltes Dateisystem & Samba \\
 \prog{printmgr} & Druckserver & CUPS, Samba \\
-\prog{inetmgr} & Internetdienste-Manager & Apache \\
+\prog{inetmgr} & Internetdienste-Manager (Websites, FTP-Sites) & Apache, ProFTPD \\
 \prog{certsrv} & Zertifizierungsstelle & OpenSSL \\
 \prog{termsvc} & Terminaldienstekonfiguration & xrdp \\
 \prog{tsadmin} & Terminaldiensteverwaltung & xrdp, logind, weston-rail \\
@@ -449,6 +449,30 @@ Die Standardauthentifizierung überträgt Kennwörter unverschlüsselt. Verwende
 \subsection*{Änderungen von Hand}
 Handarbeit an den Dateien in \file{/etc/apache2/sites-available} bleibt erhalten. Ausnahme: Abschnitte mit dem Kommentar \prog{ice2k-ssl} schreibt das Programm bei jeder Änderung neu. Lehnt Apache eine Änderung ab, gilt wieder der vorherige Stand.
 
+\subsection*{FTP-Sites}
+\shot{ftp}{Eigenschaften einer FTP-Site}
+FTP-Sites laufen unter ProFTPD. Das Programm bietet die Installation an, sobald Sie die erste Site anlegen.
+\begin{enumerate}
+\item Server wählen, \ui{Vorgang\then Neu\then FTP-Site...}.
+\item Beschreibung, IP-Adresse und Anschluss angeben, üblich ist 21.
+\item Ab \prog{tools=srv03}: Benutzerisolierung wählen. Sie lässt sich später nicht ändern.
+\item Basisverzeichnis und Berechtigungen festlegen. Zusätzlich gelten die Dateirechte unter Linux.
+\end{enumerate}
+Belegt der Hauptserver aus der \file{proftpd.conf} den Anschluss, fragt das Programm, ob es ihn abschalten darf. Haben Sie dort selbst einen FTP-Server eingerichtet, wählen Sie \ui{Nein} und einen anderen Anschluss.
+
+Mit Benutzerisolierung sieht jeder nur seinen eigenen Ordner. \ui{Neu\then Benutzerordner (Zusatz)...} legt ihn an. Wer keinen Ordner hat, kann sich nicht anmelden.
+
+FTPS und SFTP kannte das Original nicht. Beides steht deshalb getrennt unter \ui{Sicherheit (Zusatz)} und ist anfangs ausgeschaltet:
+\begin{itemize}
+\item \ui{FTPS}: braucht ein Zertifikat, zum Beispiel aus \prog{certsrv}. Mit \ui{Verlangen} lehnt der Server unverschlüsselte Verbindungen ab.
+\item \ui{SFTP}: braucht einen eigenen Anschluss, vorgeschlagen ist 2222. Anonyme Benutzer gibt es dort nicht.
+\item \ui{Firewall und NAT}: Legen Sie einen Bereich für passive Verbindungen fest und öffnen Sie ihn in der Firewall.
+\end{itemize}
+\begin{achtung}
+Ohne FTPS überträgt FTP Kennwörter im Klartext. Verlangen Sie FTPS, sobald sich Benutzer mit ihrem Konto anmelden.
+\end{achtung}
+Änderungen starten ProFTPD neu. Laufende Übertragungen brechen dabei ab.
+
 \section{Zertifizierungsstelle (certsrv)}
 \ui{Zertifizierungsstelle einrichten...} legt eine eigene Stelle unter \file{/etc/ice2k/ca} an. Danach:
 \begin{itemize}
@@ -580,7 +604,7 @@ sudo samba-tool domain backup online --server=srv1 \
 Zum Zurücksichern dient \prog{samba-tool domain backup restore}, beschrieben in der Dokumentation von Samba. Der Befehl richtet einen \emph{neuen} Domänencontroller ein. Üben Sie das einmal, bevor Sie es brauchen.
 
 \section{Websites}
-\prog{inetmgr} sichert die Apache-Konfiguration auf Knopfdruck: Server wählen, \ui{Sicherungskopie erstellen/Konfiguration wiederherstellen...}. Die Kopien liegen unter \file{/var/lib/ice2k/inetmgr}. Der Inhalt der Sites gehört \emph{nicht} dazu.
+\prog{inetmgr} sichert die Konfiguration der Websites und FTP-Sites auf Knopfdruck: Server wählen, \ui{Sicherungskopie erstellen/Konfiguration wiederherstellen...}. Die Kopien liegen unter \file{/var/lib/ice2k/inetmgr}. Der Inhalt der Sites gehört \emph{nicht} dazu.
 
 \section{Virtuelle Maschinen}
 Läuft der Server als virtuelle Maschine, ist eine Sicherung der ganzen Maschine die einfachste Lösung. Stellen Sie einen einzelnen Domänencontroller aber nie aus einem alten Schnappschuss wieder her, solange weitere Domänencontroller laufen.
@@ -621,7 +645,7 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \item \textbf{Nur dieser Server:} Kein Programm kann andere Server verwalten.
 \item \textbf{Ein Domänencontroller:} \prog{dcpromo} legt nur neue Domänen an, keine zusätzlichen Domänencontroller und keine Unterdomänen.
 \item \textbf{Oberfläche nur auf Deutsch.}
-\item \textbf{Noch nicht vorhanden:} FTP-Sites, Adressumsetzung (NAT).
+\item \textbf{Noch nicht vorhanden:} Adressumsetzung (NAT).
 \item \textbf{Lokale Sicherheitsrichtlinie} wird gespeichert, aber nicht angewendet.
 \item \textbf{Noch nicht auf echten Servern geprüft:} LVM-Datenträger, Terminaldiensteverwaltung mit xrdp 0.10, RemoteApp-Einrichtung unter Debian 13, Leistungsprotokolle nach Zeitplan, das Starten und Beenden von Diensten in mehreren Programmen.
 \end{itemize}
@@ -634,6 +658,7 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \begin{tab}{L{78mm}L{72mm}}{\textbf{Datei oder Ordner} & \textbf{Inhalt}}
 \file{/etc/ice2k/edition} & Versionsschalter \\
 \file{/etc/ice2k/ca/} & Zertifizierungsstelle \\
+\file{/etc/ice2k/ftp.conf} & FTP-Sites \\
 \file{/etc/ice2k/ias.conf} & RADIUS-Clients, geheime Schlüssel, Richtlinien \\
 \file{/etc/ice2k/rras.conf}, \file{rras-filters}, \file{rras-routes} & Routing und RAS \\
 \file{/etc/ice2k/perflogs/} & Leistungsprotokolle und Warnungen \\
@@ -641,7 +666,7 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \file{/etc/ice2k/exchange-policies.conf} & Empfängerrichtlinien \\
 \file{/etc/lightdm/ice2k-logon.conf} & Anmeldebildschirm \\
 \file{/etc/weston-rail/apps.conf} & RemoteApp-Programme \\
-\file{/var/lib/ice2k/inetmgr/} & Sicherungen der Apache-Konfiguration \\
+\file{/var/lib/ice2k/inetmgr/} & Sicherungen der Website- und FTP-Konfiguration \\
 \file{/var/lib/ice2k/secpol/local.inf} & lokale Sicherheitsrichtlinie \\
 \file{/var/vmail/} & Postfächer \\
 \end{tab}
@@ -655,6 +680,7 @@ LDAP, LDAPS, globaler Katalog & 389 TCP/UDP, 636, 3268, 3269 TCP \\
 Freigaben (SMB) & 445, 139 TCP \\
 RPC & 135 und 49152--65535 TCP \\
 Zeitdienst & 123 UDP \\
+FTP & 21 TCP, dazu der Bereich für passive Verbindungen; SFTP (Zusatz) 2222 TCP \\
 Web & 80, 443 TCP \\
 Terminaldienste, RemoteApp & 3389 TCP, RemoteApp gegebenenfalls 3390 \\
 SMTP, Übermittlung & 25, 587 TCP \\

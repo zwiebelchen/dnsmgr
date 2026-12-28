@@ -13,6 +13,8 @@
 #include <FXGIFIcon.h>
 #include "res/foxres.h"
 #include "iiscore.h"
+#include "ftpcore.h"
+#include "ftpdialogs.h"
 #include "apply.h"
 #include "../common/edition/edition.h"
 #include "../common/mmc/ask.h"
@@ -27,6 +29,7 @@
 #include <cstring>
 #include <ctime>
 #include <dirent.h>
+#include <fstream>
 #include <functional>
 #include <ifaddrs.h>
 #include <arpa/inet.h>
@@ -47,7 +50,7 @@ static FXString programTitle() { return ice2kedition::tools() >= ice2kedition::S
 
 static bool isDir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
 
-static Strings localAddresses() {
+Strings localAddresses() {
 	Strings o;
 	struct ifaddrs* all = NULL;
 	if (getifaddrs(&all) != 0) return o;
@@ -106,7 +109,7 @@ static bool accessDialog(FXWindow* owner, iis::Dir& d) {
 	return dlg.execute(PLACEMENT_OWNER);
 }
 
-static bool ipDialog(FXWindow* owner, iis::Dir& d) {
+bool ipDialog(FXWindow* owner, iis::Dir& d) {
 	Dlg dlg(owner, "Einschränkungen für IP-Adressen und Domänennamen");
 	FXRadioButton *grant, *deny;
 	mmc::List* list;
@@ -637,6 +640,7 @@ class InetMgr : public FXMainWindow {
 		int site = -1;
 		std::string name, url, path;
 		bool loaded = false;
+		bool ftp = false;          // "site" zählt dann in ftpConf.sites
 	};
 	struct Entry { std::string name; bool dir; };
 
@@ -645,8 +649,10 @@ class InetMgr : public FXMainWindow {
 	mmc::Console* console = NULL;
 	FXLabel* status = NULL;
 	FXTreeItem *rootItem = NULL, *serverItem = NULL;
-	FXIcon *icoRoot, *icoComputer, *icoSite, *icoStopped, *icoVdir, *icoFolder, *icoFile;
+	FXIcon *icoRoot, *icoComputer, *icoSite, *icoStopped, *icoVdir, *icoFolder, *icoFile, *icoFtp, *icoFtpStopped;
 	std::vector<iis::Site> sites;
+	ftp::Config ftpConf;
+	bool ftpRunning = false;
 	std::map<std::string, std::string> texts, paths;     // Dateiname -> Inhalt, Pfad
 	std::string serverConf, portsConf, host;
 	std::map<FXTreeItem*, Node> nodes;
@@ -656,7 +662,7 @@ protected:
 	InetMgr() {}
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT, ID_EXPLORE, ID_OPEN, ID_BROWSE, ID_START, ID_STOP,
-	       ID_NEW_SITE, ID_NEW_VDIR, ID_DELETE, ID_RENAME, ID_PROPS, ID_BACKUP, ID_RESTART, ID_FIRST };
+	       ID_NEW_SITE, ID_NEW_VDIR, ID_NEW_FTP, ID_FTP_FOLDER, ID_DELETE, ID_RENAME, ID_PROPS, ID_BACKUP, ID_RESTART, ID_FIRST };
 	InetMgr(FXApp* a);
 	virtual void create();
 	virtual ~InetMgr() { getApp()->removeChore(this, ID_FIRST); }
@@ -673,6 +679,8 @@ public:
 	long onUpdStartStop(FXObject*, FXSelector, void*);
 	long onNewSite(FXObject*, FXSelector, void*);
 	long onNewVdir(FXObject*, FXSelector, void*);
+	long onNewFtp(FXObject*, FXSelector, void*);
+	long onFtpFolder(FXObject*, FXSelector, void*) { const Node n = selected(); if (n.ftp && allowed(this)) { ftpUserFolder(this, ftpConf.sites[n.site]); reload(); } return 1; }
 	long onDelete(FXObject*, FXSelector, void*);
 	long onRename(FXObject*, FXSelector, void*);
 	long onProps(FXObject*, FXSelector, void*);
@@ -689,6 +697,10 @@ private:
 	void children(const Node& n, std::vector<Node>& out, bool files);
 	void showList();
 	void menu(FXMenuPane* pane, const Node& n);
+	bool on(const Node& n) const { return n.ftp ? ftpConf.sites[n.site].enabled && ftpRunning : sites[n.site].enabled && running; }
+	bool ensureFtp(FXWindow* owner);
+	bool writeFtp(FXWindow* owner, ftp::Config neu, const std::string& cert = "", const std::string& key = "");
+	bool ensureFolder(FXWindow* owner, const std::string& path);
 	Node treeNode() const { auto it = nodes.find(tree->getCurrentItem()); return it == nodes.end() ? Node() : it->second; }
 	Node selected() { const int r = console->listSide() ? list->currentRow() : -1; return r >= 0 && r < (int)rows.size() ? rows[r] : treeNode(); }
 	FXIcon* icon(const Node& n) const;
@@ -701,7 +713,7 @@ private:
 	bool createVdir(FXWindow* owner, int site, const std::string& base, SiteWizard::Result& r);
 	bool allowed(FXWindow* owner) { if (!g_haveRoot) ice2kui::error(owner, MBOX_OK, programTitle().text(), "Ohne Root-Rechte kann nichts geändert werden."); return g_haveRoot; }
 	const iis::Site* clashWith(const iis::Site& s, const std::string& file, int index) const;
-	bool service(FXWindow* owner, const char* verb);
+	bool service(FXWindow* owner, const char* verb, bool all = false);
 	std::string address(const Node& n) const;
 };
 
@@ -718,6 +730,8 @@ FXDEFMAP(InetMgr) InetMgrMap[] = {
 	FXMAPFUNCS(SEL_UPDATE, InetMgr::ID_START, InetMgr::ID_STOP, InetMgr::onUpdStartStop),
 	FXMAPFUNC(SEL_COMMAND, InetMgr::ID_NEW_SITE, InetMgr::onNewSite),
 	FXMAPFUNC(SEL_COMMAND, InetMgr::ID_NEW_VDIR, InetMgr::onNewVdir),
+	FXMAPFUNC(SEL_COMMAND, InetMgr::ID_NEW_FTP, InetMgr::onNewFtp),
+	FXMAPFUNC(SEL_COMMAND, InetMgr::ID_FTP_FOLDER, InetMgr::onFtpFolder),
 	FXMAPFUNC(SEL_COMMAND, InetMgr::ID_DELETE, InetMgr::onDelete),
 	FXMAPFUNC(SEL_COMMAND, InetMgr::ID_RENAME, InetMgr::onRename),
 	FXMAPFUNC(SEL_COMMAND, InetMgr::ID_PROPS, InetMgr::onProps),
@@ -737,6 +751,8 @@ InetMgr::InetMgr(FXApp* a) : FXMainWindow(a, programTitle(), NULL, NULL, DECOR_A
 	icoComputer = png(resico_iis_computer);
 	icoSite = png(resico_iis_site);
 	icoStopped = mmc::disabledIcon(a, resico_iis_site);
+	icoFtp = png(resico_iis_ftp);
+	icoFtpStopped = mmc::disabledIcon(a, resico_iis_ftp);
 	icoVdir = png(resico_iis_vdir);
 	icoFolder = png(resico_iis_folder);
 	icoFile = png(resico_iis_file);
@@ -830,13 +846,15 @@ void InetMgr::readModel() {
 		for (auto& s : iis::readSites(f, t, std::find(on.begin(), on.end(), f) != on.end())) sites.push_back(s);
 	}
 	running = svcprobe::unitState(svcprobe::localRunner(), "apache2").running();
+	ftpConf = sysrun::readFile("/etc/ice2k/ftp.conf", t) ? ftp::parse(t) : ftp::Config();
+	ftpRunning = !ftpConf.sites.empty() && svcprobe::unitState(svcprobe::localRunner(), "proftpd").running();
 }
 
 FXIcon* InetMgr::icon(const Node& n) const {
 	switch (n.kind) {
 	case Node::ROOT: return icoRoot;
 	case Node::SERVER: return icoComputer;
-	case Node::SITE: return sites[n.site].enabled && running ? icoSite : icoStopped;
+	case Node::SITE: return n.ftp ? on(n) ? icoFtp : icoFtpStopped : on(n) ? icoSite : icoStopped;
 	case Node::VDIR: return icoVdir;
 	case Node::DIR: return icoFolder;
 	default: return icoFile;
@@ -864,6 +882,23 @@ std::vector<InetMgr::Entry> InetMgr::entries(const std::string& path) {
 }
 
 void InetMgr::children(const Node& n, std::vector<Node>& out, bool files) {
+	if (n.ftp && n.kind != Node::FILE) {
+		const std::string base = n.url == "/" ? "" : n.url;
+		std::set<std::string> taken;
+		if (n.kind == Node::SITE) for (auto& v : ftpConf.sites[n.site].vdirs) {
+			Node c;
+			c.kind = Node::VDIR; c.ftp = true; c.site = n.site; c.name = v.alias.substr(1); c.url = v.alias; c.path = v.path;
+			out.push_back(c);
+			taken.insert(c.name);
+		}
+		for (auto& e : entries(n.path)) {
+			if ((!e.dir && !files) || taken.count(e.name)) continue;
+			Node c;
+			c.kind = e.dir ? Node::DIR : Node::FILE; c.ftp = true; c.site = n.site; c.name = e.name; c.url = base + "/" + e.name; c.path = n.path + "/" + e.name;
+			out.push_back(c);
+		}
+		return;
+	}
 	if (n.kind == Node::SITE || n.kind == Node::VDIR || n.kind == Node::DIR) {
 		const std::string base = n.url == "/" ? "" : n.url;
 		std::set<std::string> taken;
@@ -914,7 +949,8 @@ void InetMgr::reload() {
 	// Die Beschriftung einer Site ändert sich mit ihrem Zustand; sie wird an
 	// Datei und Nummer wiedererkannt.
 	const Node was = treeNode();
-	const std::string file = was.kind == Node::SITE && was.site < (int)sites.size() ? sites[was.site].file : "";
+	const int ftpId = was.ftp && was.kind == Node::SITE && was.site < (int)ftpConf.sites.size() ? ftpConf.sites[was.site].id : 0;
+	const std::string file = !was.ftp && was.kind == Node::SITE && was.site < (int)sites.size() ? sites[was.site].file : "";
 	const int index = file.empty() ? 0 : sites[was.site].index;
 	FXTreeItem* again = NULL;
 	getApp()->beginWaitCursor();
@@ -928,6 +964,14 @@ void InetMgr::reload() {
 	s.name = host;
 	serverItem = tree->appendItem(rootItem, FXString("* ") + host.c_str(), icoComputer, icoComputer);
 	nodes[serverItem] = s;
+	for (size_t i = 0; i < ftpConf.sites.size(); i++) {
+		Node n;
+		n.kind = Node::SITE; n.ftp = true; n.site = (int)i; n.name = ftpConf.sites[i].name; n.url = "/"; n.path = ftpConf.sites[i].root;
+		FXTreeItem* t = tree->appendItem(serverItem, fx(n.name) + (on(n) ? "" : " (Beendet)"), icon(n), icon(n));
+		nodes[t] = n;
+		load(t);
+		if (ftpConf.sites[i].id == ftpId) again = t;
+	}
 	for (size_t i = 0; i < sites.size(); i++) {
 		Node n;
 		n.kind = Node::SITE; n.site = (int)i; n.name = sites[i].description; n.url = "/"; n.path = sites[i].root;
@@ -957,6 +1001,13 @@ void InetMgr::showList() {
 		list->appendItem(FXString("* ") + host.c_str() + "\tJa\tLokal\t" + (running ? "" : "Der Webserver ist beendet"), icoComputer, icoComputer);
 	} else if (n.kind == Node::SERVER) {
 		for (auto& c : { std::make_pair("Beschreibung", 170), std::make_pair("Zustand", 100), std::make_pair("Hostheadername", 140), std::make_pair("IP-Adresse", 130), std::make_pair("Anschluss", 70), std::make_pair("Status", 160) }) list->appendHeader(c.first, NULL, c.second);
+		for (size_t i = 0; i < ftpConf.sites.size(); i++) {
+			const ftp::Site& s = ftpConf.sites[i];
+			Node c;
+			c.kind = Node::SITE; c.ftp = true; c.site = (int)i; c.name = s.name; c.url = "/"; c.path = s.root;
+			rows.push_back(c);
+			list->appendItem(fx(s.name) + "\t" + (on(c) ? "Wird ausgeführt" : "Beendet") + "\t\t" + (s.ip == "*" ? FXString("* Alle unzugeordnet *") : fx(s.ip)) + "\t" + FXStringVal(s.port) + "\t", icon(c), icon(c));
+		}
 		for (size_t i = 0; i < sites.size(); i++) {
 			const iis::Site& s = sites[i];
 			const iis::Binding b = s.bindings.empty() ? iis::Binding() : s.bindings[0];
@@ -971,18 +1022,22 @@ void InetMgr::showList() {
 		for (auto& c : { std::make_pair("Name", 220), std::make_pair("Pfad", 260), std::make_pair("Status", 180) }) list->appendHeader(c.first, NULL, c.second);
 		children(n, rows, true);
 		for (auto& c : rows) {
-			const iis::Redirect r = c.kind == Node::FILE ? iis::Redirect() : iis::readRedirect(texts[sites[c.site].file], sites[c.site].index, c.url);
+			const iis::Redirect r = c.ftp || c.kind == Node::FILE ? iis::Redirect() : iis::readRedirect(texts[sites[c.site].file], sites[c.site].index, c.url);
 			list->appendItem(fx(c.name) + "\t" + (c.kind == Node::VDIR ? fx(c.path) : FXString()) + "\t" + (!r.url.empty() ? "* Umleitung zu " + fx(r.url) + " *" : FXString()), icon(c), icon(c));
 		}
 	}
 	FXString t = " ";
-	if (n.kind == Node::ROOT || n.kind == Node::SERVER) t += running ? FXStringVal((FXint)sites.size()) + (sites.size() == 1 ? " Site" : " Sites") : FXString("Der Webserver (Apache) ist beendet.");
+	if (n.kind == Node::ROOT || n.kind == Node::SERVER) { const FXint c = (FXint)(sites.size() + ftpConf.sites.size()); t += FXStringVal(c) + (c == 1 ? " Site" : " Sites") + (running ? "" : ", der Webserver (Apache) ist beendet"); }
 	else if (!isDir(n.path) && access(n.path.c_str(), F_OK) != 0 && errno == ENOENT) t += "Der Ordner " + fx(n.path) + " ist nicht vorhanden.";
 	else t += fx(address(n)) + "  --  " + fx(n.path);
 	status->setText(t);
 }
 
 std::string InetMgr::address(const Node& n) const {
+	if (n.ftp) {
+		const ftp::Site& s = ftpConf.sites[n.site];
+		return "ftp://" + (s.ip == "*" ? "localhost" : s.ip) + (s.port == 21 ? "" : ":" + std::to_string(s.port)) + n.url;
+	}
 	const iis::Site& s = sites[n.site];
 	const iis::Binding b = s.bindings.empty() ? iis::Binding() : s.bindings[0];
 	const bool https = s.sslPort == b.port;
@@ -1000,6 +1055,7 @@ void InetMgr::menu(FXMenuPane* m, const Node& n) {
 	if (n.kind == Node::ROOT) return;
 	if (n.kind == Node::SERVER) {
 		FXMenuPane* neu = console->submenu(m, "&Neu");
+		new FXMenuCommand(neu, "&FTP-Site...", NULL, this, ID_NEW_FTP);
 		new FXMenuCommand(neu, "&Website...", NULL, this, ID_NEW_SITE);
 		new FXMenuSeparator(m);
 		new FXMenuCommand(m, "&Sicherungskopie erstellen/Konfiguration wiederherstellen...", NULL, this, ID_BACKUP);
@@ -1009,7 +1065,7 @@ void InetMgr::menu(FXMenuPane* m, const Node& n) {
 	if (n.kind != Node::FILE) new FXMenuCommand(m, "Im &Explorer öffnen", NULL, this, ID_EXPLORE);
 	else new FXMenuCommand(m, "Öff&nen", NULL, this, ID_OPEN);
 	new FXMenuCommand(m, "Im &Browser öffnen", NULL, this, ID_BROWSE);
-	if (n.kind == Node::FILE) return;
+	if (n.kind == Node::FILE || (n.ftp && n.kind == Node::DIR)) return;
 	if (n.kind == Node::SITE) {
 		new FXMenuSeparator(m);
 		new FXMenuCommand(m, "S&tarten", NULL, this, ID_START);
@@ -1017,8 +1073,9 @@ void InetMgr::menu(FXMenuPane* m, const Node& n) {
 	}
 	new FXMenuSeparator(m);
 	FXMenuPane* neu = console->submenu(m, "&Neu");
-	if (n.kind == Node::SITE) new FXMenuCommand(neu, "&Website...", NULL, this, ID_NEW_SITE);
-	new FXMenuCommand(neu, "&Virtuelles Verzeichnis...", NULL, this, ID_NEW_VDIR);
+	if (n.kind == Node::SITE) n.ftp ? new FXMenuCommand(neu, "&FTP-Site...", NULL, this, ID_NEW_FTP) : new FXMenuCommand(neu, "&Website...", NULL, this, ID_NEW_SITE);
+	if (!n.ftp || n.kind == Node::SITE) new FXMenuCommand(neu, "&Virtuelles Verzeichnis...", NULL, this, ID_NEW_VDIR);
+	if (n.ftp && n.kind == Node::SITE && ftpConf.sites[n.site].isolation == ftp::Site::USERS) new FXMenuCommand(neu, "&Benutzerordner (Zusatz)...", NULL, this, ID_FTP_FOLDER);
 	new FXMenuSeparator(m);
 	if (n.kind != Node::DIR) new FXMenuCommand(m, "&Löschen", NULL, this, ID_DELETE);
 	if (n.kind == Node::SITE) new FXMenuCommand(m, "&Umbenennen", NULL, this, ID_RENAME);
@@ -1034,7 +1091,7 @@ long InetMgr::onListDouble(FXObject*, FXSelector, void*) {
 	load(cur);
 	for (FXTreeItem* i = cur->getFirst(); i; i = i->getNext()) {
 		const Node& c = nodes[i];
-		if (c.kind == n.kind && c.site == n.site && c.url == n.url) { console->openChild(i->getText()); break; }
+		if (c.kind == n.kind && c.ftp == n.ftp && c.site == n.site && c.url == n.url) { console->openChild(i->getText()); break; }
 	}
 	return 1;
 }
@@ -1048,8 +1105,8 @@ long InetMgr::onOpen(FXObject*, FXSelector sel, void*) {
 
 long InetMgr::onUpdStartStop(FXObject* sender, FXSelector sel, void*) {
 	const Node n = selected();
-	const bool on = n.kind == Node::SITE && n.site < (int)sites.size() && (sites[n.site].enabled && running) == (FXSELID(sel) == ID_STOP);
-	sender->handle(this, FXSEL(SEL_COMMAND, on ? FXWindow::ID_ENABLE : FXWindow::ID_DISABLE), NULL);
+	const bool can = n.kind == Node::SITE && n.site < (int)(n.ftp ? ftpConf.sites.size() : sites.size()) && on(n) == (FXSELID(sel) == ID_STOP);
+	sender->handle(this, FXSEL(SEL_COMMAND, can ? FXWindow::ID_ENABLE : FXWindow::ID_DISABLE), NULL);
 	return 1;
 }
 
@@ -1061,12 +1118,14 @@ const iis::Site* InetMgr::clashWith(const iis::Site& s, const std::string& file,
 	return NULL;
 }
 
-bool InetMgr::service(FXWindow* owner, const char* verb) {
+bool InetMgr::service(FXWindow* owner, const char* verb, bool all) {
 	std::string out;
 	getApp()->beginWaitCursor();
-	const int rc = sysrun::run({ "systemctl", verb, "apache2" }, out, true);
+	int rc = 0;
+	if (all && !ftpConf.sites.empty()) rc = sysrun::run({ "systemctl", verb, "proftpd" }, out, true);
+	if (rc == 0) rc = sysrun::run({ "systemctl", verb, "apache2" }, out, true);
 	getApp()->endWaitCursor();
-	if (rc != 0) ice2kui::error(owner, MBOX_OK, programTitle().text(), "Der Befehl \"%s\" für den Webserver ist fehlgeschlagen.\n\n%s", verb, svcprompt::tail(out).c_str());
+	if (rc != 0) ice2kui::error(owner, MBOX_OK, programTitle().text(), "Der Befehl \"%s\" ist fehlgeschlagen.\n\n%s", verb, svcprompt::tail(out).c_str());
 	return rc == 0;
 }
 
@@ -1152,6 +1211,21 @@ bool InetMgr::saveTarget(FXWindow* owner, const Target& old, Target& neu) {
 long InetMgr::onProps(FXObject*, FXSelector, void*) {
 	const Node n = selected();
 	if (n.site < 0 || n.kind == Node::FILE) return 1;
+	if (n.ftp) {
+		const ftp::Config conf = ftpConf;
+		if (n.kind == Node::DIR || !allowed(this)) return 1;
+		if (n.kind == Node::VDIR) {
+			ftp::Config neu = conf;
+			for (auto& v : neu.sites[n.site].vdirs) if (v.alias == n.url && ftpVdirProperties(this, v) && ensureFolder(this, v.path)) writeFtp(this, neu);
+		} else ftpProperties(this, conf.sites[n.site], sysrun::run({ "test", "-s", "/etc/proftpd/ice2k/server.crt" }, true) == 0, [this, n](FXWindow* w, FtpChange& c) {
+			ftp::Config neu = ftpConf;
+			neu.sites[n.site] = c.site;
+			if (const ftp::Site* o = c.site.enabled ? ftp::clash(neu, c.site) : NULL) { ice2kui::error(w, MBOX_OK, programTitle().text(), "Die Site \"%s\" verwendet bereits diesen Anschluss.", o->name.c_str()); return false; }
+			return ensureFolder(w, c.site.root) && writeFtp(w, neu, c.cert, c.key);
+		});
+		reload();
+		return 1;
+	}
 	Target t;
 	t.kind = n.kind == Node::SITE ? Target::SITE : n.kind == Node::VDIR ? Target::VDIR : Target::DIR;
 	t.site = sites[n.site];
@@ -1169,8 +1243,20 @@ long InetMgr::onProps(FXObject*, FXSelector, void*) {
 long InetMgr::onStartStop(FXObject*, FXSelector sel, void*) {
 	const Node n = selected();
 	if (n.kind != Node::SITE || !allowed(this)) return 1;
-	const iis::Site s = sites[n.site];
 	const bool start = FXSELID(sel) == ID_START;
+	if (n.ftp) {
+		ftp::Config neu = ftpConf;
+		if (start) if (const ftp::Site* o = ftp::clash(neu, neu.sites[n.site])) {
+			ice2kui::error(this, MBOX_OK, programTitle().text(), "Die Site kann nicht gestartet werden. \"%s\" verwendet bereits diesen Anschluss.", o->name.c_str());
+			return 1;
+		}
+		if (start && !ensureFtp(this)) return 1;
+		neu.sites[n.site].enabled = start;
+		if (writeFtp(this, neu) && start && !ftpRunning) ensureFtp(this);
+		reload();
+		return 1;
+	}
+	const iis::Site s = sites[n.site];
 	if (start && !running) { if (!service(this, "start")) return 1; running = true; }
 	if (s.enabled != start) {
 		int same = 0;
@@ -1244,8 +1330,99 @@ long InetMgr::onNewSite(FXObject*, FXSelector, void*) {
 long InetMgr::onNewVdir(FXObject*, FXSelector, void*) {
 	const Node n = selected();
 	if (n.site < 0 || n.kind == Node::FILE || !allowed(this)) return 1;
+	if (n.ftp) {
+		if (n.kind != Node::SITE) return 1;
+		ftpVdirWizard(this, [this, n](FXWindow* o, const ftp::Vdir& v) {
+			ftp::Config neu = ftpConf;
+			neu.sites[n.site].vdirs.push_back(v);
+			const std::string bad = ftp::check(neu.sites[n.site]);
+			if (!bad.empty()) { ice2kui::error(o, MBOX_OK, programTitle().text(), "%s", bad.c_str()); return false; }
+			return ensureFolder(o, v.path) && writeFtp(o, neu);
+		});
+		reload();
+		return 1;
+	}
 	SiteWizard w(this, false, [this, n](FXWindow* o, SiteWizard::Result& r) { return createVdir(o, n.site, n.url == "/" ? "" : n.url, r); });
 	w.execute(PLACEMENT_OWNER);
+	reload();
+	return 1;
+}
+
+// ---------------------------------------------------------------------
+// FTP-Sites (ProFTPD)
+// ---------------------------------------------------------------------
+bool InetMgr::ensureFtp(FXWindow* owner) {
+	auto have = [] { return access("/usr/sbin/proftpd", X_OK) == 0; };
+	std::string out;
+	auto run = [&](const std::vector<std::string>& a) { getApp()->beginWaitCursor(); const int rc = sysrun::run(a, out, true); getApp()->endWaitCursor(); return rc; };
+	if (!have()) {
+		if (ice2kui::question(owner, MBOX_YES_NO, programTitle().text(), "Für FTP-Sites wird ProFTPD benötigt:\n\n    proftpd-core, proftpd-mod-crypto, proftpd-mod-vroot\n\nMöchten Sie die Pakete jetzt installieren?") != MBOX_CLICKED_YES) return false;
+		run({ "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "proftpd-core", "proftpd-mod-crypto", "proftpd-mod-vroot" });
+		if (!have()) { ice2kui::error(owner, MBOX_OK, programTitle().text(), "Die Installation ist fehlgeschlagen.\n\n%s", svcprompt::tail(out).c_str()); return false; }
+	}
+	if (ftpConf.sites.empty()) return true;          // gestartet wird nach dem ersten Speichern
+	if (svcprobe::unitState(svcprobe::localRunner(), "proftpd").running()) return true;
+	if (run({ "systemctl", "enable", "--now", "proftpd" }) != 0) { ice2kui::error(owner, MBOX_OK, programTitle().text(), "Der FTP-Dienst (ProFTPD) konnte nicht gestartet werden.\n\n%s", svcprompt::tail(out).c_str()); return false; }
+	return true;
+}
+
+bool InetMgr::ensureFolder(FXWindow* owner, const std::string& path) {
+	sysrun::Change c;
+	if (!ensureDir(owner, path, c)) return false;
+	for (auto& d : c.dirs) if (sysrun::run({ "install", "-d", "-m", "755", d }, true) != 0) { ice2kui::error(owner, MBOX_OK, programTitle().text(), "Der Ordner %s konnte nicht angelegt werden.", d.c_str()); return false; }
+	return true;
+}
+
+bool InetMgr::writeFtp(FXWindow* owner, ftp::Config neu, const std::string& cert, const std::string& key) {
+	// Der Hauptserver aus der proftpd.conf belegt den Anschluss 21, bis man
+	// ihn abschaltet.
+	std::string conf;
+	sysrun::readFile("/etc/proftpd/proftpd.conf", conf);
+	const int port = ftp::mainPort(conf);
+	if (port && !neu.replaceMain) for (auto& s : neu.sites) if (s.enabled && (s.port == port || s.sftpPort == port)) {
+		if (ice2kui::question(owner, MBOX_YES_NO, programTitle().text(), "Den Anschluss %d verwendet der Hauptserver aus der /etc/proftpd/proftpd.conf.\n\nSoll er abgeschaltet werden? Die übrigen Einstellungen der Datei bleiben erhalten.\nHaben Sie dort selbst einen FTP-Server eingerichtet, wählen Sie \"Nein\" und\neinen anderen Anschluss für die Site.", port) != MBOX_CLICKED_YES) return false;
+		neu.replaceMain = true;
+		break;
+	}
+	char dir[] = "/tmp/ice2k-ftp.XXXXXX";
+	if (!mkdtemp(dir)) return false;
+	const std::string t = dir;
+	mkdir((t + "/msg").c_str(), 0700);
+	auto put = [&](const std::string& n, const std::string& x) { std::ofstream(t + "/" + n) << x; };
+	std::string v6, out;
+	sysrun::readFile("/proc/net/if_inet6", v6);
+	put("conf", ftp::format(neu));
+	put("proftpd", ftp::proftpd(neu, !v6.empty()));
+	for (auto& m : ftp::messages(neu)) put("msg/" + m.first, m.second);
+	getApp()->beginWaitCursor();
+	int rc = 0;
+	if (!cert.empty()) rc = sysrun::run({ "sh", "-c", "cat \"$1\" >\"$3/cert\" && cat \"${2:-$1}\" >\"$3/key\"", "sh", cert, key, t }, out, true);
+	if (rc == 0) rc = sysrun::run({ "bash", "-c", ftp::APPLY, "bash", t }, out, true);
+	sysrun::run({ "rm", "-rf", t }, true);
+	getApp()->endWaitCursor();
+	if (rc != 0) {
+		ice2kui::error(owner, MBOX_OK, programTitle().text(), "%s\n\n%s\n\nDer vorherige Stand wurde wiederhergestellt.", rc == 1 ? "ProFTPD lehnt die Konfiguration ab:" : rc == 4 ? "ProFTPD konnte nicht neu gestartet werden:" : "Die Änderung ist fehlgeschlagen:", svcprompt::tail(out).c_str());
+		return false;
+	}
+	ftpConf = neu;
+	return true;
+}
+
+long InetMgr::onNewFtp(FXObject*, FXSelector, void*) {
+	if (!allowed(this) || !ensureFtp(this)) return 1;
+	ftpSiteWizard(this, [this](FXWindow* o, FtpChange& c) {
+		ftp::Config neu = ftpConf;
+		c.site.id = ftp::nextId(neu);
+		if (!ensureFolder(o, c.site.root)) return false;
+		const ftp::Site* other = ftp::clash(neu, c.site);
+		const std::string name = other ? other->name : "";
+		c.site.enabled = !other;
+		neu.sites.push_back(c.site);
+		if (!writeFtp(o, neu)) return false;
+		if (other) ice2kui::warning(o, MBOX_OK, programTitle().text(), "Die Site wurde erstellt, aber nicht gestartet: \"%s\" verwendet bereits diesen\nAnschluss.", name.c_str());
+		else ensureFtp(o);
+		return true;
+	});
 	reload();
 	return 1;
 }
@@ -1253,8 +1430,16 @@ long InetMgr::onNewVdir(FXObject*, FXSelector, void*) {
 long InetMgr::onDelete(FXObject*, FXSelector, void*) {
 	const Node n = selected();
 	if ((n.kind != Node::SITE && n.kind != Node::VDIR) || !allowed(this)) return 1;
-	const iis::Site s = sites[n.site];
 	if (ice2kui::question(this, MBOX_YES_NO, programTitle().text(), "Sind Sie sicher, dass Sie dieses Element löschen möchten?\n\n%s\n\nDer Ordner %s und sein Inhalt bleiben erhalten.", n.name.c_str(), n.path.c_str()) != MBOX_CLICKED_YES) return 1;
+	if (n.ftp) {
+		ftp::Config neu = ftpConf;
+		if (n.kind == Node::SITE) neu.sites.erase(neu.sites.begin() + n.site);
+		else { auto& v = neu.sites[n.site].vdirs; v.erase(std::remove_if(v.begin(), v.end(), [&](const ftp::Vdir& x) { return x.alias == n.url; }), v.end()); }
+		writeFtp(this, neu);
+		reload();
+		return 1;
+	}
+	const iis::Site s = sites[n.site];
 	const std::string t = n.kind == Node::VDIR ? iis::removeVdir(texts[s.file], s.index, n.url) : iis::removeSite(texts[s.file], s.index);
 	sysrun::Change c;
 	if (n.kind == Node::SITE && iis::isEmpty(t)) {
@@ -1269,6 +1454,16 @@ long InetMgr::onDelete(FXObject*, FXSelector, void*) {
 long InetMgr::onRename(FXObject*, FXSelector, void*) {
 	const Node n = selected();
 	if (n.kind != Node::SITE || !allowed(this)) return 1;
+	if (n.ftp) {
+		ftp::Config neu = ftpConf;
+		FXString v = fx(n.name);
+		if (!mmc::askText(this, "Umbenennen", "Beschreibung:", v)) return 1;
+		neu.sites[n.site].name = v.text();
+		const std::string bad = ftp::check(neu.sites[n.site]);
+		if (!bad.empty()) ice2kui::error(this, MBOX_OK, programTitle().text(), "%s", bad.c_str());
+		else { writeFtp(this, neu); reload(); }
+		return 1;
+	}
 	const iis::Site old = sites[n.site];
 	iis::Site neu = old;
 	FXString v = fx(old.description);
@@ -1344,17 +1539,19 @@ long InetMgr::onBackup(FXObject*, FXSelector, void*) {
 		for (auto& i : items) if (i.name == v.text()) n = std::max(n, i.version + 1);
 		std::string out;
 		// Nur für root lesbar: Die Konfiguration kann Kennwörter enthalten.
-		if (sysrun::run({ "sh", "-c", "umask 077; mkdir -p \"$1\" && chmod 700 \"$1\" && tar -czf \"$1/$2\" -C /etc apache2", "sh", BACKUPS, std::string(v.text()) + "." + std::to_string(n) + ".tar.gz" }, out, true) != 0)
+		if (sysrun::run({ "sh", "-c", "umask 077; mkdir -p \"$1\" && chmod 700 \"$1\" && tar -czf \"$1/$2\" -C /etc apache2 $([ -f /etc/ice2k/ftp.conf ] && echo ice2k/ftp.conf)", "sh", BACKUPS, std::string(v.text()) + "." + std::to_string(n) + ".tar.gz" }, out, true) != 0)
 			dlg.fail("Die Sicherungskopie konnte nicht erstellt werden.\n\n" + out);
 		fill();
 	});
 	FXButton* restore = dlg.button(b, "Wiede&rherstellen", [&] {
 		const int i = l->currentRow();
 		if (i < 0 || ice2kui::question(&dlg, MBOX_YES_NO, title.text(), "Wiederherstellen ist ein zeitaufwendiger Prozess, der alle aktuellen Einstellungen entfernt.\nAlle Dienste werden beendet und neu gestartet. Möchten Sie den Vorgang wirklich fortsetzen?") != MBOX_CLICKED_YES) return;
-		std::string out;
+		std::string out, ftpOld;
 		getApp()->beginWaitCursor();
+		const bool withFtp = sysrun::run({ "tar", "-xzOf", std::string(BACKUPS) + "/" + items[i].file, "ice2k/ftp.conf" }, ftpOld, true) == 0;
 		const int rc = sysrun::run({ "bash", "-c", RESTORE, "bash", std::string(BACKUPS) + "/" + items[i].file }, out, true);
 		getApp()->endWaitCursor();
+		if (rc == 0 && withFtp && !writeFtp(&dlg, ftp::parse(ftpOld))) return;
 		if (rc == 0) ice2kui::information(&dlg, MBOX_OK, title.text(), "Der Vorgang wurde erfolgreich beendet.");
 		else dlg.fail("Die Konfiguration konnte nicht wiederhergestellt werden. Der vorherige Stand gilt weiter.\n\n" + svcprompt::tail(out));
 	});
@@ -1384,7 +1581,7 @@ long InetMgr::onRestart(FXObject*, FXSelector, void*) {
 	FXListBox* what;
 	dlg.okCancel([&] {
 		const int i = what->getCurrentItem();
-		if (i < 3) { static const char* const verb[] = { "restart", "stop", "start" }; return service(&dlg, verb[i]); }
+		if (i < 3) { static const char* const verb[] = { "restart", "stop", "start" }; return service(&dlg, verb[i], true); }
 		if (ice2kui::question(&dlg, MBOX_YES_NO, programTitle().text(), "Möchten Sie den Computer %s wirklich neu starten?", host.c_str()) != MBOX_CLICKED_YES) return false;
 		sysrun::run({ "systemctl", "reboot" }, true);
 		return true;
@@ -1408,7 +1605,7 @@ long InetMgr::onRestart(FXObject*, FXSelector, void*) {
 }
 
 long InetMgr::onAbout(FXObject*, FXSelector, void*) {
-	ice2kui::information(this, MBOX_OK, "Info", "%s\n\nNachbau des Snap-Ins aus Windows 2000 Server für ice2k.\nVerwaltet die Websites von Apache in /etc/apache2.", programTitle().text());
+	ice2kui::information(this, MBOX_OK, "Info", "%s\n\nNachbau des Snap-Ins aus Windows 2000 Server für ice2k.\nWebsites laufen unter Apache, FTP-Sites unter ProFTPD.", programTitle().text());
 	return 1;
 }
 

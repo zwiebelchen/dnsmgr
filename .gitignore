@@ -63,6 +63,7 @@ remoteapp/remoteapp
 remoteapp/test_railcore
 inetmgr/inetmgr
 inetmgr/test_iiscore
+inetmgr/test_ftpcore
 ias/ias
 ias/test_iascore
 printmgr/printmgr
