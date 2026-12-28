@@ -39,6 +39,7 @@ Einmalig die Build-Pakete (auf einem System mit ice2k; `python3-pil` nur für
 
 ```sh
 sudo apt install build-essential dpkg-dev apt-utils libboost-json-dev \
+                 libcups2-dev libvncserver-dev \
                  liblightdm-gobject-dev pkgconf python3-pil
 ```
 

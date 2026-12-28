@@ -6,8 +6,9 @@
 
 namespace mmc {
 
-// true, wenn mit OK ein nicht leerer, geänderter Text bestätigt wurde.
-inline bool askText(FXWindow* owner, const FXString& title, const FXString& label, FXString& value) {
+// true, wenn mit OK ein nicht leerer Text bestätigt wurde. Ein unveränderter
+// zählt nur mit keep, wenn die Vorgabe also ein brauchbarer Vorschlag ist.
+inline bool askText(FXWindow* owner, const FXString& title, const FXString& label, FXString& value, bool keep = false) {
 	FXDialogBox dlg(owner, title, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,0,0, 12,12,12,12, 0,6);
 	FXHorizontalFrame* b = new FXHorizontalFrame(&dlg, LAYOUT_SIDE_BOTTOM | LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,6,0, 6,0);
 	new FXButton(b, "OK", NULL, &dlg, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
@@ -21,7 +22,7 @@ inline bool askText(FXWindow* owner, const FXString& title, const FXString& labe
 	if (!dlg.execute(PLACEMENT_OWNER)) return false;
 	FXString neu = f->getText();
 	neu.trim();
-	if (neu.empty() || neu == value) return false;
+	if (neu.empty() || (neu == value && !keep)) return false;
 	value = neu;
 	return true;
 }

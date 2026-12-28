@@ -39,6 +39,7 @@ Zurück/Vorwärts/Nach oben, Konsolenstruktur ein-/ausblenden.
 | `tsadmin` (`tsadmin.exe`) | Verbinden (32772), Remoteüberwachung (32775), alles für mehrere Server und Domänen (32818-32831), Register "Lizenzen" |
 | `perfmon` (`sysmon.ocx`, `smlogcfg.dll`) | Protokolle der Ablaufverfolgung (565, 721), Einstellungen als HTML speichern und laden (562, 566, 570, 576), binäre Protokolle (508, 509), Netzwerkmeldung bei Warnungen (704), Farben und Schriftarten der Steuerung, Leistungsindikatoren anderer Computer |
 | `inetmgr` (`inetmgr.dll`) | Verbinden (3100), Trennen (3115), Anhalten (3105), Berechtigungs-Assistent (3116), Computereigenschaften (3014), Taskpadansicht (3114) |
+| `hvmgr` | Original lag nicht vor (`C:\Program Files\Hyper-V`, erst ab 2008); noch kein Abgleich |
 | `ias` | Original lag nicht vor (`iassnap.dll`, `rasuser.dll`); noch kein Abgleich |
 | `printmgr` | Original lag nicht vor (`printui.dll`, `pmcsnap.dll`); noch kein Abgleich. Bekannt: "Drucker offline verwenden", "Verknüpfung erstellen", eigene Filter |
 | `services` (`filemgmt.dll`) | Anhalten/Fortsetzen (142, 143) -- kennt systemd nicht |

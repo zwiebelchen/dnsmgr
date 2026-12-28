@@ -11,7 +11,9 @@ jeweiligen Unterordner.
 
 ## Handbuch
 
-Installation, Verwaltung, Sicherung und Fehlersuche:
+Vom ersten Domänencontroller über Benutzer, Clients, Gruppenrichtlinien und
+Softwareverteilung bis zu Sicherung und Fehlersuche, dazu jedes Programm zum
+Nachschlagen:
 [Deutsch](docs/handbuch/handbuch-de.pdf) ·
 [English](docs/handbuch/manual-en.pdf). Die LaTeX-Quellen liegen daneben,
 `make -C docs/handbuch` setzt beide neu.

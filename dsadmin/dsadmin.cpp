@@ -132,6 +132,7 @@ static PolicyState determinePolicyState(const AdmPolicy& pol, const std::string&
 #include <algorithm>
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
+#include "../common/mmc/ask.h"
 #include "../common/exchange/exchange.h"
 #include "../common/svcprobe/svcprompt.h"
 
@@ -8342,9 +8343,9 @@ public:
 		// Durchsuchen -- der Pfad wird wie auf dem Client angegeben.
 		// Titel und Eingabeaufforderung wie wsecedit.dll (Dialog 177, Texte
 		// 57359/57360); Pfadbeispiele ergaenzt, da nichts zu durchsuchen ist.
-		if (!FXInputDialog::getString(path, this, reg ? "Registrierungsschlüssel auswählen" : "Datei oder Ordner hinzufügen",
+		if (!mmc::askText(this, reg ? "Registrierungsschlüssel auswählen" : "Datei oder Ordner hinzufügen",
 		        reg ? "Ausgewählter Schlüssel (MACHINE\\..., USERS\\... oder CLASSES_ROOT\\...):"
-		            : "Diese Datei oder diesen Ordner zur Vorlage hinzufügen:\n(z.B. %SystemRoot%\\system32 oder C:\\Daten)")) return 1;
+		            : "Diese Datei oder diesen Ordner zur Vorlage hinzufügen:\n(z.B. %SystemRoot%\\system32 oder C:\\Daten)", path)) return 1;
 		std::string p = trimStr(path.text());
 		if (reg) {
 			p = normalizeRegistryPath(p);
@@ -9166,7 +9167,7 @@ public:
 
 	long onNewGpo(FXObject*, FXSelector, void*) {
 		FXString name = "Neues Gruppenrichtlinienobjekt";
-		if (!FXInputDialog::getString(name, this, "Neues Gruppenrichtlinienobjekt", "Name:")) return 1;
+		if (!mmc::askText(this, "Neues Gruppenrichtlinienobjekt", "Name:", name, true)) return 1;
 		name.trim();
 		if (name.empty()) return 1;
 		FXString errorMsg;
@@ -9976,7 +9977,7 @@ public:
 
 	long onGpoNew(FXObject*, FXSelector, void*) {
 		FXString name = "Neues Gruppenrichtlinienobjekt";
-		if (!FXInputDialog::getString(name, this, "Neues Gruppenrichtlinienobjekt", "Name:")) return 1;
+		if (!mmc::askText(this, "Neues Gruppenrichtlinienobjekt", "Name:", name, true)) return 1;
 		name.trim();
 		if (name.empty()) return 1;
 		for (auto& g : allGpos) {
@@ -11252,7 +11253,7 @@ long DsAdminWindow::onRenameObject(FXObject*, FXSelector, void*) {
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts umbenannt werden."); return 1; }
 
 	FXString newName = obj.name;
-	if (!FXInputDialog::getString(newName, this, "Umbenennen", "Neuer Name für \"" + obj.name + "\":")) return 1;
+	if (!mmc::askText(this, "Umbenennen", "Neuer Name für \"" + obj.name + "\":", newName)) return 1;
 	newName = newName.trim();
 	if (newName.empty() || newName == obj.name) return 1;
 

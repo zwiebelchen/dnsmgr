@@ -25,11 +25,11 @@
 \ohead{\small\sffamily\pagemark}
 \KOMAoptions{headsepline=true}
 \renewcommand*{\chapterpagestyle}{scrheadings}
-\emergencystretch=2em
+\emergencystretch=6em
 \newcommand{\ui}[1]{\textsf{\textbf{#1}}}            % Beschriftung im Programm
 \newcommand{\prog}[1]{\texttt{#1}}                   % Programm, Dienst, Paket
 \newcommand{\file}[1]{\path{#1}}                     % Datei
-\newcommand{\then}{\ensuremath{\,\rightarrow\,}}     % Menüweg
+\newcommand{\then}{\ensuremath{\,\rightarrow}\hspace{.17em plus .15em}\allowbreak}     % Menüweg
 \newcommand{\key}[1]{\fbox{\footnotesize\sffamily #1}}
 \newcommand{\en}[1]{(\emph{#1})}                     % Übersetzung einer Beschriftung
 \newcommand{\shot}[3][0.7]{\begin{figure}[H]\centering\includegraphics[width=#1\linewidth]{#2}\caption{#3}\label{fig:#2}\end{figure}}

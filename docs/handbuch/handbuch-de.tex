@@ -1,14 +1,15 @@
 \documentclass[11pt,openany,oneside,numbers=noenddot]{scrbook}
 \usepackage[ngerman]{babel}
 \usepackage{ice2kdoc}
-\hypersetup{pdftitle={ice2k-Serververwaltung -- Handbuch},pdflang={de-DE}}
+\hypersetup{pdftitle={ice2k-Serververwaltung -- Administrationshandbuch},pdflang={de-DE}}
 \newenvironment{hinweis}{\begin{notebox}{Hinweis}}{\end{notebox}}
 \newenvironment{achtung}{\begin{warnbox}{Achtung}}{\end{warnbox}}
 \begin{document}
 \frontmatter
-\coverpage{ice2k-\\Serververwaltung}{Handbuch für Installation und Verwaltung}{Verwaltungsprogramme im Stil von Windows 2000 Server\\für Debian 13}{Stand: Dezember 2026\\\url{https://github.com/zwiebelchen/dnsmgr}}
+\coverpage{ice2k-\\Serververwaltung}{Administrationshandbuch}{Verwaltungsprogramme im Stil von Windows 2000 Server\\für Debian 13}{Stand: Dezember 2026\\\url{https://github.com/zwiebelchen/dnsmgr}}
 \tableofcontents
 \mainmatter
+\part{Einstieg}
 
 % =====================================================================
 \chapter{Einführung}
@@ -31,6 +32,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \prog{dnsmgr} & DNS & BIND 9, Samba-DNS \\
 \prog{dhcpmgr} & DHCP & Kea \\
 \prog{rras} & Routing und RAS & Kernel, nftables, WireGuard, OpenVPN, strongSwan \\
+\prog{hvmgr} & Hyper-V-Manager & QEMU/KVM, Proxmox \\
 \prog{ias} & Internetauthentifizierungsdienst (RADIUS) & FreeRADIUS \\
 \prog{compmgmt} & Computerverwaltung & Linux-Konten, Samba, systemd \\
 \prog{diskmgmt} & Datenträgerverwaltung & parted, LVM \\
@@ -48,6 +50,15 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \prog{perfmon} & Systemmonitor & \file{/proc}, \file{/sys} \\
 \end{longtab}
 Dazu kommen der Anmeldebildschirm \prog{ice2k-logon}, der Startbildschirm \prog{ice2k-plymouth} und die Weboberfläche Outlook Web Access.
+
+\section{Aufbau dieses Handbuchs}
+\begin{tab}{L{38mm}L{112mm}}{\textbf{Teil} & \textbf{Inhalt}}
+I\quad Einstieg & Installation und Bedienung \\
+II\quad Ein Netz aufbauen & Schritt für Schritt vom ersten Domänencontroller bis zur Softwareverteilung \\
+III\quad Die Programme & zum Nachschlagen: was jedes Programm kann \\
+IV\quad Betrieb & überwachen, sichern, Fehler suchen \\
+\end{tab}
+Richten Sie ein neues Netz ein, lesen Sie Teil~I und II der Reihe nach.
 
 \section{Schreibweisen}
 \begin{itemize}
@@ -84,6 +95,7 @@ Das Skript aktualisiert auf Nachfrage das System, installiert die nötigen Paket
 \section{Schritt 2: Pakete bauen und installieren}\label{sec:pakete}
 \begin{lstlisting}
 sudo apt install build-essential dpkg-dev apt-utils libboost-json-dev \
+                 libcups2-dev libvncserver-dev \
                  liblightdm-gobject-dev pkgconf python3-pil
 git clone https://github.com/zwiebelchen/dnsmgr ~/dnsmgr
 cd ~/dnsmgr
@@ -213,25 +225,16 @@ Fehlt der Dienst zu einem Programm, bietet es an, ihn zu installieren. Ist er be
 Mit \prog{tools=srv03} erscheint stattdessen die \ui{Serververwaltung} (Abbildung~\ref{fig:serververwaltung}). \ui{Funktion hinzufügen oder entfernen} öffnet den Serverkonfigurations-Assistenten. Er zeigt alle Serverfunktionen mit \ui{Konfiguriert: Ja/Nein}, startet das passende Programm und prüft danach das Ergebnis.
 \shot{serververwaltung}{Serververwaltung wie in Windows Server 2003}
 
-\section{Beispiel: ein kleines Firmennetz}\label{sec:beispiel}
-Diese Reihenfolge führt vom leeren Server zur Domäne:
-\begin{enumerate}
-\item Feste IP-Adresse vergeben und Rechnernamen festlegen.
-\item \prog{dcpromo}: Domäne \prog{firma.example} anlegen (Kapitel~\ref{ch:ad}).
-\item \prog{dnsmgr}: Weiterleitung für Internetnamen prüfen, Reverse-Lookupzone anlegen.
-\item \prog{dhcpmgr}: Bereich anlegen, als DNS-Server \prog{192.168.1.10} eintragen.
-\item \prog{dsadmin}: Organisationseinheiten, Gruppen und Benutzer anlegen.
-\item \prog{compmgmt}: Ordner freigeben.
-\item Clients der Domäne beitreten lassen. Ihr DNS-Server muss der Domänencontroller sein.
-\item Sicherung einrichten (Kapitel~\ref{ch:sicherung}).
-\end{enumerate}
+\input{netz-de}
+
+% =====================================================================
+\part{Die Programme}
 
 % =====================================================================
 \chapter{Active Directory}\label{ch:ad}
 
 \section{Domäne anlegen (dcpromo)}
-\shot{dcpromo}{dcpromo fragt nach der Art der DNS-Anbindung}
-Starten Sie \prog{dcpromo}. Der Assistent richtet einen Domänencontroller für eine \emph{neue} Domäne ein. Er fragt nach dem Domänennamen, dem Administratorkennwort und der Betriebsart:
+Den Ablauf zeigt Kapitel~\ref{ch:dc}. Starten Sie \prog{dcpromo}. Der Assistent richtet einen Domänencontroller für eine \emph{neue} Domäne ein. Er fragt nach dem Domänennamen, dem Administratorkennwort und der Betriebsart:
 \begin{tab}{L{38mm}L{54mm}L{54mm}}{ & \textbf{Windows-2000-kompatibel} & \textbf{Moderne AD-Integration}}
 Funktionsebene & 2000 & 2003 \\
 DNS für die Domäne & Sambas eigener DNS-Server & BIND 9 (DLZ) \\
@@ -271,8 +274,7 @@ E-Mail-Adresse vergeben & \ui{Eigenschaften\then E-Mail-Adressen} (Kapitel~\ref{
 \end{tab}
 
 \section{Gruppenrichtlinien}\label{sec:gpo}
-\shot[0.5]{gpo}{Gruppenrichtlinien einer Domäne}
-Gruppenrichtlinien hängen an der Domäne oder an einer Organisationseinheit: \ui{Eigenschaften\then Gruppenrichtlinie}. \ui{Neu} legt ein Objekt an, \ui{Bearbeiten} öffnet den Editor. Dort gibt es:
+Eine Einführung steht in Kapitel~\ref{ch:gpo}. Gruppenrichtlinien hängen an der Domäne oder an einer Organisationseinheit: \ui{Eigenschaften\then Gruppenrichtlinie}. \ui{Neu} legt ein Objekt an, \ui{Bearbeiten} öffnet den Editor. Dort gibt es:
 \begin{itemize}
 \item Softwareinstallation (MSI-Pakete)
 \item Skripts beim Starten, Herunterfahren, Anmelden und Abmelden
@@ -331,7 +333,7 @@ Optionen unter \ui{Serveroptionen} gelten für alle Bereiche. \ui{Adressleases} 
 In einem Netz darf nur ein DHCP-Server Adressen vergeben. Schalten Sie den DHCP-Server des Routers vorher ab.
 \end{achtung}
 
-\section{Routing, VPN und Paketfilter (rras)}
+\section{Routing, VPN und Paketfilter (rras)}\label{sec:rras}
 \shot{rras}{Routing und RAS}
 Rechtsklick auf den Server\then \ui{Routing und RAS konfigurieren und aktivieren}. Wählen Sie dort die Rolle, etwa Netzwerkrouter oder VPN-Server.
 
@@ -429,7 +431,7 @@ Ein Doppelklick auf den Drucker öffnet die Warteschlange. Dort halten Sie Auftr
 % =====================================================================
 \chapter{Websites und Zertifikate}
 
-\section{Internetdienste-Manager (inetmgr)}
+\section{Internetdienste-Manager (inetmgr)}\label{sec:inetmgr}
 \shot{iis}{Internetdienste-Manager mit einer Website und einem virtuellen Verzeichnis}
 \subsection*{Website anlegen}
 \begin{enumerate}
@@ -490,7 +492,7 @@ Ohne FTPS überträgt FTP Kennwörter im Klartext. Verlangen Sie FTPS, sobald si
 \end{achtung}
 Änderungen starten ProFTPD neu. Laufende Übertragungen brechen dabei ab.
 
-\section{Zertifizierungsstelle (certsrv)}
+\section{Zertifizierungsstelle (certsrv)}\label{sec:certsrv}
 \ui{Zertifizierungsstelle einrichten...} legt eine eigene Stelle unter \file{/etc/ice2k/ca} an. Danach:
 \begin{itemize}
 \item \ui{Neues Zertifikat...}: Name (bei Servern der DNS-Name), Verwendungszweck, Gültigkeit. Speichern Sie Schlüssel und Zertifikat sofort. Die Stelle bewahrt den privaten Schlüssel nicht auf.
@@ -502,7 +504,7 @@ Wer \file{/etc/ice2k/ca/private/ca.key} besitzt, kann beliebige Zertifikate auss
 \end{achtung}
 
 % =====================================================================
-\chapter{Terminaldienste}
+\chapter{Terminaldienste}\label{ch:ts}
 
 \section{Einrichten (termsvc)}
 \ui{Terminaldienste aktivieren} installiert xrdp, richtet die Anmeldung mit lokalen und Domänenkonten ein und startet die Dienste. Benutzer verbinden sich danach mit jedem RDP-Client auf Port 3389 und erhalten einen vollständigen Desktop.
@@ -529,6 +531,47 @@ Der Sitzungshost verwendet zunächst ein selbstsigniertes Zertifikat. Die RDP-Da
 \ui{Nachricht senden...} & zeigt dem Benutzer ein Meldungsfenster \\
 \ui{Prozess beenden} & beendet ein einzelnes Programm \\
 \end{tab}
+
+% =====================================================================
+\chapter{Virtuelle Computer}\label{ch:hyperv}
+
+\section{Hyper-V-Manager (hvmgr)}
+\shot[0.85]{hyperv}{Hyper-V-Manager mit dem Verbindungsfenster eines virtuellen Computers}
+Windows Server bringt den Hyper-V-Manager seit 2008 mit; hier gibt es ihn in jeder Version. Die virtuellen Computer laufen mit QEMU/KVM. Der Prozessor muss Virtualisierung unterstützen, und im BIOS muss sie eingeschaltet sein. Ohne sie wird alles sehr langsam; der Assistent warnt dann.
+
+Links stehen mehrere Server nebeneinander. Klicken Sie \ui{Hyper-V-Manager} an und wählen Sie rechts \ui{Verbindung mit dem Server herstellen...}. Fehlt die Virtualisierung auf einem Server, bietet das Programm die Installation an.
+
+\subsection*{Virtuellen Computer anlegen}
+\begin{enumerate}
+\item Rechts \ui{Neu\then Virtueller Computer...}.
+\item Namen, Arbeitsspeicher, Netzwerk und Größe der Festplatte angeben. Die Datei wächst mit dem Inhalt.
+\item Unter \ui{Installationsoptionen} die ISO-Datei des Betriebssystems wählen.
+\item Fertig stellen, starten, dann \ui{Verbinden...}.
+\end{enumerate}
+\begin{hinweis}
+Für Windows als Gast haken Sie \ui{Ältere Netzwerkkarte verwenden} an, oder Sie installieren im Gast die Treiber der CD \emph{virtio-win}. Stellen Sie außerdem unter \ui{Einstellungen\then Integrationsdienste} die Uhr auf Ortszeit.
+\end{hinweis}
+
+\subsection*{Netzwerke}
+\ui{Manager für virtuelle Netzwerke...} kennt diese Arten:
+\begin{tab}{L{26mm}L{124mm}}{\textbf{Art} & \textbf{Verbindet}}
+Extern & die virtuellen Computer mit Ihrem Netz. Sollen sie auch den Server selbst erreichen, brauchen Sie auf ihm eine Bridge. \\
+Intern & virtuelle Computer und den Server miteinander \\
+Privat & nur die virtuellen Computer untereinander \\
+NAT (Zusatz) & wie intern, dazu Zugang nach außen über die Adresse des Servers \\
+\end{tab}
+
+\subsection*{Snapshots}
+\ui{Snapshot} hält den ganzen Computer fest, auch im Betrieb. \ui{Wiederherstellen...} kehrt zum letzten zurück, \ui{Anwenden...} zu einem beliebigen. Mit \prog{tools=srv12r2} oder höher heißen sie \ui{Prüfpunkte}.
+\begin{achtung}
+Ein Snapshot ist keine Sicherung: Er liegt in derselben Datei wie die Festplatte. Löschen Sie ihn, wenn Sie ihn nicht mehr brauchen, denn er kostet Platz und Geschwindigkeit.
+\end{achtung}
+
+\subsection*{Festplatten, Export}
+\ui{Datenträger bearbeiten...} komprimiert, vergrößert und wandelt um, auch von und nach VHDX und VMDK. \ui{Exportieren...} kopiert einen ausgeschalteten Computer in einen Ordner, \ui{Virtuellen Computer importieren...} holt ihn zurück oder auf einen anderen Server.
+
+\subsection*{Proxmox}
+Verbinden Sie sich mit einem Proxmox-Knoten, zeigt die Liste alle virtuellen Computer des Clusters. Starten, Anhalten, Snapshots und Umbenennen gehen von hier aus. Einstellungen, neue Computer und der Bildschirm bleiben vorerst der Oberfläche von Proxmox überlassen. Dieser Teil ist noch nicht an einem echten Knoten geprüft.
 
 % =====================================================================
 \chapter{E-Mail und Zusammenarbeit}\label{ch:exchange}
@@ -569,6 +612,8 @@ Kalender, Kontakte & CalDAV und CardDAV, werden über die Serveradresse gefunden
 Benutzername ist überall der Windows-Benutzername.
 
 % =====================================================================
+\part{Betrieb}
+
 \chapter{Überwachung}
 
 \section{Dienste (services)}
@@ -608,8 +653,11 @@ E-Mail & \file{/var/vmail}, \file{/etc/postfix}, \file{/etc/dovecot} \\
 Kalender, Kontakte & PostgreSQL-Datenbank \prog{sogo}, \file{/etc/sogo} \\
 Chat & \file{/etc/prosody}, \file{/var/lib/prosody} \\
 VPN & \file{/etc/wireguard}, \file{/etc/openvpn}, \file{/etc/swanctl} \\
+Virtuelle Computer & \file{/etc/libvirt}, \file{/var/lib/libvirt/images} (ausgeschaltet kopieren oder exportieren) \\
+Freigaben & Ihre Datenordner, zum Beispiel \file{/srv/daten}, samt Rechten (\prog{rsync -aAX}) \\
 ice2k & \file{/etc/ice2k}, \file{/var/lib/ice2k} \\
 \end{tab}
+Eine Sicherung auf demselben Server schützt nicht vor Diebstahl, Brand oder Verschlüsselungstrojanern. Bewährt hat sich: drei Kopien, auf zwei Arten von Medien, eine davon außer Haus und nicht dauernd verbunden.
 
 \section{Active Directory sichern}
 Kopieren Sie die Datenbank nicht im laufenden Betrieb. Samba bringt dafür einen Befehl mit:
@@ -662,6 +710,8 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \item \textbf{Andere Server:} Jedes Fenster verwaltet einen Server, und nicht alle Programme können sich verbinden (Abschnitt~\ref{sec:remote}).
 \item \textbf{Ein Domänencontroller:} \prog{dcpromo} legt nur neue Domänen an, keine zusätzlichen Domänencontroller und keine Unterdomänen.
 \item \textbf{Oberfläche nur auf Deutsch.}
+\item \textbf{Hyper-V-Manager:} geprüft in Emulation mit Linux, nicht mit KVM, Windows-Gästen oder einem echten Proxmox-Knoten. UEFI-Computer lassen sich noch nicht anlegen.
+\item \textbf{Teil II:} Benutzer, Gruppen, Rechte an Freigaben, Softwarepaket und Beitritt eines Linux-Rechners sind an einer Testdomäne nachvollzogen (Samba 4.19). Die Schritte auf aktuellen Windows-Clients beschreiben das übliche Vorgehen und sind nicht nachgeprüft.
 \item \textbf{Noch nicht vorhanden:} Adressumsetzung (NAT).
 \item \textbf{Lokale Sicherheitsrichtlinie} wird gespeichert, aber nicht angewendet.
 \item \textbf{Noch nicht auf echten Servern geprüft:} LVM-Datenträger, Terminaldiensteverwaltung mit xrdp 0.10, RemoteApp-Einrichtung unter Debian 13, Leistungsprotokolle nach Zeitplan, das Starten und Beenden von Diensten in mehreren Programmen.
@@ -676,6 +726,7 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \file{/etc/ice2k/edition} & Versionsschalter \\
 \file{/etc/ice2k/ca/} & Zertifizierungsstelle \\
 \file{/etc/ice2k/ftp.conf} & FTP-Sites \\
+\file{/etc/ice2k/hvmgr.conf} & Standardordner für virtuelle Festplatten \\
 \file{/etc/ice2k/ias.conf} & RADIUS-Clients, geheime Schlüssel, Richtlinien \\
 \file{/etc/ice2k/rras.conf}, \file{rras-filters}, \file{rras-routes} & Routing und RAS \\
 \file{/etc/ice2k/perflogs/} & Leistungsprotokolle und Warnungen \\

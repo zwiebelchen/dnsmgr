@@ -1,0 +1,492 @@
+% netz-de.tex -- Teil II: Ein Netz aufbauen, Schritt für Schritt
+\part{Ein Netz aufbauen}
+
+% =====================================================================
+\chapter{Planung}\label{ch:planung}
+Dieser Teil führt vom leeren Server zum fertigen Firmennetz. Die Kapitel bauen aufeinander auf. Was ein Programm sonst noch kann, steht in Teil~III.
+
+\section{Was ist Active Directory?}
+Active Directory ist das Verzeichnis, in dem alle Benutzer, Gruppen und Computer des Netzes stehen. Der Server, der es verwaltet, heißt \emph{Domänencontroller}. Benutzer melden sich an jedem Computer der Domäne mit demselben Konto an, und Einstellungen gelten zentral. Deshalb steht der Domänencontroller am Anfang.
+
+\begin{tab}{L{40mm}L{110mm}}{\textbf{Begriff} & \textbf{Bedeutung}}
+Domäne & das verwaltete Netz, benannt wie eine Internetadresse: \prog{firma.example} \\
+Organisationseinheit (OU) & Ordner für Konten. An ihr hängen Richtlinien. \\
+Gruppe & fasst Benutzer zusammen. An sie vergeben Sie Rechte. \\
+Gruppenrichtlinie (GPO) & Einstellungen für alle Computer oder Benutzer einer OU \\
+Freigabe & Ordner eines Servers, der im Netz erreichbar ist \\
+\end{tab}
+Merken Sie sich den Unterschied: \textbf{Rechte vergibt man an Gruppen, Richtlinien an Organisationseinheiten.}
+
+\section{Entscheidungen vor dem Start}
+Drei Angaben lassen sich später kaum noch ändern:
+\begin{itemize}
+\item \textbf{Domänenname.} Nehmen Sie eine Unterdomäne eines Namens, der Ihnen gehört, etwa \prog{ad.firma.example}. So überschneidet sich nichts mit Ihrer Website. Endungen wie \prog{.local} machen Ärger, weil andere Dienste sie benutzen. Die Beispiele hier verwenden der Kürze halber \prog{firma.example}.
+\item \textbf{Kurzname der Domäne} (NetBIOS), höchstens 15 Zeichen: \prog{FIRMA}.
+\item \textbf{Name und Adresse des Servers:} \prog{srv1}, fest \prog{192.168.1.10}.
+\end{itemize}
+
+\section{Adressplan}
+\begin{tab}{L{48mm}L{102mm}}{\textbf{Bereich} & \textbf{Verwendung}}
+192.168.1.1 & Router \\
+192.168.1.10 bis .29 & Server, feste Adressen \\
+192.168.1.30 bis .49 & Drucker, Zugangspunkte, Switches \\
+192.168.1.100 bis .199 & Computer, Adressen vom DHCP-Server \\
+\end{tab}
+
+\section{Aufgaben verteilen}
+Für ein kleines Netz genügt ein Server. Trennen Sie trotzdem, was sich trennen lässt. Der Domänencontroller ist der wichtigste Rechner, und jeder weitere Dienst darauf vergrößert die Angriffsfläche. Gut bewährt hat sich ein Server mit Hyper-V-Manager (Kapitel~\ref{ch:hyperv}) und darauf ein virtueller Computer je Aufgabe:
+\begin{tab}{L{30mm}L{120mm}}{\textbf{Computer} & \textbf{Aufgaben}}
+\prog{srv1} & Domänencontroller, DNS, DHCP \\
+\prog{srv2} & Dateien und Drucker \\
+\prog{srv3} & Websites, E-Mail \\
+\end{tab}
+Die Konsolen auf \prog{srv1} können die anderen Server mitverwalten (Abschnitt~\ref{sec:remote}).
+\begin{hinweis}
+\prog{dcpromo} richtet derzeit nur einen Domänencontroller je Domäne ein. Fällt er aus, kann sich niemand neu anmelden. Eine geprüfte Sicherung (Kapitel~\ref{ch:sicherung}) ist deshalb Pflicht und kein Zusatz.
+\end{hinweis}
+
+% =====================================================================
+\chapter{Der erste Domänencontroller}\label{ch:dc}
+
+\section{Server vorbereiten}
+Installieren Sie Debian 13 und die Programme wie in Teil~I. Dann:
+\begin{enumerate}
+\item Rechnernamen setzen:
+\begin{lstlisting}
+sudo hostnamectl set-hostname srv1
+\end{lstlisting}
+\item Feste Adresse in \file{/etc/network/interfaces} eintragen. Den Namen der Netzwerkkarte zeigt \prog{ip link}:
+\begin{lstlisting}
+auto ens18
+iface ens18 inet static
+    address 192.168.1.10/24
+    gateway 192.168.1.1
+\end{lstlisting}
+\item Neu starten und prüfen, ob \prog{ip addr} die neue Adresse zeigt und das Internet erreichbar ist.
+\end{enumerate}
+
+\section{Domäne anlegen}
+\shot{dcpromo}{dcpromo fragt nach der Art der DNS-Anbindung}
+\begin{enumerate}
+\item \prog{dcpromo} starten.
+\item Domänennamen \prog{firma.example} und Kurznamen \prog{FIRMA} eingeben.
+\item Betriebsart wählen: \ui{Moderne AD-Integration}. Die Windows-2000-kompatible Art brauchen Sie nur für Windows-2000-Clients. Ab \prog{tools=srv03} entfällt die Frage.
+\item Kennwort für \prog{Administrator} festlegen. Bewahren Sie es sicher auf, es öffnet das ganze Netz.
+\item Zusammenfassung lesen, starten, danach den Server neu starten.
+\end{enumerate}
+Der Assistent installiert Samba und BIND, richtet Kerberos und den Zeitdienst ein und merkt sich den bisherigen DNS-Server als Weiterleitung.
+
+\section{Ergebnis prüfen}
+Nehmen Sie sich diese fünf Minuten. Fehler an dieser Stelle zeigen sich sonst erst beim Beitritt der Clients.
+\begin{lstlisting}
+host -t SRV _ldap._tcp.firma.example 127.0.0.1   # findet DNS den Server?
+host debian.org 127.0.0.1                        # klappt die Weiterleitung?
+kinit Administrator && klist                     # stellt Kerberos Tickets aus?
+sudo samba-tool dbcheck                          # ist die Datenbank in Ordnung?
+systemctl --failed                               # läuft alles?
+\end{lstlisting}
+
+\section{DNS vervollständigen}
+\begin{enumerate}
+\item \prog{dnsmgr} öffnen, \ui{Reverse-Lookupzonen} wählen, \ui{Vorgang\then Neue Zone...}: Active Directory-integriert, Netzwerkkennung \prog{192.168.1}. Damit lassen sich Adressen in Namen auflösen.
+\item Rechtsklick auf den Server\then \ui{Eigenschaften\then Weiterleitungen}: DNS-Server des Routers oder Anbieters prüfen.
+\item Für Geräte mit fester Adresse \ui{Neuer Host...} anlegen, etwa \prog{drucker1}.
+\end{enumerate}
+
+\section{DHCP einrichten}
+Schalten Sie zuerst den DHCP-Server des Routers ab. Dann in \prog{dhcpmgr}:
+\begin{enumerate}
+\item \ui{Vorgang\then Neuer Bereich...}: \prog{192.168.1.100} bis \prog{192.168.1.199}, Maske \prog{255.255.255.0}.
+\item Unter \ui{Bereichsoptionen}:
+\begin{tab}{L{45mm}L{95mm}}{\textbf{Option} & \textbf{Wert}}
+003 Router & \prog{192.168.1.1} \\
+006 DNS-Server & \prog{192.168.1.10}, \textbf{nur} der Domänencontroller \\
+015 Domänenname & \prog{firma.example} \\
+\end{tab}
+\end{enumerate}
+\begin{achtung}
+Tragen Sie bei Option 006 nie zusätzlich den Router oder einen öffentlichen DNS-Server ein. Windows fragt irgendwann den zweiten, der die Domäne nicht kennt. Anmeldung und Richtlinien fallen dann scheinbar zufällig aus.
+\end{achtung}
+
+% =====================================================================
+\chapter{Benutzer und Gruppen}\label{ch:benutzer}
+
+\section{Ordnung schaffen: Organisationseinheiten}
+An den vorhandenen Behältern \ui{Users} und \ui{Computers} können keine Gruppenrichtlinien hängen. Legen Sie deshalb gleich eigene Organisationseinheiten an. Bewährt hat sich:
+\begin{lstlisting}
+firma.example
+  Firma
+    Benutzer
+      Vertrieb
+      Verwaltung
+    Computer
+    Gruppen
+    Server
+\end{lstlisting}
+\begin{enumerate}
+\item In \prog{dsadmin} die Domäne wählen, \ui{Vorgang\then Neu\then Organisationseinheit}: \prog{Firma}.
+\item Darin die übrigen anlegen.
+\end{enumerate}
+Gliedern Sie nach dem, was unterschiedliche Einstellungen braucht, nicht nach dem Organigramm. Zwei Abteilungen mit gleichen Richtlinien brauchen keine eigene OU, dafür gibt es Gruppen.
+
+\section{Benutzer anlegen}
+\shot[0.5]{newuser}{Neuer Benutzer in der Organisationseinheit Vertrieb}
+\begin{enumerate}
+\item OU \prog{Vertrieb} wählen, \ui{Vorgang\then Neu\then Benutzer}.
+\item Namen und Anmeldenamen eingeben. Halten Sie ein Muster ein, etwa erster Buchstabe des Vornamens und Nachname: \prog{cberg}.
+\item Startkennwort vergeben und \ui{Benutzer muss Kennwort bei der nächsten Anmeldung ändern} angehakt lassen.
+\item Doppelklick auf den Benutzer: Rufnummer, Abteilung und Vorgesetzte ergänzen.
+\end{enumerate}
+Für weitere Benutzer derselben Abteilung nehmen Sie \ui{Kopieren...}. Das neue Konto übernimmt Gruppen und Kontooptionen.
+
+\subsection*{Viele Benutzer auf einmal}
+Eine Textdatei \file{benutzer.csv} mit einer Zeile je Person:
+\begin{lstlisting}
+cberg;Clara;Berg;Vertrieb
+dkurz;David;Kurz;Verwaltung
+\end{lstlisting}
+Dieses Skript legt die Konten an und schreibt zufällige Startkennwörter in eine Datei, die nur root lesen kann:
+\begin{lstlisting}
+#!/bin/bash
+# als root ausführen: ./anlegen.sh benutzer.csv
+umask 077
+while IFS=';' read -r konto vorname nachname abteilung; do
+  [ -n "$konto" ] || continue
+  kennwort="$(openssl rand -base64 12)Aa1"
+  if samba-tool user create "$konto" "$kennwort" \
+       --given-name="$vorname" --surname="$nachname" \
+       --userou="OU=$abteilung,OU=Benutzer,OU=Firma" \
+       --must-change-at-next-login; then
+    echo "$konto;$kennwort" >> startkennwoerter.csv
+  fi
+done < "$1"
+\end{lstlisting}
+Löschen Sie die Kennwortdatei, sobald die Kennwörter verteilt sind.
+
+\section{Gruppen}
+Legen Sie für jede Aufgabe eine Gruppe an: \ui{Vorgang\then Neu\then Gruppe}, Bereich \ui{Global}, Typ \ui{Sicherheit}.
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Gruppe} & \textbf{Wofür}}
+\prog{Vertrieb}, \prog{Verwaltung} & Zugriff auf den Ordner der Abteilung \\
+\prog{WLAN-Benutzer} & Anmeldung am WLAN über RADIUS \\
+\prog{VPN-Benutzer} & Einwahl von außen \\
+\end{tab}
+Vergeben Sie Rechte nie direkt an Personen. Wechselt jemand die Abteilung, ändern Sie dann nur die Gruppen.
+
+\section{Kennwortregeln}\label{sec:kennwort}
+Rechtsklick auf die Domäne\then \ui{Eigenschaften\then Gruppenrichtlinie}, \ui{Default Domain Policy} bearbeiten:\\ \ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen\then Kontorichtlinien}.
+\begin{tab}{L{62mm}L{30mm}L{55mm}}{\textbf{Einstellung} & \textbf{Vorschlag} & \textbf{Grund}}
+Minimale Kennwortlänge & 12 Zeichen & Länge schützt besser als Sonderzeichen \\
+Maximales Kennwortalter & 0 (läuft nie ab) & erzwungener Wechsel führt zu Mustern wie \emph{Sommer1}, \emph{Sommer2} \\
+Kontensperrungsschwelle & 10 Versuche & bremst das Durchprobieren \\
+Kontosperrdauer & 15 Minuten & Betroffene warten statt anzurufen \\
+\end{tab}
+Das sind Vorschläge. Verlangen Verträge oder Ihre Branche andere Werte, gelten diese. Die wirksamen Werte zeigt \prog{sudo samba-tool domain passwordsettings show}.
+
+\section{Administratoren}
+\begin{itemize}
+\item Arbeiten Sie nicht mit \prog{Administrator}. Geben Sie jeder Person mit Verwaltungsaufgaben ein eigenes zweites Konto, etwa \prog{adm-cberg}, und nehmen Sie es in \prog{Domain Admins} auf.
+\item Das normale Konto derselben Person bleibt ohne besondere Rechte.
+\item Melden Sie sich mit einem Verwaltungskonto nie an normalen Arbeitsplätzen an. Schadsoftware dort könnte es übernehmen.
+\end{itemize}
+
+\section{Eintritt und Austritt}
+\begin{longtab}{L{30mm}L{120mm}}{\textbf{Anlass} & \textbf{Schritte}}
+Neue Person & Konto kopieren, Gruppen prüfen, Basisordner anlegen (Abschnitt~\ref{sec:basisordner}), bei Bedarf Postfach \\\addlinespace
+Wechsel & in die neue OU verschieben, alte Gruppen entfernen, neue hinzufügen \\\addlinespace
+Austritt, sofort & \ui{Konto deaktivieren}, Kennwort zurücksetzen, VPN- und WLAN-Zugang prüfen, E-Mail weiterleiten oder sperren \\\addlinespace
+Austritt, später & Daten übergeben, Konto nach der vereinbarten Frist löschen. Ein gelöschtes Konto lässt sich nicht einfach neu anlegen: Das neue hat eine andere Kennung und keine Rechte an den alten Dateien. \\
+\end{longtab}
+
+% =====================================================================
+\chapter{Clients in die Domäne aufnehmen}\label{ch:clients}
+
+\section{Vorher prüfen}
+\begin{itemize}
+\item Der Client bekommt seine Adresse vom neuen DHCP-Server. Als DNS-Server ist \emph{nur} der Domänencontroller eingetragen: \prog{ipconfig /all}
+\item Er findet die Domäne: \prog{nslookup -type=SRV \_ldap.\_tcp.firma.example}
+\item Datum, Uhrzeit und Zeitzone stimmen. Mehr als fünf Minuten Abweichung verhindern die Anmeldung.
+\item Er hat einen eindeutigen Namen mit höchstens 15 Zeichen, etwa \prog{pc01}.
+\item Es ist eine Pro-, Enterprise- oder Education-Ausgabe. Windows Home kann keiner Domäne beitreten.
+\end{itemize}
+
+\section{Windows}
+\begin{enumerate}
+\item \key{Windows}+\key{R}, \prog{sysdm.cpl}, Register \ui{Computername}, \ui{Ändern...}.
+\item \ui{Domäne} wählen, \prog{firma.example} eingeben, \ui{OK}.
+\item Als \prog{Administrator} oder mit Ihrem Verwaltungskonto anmelden.
+\item Nach der Begrüßung neu starten.
+\item Am Anmeldebildschirm \ui{Anderer Benutzer} wählen und mit \prog{FIRMA\textbackslash cberg} anmelden.
+\end{enumerate}
+Dasselbe in der PowerShell als Administrator, auch für viele Computer geeignet:
+\begin{lstlisting}
+Add-Computer -DomainName firma.example -Credential FIRMA\Administrator `
+  -OUPath "OU=Computer,OU=Firma,DC=firma,DC=example" -Restart
+\end{lstlisting}
+
+\subsection*{In die richtige Organisationseinheit}
+Ohne Angabe einer OU landen neue Computer im Behälter \ui{Computers}. Dort wirken Ihre Richtlinien nicht. Verschieben Sie den Computer deshalb in \prog{dsadmin}: Rechtsklick\then \ui{Verschieben...\then Firma\then Computer}. Oder legen Sie das Konto vorher in der OU an: \ui{Neu\then Computer}.
+
+Prüfen Sie auf dem Client:
+\begin{lstlisting}
+echo %logonserver%        zeigt \\SRV1
+gpresult /r               zeigt die OU und die Richtlinien
+\end{lstlisting}
+
+\section{Linux}\label{sec:linuxclient}
+Auch Linux-Rechner können der Domäne beitreten. Benutzer melden sich dann mit ihrem Domänenkonto an, am Bildschirm oder über SSH. Gruppenrichtlinien wirken dort nicht. Dieser Weg gilt für Debian 13 und benutzt winbind, wie der Anmeldebildschirm \prog{ice2k-logon}.
+\begin{enumerate}
+\item Pakete installieren:
+\begin{lstlisting}
+sudo apt install winbind libpam-winbind libnss-winbind krb5-user \
+                 samba-common-bin
+\end{lstlisting}
+Fragt die Installation nach dem Kerberos-Realm, antworten Sie \prog{FIRMA.EXAMPLE}.
+\item \file{/etc/samba/smb.conf} ersetzen durch:
+\begin{lstlisting}
+[global]
+    workgroup = FIRMA
+    realm = FIRMA.EXAMPLE
+    security = ads
+    idmap config * : backend = tdb
+    idmap config * : range = 3000-7999
+    idmap config FIRMA : backend = rid
+    idmap config FIRMA : range = 10000-999999
+    winbind use default domain = yes
+    template shell = /bin/bash
+    template homedir = /home/%U
+\end{lstlisting}
+\item Beitreten und winbind neu starten:
+\begin{lstlisting}
+sudo net ads join -U Administrator
+sudo systemctl restart winbind
+sudo net ads testjoin
+\end{lstlisting}
+\item In \file{/etc/nsswitch.conf} bei \prog{passwd} und \prog{group} das Wort \prog{winbind} ergänzen, falls es fehlt:
+\begin{lstlisting}
+passwd:         files winbind
+group:          files winbind
+\end{lstlisting}
+\item Anmeldung und automatische Benutzerordner einschalten:
+\begin{lstlisting}
+sudo pam-auth-update --enable winbind mkhomedir
+\end{lstlisting}
+\item Prüfen: \prog{id cberg} zeigt Konto und Gruppen.
+\end{enumerate}
+Sollen Domänenadministratoren den Rechner verwalten, legen Sie mit \prog{sudo visudo -f /etc/sudoers.d/domaene} diese Zeile an:
+\begin{lstlisting}
+%domain\ admins ALL=(ALL:ALL) ALL
+\end{lstlisting}
+
+\section{Wenn der Beitritt scheitert}
+\begin{longtab}{L{62mm}L{88mm}}{\textbf{Meldung oder Beobachtung} & \textbf{Ursache}}
+Es konnte keine Verbindung mit einem Active Directory-Domänencontroller hergestellt werden & Fast immer DNS: Der Client fragt den Router statt den Domänencontroller. \\\addlinespace
+Der Netzwerkpfad wurde nicht gefunden & Firewall auf dem Server: Ports siehe Anhang. \\\addlinespace
+Zugriff verweigert & Konto hat keine Rechte, oder das Computerkonto gibt es schon. Vorhandenes Konto in \prog{dsadmin} mit \ui{Konto zurücksetzen} freigeben. \\\addlinespace
+Die Vertrauensstellung zwischen dieser Arbeitsstation und der primären Domäne konnte nicht hergestellt werden & Das Computerkennwort passt nicht mehr, oft nach dem Zurücksetzen eines virtuellen Computers. In der PowerShell mit einem lokalen Administrator: \prog{Test-ComputerSecureChannel -Repair -Credential FIRMA\textbackslash Administrator} \\\addlinespace
+\prog{net ads join}: \emph{No logon servers} & Uhrzeit und DNS prüfen: \prog{host -t SRV \_ldap.\_tcp.firma.example} \\
+\end{longtab}
+
+% =====================================================================
+\chapter{Dateien für alle}\label{ch:dateien}
+
+\section{Ordner und Rechte}
+Unter Windows gibt es Freigabe- und Dateirechte. Hier entscheiden die Dateirechte des Ordners unter Linux. Die Freigabe selbst kennt nur \ui{Schreibgeschützt}. Domänengruppen lassen sich wie lokale verwenden.
+
+Ein Ordner für die Abteilung Vertrieb:
+\begin{lstlisting}
+sudo mkdir -p /srv/daten/vertrieb
+sudo chmod 770 /srv/daten/vertrieb
+sudo setfacl -m  'g:FIRMA\Vertrieb:rwx' \
+             -m  'd:g:FIRMA\Vertrieb:rwx,d:o::---' /srv/daten/vertrieb
+\end{lstlisting}
+Der erste Eintrag gilt für den Ordner, die mit \prog{d:} beginnenden vererben sich auf alles, was darin entsteht. Wer nicht zur Gruppe gehört, kommt nicht hinein. Das Paket heißt \prog{acl}.
+
+Danach freigeben: \prog{compmgmt}, \ui{Freigegebene Ordner\then Freigaben}, \ui{Neue Dateifreigabe...}: Ordner \file{/srv/daten/vertrieb}, Name \prog{Vertrieb}. Benutzer erreichen ihn als \prog{\textbackslash\textbackslash srv1\textbackslash Vertrieb}.
+\begin{hinweis}
+Eine neue Gruppenmitgliedschaft wirkt erst nach dem nächsten Anmelden am Client.
+\end{hinweis}
+
+\section{Basisordner}\label{sec:basisordner}
+Ein eigener Ordner je Benutzer auf dem Server, der gesichert wird:
+\begin{enumerate}
+\item Oberordner einmal anlegen. Jeder darf darin einen Ordner erstellen, hineinsehen kann nur der Besitzer:
+\begin{lstlisting}
+sudo mkdir -p /srv/daten/benutzer
+sudo chgrp 'FIRMA\Domain Users' /srv/daten/benutzer
+sudo chmod 1770 /srv/daten/benutzer
+sudo setfacl -d -m u::rwx,g::---,o::--- /srv/daten/benutzer
+\end{lstlisting}
+\item Als \prog{Benutzer\$} freigeben. Das Dollarzeichen blendet die Freigabe in der Netzwerkumgebung aus.
+\item Für jeden Benutzer den Ordner anlegen:
+\begin{lstlisting}
+sudo install -d -o 'FIRMA\cberg' -m 700 /srv/daten/benutzer/cberg
+\end{lstlisting}
+\item In \prog{dsadmin}, \ui{Eigenschaften\then Profil}, unter \ui{Basisordner} \ui{Verbinden von} wählen: Laufwerk \prog{H:}, \prog{\textbackslash\textbackslash srv1\textbackslash Benutzer\$\textbackslash cberg}.
+\end{enumerate}
+
+\section{Laufwerke verbinden}\label{sec:laufwerke}
+Ein Anmeldeskript verbindet die Ordner der Abteilung. Speichern Sie es als \file{laufwerke.bat}:
+\begin{lstlisting}
+@echo off
+net use V: \\srv1\Vertrieb /persistent:no
+\end{lstlisting}
+\begin{enumerate}
+\item Eigenschaften der OU \prog{Vertrieb}, \ui{Gruppenrichtlinie\then Neu}: \prog{Laufwerke Vertrieb}, \ui{Bearbeiten}.
+\item \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Skripts (Anmelden/Abmelden)}, Doppelklick auf \ui{Anmelden}.
+\item \ui{Hinzufügen...\then Durchsuchen...}: \file{laufwerke.bat} auswählen. Das Programm kopiert die Datei in die Richtlinie.
+\end{enumerate}
+
+\section{Eigene Dateien auf dem Server}
+Mit der \ui{Ordnerumleitung} liegen \ui{Eigene Dateien} und \ui{Desktop} auf dem Server statt auf dem Computer. Fällt ein Gerät aus, ist nichts verloren.
+\begin{enumerate}
+\item In der Richtlinie: \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Ordnerumleitung}.
+\item Rechtsklick auf \ui{Eigene Dateien}\then \ui{Eigenschaften}, Einstellung \ui{Standard}.
+\item Zielordner: \prog{\textbackslash\textbackslash srv1\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Eigene Dateien}
+\end{enumerate}
+Probieren Sie das mit einem Testbenutzer aus. Beim ersten Anmelden kopiert Windows alle Dateien, das kann dauern.
+
+% =====================================================================
+\chapter{Gruppenrichtlinien}\label{ch:gpo}
+
+\section{So wirken sie}
+\begin{itemize}
+\item Eine Richtlinie hat zwei Hälften. Die \ui{Computerkonfiguration} gilt für Computer der OU, egal wer sich anmeldet. Die \ui{Benutzerkonfiguration} gilt für Benutzer der OU, egal an welchem Computer.
+\item Richtlinien der Domäne gelten für alle, die der OUs kommen dazu. Widersprechen sie sich, gewinnt die nähere, also die der untersten OU.
+\item Computer holen sie beim Start, Benutzer beim Anmelden, danach etwa alle 90 Minuten.
+\end{itemize}
+Der häufigste Fehler: eine Computereinstellung in einer OU, in der nur Benutzer liegen. Sie wirkt dann nie.
+
+\section{Eine Richtlinie anlegen}
+\shot[0.5]{gpo}{Gruppenrichtlinien einer Domäne}
+\begin{enumerate}
+\item In \prog{dsadmin} Rechtsklick auf die OU\then \ui{Eigenschaften\then Gruppenrichtlinie}.
+\item \ui{Neu}, einen Namen vergeben, der den Zweck nennt.
+\item \ui{Bearbeiten} öffnet den Editor. Änderungen gelten sofort, einen Knopf zum Speichern gibt es nicht.
+\end{enumerate}
+Einige Regeln, die sich bewährt haben:
+\begin{itemize}
+\item Eine Richtlinie je Aufgabe: \prog{Laufwerke Vertrieb}, \prog{Software 7-Zip}. Fehler finden Sie so schneller.
+\item Lassen Sie die beiden \ui{Default}-Richtlinien in Ruhe. Einzige Ausnahme sind die Kennwortregeln (Abschnitt~\ref{sec:kennwort}).
+\item Testen Sie in einer eigenen OU mit einem Testcomputer, bevor Sie eine Richtlinie an die Domäne hängen.
+\item \ui{Kein Vorrang} und \ui{Richtlinienvererbung deaktivieren} nur in Ausnahmen. Beides macht die Wirkung schwer durchschaubar.
+\end{itemize}
+
+\section{Was sich einstellen lässt}
+\begin{longtab}{L{48mm}L{102mm}}{\textbf{Bereich} & \textbf{Beispiele}}
+Softwareinstallation & Programme verteilen (Kapitel~\ref{ch:software}) \\
+Skripts & Laufwerke verbinden, Drucker einrichten, Aufgaben beim Start \\
+Sicherheitseinstellungen & Kennwörter, Überwachung, Benutzerrechte, Mitglieder lokaler Gruppen, Dienste, Rechte an Dateien und Registrierung \\
+Administrative Vorlagen & einige hundert Einstellungen von Windows, etwa Bildschirmschoner, Systemsteuerung, Windows Update \\
+Ordnerumleitung & Eigene Dateien, Desktop, Startmenü, Anwendungsdaten \\
+\end{longtab}
+Die administrativen Vorlagen brauchen die ADM-Dateien von Microsoft. \prog{dsadmin} lädt sie auf Wunsch herunter. Es sind die von Windows 2000: Einstellungen, die es dort noch nicht gab, fehlen.
+
+\subsection*{Beispiel: lokale Administratoren festlegen}
+Die Gruppe \prog{PC-Betreuung} soll auf allen Arbeitsplätzen Administrator sein:
+\begin{enumerate}
+\item Richtlinie an der OU \prog{Computer} anlegen.
+\item \ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen\then Eingeschränkte Gruppen}, Rechtsklick\then \ui{Gruppe hinzufügen...}: \prog{FIRMA\textbackslash PC-Betreuung}.
+\item Bei \ui{Diese Gruppe ist Mitglied von} \prog{Administrators} aus \ui{Builtin} auswählen. Das ist auf deutschen Clients die Gruppe \prog{Administratoren}. Verwenden Sie nicht die obere Liste \ui{Mitglieder}: Sie ersetzt alle vorhandenen Mitglieder.
+\end{enumerate}
+
+\section{Prüfen, ob es wirkt}
+Auf dem Windows-Client:
+\begin{lstlisting}
+gpupdate /force           Richtlinien sofort holen
+gpresult /r               Welche wirken, welche wurden ausgelassen?
+gpresult /h bericht.html  ausführlicher Bericht
+\end{lstlisting}
+\begin{longtab}{L{58mm}L{92mm}}{\textbf{Befund} & \textbf{Nächster Schritt}}
+Richtlinie fehlt in der Liste & Liegt Computer oder Benutzer wirklich in dieser OU? Ist die Verknüpfung deaktiviert? \\\addlinespace
+Keine Richtlinie wirkt & Uhrzeit und DNS prüfen. Lässt sich \prog{\textbackslash\textbackslash firma.example\textbackslash sysvol} öffnen? \\\addlinespace
+Richtlinie steht da, Einstellung fehlt & falsche Hälfte bearbeitet, oder eine nähere Richtlinie widerspricht \\\addlinespace
+Nur Software oder Ordnerumleitung fehlt & Beides wirkt erst nach Neustart bzw. neuer Anmeldung. \\\addlinespace
+Rechte an SYSVOL beschädigt & \prog{sudo samba-tool ntacl sysvolreset} auf dem Server \\
+\end{longtab}
+
+% =====================================================================
+\chapter{Software verteilen}\label{ch:software}
+
+\section{Voraussetzungen}
+Verteilen lassen sich Pakete im Format \textbf{MSI}. Viele Hersteller bieten neben der \file{setup.exe} eins an, oft als \emph{Enterprise}- oder \emph{Offline}-Fassung.
+
+Die Pakete liegen in einer Freigabe, die alle \emph{Computer} lesen dürfen, denn installiert wird vor der Anmeldung:
+\begin{lstlisting}
+sudo mkdir -p /srv/software
+sudo chmod 755 /srv/software
+\end{lstlisting}
+In \prog{compmgmt} als \prog{Software} freigeben, \ui{Schreibgeschützt} anhaken. Schreiben darf dort nur, wer den Server verwaltet: Wer ein Paket austauschen kann, bringt Schadsoftware auf alle Computer.
+
+\section{Paket zuweisen}
+\shot{software}{Ein Paket wird den Computern zugewiesen}
+\begin{enumerate}
+\item Datei nach \file{/srv/software} kopieren, etwa \file{7z2409-x64.msi}.
+\item An der OU \prog{Computer} die Richtlinie \prog{Software 7-Zip} anlegen und bearbeiten.
+\item \ui{Computerkonfiguration\then Softwareeinstellungen\then Softwareinstallation}.
+\item Rechtsklick in die Liste rechts\then \ui{Neu\then Paket...}.
+\item Lokalen Pfad auswählen. Der Netzwerkpfad muss so lauten, wie ihn die Clients erreichen: \prog{\textbackslash\textbackslash srv1\textbackslash Software\textbackslash 7z2409-x64.msi}. Ein Pfad wie \file{/srv/...} funktioniert dort nicht.
+\item \ui{Zugewiesen} wählen, \ui{OK}.
+\end{enumerate}
+Beim nächsten Start installieren die Computer das Paket, noch vor der Anmeldung. Manchmal ist ein zweiter Neustart nötig, weil Windows beim ersten nicht auf das Netz wartet.
+
+\begin{tab}{L{34mm}L{56mm}L{56mm}}{ & \textbf{Zugewiesen} & \textbf{Veröffentlicht}}
+Computerkonfiguration & Installation beim Start & nicht möglich \\
+Benutzerkonfiguration & Symbol im Startmenü, Installation beim ersten Öffnen & erscheint unter \ui{Programme und Features} zum Nachinstallieren \\
+\end{tab}
+
+\section{Nur für bestimmte Computer}
+Am einfachsten mit einer eigenen OU unter \prog{Computer}, etwa \prog{Grafikplätze}, an der die Richtlinie hängt. Die Computer dort erhalten auch alles, was an \prog{Computer} hängt.
+
+\section{Aktualisieren und entfernen}
+\begin{itemize}
+\item \textbf{Neue Version:} neues Paket unter eigenem Dateinamen hinzufügen. Die meisten Pakete ersetzen die ältere Version selbst. Sonst das alte Paket entfernen und dabei deinstallieren lassen. Tauschen Sie nie die Datei unter demselben Namen aus.
+\item \textbf{Entfernen:} Rechtsklick auf das Paket\then \ui{Entfernen...}. \ui{Software sofort von Benutzern und Computern deinstallieren} wirkt beim nächsten Start. Bei der zweiten Möglichkeit bleibt vorhandene Software stehen.
+\end{itemize}
+
+\section{Programme ohne MSI}
+Ein Startskript führt das Setup ohne Rückfragen aus. Den passenden Schalter nennt der Hersteller, häufig \prog{/S}, \prog{/quiet} oder \prog{/VERYSILENT}:
+\begin{lstlisting}
+@echo off
+if exist "C:\Program Files\Beispiel\beispiel.exe" exit /b
+\\srv1\Software\beispiel\setup.exe /S
+\end{lstlisting}
+Eintragen unter \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (Start/Herunterfahren)\then Starten}. Die Zeile mit \prog{if exist} verhindert, dass bei jedem Start neu installiert wird.
+
+\section{Wenn nichts installiert wird}
+\begin{enumerate}
+\item Zweimal neu starten.
+\item \prog{gpresult /r}: Steht die Richtlinie unter den \emph{Computer}einstellungen?
+\item Ereignisanzeige des Clients, Protokoll \ui{System} und \ui{Anwendung}, Quellen \prog{Application Management} und \prog{MsiInstaller}.
+\item Netzwerkpfad am Client in den Explorer eingeben. Öffnet sich das Paket?
+\item Installiert sich das Paket von Hand mit \prog{msiexec /i ... /qn}?
+\end{enumerate}
+
+% =====================================================================
+\chapter{Weitere Dienste}\label{ch:weitere}
+Das Grundgerüst steht. Diese Dienste bauen darauf auf und verwenden dieselben Konten:
+\begin{longtab}{L{38mm}L{76mm}L{34mm}}{\textbf{Bedarf} & \textbf{Vorgehen} & \textbf{Nachschlagen}}
+Drucker für alle & \prog{printmgr}: Drucker einrichten und freigeben. Verbinden per Anmeldeskript mit \prog{rundll32 printui.dll,PrintUIEntry /in /n \textbackslash\textbackslash srv1\textbackslash Drucker1} & Abschnitt~\ref{sec:printmgr} \\\addlinespace
+WLAN mit eigenem Konto & \prog{certsrv}, dann \prog{ias}, Gruppe \prog{WLAN-Benutzer} & Abschnitt~\ref{sec:ias} \\\addlinespace
+Zugriff von außen & \prog{rras} als VPN-Server. Geben Sie nie Freigaben oder RDP direkt ins Internet frei. & Abschnitt~\ref{sec:rras} \\\addlinespace
+Intranet, Website, FTP & \prog{inetmgr} & Abschnitt~\ref{sec:inetmgr} \\\addlinespace
+Eigene Zertifikate & \prog{certsrv}, CA-Zertifikat per Startskript verteilen: \prog{certutil -addstore Root \textbackslash\textbackslash srv1\textbackslash Software\textbackslash ca.crt} & Abschnitt~\ref{sec:certsrv} \\\addlinespace
+E-Mail und Kalender & \prog{exsetup}, danach Adressen in \prog{dsadmin} & Kapitel~\ref{ch:exchange} \\\addlinespace
+Arbeiten auf dem Server & \prog{termsvc} für ganze Desktops, \prog{remoteapp} für einzelne Programme & Kapitel~\ref{ch:ts} \\\addlinespace
+Virtuelle Computer & \prog{hvmgr} & Kapitel~\ref{ch:hyperv} \\
+\end{longtab}
+
+% =====================================================================
+\chapter{Regelmäßige Aufgaben}\label{ch:routine}
+\begin{longtab}{L{24mm}L{66mm}L{58mm}}{\textbf{Wann} & \textbf{Aufgabe} & \textbf{Womit}}
+täglich & Ist die Sicherung gelaufen? & Protokoll der Sicherung \\
+täglich & Fehlgeschlagene Dienste, freier Speicherplatz & \prog{systemctl --failed}, \prog{df -h} \\\addlinespace
+wöchentlich & Fehler in der Ereignisanzeige & \prog{eventvwr}, \ui{System} \\
+wöchentlich & Sicherheitsaktualisierungen einspielen, danach neu starten, falls verlangt & \prog{apt update \&\& apt upgrade} \\\addlinespace
+monatlich & AD-Datenbank prüfen & \prog{samba-tool dbcheck} \\
+monatlich & Verwaiste Konten suchen und deaktivieren & \prog{dsadmin}, Personalliste \\
+monatlich & Mitglieder von \prog{Domain Admins} durchsehen & \prog{samba-tool group listmembers "Domain Admins"} \\\addlinespace
+vierteljährlich & \textbf{Rücksicherung üben}, auf einem getrennten Testserver & Kapitel~\ref{ch:sicherung} \\
+vierteljährlich & Ablaufende Zertifikate & \prog{certsrv} \\\addlinespace
+jährlich & Kennwort von \prog{Administrator} ändern, Dokumentation und Adressplan auffrischen & \\
+\end{longtab}
+Führen Sie ein kurzes Betriebsheft: Was wurde wann geändert, und warum? Bei der Fehlersuche ist \emph{was war gestern anders?} die wichtigste Frage.

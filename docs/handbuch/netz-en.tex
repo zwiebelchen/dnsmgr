@@ -1,0 +1,492 @@
+% netz-en.tex -- Part II: Building a network, step by step (English version of netz-de.tex)
+\part{Building a Network}
+
+% =====================================================================
+\chapter{Planning}\label{ch:planung}
+This part takes you from an empty server to a working company network. The chapters build on each other. Part~III describes everything else the programs can do.
+
+\section{What is Active Directory?}
+Active Directory is the directory that holds all users, groups and computers of the network. The server that runs it is called a \emph{domain controller}. Users log on to every computer in the domain with the same account, and settings are managed in one place. That is why the domain controller comes first.
+
+\begin{tab}{L{42mm}L{108mm}}{\textbf{Term} & \textbf{Meaning}}
+Domain & the managed network, named like an internet address: \prog{company.example} \\
+Organizational unit (OU) & folder for accounts. Policies are attached to it. \\
+Group & collects users. You grant permissions to it. \\
+Group policy (GPO) & settings for all computers or users in an OU \\
+Share & folder on a server that can be reached over the network \\
+\end{tab}
+Remember the difference: \textbf{permissions go to groups, policies go to organizational units.}
+
+\section{Decisions before you start}
+Three things are hard to change later:
+\begin{itemize}
+\item \textbf{Domain name.} Use a subdomain of a name you own, such as \prog{ad.company.example}. It then cannot collide with your website. Endings like \prog{.local} cause trouble because other services use them. For brevity, the examples here use \prog{company.example}.
+\item \textbf{Short name of the domain} (NetBIOS), 15 characters at most: \prog{COMPANY}.
+\item \textbf{Name and address of the server:} \prog{srv1}, fixed at \prog{192.168.1.10}.
+\end{itemize}
+
+\section{Address plan}
+\begin{tab}{L{48mm}L{102mm}}{\textbf{Range} & \textbf{Used for}}
+192.168.1.1 & router \\
+192.168.1.10 to .29 & servers, fixed addresses \\
+192.168.1.30 to .49 & printers, access points, switches \\
+192.168.1.100 to .199 & computers, addresses from the DHCP server \\
+\end{tab}
+
+\section{Distributing the roles}
+One server is enough for a small network. Still, separate what you can. The domain controller is the most important machine, and every extra service on it increases the attack surface. A good setup is one server running Hyper-V Manager (Chapter~\ref{ch:hyperv}) with one virtual machine per role:
+\begin{tab}{L{30mm}L{120mm}}{\textbf{Machine} & \textbf{Roles}}
+\prog{srv1} & domain controller, DNS, DHCP \\
+\prog{srv2} & files and printers \\
+\prog{srv3} & websites, e-mail \\
+\end{tab}
+The consoles on \prog{srv1} can manage the other servers too (Section~\ref{sec:remote}).
+\begin{hinweis}
+\prog{dcpromo} currently sets up only one domain controller per domain. If it fails, nobody can log on anew. A tested backup (Chapter~\ref{ch:backup}) is therefore mandatory, not optional.
+\end{hinweis}
+
+% =====================================================================
+\chapter{The first domain controller}\label{ch:dc}
+
+\section{Preparing the server}
+Install Debian 13 and the programs as described in Part~I. Then:
+\begin{enumerate}
+\item Set the host name:
+\begin{lstlisting}
+sudo hostnamectl set-hostname srv1
+\end{lstlisting}
+\item Enter the fixed address in \file{/etc/network/interfaces}. \prog{ip link} shows the name of the network card:
+\begin{lstlisting}
+auto ens18
+iface ens18 inet static
+    address 192.168.1.10/24
+    gateway 192.168.1.1
+\end{lstlisting}
+\item Restart. Check that \prog{ip addr} shows the new address and that the internet is reachable.
+\end{enumerate}
+
+\section{Creating the domain}
+\shot{dcpromo}{dcpromo asks how DNS should be integrated}
+\begin{enumerate}
+\item Start \prog{dcpromo}.
+\item Enter the domain name \prog{company.example} and the short name \prog{COMPANY}.
+\item Choose the mode \ui{Moderne AD-Integration} \en{modern AD integration}. You need the Windows 2000 compatible mode only for Windows 2000 clients. With \prog{tools=srv03} or later, this question is not asked.
+\item Set the password for \prog{Administrator}. Keep it safe, it opens the whole network.
+\item Read the summary, start the setup, then restart the server.
+\end{enumerate}
+The wizard installs Samba and BIND, configures Kerberos and the time service, and keeps the previous DNS server as a forwarder.
+
+\section{Checking the result}
+Take these five minutes. Mistakes at this point otherwise show up only when clients join.
+\begin{lstlisting}
+host -t SRV _ldap._tcp.company.example 127.0.0.1   # does DNS find the server?
+host debian.org 127.0.0.1                        # does forwarding work?
+kinit Administrator && klist                     # does Kerberos issue tickets?
+sudo samba-tool dbcheck                          # is the database healthy?
+systemctl --failed                               # is everything running?
+\end{lstlisting}
+
+\section{Completing DNS}
+\begin{enumerate}
+\item Open \prog{dnsmgr}, select \ui{Reverse-Lookupzonen} \en{Reverse Lookup Zones}, \ui{Vorgang\then Neue Zone...} \en{Action, New Zone}: Active Directory integrated, network ID \prog{192.168.1}. Addresses can then be resolved to names.
+\item Right-click the server\then \ui{Eigenschaften\then Weiterleitungen} \en{Properties, Forwarders}: check the DNS server of your router or provider.
+\item For devices with a fixed address, such as \prog{drucker1}, create a \ui{Neuer Host...} \en{New Host}.
+\end{enumerate}
+
+\section{Setting up DHCP}
+First switch off the DHCP server in your router. Then, in \prog{dhcpmgr}:
+\begin{enumerate}
+\item \ui{Vorgang\then Neuer Bereich...} \en{Action, New Scope}: \prog{192.168.1.100} to \prog{192.168.1.199}, mask \prog{255.255.255.0}.
+\item Under \ui{Bereichsoptionen} \en{Scope Options}:
+\begin{tab}{L{45mm}L{95mm}}{\textbf{Option} & \textbf{Value}}
+003 Router & \prog{192.168.1.1} \\
+006 DNS servers & \prog{192.168.1.10}, the domain controller \textbf{only} \\
+015 Domain name & \prog{company.example} \\
+\end{tab}
+\end{enumerate}
+\begin{achtung}
+Never add the router or a public DNS server to option 006. Sooner or later Windows asks the second one, which does not know the domain. Logons and policies then fail seemingly at random.
+\end{achtung}
+
+% =====================================================================
+\chapter{Users and groups}\label{ch:benutzer}
+
+\section{Creating order: organizational units}
+Group policies cannot be attached to the existing containers \ui{Users} and \ui{Computers}. So create your own organizational units right away. This layout has proven itself:
+\begin{lstlisting}
+company.example
+  Firma                 (company)
+    Benutzer            (users)
+      Vertrieb          (sales)
+      Verwaltung        (administration)
+    Computer
+    Gruppen             (groups)
+    Server
+\end{lstlisting}
+\begin{enumerate}
+\item In \prog{dsadmin}, select the domain, \ui{Vorgang\then Neu\then Organisationseinheit} \en{Action, New, Organizational Unit}: \prog{Firma}.
+\item Create the others inside it.
+\end{enumerate}
+Structure by what needs different settings, not by the organization chart. Two departments with the same policies do not need separate OUs; that is what groups are for.
+
+\section{Creating users}
+\shot[0.5]{newuser}{A new user in the organizational unit Vertrieb}
+\begin{enumerate}
+\item Select the OU \prog{Vertrieb}, \ui{Vorgang\then Neu\then Benutzer} \en{Action, New, User}.
+\item Enter the name and the logon name. Stick to a pattern, for example first initial and last name: \prog{cberg}.
+\item Set an initial password and leave \ui{Benutzer muss Kennwort bei der nächsten Anmeldung ändern} \en{User must change password at next logon} checked.
+\item Double-click the user to add phone number, department and manager.
+\end{enumerate}
+For more users in the same department, use \ui{Kopieren...} \en{Copy}. The new account takes over groups and account options.
+
+\subsection*{Many users at once}
+A text file \file{users.csv} with one line per person:
+\begin{lstlisting}
+cberg;Clara;Berg;Vertrieb
+dkurz;David;Kurz;Verwaltung
+\end{lstlisting}
+This script creates the accounts and writes random initial passwords to a file only root can read:
+\begin{lstlisting}
+#!/bin/bash
+# run as root: ./create.sh users.csv
+umask 077
+while IFS=';' read -r account first last dept; do
+  [ -n "$account" ] || continue
+  password="$(openssl rand -base64 12)Aa1"
+  if samba-tool user create "$account" "$password" \
+       --given-name="$first" --surname="$last" \
+       --userou="OU=$dept,OU=Benutzer,OU=Firma" \
+       --must-change-at-next-login; then
+    echo "$account;$password" >> initial-passwords.csv
+  fi
+done < "$1"
+\end{lstlisting}
+Delete the password file as soon as the passwords have been handed out.
+
+\section{Groups}
+Create one group per purpose: \ui{Vorgang\then Neu\then Gruppe} \en{Action, New, Group}, scope \ui{Global}, type \ui{Sicherheit} \en{Security}.
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Group} & \textbf{Purpose}}
+\prog{Vertrieb}, \prog{Verwaltung} & access to the department folder \\
+\prog{WLAN-Benutzer} & logon to the wireless network through RADIUS \\
+\prog{VPN-Benutzer} & access from outside \\
+\end{tab}
+Never grant permissions directly to people. When someone changes departments, you then only change the groups.
+
+\section{Password rules}\label{sec:kennwort}
+Right-click the domain\then \ui{Eigenschaften\then Gruppenrichtlinie} \en{Properties, Group Policy}, edit \ui{Default Domain Policy}:\\ \ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen\then Kontorichtlinien} \en{Computer Configuration, Windows Settings, Security Settings, Account Policies}.
+\begin{tab}{L{62mm}L{30mm}L{55mm}}{\textbf{Setting} & \textbf{Suggestion} & \textbf{Reason}}
+\ui{Minimale Kennwortlänge} \en{minimum password length} & 12 characters & length protects better than special characters \\
+\ui{Maximales Kennwortalter} \en{maximum password age} & 0 (never expires) & forced changes lead to patterns such as \emph{Summer1}, \emph{Summer2} \\
+\ui{Kontensperrungsschwelle} \en{lockout threshold} & 10 attempts & slows down guessing \\
+\ui{Kontosperrdauer} \en{lockout duration} & 15 minutes & users wait instead of calling \\
+\end{tab}
+These are suggestions. If contracts or your industry require other values, those apply. \prog{sudo samba-tool domain passwordsettings show} displays the values in effect.
+
+\section{Administrators}
+\begin{itemize}
+\item Do not work as \prog{Administrator}. Give each person with administrative tasks a separate second account, such as \prog{adm-cberg}, and add it to \prog{Domain Admins}.
+\item The person's normal account keeps no special rights.
+\item Never log on to ordinary workstations with an administrative account. Malware there could take it over.
+\end{itemize}
+
+\section{Joiners and leavers}
+\begin{longtab}{L{30mm}L{120mm}}{\textbf{Event} & \textbf{Steps}}
+New person & copy an account, check the groups, create the home folder (Section~\ref{sec:basisordner}), add a mailbox if needed \\\addlinespace
+Change & move to the new OU, remove old groups, add new ones \\\addlinespace
+Leaving, at once & \ui{Konto deaktivieren} \en{Disable Account}, reset the password, check VPN and wireless access, forward or block e-mail \\\addlinespace
+Leaving, later & hand over data, delete the account after the agreed period. A deleted account cannot simply be created again: the new one has a different identity and no access to the old files. \\
+\end{longtab}
+
+% =====================================================================
+\chapter{Joining clients to the domain}\label{ch:clients}
+
+\section{Check first}
+\begin{itemize}
+\item The client gets its address from the new DHCP server, and \emph{only} the domain controller is listed as DNS server: \prog{ipconfig /all}
+\item It finds the domain: \prog{nslookup -type=SRV \_ldap.\_tcp.company.example}
+\item Date, time and time zone are correct. A difference of more than five minutes prevents logon.
+\item It has a unique name of at most 15 characters, such as \prog{pc01}.
+\item It runs a Pro, Enterprise or Education edition. Windows Home cannot join a domain.
+\end{itemize}
+
+\section{Windows}
+\begin{enumerate}
+\item \key{Windows}+\key{R}, \prog{sysdm.cpl}, tab \emph{Computer Name}, \emph{Change}.
+\item Select \emph{Domain}, enter \prog{company.example}, \emph{OK}.
+\item Log on as \prog{Administrator} or with your administrative account.
+\item Restart after the welcome message.
+\item At the logon screen choose \emph{Other user} and log on as \prog{COMPANY\textbackslash cberg}.
+\end{enumerate}
+The same in PowerShell as administrator, also suitable for many computers:
+\begin{lstlisting}
+Add-Computer -DomainName company.example -Credential COMPANY\Administrator `
+  -OUPath "OU=Computer,OU=Firma,DC=company,DC=example" -Restart
+\end{lstlisting}
+
+\subsection*{Into the right organizational unit}
+Without an OU, new computers end up in the container \ui{Computers}, where your policies do not apply. So move the computer in \prog{dsadmin}: right-click\then \ui{Verschieben...} \en{Move}\then \ui{Firma\then Computer}. Or create the account in the OU beforehand: \ui{Neu\then Computer} \en{New, Computer}.
+
+Check on the client:
+\begin{lstlisting}
+echo %logonserver%        shows \\SRV1
+gpresult /r               shows the OU and the policies
+\end{lstlisting}
+
+\section{Linux}\label{sec:linuxclient}
+Linux machines can join the domain too. Users then log on with their domain account, at the screen or over SSH. Group policies do not apply there. These steps are for Debian 13 and use winbind, as does the logon screen \prog{ice2k-logon}.
+\begin{enumerate}
+\item Install the packages:
+\begin{lstlisting}
+sudo apt install winbind libpam-winbind libnss-winbind krb5-user \
+                 samba-common-bin
+\end{lstlisting}
+If the installation asks for the Kerberos realm, answer \prog{COMPANY.EXAMPLE}.
+\item Replace \file{/etc/samba/smb.conf} with:
+\begin{lstlisting}
+[global]
+    workgroup = COMPANY
+    realm = COMPANY.EXAMPLE
+    security = ads
+    idmap config * : backend = tdb
+    idmap config * : range = 3000-7999
+    idmap config COMPANY : backend = rid
+    idmap config COMPANY : range = 10000-999999
+    winbind use default domain = yes
+    template shell = /bin/bash
+    template homedir = /home/%U
+\end{lstlisting}
+\item Join and restart winbind:
+\begin{lstlisting}
+sudo net ads join -U Administrator
+sudo systemctl restart winbind
+sudo net ads testjoin
+\end{lstlisting}
+\item In \file{/etc/nsswitch.conf}, add the word \prog{winbind} to \prog{passwd} and \prog{group} if it is missing:
+\begin{lstlisting}
+passwd:         files winbind
+group:          files winbind
+\end{lstlisting}
+\item Turn on logon and automatic home folders:
+\begin{lstlisting}
+sudo pam-auth-update --enable winbind mkhomedir
+\end{lstlisting}
+\item Check: \prog{id cberg} shows the account and its groups.
+\end{enumerate}
+If domain administrators should manage the machine, create this line with \prog{sudo visudo -f /etc/sudoers.d/domain}:
+\begin{lstlisting}
+%domain\ admins ALL=(ALL:ALL) ALL
+\end{lstlisting}
+
+\section{If joining fails}
+\begin{longtab}{L{62mm}L{88mm}}{\textbf{Message or symptom} & \textbf{Cause}}
+An Active Directory Domain Controller for the domain could not be contacted & Almost always DNS: the client asks the router instead of the domain controller. \\\addlinespace
+The network path was not found & Firewall on the server; see the appendix for the ports. \\\addlinespace
+Access is denied & The account lacks permission, or the computer account already exists. Release it in \prog{dsadmin} with \ui{Konto zurücksetzen} \en{Reset Account}. \\\addlinespace
+The trust relationship between this workstation and the primary domain failed & The computer password no longer matches, often after reverting a virtual machine. In PowerShell as a local administrator: \prog{Test-ComputerSecureChannel -Repair -Credential COMPANY\textbackslash Administrator} \\\addlinespace
+\prog{net ads join}: \emph{No logon servers} & Check time and DNS: \prog{host -t SRV \_ldap.\_tcp.company.example} \\
+\end{longtab}
+
+% =====================================================================
+\chapter{Files for everyone}\label{ch:dateien}
+
+\section{Folders and permissions}
+Windows has share permissions and file permissions. Here, the file permissions of the folder under Linux decide. The share itself only knows \ui{Schreibgeschützt} \en{read-only}. Domain groups can be used like local ones.
+
+A folder for the sales department:
+\begin{lstlisting}
+sudo mkdir -p /srv/daten/vertrieb
+sudo chmod 770 /srv/daten/vertrieb
+sudo setfacl -m  'g:COMPANY\Vertrieb:rwx' \
+             -m  'd:g:COMPANY\Vertrieb:rwx,d:o::---' /srv/daten/vertrieb
+\end{lstlisting}
+The first entry applies to the folder itself; those starting with \prog{d:} are inherited by everything created in it. Anyone outside the group cannot get in. The package is called \prog{acl}.
+
+Then share it: \prog{compmgmt}, \ui{Freigegebene Ordner\then Freigaben} \en{Shared Folders, Shares}, \ui{Neue Dateifreigabe...} \en{New File Share}: folder \file{/srv/daten/vertrieb}, name \prog{Vertrieb}. Users reach it as \prog{\textbackslash\textbackslash srv1\textbackslash Vertrieb}.
+\begin{hinweis}
+A new group membership takes effect only after the next logon at the client.
+\end{hinweis}
+
+\section{Home folders}\label{sec:basisordner}
+A personal folder for each user on the server, included in the backup:
+\begin{enumerate}
+\item Create the parent folder once. Everyone may create a folder in it, but only its owner can look inside:
+\begin{lstlisting}
+sudo mkdir -p /srv/daten/benutzer
+sudo chgrp 'COMPANY\Domain Users' /srv/daten/benutzer
+sudo chmod 1770 /srv/daten/benutzer
+sudo setfacl -d -m u::rwx,g::---,o::--- /srv/daten/benutzer
+\end{lstlisting}
+\item Share it as \prog{Benutzer\$}. The dollar sign hides the share when browsing the network.
+\item Create the folder for each user:
+\begin{lstlisting}
+sudo install -d -o 'COMPANY\cberg' -m 700 /srv/daten/benutzer/cberg
+\end{lstlisting}
+\item In \prog{dsadmin}, \ui{Eigenschaften\then Profil} \en{Properties, Profile}, under \ui{Basisordner} \en{Home folder} choose \ui{Verbinden von} \en{Connect}: drive \prog{H:}, \prog{\textbackslash\textbackslash srv1\textbackslash Benutzer\$\textbackslash cberg}.
+\end{enumerate}
+
+\section{Mapping drives}\label{sec:laufwerke}
+A logon script connects the department folders. Save it as \file{laufwerke.bat}:
+\begin{lstlisting}
+@echo off
+net use V: \\srv1\Vertrieb /persistent:no
+\end{lstlisting}
+\begin{enumerate}
+\item Properties of the OU \prog{Vertrieb}, \ui{Gruppenrichtlinie\then Neu} \en{Group Policy, New}: \prog{Laufwerke Vertrieb}, then \ui{Bearbeiten} \en{Edit}.
+\item \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Skripts (Anmelden/Abmelden)} \en{User Configuration, Windows Settings, Scripts (Logon/Logoff)}, double-click \ui{Anmelden} \en{Logon}.
+\item \ui{Hinzufügen...\then Durchsuchen...} \en{Add, Browse}: select \file{laufwerke.bat}. The program copies the file into the policy.
+\end{enumerate}
+
+\section{My Documents on the server}
+With \ui{Ordnerumleitung} \en{Folder Redirection}, \emph{My Documents} and the \emph{Desktop} are stored on the server instead of the computer. If a machine fails, nothing is lost.
+\begin{enumerate}
+\item In the policy: \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Ordnerumleitung}.
+\item Right-click \ui{Eigene Dateien} \en{My Documents}\then \ui{Eigenschaften} \en{Properties}, setting \ui{Standard} \en{Basic}.
+\item Target folder: \prog{\textbackslash\textbackslash srv1\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Eigene Dateien}
+\end{enumerate}
+Try this with a test user. At the first logon Windows copies all files, which can take a while.
+
+% =====================================================================
+\chapter{Group Policy}\label{ch:gpo}
+
+\section{How policies work}
+\begin{itemize}
+\item A policy has two halves. \ui{Computerkonfiguration} \en{Computer Configuration} applies to computers in the OU, no matter who logs on. \ui{Benutzerkonfiguration} \en{User Configuration} applies to users in the OU, no matter which computer they use.
+\item Policies of the domain apply to everyone, those of the OUs are added. If they conflict, the closer one wins, that is, the one of the lowest OU.
+\item Computers fetch them at startup, users at logon, then about every 90 minutes.
+\end{itemize}
+The most common mistake: a computer setting in an OU that contains only users. It never takes effect.
+
+\section{Creating a policy}
+\shot[0.5]{gpo}{Group policies of a domain}
+\begin{enumerate}
+\item In \prog{dsadmin}, right-click the OU\then \ui{Eigenschaften\then Gruppenrichtlinie} \en{Properties, Group Policy}.
+\item \ui{Neu} \en{New}, and give it a name that states its purpose.
+\item \ui{Bearbeiten} \en{Edit} opens the editor. Changes apply immediately; there is no save button.
+\end{enumerate}
+Some rules that have proven useful:
+\begin{itemize}
+\item One policy per task: \prog{Laufwerke Vertrieb}, \prog{Software 7-Zip}. It makes finding errors faster.
+\item Leave the two \ui{Default} policies alone. The only exception is the password rules (Section~\ref{sec:kennwort}).
+\item Test in a separate OU with a test computer before you attach a policy to the domain.
+\item Use \ui{Kein Vorrang} \en{No Override} and \ui{Richtlinienvererbung deaktivieren} \en{Block Policy inheritance} only as exceptions. Both make the outcome hard to follow.
+\end{itemize}
+
+\section{What you can configure}
+\begin{longtab}{L{58mm}L{92mm}}{\textbf{Area} & \textbf{Examples}}
+\ui{Softwareinstallation} \en{Software installation} & distribute programs (Chapter~\ref{ch:software}) \\\addlinespace
+\ui{Skripts} \en{Scripts} & map drives, set up printers, startup tasks \\\addlinespace
+\ui{Sicherheitseinstellungen} \en{Security Settings} & passwords, auditing, user rights, members of local groups, services, permissions on files and registry \\\addlinespace
+\ui{Administrative Vorlagen} \en{Administrative Templates} & several hundred Windows settings, such as screen saver, Control Panel, Windows Update \\\addlinespace
+\ui{Ordnerumleitung} \en{Folder Redirection} & My Documents, Desktop, Start Menu, application data \\
+\end{longtab}
+The administrative templates need the ADM files from Microsoft. \prog{dsadmin} downloads them on request. They are those of Windows 2000: settings that did not exist back then are missing.
+
+\subsection*{Example: defining local administrators}
+The group \prog{PC-Betreuung} should be administrator on all workstations:
+\begin{enumerate}
+\item Create a policy at the OU \prog{Computer}.
+\item \ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen\then Eingeschränkte Gruppen} \en{Restricted Groups}, right-click\then \ui{Gruppe hinzufügen...} \en{Add Group}: \prog{COMPANY\textbackslash PC-Betreuung}.
+\item Under \ui{Diese Gruppe ist Mitglied von} \en{This group is a member of} select \prog{Administrators} from \ui{Builtin}. Do not use the upper list \ui{Mitglieder} \en{Members}: it replaces all existing members.
+\end{enumerate}
+
+\section{Checking that it works}
+On the Windows client:
+\begin{lstlisting}
+gpupdate /force           fetch policies now
+gpresult /r               which apply, which were skipped?
+gpresult /h report.html   detailed report
+\end{lstlisting}
+\begin{longtab}{L{58mm}L{92mm}}{\textbf{Finding} & \textbf{Next step}}
+Policy missing from the list & Is the computer or user really in this OU? Is the link disabled? \\\addlinespace
+No policy applies & Check time and DNS. Can you open \prog{\textbackslash\textbackslash company.example\textbackslash sysvol}? \\\addlinespace
+Policy is listed, setting is missing & wrong half edited, or a closer policy contradicts it \\\addlinespace
+Only software or folder redirection is missing & Both take effect only after a restart or a new logon. \\\addlinespace
+Permissions on SYSVOL damaged & \prog{sudo samba-tool ntacl sysvolreset} on the server \\
+\end{longtab}
+
+% =====================================================================
+\chapter{Distributing software}\label{ch:software}
+
+\section{Requirements}
+You can distribute packages in \textbf{MSI} format. Many vendors offer one next to \file{setup.exe}, often as an \emph{enterprise} or \emph{offline} edition.
+
+The packages are kept in a share that all \emph{computers} may read, because installation happens before logon:
+\begin{lstlisting}
+sudo mkdir -p /srv/software
+sudo chmod 755 /srv/software
+\end{lstlisting}
+Share it in \prog{compmgmt} as \prog{Software} and check \ui{Schreibgeschützt} \en{read-only}. Only server administrators should be able to write there: anyone who can replace a package can put malware on every computer.
+
+\section{Assigning a package}
+\shot{software}{Assigning a package to computers}
+\begin{enumerate}
+\item Copy the file to \file{/srv/software}, for example \file{7z2409-x64.msi}.
+\item At the OU \prog{Computer}, create the policy \prog{Software 7-Zip} and edit it.
+\item \ui{Computerkonfiguration\then Softwareeinstellungen\then Softwareinstallation} \en{Computer Configuration, Software Settings, Software installation}.
+\item Right-click in the list on the right\then \ui{Neu\then Paket...} \en{New, Package}.
+\item Select the local path. The network path must be the one clients use: \prog{\textbackslash\textbackslash srv1\textbackslash Software\textbackslash 7z2409-x64.msi}. A path like \file{/srv/...} does not work there.
+\item Choose \ui{Zugewiesen} \en{Assigned}, \ui{OK}.
+\end{enumerate}
+At the next start the computers install the package before logon. Sometimes a second restart is needed because Windows does not wait for the network the first time.
+
+\begin{tab}{L{34mm}L{56mm}L{56mm}}{ & \textbf{Assigned} & \textbf{Published}}
+Computer Configuration & installed at startup & not available \\
+User Configuration & icon in the Start menu, installed when first opened & listed under \emph{Programs and Features} for the user to install \\
+\end{tab}
+
+\section{Only for certain computers}
+The easiest way is a separate OU below \prog{Computer}, such as \prog{Grafik}, with the policy attached to it. The computers in it also receive everything attached to \prog{Computer}.
+
+\section{Updating and removing}
+\begin{itemize}
+\item \textbf{New version:} add the new package under its own file name. Most packages replace the older version themselves. If not, remove the old package and have it uninstalled. Never swap the file under the same name.
+\item \textbf{Removing:} right-click the package\then \ui{Entfernen...} \en{Remove}. \ui{Software sofort von Benutzern und Computern deinstallieren} \en{Immediately uninstall the software from users and computers} takes effect at the next start. With the second option, installed software stays.
+\end{itemize}
+
+\section{Programs without an MSI}
+A startup script runs the setup silently. The vendor documents the switch, often \prog{/S}, \prog{/quiet} or \prog{/VERYSILENT}:
+\begin{lstlisting}
+@echo off
+if exist "C:\Program Files\Example\example.exe" exit /b
+\\srv1\Software\example\setup.exe /S
+\end{lstlisting}
+Add it under \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (Start/Herunterfahren)\then Starten} \en{Scripts (Startup/Shutdown), Startup}. The line with \prog{if exist} prevents a new installation at every start.
+
+\section{If nothing gets installed}
+\begin{enumerate}
+\item Restart twice.
+\item \prog{gpresult /r}: is the policy listed under the \emph{computer} settings?
+\item Event Viewer on the client, logs \emph{System} and \emph{Application}, sources \prog{Application Management} and \prog{MsiInstaller}.
+\item Type the network path into Explorer on the client. Does the package open?
+\item Does the package install by hand with \prog{msiexec /i ... /qn}?
+\end{enumerate}
+
+% =====================================================================
+\chapter{More services}\label{ch:weitere}
+The foundation is in place. These services build on it and use the same accounts:
+\begin{longtab}{L{38mm}L{76mm}L{34mm}}{\textbf{Need} & \textbf{What to do} & \textbf{Reference}}
+Printers for everyone & \prog{printmgr}: set up and share printers. Connect by logon script with \prog{rundll32 printui.dll,PrintUIEntry /in /n \textbackslash\textbackslash srv1\textbackslash Drucker1} & Section~\ref{sec:printmgr} \\\addlinespace
+Wireless with personal accounts & \prog{certsrv}, then \prog{ias}, group \prog{WLAN-Benutzer} & Section~\ref{sec:ias} \\\addlinespace
+Access from outside & \prog{rras} as VPN server. Never expose shares or RDP directly to the internet. & Section~\ref{sec:rras} \\\addlinespace
+Intranet, website, FTP & \prog{inetmgr} & Section~\ref{sec:inetmgr} \\\addlinespace
+Your own certificates & \prog{certsrv}, distribute the CA certificate by startup script: \prog{certutil -addstore Root \textbackslash\textbackslash srv1\textbackslash Software\textbackslash ca.crt} & Section~\ref{sec:certsrv} \\\addlinespace
+E-mail and calendar & \prog{exsetup}, then addresses in \prog{dsadmin} & Chapter~\ref{ch:exchange} \\\addlinespace
+Working on the server & \prog{termsvc} for full desktops, \prog{remoteapp} for single programs & Chapter~\ref{ch:ts} \\\addlinespace
+Virtual machines & \prog{hvmgr} & Chapter~\ref{ch:hyperv} \\
+\end{longtab}
+
+% =====================================================================
+\chapter{Routine tasks}\label{ch:routine}
+\begin{longtab}{L{24mm}L{66mm}L{58mm}}{\textbf{When} & \textbf{Task} & \textbf{With}}
+daily & Did the backup run? & log of the backup \\
+daily & Failed services, free disk space & \prog{systemctl --failed}, \prog{df -h} \\\addlinespace
+weekly & Errors in the event viewer & \prog{eventvwr}, \ui{System} \\
+weekly & Install security updates, then restart if required & \prog{apt update \&\& apt upgrade} \\\addlinespace
+monthly & Check the AD database & \prog{samba-tool dbcheck} \\
+monthly & Find and disable orphaned accounts & \prog{dsadmin}, staff list \\
+monthly & Review the members of \prog{Domain Admins} & \prog{samba-tool group listmembers "Domain Admins"} \\\addlinespace
+quarterly & \textbf{Practise a restore} on a separate test server & Chapter~\ref{ch:backup} \\
+quarterly & Expiring certificates & \prog{certsrv} \\\addlinespace
+yearly & Change the password of \prog{Administrator}, refresh documentation and address plan & \\
+\end{longtab}
+Keep a short logbook: what was changed when, and why? When troubleshooting, \emph{what was different yesterday?} is the most important question.

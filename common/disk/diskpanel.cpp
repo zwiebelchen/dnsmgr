@@ -1,5 +1,6 @@
 // diskpanel.cpp -- siehe diskpanel.h
 #include "../remote/remote.h"
+#include "../mmc/ask.h"
 #include "diskpanel.h"
 
 #include <algorithm>
@@ -1420,8 +1421,8 @@ long DiskPanel::onMirrorAction(FXObject*, FXSelector sel, void*) {
 		}
 		case ID_SPLIT_MIRROR: {
 			FXString newName = FXString(sg.lvName.c_str()) + "_2";
-			if (FXInputDialog::getString(newName, this, "Spiegelung aufteilen",
-			        "Name des einfachen Datenträgers, der aus der zweiten Kopie entsteht:"))
+			if (mmc::askText(this, "Spiegelung aufteilen",
+			        "Name des einfachen Datenträgers, der aus der zweiten Kopie entsteht:", newName, true))
 				changed = runPlan(this, "Spiegelung aufteilen", disk::planSplitMirror(sg, sg.kind, newName.text()));
 			break;
 		}

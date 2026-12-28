@@ -1,14 +1,15 @@
 \documentclass[11pt,openany,oneside,numbers=noenddot]{scrbook}
 \usepackage[english]{babel}
 \usepackage{ice2kdoc}
-\hypersetup{pdftitle={ice2k Server Administration -- Manual},pdflang={en-GB}}
+\hypersetup{pdftitle={ice2k Server Administration -- Administrator's Guide},pdflang={en-GB}}
 \newenvironment{hinweis}{\begin{notebox}{Note}}{\end{notebox}}
 \newenvironment{achtung}{\begin{warnbox}{Caution}}{\end{warnbox}}
 \begin{document}
 \frontmatter
-\coverpage{ice2k Server\\Administration}{Installation and Administration Manual}{Administrative tools in the style of Windows 2000 Server\\for Debian 13}{December 2026\\\url{https://github.com/zwiebelchen/dnsmgr}}
+\coverpage{ice2k Server\\Administration}{Administrator's Guide}{Administrative tools in the style of Windows 2000 Server\\for Debian 13}{December 2026\\\url{https://github.com/zwiebelchen/dnsmgr}}
 \tableofcontents
 \mainmatter
+\part{Getting Started}
 
 % =====================================================================
 \chapter{Introduction}
@@ -31,6 +32,7 @@ Some features of Windows Server 2003 are available as well. The edition switch t
 \prog{dnsmgr} & DNS & BIND 9, Samba DNS \\
 \prog{dhcpmgr} & DHCP & Kea \\
 \prog{rras} & Routing and Remote Access & kernel, nftables, WireGuard, OpenVPN, strongSwan \\
+\prog{hvmgr} & Hyper-V Manager & QEMU/KVM, Proxmox \\
 \prog{ias} & Internet Authentication Service (RADIUS) & FreeRADIUS \\
 \prog{compmgmt} & Computer Management & Linux accounts, Samba, systemd \\
 \prog{diskmgmt} & Disk Management & parted, LVM \\
@@ -48,6 +50,15 @@ Some features of Windows Server 2003 are available as well. The edition switch t
 \prog{perfmon} & Performance & \file{/proc}, \file{/sys} \\
 \end{longtab}
 In addition there are the logon screen \prog{ice2k-logon}, the boot screen \prog{ice2k-plymouth} and the Outlook Web Access web interface.
+
+\section{Structure of this guide}
+\begin{tab}{L{38mm}L{112mm}}{\textbf{Part} & \textbf{Contents}}
+I\quad Getting Started & installation and basic operation \\
+II\quad Building a Network & step by step from the first domain controller to software distribution \\
+III\quad The Programs & reference: what each program can do \\
+IV\quad Operation & monitor, back up, troubleshoot \\
+\end{tab}
+If you are setting up a new network, read Parts~I and~II in order.
 
 \section{Conventions}
 \begin{itemize}
@@ -84,6 +95,7 @@ The script offers to update the system, installs the required packages and compi
 \section{Step 2: build and install the packages}\label{sec:packages}
 \begin{lstlisting}
 sudo apt install build-essential dpkg-dev apt-utils libboost-json-dev \
+                 libcups2-dev libvncserver-dev \
                  liblightdm-gobject-dev pkgconf python3-pil
 git clone https://github.com/zwiebelchen/dnsmgr ~/dnsmgr
 cd ~/dnsmgr
@@ -213,25 +225,16 @@ If the service behind a program is missing, the program offers to install it. If
 With \prog{tools=srv03} you get \ui{Serververwaltung} \en{Manage Your Server} instead (Figure~\ref{fig:serververwaltung}). \ui{Funktion hinzufügen oder entfernen} \en{Add or remove a role} opens a wizard. It lists all server roles with \ui{Konfiguriert: Ja/Nein} \en{Configured: Yes/No}, starts the matching program and checks the result.
 \shot{serververwaltung}{Manage Your Server as in Windows Server 2003}
 
-\section{Example: a small company network}\label{sec:example}
-This sequence takes you from an empty server to a domain:
-\begin{enumerate}
-\item Assign a static IP address and set the host name.
-\item \prog{dcpromo}: create the domain \prog{company.example} (Chapter~\ref{ch:ad}).
-\item \prog{dnsmgr}: check the forwarder for internet names, create a reverse lookup zone.
-\item \prog{dhcpmgr}: create a scope and enter \prog{192.168.1.10} as the DNS server.
-\item \prog{dsadmin}: create organizational units, groups and users.
-\item \prog{compmgmt}: share folders.
-\item Join the clients to the domain. They must use the domain controller as their DNS server.
-\item Set up backups (Chapter~\ref{ch:backup}).
-\end{enumerate}
+\input{netz-en}
+
+% =====================================================================
+\part{The Programs}
 
 % =====================================================================
 \chapter{Active Directory}\label{ch:ad}
 
 \section{Creating a domain (dcpromo)}
-\shot{dcpromo}{dcpromo asks how DNS should be integrated}
-Start \prog{dcpromo}. The wizard sets up a domain controller for a \emph{new} domain. It asks for the domain name, the administrator password and the mode:
+Chapter~\ref{ch:dc} shows the procedure. Start \prog{dcpromo}. The wizard sets up a domain controller for a \emph{new} domain. It asks for the domain name, the administrator password and the mode:
 \begin{tab}{L{38mm}L{54mm}L{54mm}}{ & \textbf{Windows 2000 compatible} & \textbf{Modern AD integration}}
 Functional level & 2000 & 2003 \\
 DNS for the domain & Samba's own DNS server & BIND 9 (DLZ) \\
@@ -271,8 +274,7 @@ Assign an e-mail address & \ui{Eigenschaften\then E-Mail-Adressen} (Chapter~\ref
 \end{tab}
 
 \section{Group Policy}\label{sec:gpo}
-\shot[0.5]{gpo}{Group Policy objects linked to a domain}
-Group Policy objects are linked to the domain or to an organizational unit: \ui{Eigenschaften\then Gruppenrichtlinie} \en{Properties, Group Policy}. \ui{Neu} \en{New} creates an object, \ui{Bearbeiten} \en{Edit} opens the editor. It offers:
+Chapter~\ref{ch:gpo} is an introduction. Group Policy objects are linked to the domain or to an organizational unit: \ui{Eigenschaften\then Gruppenrichtlinie} \en{Properties, Group Policy}. \ui{Neu} \en{New} creates an object, \ui{Bearbeiten} \en{Edit} opens the editor. It offers:
 \begin{itemize}
 \item software installation (MSI packages)
 \item startup, shutdown, logon and logoff scripts
@@ -331,7 +333,7 @@ Settings under \ui{Serveroptionen} \en{Server Options} apply to all scopes. \ui{
 Only one DHCP server may assign addresses on a network. Turn off the DHCP server in your router first.
 \end{achtung}
 
-\section{Routing, VPN and packet filters (rras)}
+\section{Routing, VPN and packet filters (rras)}\label{sec:rras}
 \shot{rras}{Routing and Remote Access}
 Right-click the server\then \ui{Routing und RAS konfigurieren und aktivieren} \en{Configure and Enable Routing and Remote Access}. Choose a role there, such as network router or VPN server.
 
@@ -429,7 +431,7 @@ Double-click a printer to open its queue. There you can hold, resume or cancel j
 % =====================================================================
 \chapter{Websites and certificates}
 
-\section{Internet Services Manager (inetmgr)}
+\section{Internet Services Manager (inetmgr)}\label{sec:inetmgr}
 \shot{iis}{Internet Services Manager with a website and a virtual directory}
 \subsection*{Creating a website}
 \begin{enumerate}
@@ -490,7 +492,7 @@ Without FTPS, FTP transfers passwords in plain text. Require FTPS as soon as use
 \end{achtung}
 Changes restart ProFTPD. Transfers in progress are interrupted.
 
-\section{Certification Authority (certsrv)}
+\section{Certification Authority (certsrv)}\label{sec:certsrv}
 \ui{Zertifizierungsstelle einrichten...} \en{Set Up Certification Authority} creates your own authority in \file{/etc/ice2k/ca}. After that:
 \begin{itemize}
 \item \ui{Neues Zertifikat...} \en{New Certificate}: name (for servers the DNS name), purpose, validity. Save the key and the certificate immediately. The authority does not keep the private key.
@@ -502,7 +504,7 @@ Anyone who has \file{/etc/ice2k/ca/private/ca.key} can issue any certificate. Ba
 \end{achtung}
 
 % =====================================================================
-\chapter{Terminal Services}
+\chapter{Terminal Services}\label{ch:ts}
 
 \section{Setup (termsvc)}
 \ui{Terminaldienste aktivieren} \en{Enable Terminal Services} installs xrdp, sets up logon with local and domain accounts and starts the services. Users can then connect with any RDP client on port 3389 and get a full desktop.
@@ -529,6 +531,47 @@ The session host starts out with a self-signed certificate. The RDP files theref
 \ui{Nachricht senden...} \en{Send Message} & shows the user a message window \\
 \ui{Prozess beenden} \en{End Process} & ends a single program \\
 \end{tab}
+
+% =====================================================================
+\chapter{Virtual machines}\label{ch:hyperv}
+
+\section{Hyper-V Manager (hvmgr)}
+\shot[0.85]{hyperv}{Hyper-V Manager with the connection window of a virtual machine}
+Windows Server has included Hyper-V Manager since 2008; here it is available in every edition. The virtual machines run on QEMU/KVM. The processor must support virtualization, and it must be enabled in the BIOS. Without it everything is very slow; the wizard warns you in that case.
+
+The tree on the left holds several servers side by side. Click \ui{Hyper-V-Manager} and choose \ui{Verbindung mit dem Server herstellen...} \en{Connect to Server} on the right. If a server has no virtualization installed, the program offers to install it.
+
+\subsection*{Creating a virtual machine}
+\begin{enumerate}
+\item On the right, \ui{Neu\then Virtueller Computer...} \en{New, Virtual Machine}.
+\item Enter name, memory, network and disk size. The file grows with its content.
+\item Under \ui{Installationsoptionen} \en{Installation Options}, select the ISO file of the operating system.
+\item Finish, start, then \ui{Verbinden...} \en{Connect}.
+\end{enumerate}
+\begin{hinweis}
+For Windows guests, check \ui{Ältere Netzwerkkarte verwenden} \en{Use legacy network adapter}, or install the drivers from the \emph{virtio-win} CD in the guest. Also set the clock to local time under \ui{Einstellungen\then Integrationsdienste} \en{Settings, Integration Services}.
+\end{hinweis}
+
+\subsection*{Networks}
+\ui{Manager für virtuelle Netzwerke...} \en{Virtual Network Manager} knows these types:
+\begin{tab}{L{36mm}L{114mm}}{\textbf{Type} & \textbf{Connects}}
+\ui{Extern} \en{External} & the virtual machines to your network. If they also need to reach the server itself, set up a bridge on it. \\
+\ui{Intern} \en{Internal} & virtual machines and the server with each other \\
+\ui{Privat} \en{Private} & only the virtual machines with each other \\
+\ui{NAT (Zusatz)} \en{extra} & like internal, plus outside access through the address of the server \\
+\end{tab}
+
+\subsection*{Snapshots}
+\ui{Snapshot} captures the whole machine, even while it is running. \ui{Wiederherstellen...} \en{Revert} returns to the last one, \ui{Anwenden...} \en{Apply} to any of them. With \prog{tools=srv12r2} or later they are called \ui{Prüfpunkte} \en{Checkpoints}.
+\begin{achtung}
+A snapshot is not a backup: it is stored in the same file as the disk. Delete it when you no longer need it, because it costs space and speed.
+\end{achtung}
+
+\subsection*{Disks, export}
+\ui{Datenträger bearbeiten...} \en{Edit Disk} compacts, enlarges and converts, also from and to VHDX and VMDK. \ui{Exportieren...} \en{Export} copies a machine that is turned off to a folder; \ui{Virtuellen Computer importieren...} \en{Import Virtual Machine} brings it back or moves it to another server.
+
+\subsection*{Proxmox}
+If you connect to a Proxmox node, the list shows all virtual machines of the cluster. You can start and pause them, manage snapshots and rename them from here. Settings, new machines and the screen remain with the Proxmox web interface for now. This part has not been tested on a real node yet.
 
 % =====================================================================
 \chapter{E-mail and collaboration}\label{ch:exchange}
@@ -569,6 +612,8 @@ Calendar, contacts & CalDAV and CardDAV, discovered through the server address \
 The user name is always the Windows user name.
 
 % =====================================================================
+\part{Operation}
+
 \chapter{Monitoring}
 
 \section{Services (services)}
@@ -608,8 +653,11 @@ E-mail & \file{/var/vmail}, \file{/etc/postfix}, \file{/etc/dovecot} \\
 Calendar, contacts & PostgreSQL database \prog{sogo}, \file{/etc/sogo} \\
 Chat & \file{/etc/prosody}, \file{/var/lib/prosody} \\
 VPN & \file{/etc/wireguard}, \file{/etc/openvpn}, \file{/etc/swanctl} \\
+Virtual machines & \file{/etc/libvirt}, \file{/var/lib/libvirt/images} (copy while turned off, or export) \\
+Shares & your data folders, for example \file{/srv/daten}, including permissions (\prog{rsync -aAX}) \\
 ice2k & \file{/etc/ice2k}, \file{/var/lib/ice2k} \\
 \end{tab}
+A backup on the same server does not protect against theft, fire or ransomware. A proven rule: three copies, on two kinds of media, one of them off site and not permanently connected.
 
 \section{Backing up Active Directory}
 Do not copy the database while it is in use. Samba provides a command for this:
@@ -662,6 +710,8 @@ Report bugs at \url{https://github.com/zwiebelchen/dnsmgr/issues}. Please includ
 \item \textbf{Other servers:} each window manages one server, and not all programs can connect (Section~\ref{sec:remote}).
 \item \textbf{One domain controller:} \prog{dcpromo} creates new domains only, no additional domain controllers and no child domains.
 \item \textbf{German user interface only.}
+\item \textbf{Hyper-V Manager:} tested in emulation with Linux, not with KVM, Windows guests or a real Proxmox node. UEFI machines cannot be created yet.
+\item \textbf{Part II:} users, groups, share permissions, the software package and joining a Linux machine were carried out in a test domain (Samba 4.19). The steps on current Windows clients describe the usual procedure and have not been verified.
 \item \textbf{Not available yet:} network address translation (NAT).
 \item \textbf{The local security policy} is saved but not applied.
 \item \textbf{Not yet verified on real servers:} LVM volumes, Terminal Services Manager with xrdp 0.10, RemoteApp setup on Debian 13, scheduled performance logs, starting and stopping services in several programs.
@@ -676,6 +726,7 @@ The complete and current list is in the project's \file{README.md} under \emph{W
 \file{/etc/ice2k/edition} & edition switch \\
 \file{/etc/ice2k/ca/} & certification authority \\
 \file{/etc/ice2k/ftp.conf} & FTP sites \\
+\file{/etc/ice2k/hvmgr.conf} & default folder for virtual disks \\
 \file{/etc/ice2k/ias.conf} & RADIUS clients, shared secrets, policies \\
 \file{/etc/ice2k/rras.conf}, \file{rras-filters}, \file{rras-routes} & Routing and Remote Access \\
 \file{/etc/ice2k/perflogs/} & performance logs and alerts \\
