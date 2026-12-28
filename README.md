@@ -33,6 +33,7 @@ Nachschlagen:
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt vollständigem Gruppenrichtlinienobjekt-Editor |
 | [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie |
 | [`eventvwr/`](eventvwr/README.md) | Ereignisanzeige | systemd-Journal, ersatzweise `/var/log` | drei Protokolle, Eigenschaften, Filter |
+| [`fsrm/`](fsrm/README.md) | Ressourcen-Manager für Dateiserver (ab 2003 R2) | btrfs, ext4/XFS (Projektkontingente), Samba (`veto files`) | Kontingente mit Vorlagen und Schwellenwerten, Dateiprüfungen, acht Speicherberichte nach Zeitplan, Ereignisprotokoll und E-Mail |
 | [`gpmc/`](gpmc/README.md) | Gruppenrichtlinienverwaltung (Zusatz zu 2003, ab 2008 fest) | wie `dsadmin` | Verknüpfungen, Vererbung, Sicherheitsfilterung, Berichte, Sichern, Wiederherstellen und Kopieren von GPOs |
 | [`exadmin/`](exadmin/README.md) | Exchange System-Manager, Exchange-Installation (`exsetup`) | Postfix, Dovecot, Prosody (XMPP), SOGo, Apache, Samba AD | Installations-Assistent mit ForestPrep/DomainPrep und Wahl der Weboberfläche; Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Verteilergruppen, Warteschlangen, ab Exchange 2003 Mailfilter; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
 | [`owa/`](owa/README.md) | Outlook Web Access 2000 und 2003 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
@@ -139,6 +140,7 @@ Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 | Startbildschirm (`ntoskrnl.exe`, als Plymouth-Theme) | [`plymouth/`](plymouth/README.md) | **umgesetzt**: Original-Startbildschirm (Serverfamilie, wahlweise Professional/Windows Powered) bildschirmfüllend ohne schwarzen Rand, drehendes Farbband, Fortschrittsbalken "Startvorgang..." in der Kernel-Farbe, Kennwortabfrage (LUKS) als Dialogfeld; stiller Start (GRUB ohne Menü und Meldungen, Kernel ohne Textmodus); Bitmaps per `extract-ntoskrnl.sh` aus `ntoskrnl.exe`. Herunterfahren: schwarz wie im Original. Offen: "Welcome to GRUB!" (nur mit selbst gebautem GRUB) |
 | Druckserver (Ordner "Drucker" bzw. "Drucker und Faxgeräte", ab 2003 R2 "Druckverwaltung") | [`printmgr/`](printmgr/README.md) | **teilweise**: Druckerinstallations-Assistent, Warteschlangen, Eigenschaften (Freigabe über Samba, Anschlüsse, Treiber, Trennseiten, Berechtigungen, Geräteeinstellungen), Servereigenschaften, Zusatz IPP-Freigabe. Offen: Treiberverteilung an Clients, Verfügbarkeitszeiten, Druckerpool, Veröffentlichung in AD |
 | Exchange System-Manager (Exchange 2000, `exadmin.dll`) | [`exadmin/`](exadmin/README.md) | **teilweise**: Installation über den *Exchange 2000-Installations-Assistenten* (`exsetup`, auch `/forestprep` und `/domainprep`: Organisation im Konfigurationscontainer des AD, Gruppen "Exchange Domain Servers"/"Exchange Enterprise Servers", Komponentenauswahl); Baum, Menüs und Symbole wie im Original; *SMTP* (Postfix) mit Eigenschaften und Warteschlangen, *POP3/IMAP4* (Dovecot 2.3/2.4), Anmeldung mit dem AD-Konto, Postfächer unter `/var/vmail`, *Empfängerrichtlinien* und *Empfängeraktualisierungsdienst* (Adressen in `proxyAddresses`), *Instant Messaging (RVP)* über Prosody (XMPP) mit Assistent des Originals, eigenen oder AD-Konten, Anmeldung mit dem MSN Messenger Service aus Windows 2000 (Prosody-Modul `mod_msnp`). *HTTP*: Outlook Web Access unter `/exchange` (eigene OWA-2000-Oberfläche, [`owa/`](owa/README.md)) mit SOGo im Hintergrund für Kalender, Kontakte und ActiveSync; Weboberfläche umschaltbar zwischen OWA 2000 und SOGos eigener Oberfläche. Offen: Roundcube-Skin "owa2000", NNTP, Connectors, Nachrichtenverfolgung |
+| Ressourcen-Manager für Dateiserver (2003 R2, `fsrm.msc`) | [`fsrm/`](fsrm/README.md) | **teilweise**: Kontingente (hart und weich, automatisch für Unterordner), Kontingent- und Dateiprüfungsvorlagen, Dateiprüfungen (aktiv über Samba, passiv per Durchlauf), Dateigruppen, Berichtsaufträge. Offen: Ausnahmen, Befehle bei Schwellenwerten, E-Mail an den Benutzer, CSV/XML |
 | Gruppenrichtlinienobjekt-Editor (aus AD-Benutzer und -Computer heraus) | [`dsadmin/`](dsadmin/README.md) | **umgesetzt**: Softwareinstallation, Skripts, Sicherheitseinstellungen (Kennwort-, Kontosperrungs-, Kerberos-, Überwachungs- und Ereignisprotokoll-Richtlinien, Benutzerrechte, Sicherheitsoptionen, eingeschränkte Gruppen, Systemdienste, Registrierung, Dateisystem), Administrative Vorlagen, Ordnerumleitung. Offen: Richtlinien öffentlicher Schlüssel, IP-Sicherheitsrichtlinien, Internet Explorer-Wartung, Remoteinstallationsdienste |
 | RemoteApp-Manager (Server 2008 und 2008 R2, `remoteprograms.msc`) | [`remoteapp/`](remoteapp/README.md) | **teilweise**, vorgezogen als Zusatz: weston-rail einrichten und aktualisieren, Port, Programme veröffentlichen, RDP-Dateien. Offen: siehe "Was noch fehlt" |
 
@@ -201,12 +203,11 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 ### 3. Windows Server 2003 und R2
 
 **Schattenkopien** mit "Vorherige Versionen" für die Clients sind da
-([`common/shadow/`](common/shadow/README.md)). Von den Neuerungen aus 2003 und
-R2 fehlen noch, in der geplanten Reihenfolge:
+([`common/shadow/`](common/shadow/README.md)), ebenso der **Ressourcen-Manager für
+Dateiserver** ([`fsrm/`](fsrm/README.md)). Von den Neuerungen aus 2003 und R2 fehlen noch, in der geplanten Reihenfolge:
 
 | Neuerung | Möglicher Unterbau |
 |---|---|
-| Ressourcen-Manager für Dateiserver (R2): Kontingente, Dateiprüfung, Speicherberichte | btrfs-Quotas bzw. Projektquotas, Samba-VFS |
 | DFS (R2): domänenbasierte Stämme, Replikation der Inhalte | Samba `msdfs`, AD; Replikation offen |
 | Sicherung (`ntbackup`) mit Automatischer Systemwiederherstellung (ASR) | offen, z.B. restic oder borg; `samba-tool domain backup` |
 | Gesamtstruktur-Vertrauensstellungen anlegen (`domadmin` zeigt sie nur an) | `samba-tool domain trust` |
@@ -226,6 +227,8 @@ Dazu kommt in vorhandenen Programmen:
 
 - Schattenkopien: ganzes Volume zurücksetzen ("Wiederherstellen..."), `[homes]`,
   Freigaben aus dem Admin Center erst nach dem nächsten Speichern der Einstellungen
+- Ressourcen-Manager: Dateiprüfungsausnahmen, Ausschlussmuster in Dateigruppen, Prüfung einzelner Unterordner einer Freigabe, Befehle bei Schwellenwerten, E-Mail an den Benutzer, Berichte als CSV/XML
+- Schattenkopien von Ordnern in eigenen btrfs-Untervolumes (dort liegen Ordner mit harter Grenze)
 - Gruppenrichtlinienverwaltung: Richtlinienergebnisse (Abfrage des Clients über WMI)
 - Original-Banner der 2003-Anmeldung
 - der ice2k-Desktop liest `/etc/ice2k/edition` mit, kennt aber nur das Aussehen von 2000, XP und 2003; eine Auswahl des Benutzers in `~/.foxrc/Desktop` geht vor
@@ -271,6 +274,7 @@ Rückmeldungen von echten Servern sind hier besonders nützlich.
 | Terminaldiensteverwaltung | xrdp 0.10 (Debian 13), Konsolen- und SSH-Sitzungen über logind, Abmelden von RemoteApp-Sitzungen |
 | RemoteApp-Manager | Einrichtung unter Debian 13, Web Access |
 | Outlook Web Access 2003 | Regeln mit Dovecot 2.4 (Debian 13), Aufgaben mit SOGo, Umleitung auf HTTPS durch Apache |
+| Ressourcen-Manager für Dateiserver | harte Grenzen auf ext4 und XFS (nur mit nachgestellten Befehlen), Timer unter laufendem systemd, E-Mail über einen echten Mailserver, sehr große Dateibestände |
 | Internetauthentifizierungsdienst | echte Zugangspunkte und Switches, Windows-Clients, Mitgliedsserver |
 | Hyper-V-Manager | mit KVM (bisher nur Emulation), Windows als Gast, echte Bridges, echter Proxmox-Knoten |
 | Druckserver | echte Drucker, Windows-Clients, Netzwerksuche |
@@ -359,6 +363,7 @@ cd rras && make && ./rras
 cd srvcfg && make && ./srvcfg
 cd eventvwr && make && ./eventvwr
 cd dfs && make && ./dfs
+cd fsrm && make && ./fsrm
 cd dssite && make && ./dssite
 cd certsrv && make && ./certsrv
 cd domadmin && make && ./domadmin
@@ -387,6 +392,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | certsrv | `openssl` |
 | exadmin | `prosody`, `lua-ldap`, `postfix`, `dovecot-imapd`, `dovecot-pop3d`, `dovecot-lmtpd`, `dovecot-ldap`, `ldap-utils`, `ldb-tools`, `openssl` |
 | dfs | `samba` |
+| fsrm | `python3`, `samba`; für harte Grenzen `btrfs-progs` bzw. `quota` und `e2fsprogs` |
 | termsvc, tsadmin | `xrdp`, `iproute2` |
 | inetmgr | `apache2`, `openssl` (optional `libapache2-mod-authnz-external`, `pwauth`); für FTP `proftpd-core`, `proftpd-mod-crypto`, `proftpd-mod-vroot` |
 | ias | `freeradius`, `openssl`; für Domänenkonten `winbind`, `libpam-winbind`, `libnss-winbind` |

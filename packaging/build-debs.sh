@@ -123,6 +123,7 @@ eventvwr|Ereignisanzeige (systemd-Journal)|
 exadmin|Exchange System-Manager und Installations-Assistent (SMTP/POP3/IMAP4 über Postfix und Dovecot, Instant Messaging über Prosody)|prosody, lua-ldap, postfix, dovecot-imapd, dovecot-pop3d, dovecot-lmtpd, dovecot-ldap, dovecot-sieve, rspamd, ldap-utils, ldb-tools, openssl
 perfmon|Systemmonitor (Leistungsindikatoren, Protokolle und Warnungen)|
 inetmgr|Internetdienste-Manager (Websites von Apache, FTP-Sites von ProFTPD)|apache2, iproute2, openssl
+fsrm|Ressourcen-Manager für Dateiserver (Kontingente, Dateiprüfung, Speicherberichte)|python3, samba, btrfs-progs, quota, e2fsprogs
 gpmc|Gruppenrichtlinienverwaltung (Verknüpfungen, Berichte, Sicherungen)|samba, ldb-tools, ldap-utils
 hvmgr|Hyper-V-Manager (virtuelle Computer mit QEMU/KVM oder Proxmox)|libvirt-daemon-system, libvirt-clients, qemu-system-x86, qemu-utils
 ias|Internetauthentifizierungsdienst (RADIUS mit FreeRADIUS)|freeradius, openssl, winbind, libpam-winbind, libnss-winbind

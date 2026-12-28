@@ -37,6 +37,7 @@ Some features of Windows Server 2003 are available as well. The edition switch t
 \prog{compmgmt} & Computer Management & Linux accounts, Samba, systemd \\
 \prog{diskmgmt} & Disk Management & parted, LVM \\
 \prog{dfs} & Distributed File System & Samba \\
+\prog{fsrm} & File Server Resource Manager & btrfs, ext4, XFS, Samba \\
 \prog{printmgr} & Print server & CUPS, Samba \\
 \prog{inetmgr} & Internet Services Manager (websites, FTP sites) & Apache, ProFTPD \\
 \prog{certsrv} & Certification Authority & OpenSSL \\
@@ -437,6 +438,32 @@ Basic disks are disks with partitions; dynamic disks correspond to LVM. Right-cl
 Before every change the program shows the commands it is about to run. Read this preview. Deleted or formatted volumes cannot be recovered. The LVM commands have not been tested on real hardware yet.
 \end{achtung}
 
+\section{File Server Resource Manager (fsrm)}\label{sec:fsrm}
+This program came with Windows Server 2003 R2. It limits the space of folders, keeps unwanted file types out and creates reports on what is stored.
+\shot[0.8]{fsrm}{File Server Resource Manager}
+\subsection*{Quotas}
+\begin{enumerate}
+\item Right-click \ui{Kontingente} \en{Quotas}, \ui{Kontingent erstellen...} \en{Create Quota}.
+\item Enter the folder. \ui{Vorlage automatisch auf Unterordner anwenden} \en{Auto apply template to subfolders} gives every subfolder its own quota, including future ones. This suits home folders.
+\item Select a template or set the limit and thresholds yourself.
+\end{enumerate}
+A \emph{hard} limit cannot be exceeded, a \emph{soft} limit only notifies. Hard limits depend on the file system:
+\begin{tab}{L{25mm}L{123mm}}{\textbf{File system} & \textbf{Requirement}}
+btrfs & The folder is a subvolume of its own. The program converts an empty folder, but not one with files. \\
+XFS & Mount the volume with the option \prog{prjquota} in \file{/etc/fstab}, package \prog{quota} \\
+ext4 & in addition, once with the volume unmounted: \prog{tune2fs -O project,quota -Q prjquota} \\
+\end{tab}
+If it is not possible, the program tells you why and offers a soft limit. Shadow copies (section~\ref{sec:shadow}) do not contain a folder that is a btrfs subvolume of its own.
+\subsection*{File screens}
+An \emph{active} screen (\ui{Dateiprüfung}) rejects file types such as \prog{*.mp3} or \prog{*.exe}. It works through Samba and therefore only for whole shares. A \emph{passive} screen allows saving and reports new files.
+\begin{achtung}
+Samba hides matching files that already exist when you enable the screen: users can no longer see or open them through the share until the screen is deleted. The program counts them first and asks. Only the file name is checked. A renamed file goes unnoticed.
+\end{achtung}
+\subsection*{Storage reports}
+\ui{Neuen Bericht planen...} \en{Schedule a New Report} creates a task: folders, reports, weekdays and time. \ui{Bericht jetzt erstellen} \en{Generate Report Now} opens the result in the browser. Reports are stored in \file{/var/lib/ice2k/fsrm/berichte}.
+\subsection*{Notifications}
+Messages appear in the Event Viewer (source \prog{ice2k-fsrm}). For e-mail, enter the address at the top node under \ui{Optionen konfigurieren...} \en{Configure Options}. Usage is measured every ten minutes.
+
 \section{Distributed File System (dfs)}
 A DFS root combines shares of several servers under one name. \ui{Neuen DFS-Stamm...} \en{New DFS Root} creates it, \ui{Neue DFS-Verknüpfung...} \en{New DFS Link} adds a target such as \prog{\textbackslash\textbackslash srv2\textbackslash data}. \ui{Neues Replikat...} \en{New Replica} names a second target with the same content. You have to synchronise the content yourself, for example with \prog{rsync}.
 
@@ -725,6 +752,8 @@ The complete and current list is in the project's \file{README.md} under \emph{W
 \begin{tab}{L{78mm}L{72mm}}{\textbf{File or folder} & \textbf{Contents}}
 \file{/etc/ice2k/edition} & edition switch \\
 \file{/etc/ice2k/ca/} & certification authority \\
+\file{/etc/ice2k/fsrm.conf} & Quotas, file screens, report tasks \\
+\file{/etc/ice2k/shadowcopy/} & Shadow copies \\
 \file{/etc/ice2k/ftp.conf} & FTP sites \\
 \file{/etc/ice2k/hvmgr.conf} & default folder for virtual disks \\
 \file{/etc/ice2k/ias.conf} & RADIUS clients, shared secrets, policies \\

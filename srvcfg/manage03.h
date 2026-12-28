@@ -8,6 +8,7 @@
 #pragma once
 #include "../common/ui/wizard03.h"
 #include "../common/edition/edition.h"
+#include <sstream>
 
 // ---------------------------------------------------------------------
 // Serverfunktionen, Reihenfolge wie im Original
@@ -20,14 +21,14 @@ struct Role {
 	const char* program;                   // richtet ein und verwaltet; NULL = gibt es hier nicht
 	const char* summary;                   // Zeile auf "Zusammenfassung der Auswahl"
 	const char* manage;                    // Verweis in der Serververwaltung
-	const char* second;                    // zweites Programm, "Text|Programm"
+	const char* second;                    // weitere Programme, "Text|Programm;Text|Programm"
 };
 
 static const Role ROLES[] = {
 	{ "Dateiserver", "Dateiserver",
 	  "Dateiserver stellen freigegebene\nOrdner bereit und verwalten den\nZugriff darauf (Samba).",
 	  [](const ServerFacts& f) { return f.smb; }, "compmgmt",
-	  "Die Computerverwaltung öffnen, um Ordner freizugeben", "Diesen Dateiserver verwalten", "Verteiltes Dateisystem (DFS)|dfs" },
+	  "Die Computerverwaltung öffnen, um Ordner freizugeben", "Diesen Dateiserver verwalten", "Verteiltes Dateisystem (DFS)|dfs;Ressourcen-Manager für Dateiserver|fsrm" },
 	{ "SharePoint Services", "SharePoint Services",
 	  "SharePoint hat unter Linux kein\nGegenstück und lässt sich hier nicht\nhinzufügen.",
 	  [](const ServerFacts&) { return false; }, NULL, NULL, NULL, NULL },
@@ -486,9 +487,10 @@ public:
 				};
 				const std::string mp = manageProgram(r);
 				if (r.manage) item(icoGo, r.manage, "prog:" + mp);
-				if (r.second) {
-					const std::string s = r.second;
+				std::istringstream more(r.second ? r.second : "");
+				for (std::string s; std::getline(more, s, ';'); ) {
 					const size_t bar = s.find('|');
+					if (s.substr(bar + 1) == "fsrm" && ice2kedition::tools() < ice2kedition::Srv03R2) continue;     // neu in R2
 					item(icoGo, s.substr(0, bar).c_str(), "prog:" + s.substr(bar + 1));
 				}
 				y = std::max(y + 26 + dl->getDefaultHeight(), ly) + 12;

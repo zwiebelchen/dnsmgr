@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=File Server Resource Manager
+Name[de]=Ressourcen-Manager für Dateiserver
+Comment=File Server Resource Manager (ice2k)
+Comment[de]=Ressourcen-Manager für Dateiserver (ice2k)
+Exec=fsrm
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-fsrm.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

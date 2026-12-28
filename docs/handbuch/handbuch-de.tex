@@ -37,6 +37,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \prog{compmgmt} & Computerverwaltung & Linux-Konten, Samba, systemd \\
 \prog{diskmgmt} & Datenträgerverwaltung & parted, LVM \\
 \prog{dfs} & Verteiltes Dateisystem & Samba \\
+\prog{fsrm} & Ressourcen-Manager für Dateiserver & btrfs, ext4, XFS, Samba \\
 \prog{printmgr} & Druckserver & CUPS, Samba \\
 \prog{inetmgr} & Internetdienste-Manager (Websites, FTP-Sites) & Apache, ProFTPD \\
 \prog{certsrv} & Zertifizierungsstelle & OpenSSL \\
@@ -437,6 +438,32 @@ Basisdatenträger sind Platten mit Partitionen, dynamische Datenträger entsprec
 Vor jeder Änderung zeigt das Programm die Befehle, die es ausführen wird. Lesen Sie diese Vorschau. Gelöschte oder formatierte Datenträger lassen sich nicht wiederherstellen. Die LVM-Befehle sind noch nicht auf echter Hardware erprobt.
 \end{achtung}
 
+\section{Ressourcen-Manager für Dateiserver (fsrm)}\label{sec:fsrm}
+Das Programm kam mit Windows Server 2003 R2. Es begrenzt den Platz von Ordnern, hält unerwünschte Dateitypen fern und erstellt Berichte über den Bestand.
+\shot[0.8]{fsrm}{Ressourcen-Manager für Dateiserver}
+\subsection*{Kontingente}
+\begin{enumerate}
+\item Rechtsklick auf \ui{Kontingente}, \ui{Kontingent erstellen...}.
+\item Ordner angeben. \ui{Vorlage automatisch auf Unterordner anwenden} gibt jedem Unterordner sein eigenes Kontingent, auch künftigen. Das passt für Basisordner.
+\item Vorlage wählen oder Grenze und Schwellenwerte selbst festlegen.
+\end{enumerate}
+Eine \emph{harte} Grenze lässt sich nicht überschreiten, eine \emph{weiche} meldet nur. Harte Grenzen gehen je nach Dateisystem so:
+\begin{tab}{L{25mm}L{123mm}}{\textbf{Dateisystem} & \textbf{Voraussetzung}}
+btrfs & Der Ordner ist ein eigenes Untervolume. Einen leeren Ordner wandelt das Programm um, einen gefüllten nicht. \\
+XFS & Volume mit der Option \prog{prjquota} in \file{/etc/fstab} einhängen, Paket \prog{quota} \\
+ext4 & zusätzlich bei ausgehängtem Volume einmal \prog{tune2fs -O project,quota -Q prjquota} \\
+\end{tab}
+Geht es nicht, nennt das Programm den Grund und bietet eine weiche Grenze an. Schattenkopien (Abschnitt~\ref{sec:schattenkopien}) enthalten einen Ordner nicht, der ein eigenes btrfs-Untervolume ist.
+\subsection*{Dateiprüfungen}
+Eine \emph{aktive} Prüfung weist Dateitypen ab, etwa \prog{*.mp3} oder \prog{*.exe}. Sie wirkt über Samba und deshalb nur für ganze Freigaben. Eine \emph{passive} Prüfung erlaubt das Speichern und meldet neue Dateien.
+\begin{achtung}
+Dateien, die beim Einschalten schon da sind, blendet Samba aus: Benutzer sehen und öffnen sie über die Freigabe nicht mehr, bis die Prüfung wieder gelöscht ist. Das Programm zählt sie vorher und fragt nach. Geprüft wird nur der Dateiname. Eine umbenannte Datei fällt nicht auf.
+\end{achtung}
+\subsection*{Speicherberichte}
+\ui{Neuen Bericht planen...} erstellt einen Auftrag: Ordner, Berichte, Wochentage und Uhrzeit. \ui{Bericht jetzt erstellen} öffnet das Ergebnis im Browser. Die Berichte liegen unter \file{/var/lib/ice2k/fsrm/berichte}.
+\subsection*{Benachrichtigungen}
+Meldungen stehen in der Ereignisanzeige (Quelle \prog{ice2k-fsrm}). Für E-Mail tragen Sie am obersten Knoten unter \ui{Optionen konfigurieren...} die Adresse ein. Gemessen wird alle zehn Minuten.
+
 \section{Verteiltes Dateisystem (dfs)}
 Ein DFS-Stamm fasst Freigaben mehrerer Server unter einem Namen zusammen. \ui{Neuen DFS-Stamm...} legt ihn an, \ui{Neue DFS-Verknüpfung...} ergänzt ein Ziel wie \prog{\textbackslash\textbackslash srv2\textbackslash daten}. \ui{Neues Replikat...} nennt ein zweites Ziel mit demselben Inhalt. Den Inhalt müssen Sie selbst abgleichen, etwa mit \prog{rsync}.
 
@@ -725,6 +752,8 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \begin{tab}{L{78mm}L{72mm}}{\textbf{Datei oder Ordner} & \textbf{Inhalt}}
 \file{/etc/ice2k/edition} & Versionsschalter \\
 \file{/etc/ice2k/ca/} & Zertifizierungsstelle \\
+\file{/etc/ice2k/fsrm.conf} & Kontingente, Dateiprüfungen, Berichtsaufträge \\
+\file{/etc/ice2k/shadowcopy/} & Schattenkopien \\
 \file{/etc/ice2k/ftp.conf} & FTP-Sites \\
 \file{/etc/ice2k/hvmgr.conf} & Standardordner für virtuelle Festplatten \\
 \file{/etc/ice2k/ias.conf} & RADIUS-Clients, geheime Schlüssel, Richtlinien \\

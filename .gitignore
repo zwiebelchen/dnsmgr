@@ -83,3 +83,6 @@ cli/ice2k-dns
 cli/ice2k-dhcp
 cli/ice2k-hv
 common/shadow/test_shadowcore
+fsrm/fsrm
+fsrm/agent.h
+fsrm/test_fsrmcore

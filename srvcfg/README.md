@@ -28,7 +28,7 @@ Die Verweise starten die Programme dieses Projekts:
 | Seite | Verweis startet |
 |---|---|
 | Active Directory | `dsadmin`, `dcpromo`, `secpol --domain` |
-| Dateiserver | `compmgmt` |
+| Dateiserver | `compmgmt`, ab 2003 auch `dfs`, ab 2003 R2 `fsrm` |
 | Druckserver | `printmgr` |
 | Webserver | `inetmgr` |
 | Datenbankserver, E-Mail-Server | `services` |
