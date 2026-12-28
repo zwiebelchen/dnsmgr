@@ -35,6 +35,8 @@ void networkManager(FXWindow* owner, Host& h);
 bool hostSettings(FXWindow* owner, Host& h);
 bool exportDialog(FXWindow* owner, Host& h, const hv::Vm& vm);
 bool importDialog(FXWindow* owner, Host& h);
+// Auf einen anderen Knoten bzw. Speicher (Proxmox); id: Kennung danach
+bool moveVm(FXWindow* owner, Host& h, const hv::Vm& vm, std::string& id);
 bool browseFile(FXWindow* owner, const Host& h, FXTextField* f, const char* patterns);
 
 // Fenster "Verbindung mit virtuellem Computer"

@@ -953,6 +953,189 @@ bool exportDialog(FXWindow* owner, Host& h, const hv::Vm& vm) {
 	return true;
 }
 
+// ---------------------------------------------------------------------
+// Verschieben (Proxmox)
+// ---------------------------------------------------------------------
+static std::string gb(double b) {
+	char t[40];
+	if (b >= 1099511627776.0) snprintf(t, sizeof t, "%.1f TB", b / 1099511627776.0); else if (b < 1073741824.0) snprintf(t, sizeof t, "%.0f MB", b / 1048576.0); else snprintf(t, sizeof t, b < 10737418240.0 ? "%.1f GB" : "%.0f GB", b / 1073741824.0);
+	for (char* c = t; *c; c++) if (*c == '.') *c = ',';
+	return t;
+}
+
+class MoveDlg : public Dlg {
+	FXDECLARE(MoveDlg)
+	hv::Proxmox* p = NULL;
+	hv::Vm vm;
+	std::string job;
+	FXLabel *line, *time_, *hint;
+	FXProgressBar* bar;
+	FXButton *stop, *close_;
+	const time_t began = ::time(NULL);
+	int bad = 0;
+protected:
+	MoveDlg() : Dlg(NULL, "") {}
+public:
+	hv::MoveStatus s;
+	enum { ID_TICK = Dlg::ID_LAST };
+	MoveDlg(FXWindow* owner, hv::Proxmox* b, const hv::Vm& v, const std::string& what, const std::string& j) : Dlg(owner, "Virtuellen Computer verschieben"), p(b), vm(v), job(j) {
+		FXHorizontalFrame* r = buttons();
+		stop = button(r, "&Abbrechen", [this] {
+			if (ice2kui::question(this, MBOX_YES_NO, TITLE, "Soll das Verschieben abgebrochen werden?\n\nDer virtuelle Computer bleibt dann, wo er ist.") != MBOX_CLICKED_YES) return;
+			std::string e;
+			if (!work(this, "Das Verschieben wird abgebrochen...", [&] { return p->cancelMove(vm, job, e); })) ::fail(this, "Das Verschieben ließ sich nicht abbrechen.", e);
+		});
+		close_ = button(r, "&Schließen", [this] { finish(true); }, BUTTON_DEFAULT);
+		text(this, fx(what));
+		bar = new FXProgressBar(this, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,20);
+		bar->setTotal(100);
+		line = new FXLabel(this, " ", NULL, JUSTIFY_LEFT | LAYOUT_FIX_WIDTH, 0,0,520,0, 0,0,1,1);
+		time_ = text(this, " ");
+		hint = text(this, "Das Verschieben läuft auf dem Server weiter, auch wenn Sie dieses Fenster schließen.");
+	}
+	virtual ~MoveDlg() { getApp()->removeTimeout(this, ID_TICK); }
+	virtual void create() { Dlg::create(); getApp()->addTimeout(this, ID_TICK, 500); }
+	long onTick(FXObject*, FXSelector, void*) {
+		if (g_busy) { getApp()->addTimeout(this, ID_TICK, 500); return 1; }
+		std::string e;
+		if (p->moveStatus(job, s, e)) bad = 0; else if (++bad > 10) { hint->setText("Der Server antwortet nicht mehr. Den Stand zeigt die Oberfläche von Proxmox."); return 1; }
+		std::string t = s.line;
+		if (t.size() > 90) t = t.substr(0, 87) + "...";
+		line->setText(t.empty() ? FXString(" ") : fx(t));
+		if (s.percent >= 0) bar->setProgress(s.percent);
+		const long n = (long)(::time(NULL) - began);
+		time_->setText(FXStringFormat("Vergangen: %ld:%02ld:%02ld", n / 3600, n / 60 % 60, n % 60));
+		if (!s.done) { getApp()->addTimeout(this, ID_TICK, 1500); return 1; }
+		stop->disable();
+		hint->setText(s.ok ? "Das Verschieben ist abgeschlossen." : "Das Verschieben ist fehlgeschlagen.");
+		if (s.ok) p->endMove(job);
+		else ::fail(this, "\"" + vm.name + "\" konnte nicht verschoben werden.", s.error);
+		return 1;
+	}
+};
+FXDEFMAP(MoveDlg) MoveMap[] = { FXMAPFUNC(SEL_TIMEOUT, MoveDlg::ID_TICK, MoveDlg::onTick) };
+FXIMPLEMENT(MoveDlg, Dlg, MoveMap, ARRAYNUMBER(MoveMap))
+
+bool moveVm(FXWindow* owner, Host& h, const hv::Vm& vm, std::string& id) {
+	hv::Proxmox* px = dynamic_cast<hv::Proxmox*>(h.backend);
+	hv::MoveInfo m;
+	std::string e;
+	if (!px) return false;
+	if (!work(owner, "Die Ziele werden ermittelt...", [&] { return px->moveInfo(vm, m, e); })) { fail(owner, "Der virtuelle Computer kann nicht verschoben werden.", e); return false; }
+	const bool live = vm.phase == hv::RUNNING || vm.phase == hv::PAUSED;
+	bool any = false;
+	for (auto& t : m.targets) any = any || t.why.empty();
+	Wizard08 w(owner, "Assistent zum Verschieben von \"" + fx(vm.name) + "\"", icon(owner->getApp(), resico_hv_head), 720, 400);
+	w.onlyAtEnd = true;
+	std::vector<hv::Storage> st;
+	std::string stNode;
+	FXListBox* where;
+	mmc::List* nodes;
+	std::vector<FXCheckButton*> disks;
+	FXCheckButton* keep;
+	FXLabel *sum, *note;
+	FXSwitcher* sw;
+
+	FXVerticalFrame* p = w.page("Verschiebungstyp auswählen");
+	FXRadioButton* host = new FXRadioButton(p, "Virtuellen &Computer verschieben");
+	wrapped(p, live ? "      Auf einen anderen Knoten des Clusters, im laufenden Betrieb (Livemigration)." : "      Auf einen anderen Knoten des Clusters.");
+	if (m.targets.empty()) wrapped(p, "      Nicht möglich: Dieser Cluster hat nur einen Knoten.");
+	else if (!any) wrapped(p, "      Nicht möglich: Zurzeit kommt kein anderer Knoten in Frage.");
+	FXRadioButton* store = new FXRadioButton(p, "&Speicher des virtuellen Computers verschieben");
+	wrapped(p, "      Die virtuellen Festplatten wandern auf einen anderen Speicher. Der Knoten bleibt\n      derselbe, auch das geht im laufenden Betrieb.");
+	w.radios({ host, store });
+	(any ? host : store)->setCheck(TRUE);
+	if (!any) setOn(host, false);
+	if (m.disks.empty()) setOn(store, false);
+	w.leave([&] {
+		if (host->getCheck() && !m.blockers.empty()) { std::string b; for (auto& x : m.blockers) b += "\n- " + x; return w.fail("Auf einen anderen Knoten geht es so nicht:\n" + b); }
+		return (host->getCheck() && any) || (store->getCheck() && !m.disks.empty()) || w.fail("Für diesen virtuellen Computer gibt es nichts zu verschieben.");
+	});
+
+	auto loadStorages = [&](const std::string& node) {
+		if (stNode == node) return true;
+		if (!work(&w, "Die Speicher werden ermittelt...", [&] { return px->storages(node, st, e); })) return w.fail("Die Speicher von " + node + " konnten nicht gelesen werden.\n\n" + e);
+		stNode = node;
+		return true;
+	};
+	auto target = [&] { const int r = nodes->currentRow(); return r < 0 ? hv::MoveTarget() : m.targets[r]; };
+
+	p = w.page("Was und wohin");
+	sw = new FXSwitcher(p, LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,150, 0,0,0,0);
+	FXVerticalFrame* a = new FXVerticalFrame(sw, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,4);
+	text(a, "&Zielknoten:");
+	nodes = listBox(a, 0, { { "Knoten", 130 }, { "Status", 300 } });
+	for (auto& t : m.targets) nodes->appendItem(fx(t.node + "\t" + (!t.why.empty() ? "Nicht möglich: " + t.why : t.missing.empty() ? "Bereit" : "Bereit, Zielspeicher nötig (dort fehlt " + t.missing + ")")), icon(w.getApp(), resico_hv_server), icon(w.getApp(), resico_hv_server));
+	for (int i = (int)m.targets.size() - 1; i >= 0; i--) if (m.targets[i].why.empty()) nodes->selectRow(i);
+	FXVerticalFrame* b = new FXVerticalFrame(sw, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,2);
+	text(b, "Virtuelle Festplatten:");
+	for (auto& d : m.disks) { disks.push_back(new FXCheckButton(b, fx(d.key + ": " + d.volume + (d.size > 0 ? ", " + gb(d.size) : "")))); disks.back()->setCheck(TRUE); }
+	text(p, "Z&ielspeicher:");
+	where = new FXListBox(p, NULL, 0, FIELD | LISTBOX_NORMAL | LAYOUT_FILL_X);
+	keep = new FXCheckButton(p, "&Original nach dem Kopieren behalten (als unbenutzte Festplatte)");
+	note = wrapped(p, " \n ");
+	auto fillStorages = [&] {
+		const bool mv = host->getCheck();
+		where->clearItems();
+		if (mv) where->appendItem("Wie bisher (gleichnamiger Speicher)");
+		for (auto& s : st) where->appendItem(fx(s.id + "  (" + s.type + (s.shared ? ", gemeinsam genutzt" : "") + ", " + gb(s.free) + " frei)"));
+		where->setNumVisible(std::max(1, std::min(10, where->getNumItems())));
+		if (!mv) for (size_t i = 0; i < st.size(); i++) if (st[i].id != m.disks[0].storage) { where->setCurrentItem((FXint)i); break; }
+	};
+	auto onNode = [&] {
+		const hv::MoveTarget t = target();
+		if (!host->getCheck() || t.node.empty() || !t.why.empty()) return;
+		if (loadStorages(t.node)) fillStorages();
+		if (!t.missing.empty() && where->getNumItems() > 1) where->setCurrentItem(1);
+	};
+	nodes->setTarget(w.on(onNode, SEL_COMMAND));
+	w.entering([&] {
+		const bool mv = host->getCheck();
+		sw->setCurrent(mv ? 0 : 1);
+		if (mv) { keep->hide(); onNode(); } else { keep->show(); if (loadStorages(vm.node)) fillStorages(); }
+		note->setText(mv && !m.local.empty() ? "Die Festplatten liegen auf lokalem Speicher und werden mit kopiert. Das kann je nach\nGröße lange dauern." : mv ? "Die Festplatten liegen auf gemeinsamem Speicher. Nur der Arbeitsspeicher wird übertragen." : " \n ");
+		p->recalc();
+	});
+	auto storage = [&]() -> std::string { const int i = where->getCurrentItem() - (host->getCheck() ? 1 : 0); return i < 0 || i >= (int)st.size() ? "" : st[i].id; };
+	hv::Move mv;
+	w.leave([&] {
+		mv = hv::Move();
+		mv.live = live;
+		mv.storage = storage();
+		double need = 0;
+		if (host->getCheck()) {
+			const hv::MoveTarget t = target();
+			if (t.node.empty()) return w.fail("Wählen Sie einen Zielknoten aus.");
+			if (!t.why.empty()) return w.fail(t.node + " kommt nicht in Frage: " + t.why);
+			if (!t.missing.empty() && mv.storage.empty()) return w.fail("Auf " + t.node + " fehlt der Speicher " + t.missing + ". Wählen Sie einen Zielspeicher aus.");
+			mv.node = t.node;
+			mv.localDisks = !m.local.empty() || !mv.storage.empty();
+			return true;
+		}
+		if (mv.storage.empty()) return w.fail("Wählen Sie einen Zielspeicher aus.");
+		for (size_t i = 0; i < disks.size(); i++) if (disks[i]->getCheck() && m.disks[i].storage != mv.storage) { mv.disks.push_back(m.disks[i].key); need += m.disks[i].size; }
+		if (mv.disks.empty()) return w.fail("Es ist keine Festplatte ausgewählt, die nicht schon auf " + mv.storage + " liegt.");
+		mv.keep = keep->getCheck();
+		for (auto& s : st) if (s.id == mv.storage && need > s.free) return ice2kui::question(&w, MBOX_YES_NO, TITLE, "Auf %s sind nur %s frei, die Festplatten fassen zusammen %s.\n\nDas reicht nur, wenn sie nicht voll belegt sind. Möchten Sie fortfahren?", s.id.c_str(), gb(s.free).c_str(), gb(need).c_str()) == MBOX_CLICKED_YES;
+		return true;
+	});
+	p = w.page("Zusammenfassung");
+	sum = wrapped(p, " \n \n \n \n ");
+	w.entering([&] {
+		std::string t;
+		if (!mv.node.empty()) t = "Virtueller Computer: " + vm.name + "\nVon Knoten: " + vm.node + "\nNach Knoten: " + mv.node + "\nSpeicher: " + (mv.storage.empty() ? "wie bisher" : mv.storage) + "\nArt: " + (live ? "im laufenden Betrieb" : "ausgeschaltet");
+		else { std::string d; for (auto& x : mv.disks) d += (d.empty() ? "" : ", ") + x; t = "Virtueller Computer: " + vm.name + "\nFestplatten: " + d + "\nNach Speicher: " + mv.storage + "\nOriginal: " + (mv.keep ? "wird behalten" : "wird nach dem Kopieren gelöscht") + "\nArt: " + (live ? "im laufenden Betrieb" : "ausgeschaltet"); }
+		sum->setText(fx(t + "\n\nKlicken Sie auf \"Fertig stellen\", um zu beginnen."));
+	});
+	if (!w.execute(PLACEMENT_OWNER)) return false;
+	std::string job;
+	if (!work(owner, "Das Verschieben wird gestartet...", [&] { return px->startMove(vm, mv, job, e); })) { fail(owner, "Das Verschieben konnte nicht gestartet werden.", e); return false; }
+	MoveDlg d(owner, px, vm, mv.node.empty() ? "Die Festplatten von \"" + vm.name + "\" werden nach " + mv.storage + " verschoben." : "\"" + vm.name + "\" wird von " + vm.node + " nach " + mv.node + " verschoben.", job);
+	d.execute(PLACEMENT_OWNER);
+	if (d.s.ok && !mv.node.empty()) id = mv.node + vm.id.substr(vm.id.find('/'));
+	return true;
+}
+
 bool importDialog(FXWindow* owner, Host& h) {
 	Dlg d(owner, "Virtuellen Computer importieren");
 	FXTextField* p;

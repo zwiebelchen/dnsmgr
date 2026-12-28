@@ -653,7 +653,9 @@ Ein Snapshot ist keine Sicherung: Er liegt in derselben Datei wie die Festplatte
 \ui{Datenträger bearbeiten...} komprimiert, vergrößert und wandelt um, auch von und nach VHDX und VMDK. \ui{Exportieren...} kopiert einen ausgeschalteten Computer in einen Ordner, \ui{Virtuellen Computer importieren...} holt ihn zurück oder auf einen anderen Server.
 
 \subsection*{Proxmox}
-Verbinden Sie sich mit einem Proxmox-Knoten, zeigt die Liste alle virtuellen Computer des Clusters. Starten, Anhalten, Snapshots und Umbenennen gehen von hier aus. Einstellungen, neue Computer und der Bildschirm bleiben vorerst der Oberfläche von Proxmox überlassen. Dieser Teil ist noch nicht an einem echten Knoten geprüft.
+Verbinden Sie sich mit einem Proxmox-Knoten, zeigt die Liste alle virtuellen Computer des Clusters. Starten, Neustarten, Anhalten, Snapshots, Verschieben und Umbenennen gehen von hier aus. Einstellungen, neue Computer und der Bildschirm bleiben vorerst der Oberfläche von Proxmox überlassen. Das Verschieben ist noch nicht an einem echten Cluster geprüft. Probieren Sie es zuerst mit einem unwichtigen Computer.
+
+\ui{Verschieben...} bringt einen virtuellen Computer auf einen anderen Knoten, laufende ohne Unterbrechung (Livemigration). Liegen die Festplatten auf lokalem Speicher, werden sie mit kopiert. Derselbe Assistent verschiebt nur die Festplatten auf einen anderen Speicher, das geht auch mit einem einzelnen Knoten. Vorher muss ein ISO-Abbild auf lokalem Speicher aus dem CD-Laufwerk heraus. Computer, die Proxmox als hochverfügbar verwaltet, verschiebt es selbst; den Fortschritt zeigt dann nur seine Oberfläche.
 
 \input{mail-de}
 

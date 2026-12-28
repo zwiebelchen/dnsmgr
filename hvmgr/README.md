@@ -52,8 +52,12 @@ Programme (virt-manager) eingestellt haben, bleibt beim Ändern erhalten.
 
 ## Proxmox
 
-Vorhanden: Liste (ganzer Cluster), Phasen, Snapshots, umbenennen, Notizen. Alle
-Befehle laufen über `pvesh`. Einstellungen, neue Computer und das
+Vorhanden: Liste (ganzer Cluster), Phasen, Snapshots, umbenennen, Notizen,
+**Verschieben** auf einen anderen Knoten (Livemigration, auch mit lokalen
+Festplatten) oder nur der Festplatten auf einen anderen Speicher. Alle Befehle
+laufen über `pvesh`; weil das auch bei gescheiterten Aufgaben mit 0 endet, wird
+der Status der Aufgabe abgefragt. Das Verschieben läuft losgelöst weiter, auch
+wenn das Programm endet. Einstellungen, neue Computer und das
 Verbindungsfenster gibt es dort noch nicht. Container (LXC) und Vorlagen
 erscheinen nicht.
 
@@ -72,7 +76,7 @@ erscheinen nicht.
 - Computer der 2. Generation (UEFI, Secure Boot), dynamischer Arbeitsspeicher,
   COM-Anschlüsse, automatische Stoppaktion, VLAN
 - Netzwerkkarte im Betrieb umstecken, mehrere Computer zugleich auswählen
-- Livemigration und Replikat
+- Livemigration zwischen libvirt-Servern, Replikat
 - Verbindungsfenster: Vollbild, SPICE, Ton
 
 ## Tests
@@ -81,5 +85,6 @@ erscheinen nicht.
 einem wirklichen libvirt durch und räumt wieder auf.
 
 Geprüft mit libvirt 10.0 und QEMU 8.2, lokal und über SSH, nur in Emulation
-(kein `/dev/kvm`). Proxmox nur mit einer Attrappe, die Antworten im Format der
-Schnittstelle liefert. Nicht geprüft: Windows als Gast, echte Bridges, Debian 13.
+(kein `/dev/kvm`). Proxmox: Liste und Anzeige an einem echten Server,
+Verschieben und Neustarten nur mit einer Attrappe, deren Verhalten dem Quelltext
+von Proxmox folgt. Nicht geprüft: Windows als Gast, echte Bridges, Debian 13.

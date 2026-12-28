@@ -42,12 +42,16 @@ class Wizard08 : public Dlg {
 		const bool last = n == (int)list.size() - 1;
 		setOn(back, n > 0);
 		setOn(next, !last);
+		setOn(done, last || !onlyAtEnd);
 		next->setButtonStyle(last ? 0 : BUTTON_DEFAULT);
 		done->setButtonStyle(last ? BUTTON_DEFAULT : 0);
 		FXWindow* f = list[n].focus && list[n].focus->isEnabled() ? list[n].focus : last ? done : next;
 		if (f->id()) f->setFocus();
 	}
 public:
+	// "Fertig stellen" erst auf der letzten Seite, wo die Zusammenfassung steht
+	bool onlyAtEnd = false;
+
 	Wizard08(FXWindow* owner, const FXString& title, FXIcon* icon, int width = 690, int height = 430) : Dlg(owner, title, 0) {
 		FXFontDesc fd;
 		getApp()->getNormalFont()->getFontDesc(fd);
@@ -76,6 +80,7 @@ public:
 	virtual ~Wizard08() { delete bold; }
 
 	void finishNow() {
+		if (onlyAtEnd && current < (int)list.size() - 1) return;
 		while (current < (int)list.size() - 1) { if (!leavePage()) return; showPage(current + 1); }
 		if (leavePage() && (!action || action())) finish(true);
 	}

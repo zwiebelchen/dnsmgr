@@ -72,7 +72,7 @@ public:
 		new FXMenuSeparator(p);
 		static const struct { const char* text; const char* tip; const unsigned char* icon; hv::Action act; } A[] = {
 			{ "S&tarten", "Starten", resico_hv_start, hv::START }, { "&Ausschalten...", "Ausschalten", resico_hv_off, hv::TURN_OFF },
-			{ "&Herunterfahren...", "Herunterfahren", resico_hv_shutdown, hv::SHUTDOWN }, { "S&peichern", "Speichern", resico_hv_save, hv::SAVE },
+			{ "&Herunterfahren...", "Herunterfahren", resico_hv_shutdown, hv::SHUTDOWN }, { "Ne&u starten...", "Neu starten", resico_hv_reset, hv::REBOOT }, { "S&peichern", "Speichern", resico_hv_save, hv::SAVE },
 			{ "A&nhalten", "Anhalten", resico_hv_pause, hv::PAUSE }, { "&Fortsetzen", "Fortsetzen", resico_hv_reset, hv::RESUME }, { "&Zurücksetzen...", "Zurücksetzen", resico_hv_refresh, hv::RESET } };
 		for (auto& x : A) new FXMenuCommand(p, x.text, ic(x.icon), this, ID_POWER + x.act);
 		new FXMenuSeparator(p);
@@ -319,7 +319,7 @@ public:
 		switch (a) {
 		case hv::START: return p == hv::OFF || p == hv::SAVED;
 		case hv::RESUME: return p == hv::PAUSED;
-		case hv::PAUSE: case hv::SHUTDOWN: return p == hv::RUNNING;
+		case hv::PAUSE: case hv::SHUTDOWN: case hv::REBOOT: return p == hv::RUNNING;
 		case hv::TURN_OFF: case hv::SAVE: case hv::RESET: return p == hv::RUNNING || p == hv::PAUSED;
 		}
 		return false;
@@ -327,7 +327,7 @@ public:
 	long onUpdPower(FXObject* o, FXSelector sel, void*) { o->handle(this, FXSEL(SEL_COMMAND, allowed(vm.phase, FXSELID(sel) - ID_POWER) ? ID_ENABLE : ID_DISABLE), NULL); return 1; }
 	long onPower(FXObject*, FXSelector sel, void*) {
 		const hv::Action a = (hv::Action)(FXSELID(sel) - ID_POWER);
-		const char* q = a == hv::TURN_OFF ? "Möchten Sie den virtuellen Computer wirklich ausschalten?\n\nNicht gespeicherte Daten gehen verloren." : a == hv::SHUTDOWN ? "Möchten Sie das Betriebssystem im virtuellen Computer herunterfahren?" : a == hv::RESET ? "Möchten Sie den virtuellen Computer wirklich zurücksetzen?\n\nNicht gespeicherte Daten gehen verloren." : NULL;
+		const char* q = a == hv::TURN_OFF ? "Möchten Sie den virtuellen Computer wirklich ausschalten?\n\nNicht gespeicherte Daten gehen verloren." : a == hv::SHUTDOWN ? "Möchten Sie das Betriebssystem im virtuellen Computer herunterfahren?" : a == hv::REBOOT ? "Möchten Sie das Betriebssystem im virtuellen Computer neu starten?" : a == hv::RESET ? "Möchten Sie den virtuellen Computer wirklich zurücksetzen?\n\nNicht gespeicherte Daten gehen verloren." : NULL;
 		if (q && ice2kui::question(this, MBOX_YES_NO, TITLE, "%s", q) != MBOX_CLICKED_YES) return 1;
 		std::string e;
 		if (!changePower(this, "Der Status wird geändert...", virt, virt, vm, a, e)) ice2kui::error(this, MBOX_OK, TITLE, "Der Status konnte nicht geändert werden.\n\n%s", e.c_str());

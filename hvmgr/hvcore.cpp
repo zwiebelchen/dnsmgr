@@ -401,7 +401,7 @@ bool Libvirt::list(std::vector<Vm>& out, std::string& error) {
 }
 
 bool Libvirt::power(const Vm& vm, Action a, std::string& e) {
-	static const char* const V[] = { "start", "shutdown", "destroy", "managedsave", "suspend", "resume", "reset", "managedsave-remove" };
+	static const char* const V[] = { "start", "shutdown", "destroy", "managedsave", "suspend", "resume", "reset", "managedsave-remove", "reboot" };
 	if (a == START && !startNetworks(vm.id, e)) return false;
 	return command(virsh({ V[a], vm.id }), e);
 }
@@ -1005,12 +1005,35 @@ bool Proxmox::list(std::vector<Vm>& out, std::string& e) {
 	std::sort(out.begin(), out.end(), [](const Vm& a, const Vm& b) { return strcasecmp(a.name.c_str(), b.name.c_str()) < 0; });
 	return true;
 }
+static std::string upidOf(const std::string& o) {
+	const size_t p = o.rfind("UPID:");
+	return p == std::string::npos ? "" : o.substr(p, o.find_first_of("\" \r\n", p) - p);
+}
+bool Proxmox::task(const Args& a, std::string& e) {
+	std::string o;
+	if (!command(a, o, e)) return false;
+	const std::string u = upidOf(o);
+	if (u.empty()) return true;
+	const size_t n = u.find(':', 5);
+	boost::json::value j;
+	for (int i = 0; i < 600; i++) {
+		std::string t;
+		if (!command({ "pvesh", "get", "/nodes/" + u.substr(5, n - 5) + "/tasks/" + u + "/status", "--output-format", "json" }, t, e) || !json(t, j, e)) return false;
+		if (!j.is_object()) return true;
+		const std::string x = str(j.as_object(), "exitstatus");
+		if (str(j.as_object(), "status") == "running") { sleep(1); continue; }
+		if (x.empty() || x == "OK" || starts(x, "WARNINGS")) return true;
+		e = "Proxmox meldet: " + x;
+		return false;
+	}
+	return true;                                             // läuft noch, die Liste zeigt es
+}
 bool Proxmox::power(const Vm& vm, Action a, std::string& e) {
-	static const char* const V[] = { "start", "shutdown", "stop", "suspend", "suspend", "resume", "reset", "" };
+	static const char* const V[] = { "start", "shutdown", "stop", "suspend", "suspend", "resume", "reset", "", "reboot" };
 	if (a == DISCARD_SAVED) { e = "Den gespeicherten Zustand kann nur Proxmox selbst verwerfen."; return false; }
 	Args c = { "pvesh", "create", vmPath(vm) + "/status/" + V[a] };
 	if (a == SAVE) c.insert(c.end(), { "--todisk", "1" });
-	return command(c, e);
+	return task(c, e);
 }
 bool Proxmox::snapshots(const Vm& vm, std::vector<Snapshot>& out, std::string& e) {
 	std::string o, cur;
@@ -1036,16 +1059,16 @@ bool Proxmox::snapshots(const Vm& vm, std::vector<Snapshot>& out, std::string& e
 bool Proxmox::takeSnapshot(const Vm& vm, const std::string& name, std::string& e) {
 	Args a = { "pvesh", "create", vmPath(vm) + "/snapshot", "--snapname", snapKey(), "--description", NAME + name };
 	if (vm.phase == RUNNING || vm.phase == PAUSED) a.insert(a.end(), { "--vmstate", "1" });
-	return command(a, e);
+	return task(a, e);
 }
-bool Proxmox::applySnapshot(const Vm& vm, const Snapshot& s, std::string& e) { return command({ "pvesh", "create", vmPath(vm) + "/snapshot/" + s.key + "/rollback" }, e); }
+bool Proxmox::applySnapshot(const Vm& vm, const Snapshot& s, std::string& e) { return task({ "pvesh", "create", vmPath(vm) + "/snapshot/" + s.key + "/rollback" }, e); }
 bool Proxmox::removeSnapshot(const Vm& vm, const Snapshot& s, bool tree, std::string& e) {
 	if (tree) {
 		std::vector<Snapshot> all;
 		if (!snapshots(vm, all, e)) return false;
 		for (auto& c : all) if (c.parent == s.key && c.key != s.key && !removeSnapshot(vm, c, true, e)) return false;
 	}
-	return command({ "pvesh", "delete", vmPath(vm) + "/snapshot/" + s.key }, e);
+	return task({ "pvesh", "delete", vmPath(vm) + "/snapshot/" + s.key }, e);
 }
 bool Proxmox::renameSnapshot(const Vm& vm, const Snapshot& s, const std::string& name, std::string& e) {
 	return command({ "pvesh", "set", vmPath(vm) + "/snapshot/" + s.key + "/config", "--description", NAME + name + (s.notes.empty() ? "" : "\n" + s.notes) }, e);
@@ -1061,6 +1084,209 @@ bool Proxmox::notes(const Vm& vm, std::string& t) {
 	if (!command({ "pvesh", "get", vmPath(vm) + "/config", "--output-format", "json" }, o, e) || !json(o, j, e) || !j.is_object()) return false;
 	t = trim(str(j.as_object(), "description"));
 	return true;
+}
+
+// ---------------------------------------------------------------------
+// Verschieben
+// ---------------------------------------------------------------------
+static bool flag(const boost::json::object& o, const char* k) { const std::string v = str(o, k); return v == "1" || v == "true"; }
+static std::string strings(const boost::json::object& o, const char* k) {
+	std::string s;
+	if (const auto* v = o.if_contains(k)) if (v->is_array()) for (auto& x : v->as_array()) {
+		std::string t = x.is_string() ? std::string(x.as_string().c_str()) : x.is_object() ? str(x.as_object(), "sid") : boost::json::serialize(x);
+		s += (s.empty() ? "" : ", ") + t;
+	}
+	return s;
+}
+
+bool Proxmox::moveInfo(const Vm& vm, MoveInfo& m, std::string& e) {
+	std::string o;
+	boost::json::value j, c, n;
+	m = MoveInfo();
+	if (!command({ "pvesh", "get", vmPath(vm) + "/config", "--output-format", "json" }, o, e) || !json(o, c, e)) return false;
+	o.clear();
+	if (!command({ "pvesh", "get", "/nodes", "--output-format", "json" }, o, e) || !json(o, n, e)) return false;
+	o.clear();
+	if (!command({ "pvesh", "get", vmPath(vm) + "/migrate", "--output-format", "json" }, o, e) || !json(o, j, e)) return false;
+	if (!c.is_object() || !n.is_array() || !j.is_object()) { e = "Die Antwort von Proxmox ist nicht lesbar."; return false; }
+
+	for (auto& x : c.as_object()) {
+		const std::string k(x.key().data(), x.key().size()), v = str(c.as_object(), k.c_str());
+		size_t d = k.find_first_of("0123456789");
+		const std::string bus = k.substr(0, d);
+		if (d == std::string::npos || k.find_first_not_of("0123456789", d) != std::string::npos) continue;
+		if (bus != "scsi" && bus != "virtio" && bus != "sata" && bus != "ide" && bus != "efidisk" && bus != "tpmstate") continue;
+		const std::string vol = v.substr(0, v.find(','));
+		if (v.find("media=cdrom") != std::string::npos || vol.find(':') == std::string::npos || vol[0] == '/') continue;
+		MoveDisk k2;
+		k2.key = k; k2.volume = vol; k2.storage = vol.substr(0, vol.find(':'));
+		const size_t z = v.find("size=");
+		if (z != std::string::npos) {
+			k2.size = atof(v.c_str() + z + 5);
+			const char u = v[v.find_first_not_of("0123456789.", z + 5) == std::string::npos ? v.size() - 1 : v.find_first_not_of("0123456789.", z + 5)];
+			k2.size *= u == 'T' ? 1099511627776.0 : u == 'G' ? 1073741824.0 : u == 'M' ? 1048576.0 : u == 'K' ? 1024.0 : 1.0;
+		}
+		m.disks.push_back(k2);
+	}
+	std::sort(m.disks.begin(), m.disks.end(), [](const MoveDisk& a, const MoveDisk& b) { return a.key < b.key; });
+
+	const boost::json::object& p = j.as_object();
+	if (const auto* v = p.if_contains("local_disks")) if (v->is_array()) for (auto& x : v->as_array()) if (x.is_object()) {
+		const std::string vol = str(x.as_object(), "volid");
+		if (flag(x.as_object(), "cdrom")) m.blockers.push_back("Im CD-Laufwerk liegt ein Abbild auf lokalem Speicher (" + vol + "). Nehmen Sie es heraus.");
+		else m.local.push_back(vol);
+	}
+	const std::string res = strings(p, "local_resources");
+	if (!res.empty()) m.blockers.push_back("Der virtuelle Computer verwendet Geräte dieses Knotens (" + res + ").");
+
+	const boost::json::object* no = NULL;
+	if (const auto* v = p.if_contains("not_allowed_nodes")) if (v->is_object()) no = &v->as_object();
+	for (auto& x : n.as_array()) if (x.is_object()) {
+		MoveTarget t;
+		t.node = str(x.as_object(), "node");
+		if (t.node == vm.node) continue;
+		if (str(x.as_object(), "status") != "online") t.why = "nicht erreichbar";
+		else if (const auto* w = no ? no->if_contains(t.node) : NULL) if (w->is_object()) {
+			const boost::json::object& r = w->as_object();
+			t.missing = strings(r, "unavailable_storages");
+			const std::string dev = strings(r, "unavailable-resources"), ha = strings(r, "blocking-ha-resources");
+			if (!dev.empty()) t.why = "Geräte dort nicht vorhanden: " + dev;
+			else if (!ha.empty()) t.why = "durch Hochverfügbarkeitsregeln gesperrt: " + ha;
+			else if (t.missing.empty() && !r.empty()) t.why = "von Proxmox abgelehnt: " + boost::json::serialize(r);
+		}
+		m.targets.push_back(t);
+	}
+	std::sort(m.targets.begin(), m.targets.end(), [](const MoveTarget& a, const MoveTarget& b) { return a.node < b.node; });
+	return true;
+}
+
+bool Proxmox::storages(const std::string& node, std::vector<Storage>& out, std::string& e) {
+	std::string o;
+	boost::json::value j;
+	out.clear();
+	if (!command({ "pvesh", "get", "/nodes/" + node + "/storage", "--content", "images", "--enabled", "1", "--output-format", "json" }, o, e) || !json(o, j, e)) return false;
+	if (j.is_array()) for (auto& x : j.as_array()) if (x.is_object()) {
+		const boost::json::object& v = x.as_object();
+		if (v.if_contains("active") && !flag(v, "active")) continue;
+		Storage s;
+		s.id = str(v, "storage"); s.type = str(v, "type"); s.free = num(v, "avail"); s.total = num(v, "total"); s.shared = flag(v, "shared");
+		out.push_back(s);
+	}
+	std::sort(out.begin(), out.end(), [](const Storage& a, const Storage& b) { return a.id < b.id; });
+	return true;
+}
+
+std::vector<Args> moveCommands(const Vm& vm, const Move& m) {
+	std::vector<Args> v;
+	if (!m.node.empty()) {
+		Args a = { "pvesh", "create", vmPath(vm) + "/migrate", "--target", m.node };
+		if (m.live) a.insert(a.end(), { "--online", "1" });
+		if (m.live && m.localDisks) a.insert(a.end(), { "--with-local-disks", "1" });
+		if (!m.storage.empty()) a.insert(a.end(), { "--targetstorage", m.storage });
+		v.push_back(a);
+	} else for (auto& d : m.disks) {
+		Args a = { "pvesh", "create", vmPath(vm) + "/move_disk", "--disk", d, "--storage", m.storage };
+		if (!m.keep) a.insert(a.end(), { "--delete", "1" });
+		v.push_back(a);
+	}
+	return v;
+}
+
+// Startet die Befehle losgelöst; ihr Protokoll liest moveStatus
+static const char MOVE[] = R"SH(umask 077
+d=$(mktemp -d /run/ice2k-move.XXXXXX) || exit 1
+cat > "$d/run"
+setsid sh "$d/run" "$d" > "$d/log" 2>&1 < /dev/null &
+echo "$d"
+)SH";
+static const char MOVE_RUN[] = R"SH(d=$1
+t() {
+	[ ! -e "$d/stop" ] || return 1
+	"$@" > "$d/out" 2>&1 & p=$!
+	tail -n +1 -f --pid=$p "$d/out"
+	wait $p || return 1
+	u=$(grep -o 'UPID:[^" ]*' "$d/out" | tail -n 1)
+	[ -n "$u" ] || return 0
+	n=$(echo "$u" | cut -d: -f2)
+	while :; do
+		s=$(pvesh get "/nodes/$n/tasks/$u/status" --output-format json) || return 1
+		case "$s" in *'"status":"running"'*) sleep 2 ;; *) break ;; esac
+	done
+	x=$(printf '%s' "$s" | sed -n 's/.*"exitstatus":"\([^"]*\)".*/\1/p')
+	case "$x" in ''|OK|WARNINGS*) return 0 ;; esac
+	echo "ICE2K-GRUND $x"
+	return 1
+}
+)SH";
+bool Proxmox::startMove(const Vm& vm, const Move& m, std::string& job, std::string& e) {
+	auto quote = [](const std::string& s) { std::string r = "'"; for (char c : s) if (c == '\'') r += "'\\''"; else r += c; return r + "'"; };
+	std::string s = MOVE_RUN, all;
+	for (auto& c : moveCommands(vm, m)) {
+		all += all.empty() ? "t" : " && t";
+		for (auto& a : c) all += " " + quote(a);
+	}
+	if (all.empty()) { e = "Es ist nichts zum Verschieben ausgewählt."; return false; }
+	s += all + "\nif [ $? = 0 ]; then echo ICE2K-FERTIG; else echo ICE2K-FEHLER; fi\n";
+	std::string o;
+	if (!command({ "sh", "-c", MOVE }, o, e, &s)) return false;
+	job = trim(o);
+	return true;
+}
+
+MoveStatus readMove(const std::string& log) {
+	MoveStatus s;
+	std::string t = log;
+	for (char& c : t) if (c == '\r') c = '\n';
+	std::string last, err, why;
+	for (auto& l0 : lines(t)) {
+		const std::string l = trim(l0);
+		if (l.empty() || starts(l, "UPID:") || starts(l, "\"UPID:")) continue;
+		if (l == "ICE2K-FERTIG") { s.done = s.ok = true; continue; }
+		if (l == "ICE2K-FEHLER") { s.done = true; continue; }
+		if (starts(l, "ICE2K-GRUND ")) { why = l.substr(12); continue; }
+		if (starts(l, "TASK ERROR")) continue;
+		if (l.find("ERROR") != std::string::npos || starts(l, "can't") || l.find(" failed") != std::string::npos) {
+			// "2026-12-28 13:20:02 ERROR: ..." ohne den Zeitstempel, jede Zeile einmal
+			const std::string x = l.size() > 20 && l[4] == '-' && l[13] == ':' ? l.substr(20) : l;
+			if (err.find(x) == std::string::npos) err += (err.empty() ? "" : "\n") + x;
+		}
+		last = l;
+		// "drive-scsi0: transferred 1.2 GiB of 32.0 GiB (3.75%) in 10s"
+		const size_t p = l.find("%)");
+		if (p != std::string::npos) { const size_t b = l.rfind('(', p); if (b != std::string::npos) s.percent = (int)atof(l.c_str() + b + 1); }
+		else {	// "migration active, transferred 500.0 MiB of 4.0 GiB VM-state, 112 MiB/s"
+			double a, z; char ua[8], uz[8];
+			const size_t q = l.find("transferred ");
+			auto mb = [](double v, const std::string& u) { return v * (u[0] == 'T' ? 1048576 : u[0] == 'G' ? 1024 : u[0] == 'M' ? 1 : 1.0 / 1024); };
+			if (q != std::string::npos && sscanf(l.c_str() + q, "transferred %lf %7s of %lf %7s", &a, ua, &z, uz) == 4 && z > 0) s.percent = std::min(100, (int)(100 * mb(a, ua) / mb(z, uz)));
+		}
+	}
+	s.line = last;
+	if (!why.empty() && err.find(why) == std::string::npos) err += (err.empty() ? "" : "\n") + why;
+	if (s.done && !s.ok) s.error = err.empty() ? last.empty() ? "Proxmox hat keinen Grund genannt." : last : err;
+	if (s.ok) s.percent = 100;
+	return s;
+}
+bool Proxmox::moveStatus(const std::string& job, MoveStatus& s, std::string& e) {
+	std::string o;
+	if (!command({ "tail", "-c", "6000", job + "/log" }, o, e)) return false;
+	s = readMove(o);
+	return true;
+}
+bool Proxmox::cancelMove(const Vm& vm, const std::string& job, std::string& e) {
+	std::string o;
+	boost::json::value j;
+	if (!command({ "touch", job + "/stop" }, e)) return false;
+	if (!command({ "pvesh", "get", "/nodes/" + vm.node + "/tasks", "--source", "active", "--vmid", vm.id.substr(vm.id.find('/') + 1), "--output-format", "json" }, o, e) || !json(o, j, e)) return false;
+	if (j.is_array()) for (auto& x : j.as_array()) if (x.is_object()) {
+		const std::string t = str(x.as_object(), "type"), u = str(x.as_object(), "upid");
+		if ((t == "qmigrate" || t == "qmmove") && !u.empty()) return command({ "pvesh", "delete", "/nodes/" + vm.node + "/tasks/" + u }, e);
+	}
+	return true;
+}
+void Proxmox::endMove(const std::string& job) {
+	std::string e;
+	if (starts(job, "/run/ice2k-move.") && job.find("..") == std::string::npos) command({ "rm", "-rf", "--", job }, e);
 }
 
 } // namespace hv

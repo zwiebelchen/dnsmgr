@@ -7,7 +7,7 @@
 static const char* const USAGE =
 	"Aufruf (als root):\n"
 	"  ice2k-hv list\n"
-	"  ice2k-hv start|shutdown|off|save|pause|resume|reset|discard ID\n"
+	"  ice2k-hv start|shutdown|reboot|off|save|pause|resume|reset|discard ID\n"
 	"  ice2k-hv snapshots ID\n"
 	"  ice2k-hv snapshot ID NAME\n"
 	"  ice2k-hv apply|delete-snapshot ID SCHLÜSSEL\n";
@@ -21,7 +21,7 @@ static int runner(const hv::Args& a, std::string& out, std::string& err, const s
 int main(int argc, char** argv) {
 	std::vector<std::string> a(argv + 1, argv + argc);
 	const std::string cmd = a.empty() ? "" : a[0];
-	const std::map<std::string, hv::Action> acts = { { "start", hv::START }, { "shutdown", hv::SHUTDOWN }, { "off", hv::TURN_OFF }, { "save", hv::SAVE }, { "pause", hv::PAUSE }, { "resume", hv::RESUME }, { "reset", hv::RESET }, { "discard", hv::DISCARD_SAVED } };
+	const std::map<std::string, hv::Action> acts = { { "start", hv::START }, { "shutdown", hv::SHUTDOWN }, { "off", hv::TURN_OFF }, { "save", hv::SAVE }, { "pause", hv::PAUSE }, { "resume", hv::RESUME }, { "reset", hv::RESET }, { "reboot", hv::REBOOT }, { "discard", hv::DISCARD_SAVED } };
 	const bool two = cmd == "snapshots" || acts.count(cmd), three = cmd == "snapshot" || cmd == "apply" || cmd == "delete-snapshot";
 	if (!(cmd == "list" && a.size() == 1) && !(two && a.size() == 2) && !(three && a.size() == 3)) { fputs(USAGE, stderr); return 2; }
 	std::unique_ptr<hv::Backend> b;

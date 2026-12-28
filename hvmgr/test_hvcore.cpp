@@ -208,6 +208,28 @@ int main(int argc, char* argv[]) {
 	ok(p.list(v, err) && v.size() == 2 && v[0].name == "alt" && v[0].phase == hv::SAVED && v[1].cpu == 14 && v[1].memory == 4096 && v[1].uptime == 93784, "Proxmox: Liste");
 	std::vector<hv::Snapshot> s;
 	ok(p.snapshots(v[1], s, err) && s.size() == 2 && s[0].name == "vor dem Update" && s[1].current && s[1].name == "nach", "Proxmox: Snapshots");
+	{	// pvesh endet auch bei gescheiterten Aufgaben mit 0
+		std::string st = "OK", seen;
+		hv::Proxmox t([&](const hv::Args& a, std::string& o, std::string&, const std::string*) {
+			if (a[1] == "create") o = "log\nUPID:pve1:0001:00:67:qmsnapshot:100:root@pam:\n"; else { seen = a[2]; o = "{\"status\":\"stopped\",\"exitstatus\":\"" + st + "\"}"; }
+			return 0;
+		});
+		std::string e;
+		ok(t.takeSnapshot(v[1], "x", e) && seen == "/nodes/pve1/tasks/UPID:pve1:0001:00:67:qmsnapshot:100:root@pam:/status", "Proxmox: Aufgabe geklappt", seen);
+		st = "snapshot feature is not available";
+		ok(!t.takeSnapshot(v[1], "x", e) && e.find(st) != std::string::npos, "Proxmox: gescheiterte Aufgabe bemerkt", e);
+		hv::Move m;
+		m.node = "pve2"; m.live = m.localDisks = true;
+		ok(hv::moveCommands(v[1], m) == std::vector<hv::Args>({ { "pvesh", "create", "/nodes/pve1/qemu/100/migrate", "--target", "pve2", "--online", "1", "--with-local-disks", "1" } }), "Livemigration");
+		m.live = false; m.storage = "san";
+		ok(hv::moveCommands(v[1], m)[0] == hv::Args({ "pvesh", "create", "/nodes/pve1/qemu/100/migrate", "--target", "pve2", "--targetstorage", "san" }), "ausgeschaltet verschieben");
+		m = hv::Move(); m.storage = "san"; m.disks = { "scsi0", "efidisk0" };
+		ok(hv::moveCommands(v[1], m).size() == 2 && hv::moveCommands(v[1], m)[1].back() == "1", "Speicher verschieben");
+		hv::MoveStatus z = hv::readMove("migration active, transferred 1.0 GiB of 4.0 GiB VM-state, 112.5 MiB/s\n");
+		ok(!z.done && z.percent == 25, "Fortschritt Speicher");
+		z = hv::readMove("drive-scsi0: transferred 1.2 GiB of 32.0 GiB (3.75%) in 10s\n2026-12-28 13:20:02 ERROR: migration aborted (duration 00:00:01): no space\nTASK ERROR: migration aborted\n\"UPID:x\"\nICE2K-GRUND migration aborted\nICE2K-FEHLER\n");
+		ok(z.done && !z.ok && z.error == "ERROR: migration aborted (duration 00:00:01): no space" && z.percent == 3, "Fehler beim Verschieben", z.error);
+	}
 	calls.clear();
 	ok(p.power(v[1], hv::SAVE, err) && calls[0] == hv::Args({ "pvesh", "create", "/nodes/pve1/qemu/100/status/suspend", "--todisk", "1" }), "Proxmox: speichern");
 	calls.clear();

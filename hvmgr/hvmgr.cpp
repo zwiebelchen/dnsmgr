@@ -123,7 +123,7 @@ public:
 		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_THUMB, ID_SNAPS, ID_TICK, ID_REFRESH, ID_ABOUT, ID_BUILD,
 		ID_CMD,
 		C_SERVER = ID_CMD, C_NEWVM, C_NEWDISK, C_IMPORT, C_HOST, C_NETS, C_EDITDISK, C_INSPECT, C_SERVICE, C_FORGET, C_INSTALL,
-		C_CONNECT, C_SETTINGS, C_START, C_OFF, C_SHUTDOWN, C_SAVE, C_PAUSE, C_RESUME, C_RESET, C_DISCARD, C_SNAPSHOT, C_REVERT, C_EXPORT, C_RENAME, C_DELETE,
+		C_CONNECT, C_SETTINGS, C_START, C_OFF, C_SHUTDOWN, C_SAVE, C_PAUSE, C_RESUME, C_RESET, C_REBOOT, C_DISCARD, C_SNAPSHOT, C_REVERT, C_EXPORT, C_RENAME, C_DELETE, C_MOVE,
 		C_APPLY, C_SNAPRENAME, C_SNAPDELETE, C_SNAPTREE,
 		ID_CMD_LAST
 	};
@@ -323,7 +323,7 @@ public:
 		if (own) { one("&Verbinden...", C_CONNECT, I_CONNECT); one("&Einstellungen...", C_SETTINGS, I_SETTINGS); one("-", 0); }
 		if (p == hv::OFF || p == hv::SAVED) one("S&tarten", C_START, I_START);
 		if (p == hv::RUNNING || p == hv::PAUSED) one("&Ausschalten...", C_OFF, I_STOP);
-		if (p == hv::RUNNING) one("&Herunterfahren...", C_SHUTDOWN, I_SHUTDOWN);
+		if (p == hv::RUNNING) { one("&Herunterfahren...", C_SHUTDOWN, I_SHUTDOWN); one("Ne&u starten...", C_REBOOT, I_RESET); }
 		if (p == hv::RUNNING || p == hv::PAUSED) one("S&peichern", C_SAVE, I_SAVE);
 		if (p == hv::RUNNING) one("A&nhalten", C_PAUSE, I_PAUSE);
 		if (p == hv::PAUSED) one("&Fortsetzen", C_RESUME, I_RESUME);
@@ -334,6 +334,7 @@ public:
 		if (!shownSnaps.empty()) one("&Wiederherstellen...", C_REVERT, I_REVERT);
 		one("-", 0);
 		if (own && p == hv::OFF) one("E&xportieren...", C_EXPORT);
+		if (dynamic_cast<hv::Proxmox*>(s->backend.get())) one("&Verschieben...", C_MOVE, I_CONNECT);
 		one("&Umbenennen...", C_RENAME, I_RENAME);
 		if (own && (p == hv::OFF || p == hv::SAVED)) one("&Löschen...", C_DELETE, I_DELETE);
 		return v;
@@ -667,6 +668,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 	case C_START: power(hv::START, NULL); break;
 	case C_OFF: power(hv::TURN_OFF, "Möchten Sie den ausgewählten virtuellen Computer wirklich ausschalten?\n\nNicht gespeicherte Daten gehen verloren."); break;
 	case C_SHUTDOWN: power(hv::SHUTDOWN, "Möchten Sie das Betriebssystem im ausgewählten virtuellen Computer herunterfahren?"); break;
+	case C_REBOOT: power(hv::REBOOT, "Möchten Sie das Betriebssystem im ausgewählten virtuellen Computer neu starten?"); break;
 	case C_SAVE: power(hv::SAVE, NULL); break;
 	case C_PAUSE: power(hv::PAUSE, NULL); break;
 	case C_RESUME: power(hv::RESUME, NULL); break;
@@ -682,6 +684,11 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		load(true);
 		select(selected);
 		break;
+	}
+	case C_MOVE: {
+		std::string id = v.id;
+		if (moveVm(this, h, v, id)) { selected = id; load(true); select(id); }
+		return 1;
 	}
 	case C_RENAME: {
 		FXString n = fx(v.name);

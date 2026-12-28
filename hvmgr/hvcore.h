@@ -19,7 +19,7 @@ typedef std::vector<std::string> Args;
 typedef std::function<int(const Args&, std::string&, std::string&, const std::string*)> Runner;
 
 enum Phase { OFF, RUNNING, PAUSED, SAVED, OTHER };
-enum Action { START, SHUTDOWN, TURN_OFF, SAVE, PAUSE, RESUME, RESET, DISCARD_SAVED };
+enum Action { START, SHUTDOWN, TURN_OFF, SAVE, PAUSE, RESUME, RESET, DISCARD_SAVED, REBOOT };
 
 struct Vm {
 	std::string id, name;
@@ -166,6 +166,27 @@ private:
 	std::vector<Sample> samples;
 };
 
+// --- Verschieben (Proxmox) ---
+struct MoveTarget {
+	std::string node;
+	std::string why;             // warum es nicht geht; leer: möglich
+	std::string missing;         // Speicher, die es dort nicht gibt: Zielspeicher nötig
+};
+struct MoveDisk { std::string key, volume, storage; double size = 0; };
+struct MoveInfo {
+	std::vector<MoveTarget> targets;
+	std::vector<MoveDisk> disks;                 // Festplatten aus der Konfiguration
+	std::vector<std::string> local;              // Datenträger auf lokalem Speicher
+	std::vector<std::string> blockers;           // was erst behoben werden muss
+};
+struct Storage { std::string id, type; double free = 0, total = 0; bool shared = false; };
+struct Move {
+	std::string node, storage;                   // Zielknoten; leer: nur die Festplatten auf storage
+	std::vector<std::string> disks;
+	bool live = false, localDisks = false, keep = false;   // keep: Original als "unused" behalten
+};
+struct MoveStatus { bool done = false, ok = false; int percent = -1; std::string line, error; };
+
 class Proxmox : public Backend {
 public:
 	using Backend::Backend;
@@ -180,7 +201,21 @@ public:
 	virtual bool renameSnapshot(const Vm& vm, const Snapshot& s, const std::string& name, std::string& error);
 	virtual bool rename(const Vm& vm, const std::string& name, std::string& error);
 	virtual bool notes(const Vm& vm, std::string& text);
+
+	bool moveInfo(const Vm& vm, MoveInfo& out, std::string& error);
+	bool storages(const std::string& node, std::vector<Storage>& out, std::string& error);
+	// Läuft auf dem Server weiter, auch wenn das Programm endet. job: Kennung
+	bool startMove(const Vm& vm, const Move& m, std::string& job, std::string& error);
+	bool moveStatus(const std::string& job, MoveStatus& out, std::string& error);
+	bool cancelMove(const Vm& vm, const std::string& job, std::string& error);
+	void endMove(const std::string& job);        // Protokoll wegräumen
+private:
+	// pvesh endet auch bei gescheiterten Aufgaben mit 0; erst der Status der
+	// Aufgabe sagt, ob sie geklappt hat.
+	bool task(const Args& a, std::string& error);
 };
+std::vector<Args> moveCommands(const Vm& vm, const Move& m);
+MoveStatus readMove(const std::string& log);
 
 // Was läuft auf dem Server? Proxmox geht vor, dort gibt es kein libvirt.
 enum Found { NOTHING, LIBVIRT, LIBVIRT_STOPPED, PROXMOX };

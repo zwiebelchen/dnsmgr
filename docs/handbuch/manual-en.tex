@@ -653,7 +653,9 @@ A snapshot is not a backup: it is stored in the same file as the disk. Delete it
 \ui{Datenträger bearbeiten...} \en{Edit Disk} compacts, enlarges and converts, also from and to VHDX and VMDK. \ui{Exportieren...} \en{Export} copies a machine that is turned off to a folder; \ui{Virtuellen Computer importieren...} \en{Import Virtual Machine} brings it back or moves it to another server.
 
 \subsection*{Proxmox}
-If you connect to a Proxmox node, the list shows all virtual machines of the cluster. You can start and pause them, manage snapshots and rename them from here. Settings, new machines and the screen remain with the Proxmox web interface for now. This part has not been tested on a real node yet.
+If you connect to a Proxmox node, the list shows all virtual machines of the cluster. You can start, restart, pause, move and rename them and manage snapshots from here. Settings, new machines and the screen remain with the Proxmox web interface for now. Moving has not been tested on a real cluster yet. Try it with an unimportant machine first.
+
+\ui{Verschieben...} \en{Move} takes a virtual machine to another node, running ones without interruption (live migration). Disks on local storage are copied along. The same wizard can move just the disks to a different storage, which also works with a single node. An ISO image on local storage has to be removed from the CD drive first. Machines that Proxmox manages for high availability are moved by Proxmox itself; only its own interface shows the progress then.
 
 \input{mail-en}
 
