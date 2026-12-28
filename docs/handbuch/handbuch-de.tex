@@ -318,7 +318,17 @@ Drei Einstiege in dieselben Einstellungen:
 Lokale Werte werden gespeichert und angezeigt, aber noch nicht auf das Linux-System angewendet.
 
 \section{Vertrauensstellungen und Betriebsmaster (domadmin)}
-In den Eigenschaften der Domäne, Register \ui{Vertrauensstellungen}, legen Sie externe Vertrauensstellungen an, prüfen sie und heben sie auf. Dafür brauchen Sie ein Administratorkonto der anderen Domäne. Am Wurzelknoten verwalten Sie zusätzliche UPN-Suffixe und unter \ui{Betriebsmaster...} den Domänennamen-Betriebsmaster.
+In den Eigenschaften der Domäne, Register \ui{Vertrauensstellungen}, legen Sie externe Vertrauensstellungen an, prüfen sie und heben sie auf. Am Wurzelknoten verwalten Sie zusätzliche UPN-Suffixe und unter \ui{Betriebsmaster...} den Domänennamen-Betriebsmaster.
+
+Ab \prog{tools=srv03} können Sie an der Stammdomäne auch eine transitive Gesamtstruktur-Vertrauensstellung einrichten. Stellen Sie vorher sicher, dass beide Gesamtstrukturen unabhängig bestehen, ihre DNS-Stammdomänen gegenseitig aufgelöst werden und die Funktionsebenen und Vertrauensrechte passen.
+\begin{enumerate}
+\item \prog{domadmin} öffnen und in den Domäneneigenschaften \ui{Vertrauensstellungen} auswählen.
+\item \ui{Hinzufügen...} wählen, DNS-Namen der Partner-Stammdomäne eingeben und als Geltungsbereich \ui{Gesamtstruktur (transitiv)} auswählen.
+\item Vertrauensrichtung wählen: ausgehend (wir vertrauen dem Partner), eingehend (Partner vertraut uns) oder beidseitig. Zugriff auf konkrete Ressourcen wird weiterhin durch deren Berechtigungen gesteuert.
+\item Administratorkonto des Partners (UPN oder \prog{DOMÄNE\textbackslash Benutzer}) und Kennwort eingeben. Samba legt den Trust auf beiden Seiten an und prüft ihn; bei Fehlern vor erneutem Versuch den Zustand beider Seiten prüfen.
+\item In den Eigenschaften \ui{Überprüfen} für ausgehende bzw. beidseitige Trusts nutzen; eingehende Trusts auf der Partnerseite prüfen. \ui{Namensräume prüfen...} zeigt DNS-Namensräume und mögliche Konflikte, ohne Einstellungen zu ändern. \ui{Vertrauensstellung aufheben} benötigt erneut das Partnerkonto und entfernt beide Seiten.
+\end{enumerate}
+Die Funktion nutzt Sambas Forest-Trust-Unterstützung; sie erzeugt keine untergeordnete Domäne. Die Befehlsplanung ist geprüft, die Interoperabilität mit zwei tatsächlichen Gesamtstrukturen (Samba oder Windows) muss noch getestet werden. Testen Sie Kerberos, Gruppen und Zugriff auf Freigaben vor dem Produktiveinsatz.
 
 \section{Standorte und Replikation (dssite)}
 \prog{dssite} verwaltet Standorte, Subnetze und die Kosten von Standortverknüpfungen. Unter \ui{NTDS Settings} eines Servers starten Sie mit \ui{Jetzt replizieren} den Abgleich und mit \ui{Topologie prüfen} die Neuberechnung der Verbindungen.

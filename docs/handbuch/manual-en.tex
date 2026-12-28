@@ -318,7 +318,17 @@ Three ways into the same settings:
 Local values are saved and displayed but not yet applied to the Linux system.
 
 \section{Trusts and operations master (domadmin)}
-In the domain's properties, tab \ui{Vertrauensstellungen} \en{Trusts}, you create, verify and remove external trusts. You need an administrator account of the other domain. On the root node you manage additional UPN suffixes and, under \ui{Betriebsmaster...} \en{Operations Master}, the domain naming master.
+In the domain's properties, tab \ui{Vertrauensstellungen} \en{Trusts}, you create, verify and remove external trusts. On the root node you manage additional UPN suffixes and, under \ui{Betriebsmaster...} \en{Operations Master}, the domain naming master.
+
+From \prog{tools=srv03}, the forest root domain also offers transitive forest trusts. First ensure that the two independent forests exist, can resolve each other's forest-root DNS domains, and support the required functional levels and trust administration rights.
+\begin{enumerate}
+\item Open \prog{domadmin} and select \ui{Vertrauensstellungen} \en{Trusts} in the domain properties.
+\item Select \ui{Hinzufügen...} \en{Add}, enter the partner's forest-root DNS name and select \ui{Gesamtstruktur (transitiv)} \en{Forest (transitive)} as the scope.
+\item Select outgoing (our domain trusts the partner), incoming (the partner trusts us) or both directions. Access to individual resources still depends on their permissions.
+\item Enter the partner administrator's UPN or \prog{DOMAIN\textbackslash User} and password. Samba creates and validates both sides of the trust; if it fails, inspect both sides before retrying.
+\item In trust properties use \ui{Überprüfen} \en{Verify} for outgoing or bidirectional trusts; verify incoming-only trusts on the partner side. \ui{Namensräume prüfen...} \en{Check namespaces} shows DNS namespaces and potential collisions without changing settings. \ui{Vertrauensstellung aufheben} \en{Remove trust} requests partner credentials again and removes both sides.
+\end{enumerate}
+This uses Samba's forest-trust support; it does not create child domains. Command planning has been tested; interoperability between two real forests (Samba or Windows) remains to be tested. Verify Kerberos, groups and access to shares before production use.
 
 \section{Sites and replication (dssite)}
 \prog{dssite} manages sites, subnets and the cost of site links. Under \ui{NTDS Settings} of a server, \ui{Jetzt replizieren} \en{Replicate Now} starts replication and \ui{Topologie prüfen} \en{Check Topology} recalculates the connections.

@@ -29,7 +29,7 @@ Nachschlagen:
 | [`dhcpmgr/`](dhcpmgr/README.md) | DHCP | Kea DHCP | Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen |
 | [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM | Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien |
 | [`dnsmgr/`](dnsmgr/README.md) | DNS | BIND9, samba-tool dns | Datei- und Active Directory-integrierte Zonen, alle gängigen Datensatztypen |
-| [`domadmin/`](domadmin/README.md) | AD-Domänen und -Vertrauensstellungen | samba-tool domain trust/level/fsmo, ldb | Vertrauensstellungen, UPN-Suffixe, Betriebsmaster |
+| [`domadmin/`](domadmin/README.md) | AD-Domänen und -Vertrauensstellungen | samba-tool domain trust/level/fsmo, ldb | externe und ab Server 2003 Gesamtstruktur-Vertrauensstellungen, UPN-Suffixe, Betriebsmaster |
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt vollständigem Gruppenrichtlinienobjekt-Editor |
 | [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie |
 | [`eventvwr/`](eventvwr/README.md) | Ereignisanzeige | systemd-Journal, ersatzweise `/var/log` | drei Protokolle, Eigenschaften, Filter |
@@ -97,7 +97,7 @@ aber es fehlen noch Befehle -- welche, steht im
 |---|---|---|---|
 | 1 | Terminaldiensteclient | -- | nicht geplant (unter Linux ein gewöhnlicher RDP-Client, z.B. `xfreerdp`) |
 | 2 | Active Directory-Benutzer und -Computer | [`dsadmin/`](dsadmin/README.md) | **teilweise**: Baum/Listen, Benutzer (Allgemein, Adresse, Konto, Profil, Rufnummern, Organisation, Mitglied von), Gruppen (Allgemein, Mitglieder, Mitglied von, Verwaltet von), OU/Domäne (Allgemein, Verwaltet von, Gruppenrichtlinie), Computer, Kontakte, freigegebene Ordner, Suchen, Kopieren, Aktivieren/Deaktivieren, Konto zurücksetzen, Verschieben/Umbenennen/Löschen (auch OUs im Baum), Betriebsmaster, Filteroptionen, Werkzeugleiste und Menü "Vorgang"; darin der vollständige Gruppenrichtlinienobjekt-Editor (siehe unten) |
-| 3 | Active Directory-Domänen und -Vertrauensstellungen | [`domadmin/`](domadmin/README.md) | **teilweise**: Domäneneigenschaften, Vertrauensstellungen (anlegen, prüfen, aufheben), UPN-Suffixe (auch in dsadmin wählbar), Domänennamen-Betriebsmaster; Texte aus `domadmin.dll` und `dsprop.dll` |
+| 3 | Active Directory-Domänen und -Vertrauensstellungen | [`domadmin/`](domadmin/README.md) | **teilweise**: Domäneneigenschaften, Vertrauensstellungen (extern und ab 2003 Gesamtstruktur; anlegen, prüfen, aufheben), UPN-Suffixe (auch in dsadmin wählbar), Domänennamen-Betriebsmaster; Texte aus `domadmin.dll` und `dsprop.dll` |
 | 4 | Active Directory-Standorte und -Dienste | [`dssite/`](dssite/README.md) | **teilweise**: Standorte, Server, Subnetze, Standortverknüpfungen (Kosten, Intervall, beteiligte Standorte) und die Replikationstopologie unter "NTDS Settings" (Verbindungen anlegen/löschen, "Jetzt replizieren", "Topologie prüfen"). Offen: Verknüpfungsbrücken, Server verschieben, Zeitpläne |
 | 5 | Clusterverwaltung | -- | nicht geplant |
 | 6 | Computerverwaltung | [`compmgmt/`](compmgmt/README.md) | **teilweise**: *System* -- Ereignisanzeige (Anwendung, Sicherheit, System), Freigegebene Ordner (Freigaben, Sitzungen, geöffnete Dateien, auch trennen), Lokale Benutzer und Gruppen (auch umbenennen), ab 2003 "Schattenkopien konfigurieren..."; *Datenspeicher* -- Datenträgerverwaltung (siehe `diskmgmt`); *Dienste und Anwendungen* -- DHCP, Dienste, DNS, Routing und RAS (die drei Serverdienste öffnen ihr Programm, sofern installiert). Symbole aus dem Original. Offen: Systeminformationen, Leistungsprotokolle und Warnungen, Logische Laufwerke, Wechselmedien; Geräte-Manager kommt aus ice2k, Defragmentierung entfällt |
@@ -204,6 +204,8 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 ### 3. Windows Server 2003 und R2
 
+**Gesamtstruktur-Vertrauensstellungen** können ab Server 2003 in `domadmin` an der Stammdomäne angelegt werden (ein- und beidseitig, Samba-Trust-CLI). Die Namensraumprüfung ist lesend; ein Test zwischen zwei echten Gesamtstrukturen steht noch aus.
+
 **Schattenkopien** mit "Vorherige Versionen" für die Clients sind da
 ([`common/shadow/`](common/shadow/README.md)), ebenso der **Ressourcen-Manager für
 Dateiserver** ([`fsrm/`](fsrm/README.md)), **DFS** mit domänenbasierten Stämmen und
@@ -213,7 +215,6 @@ Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Von den Neuerungen 
 | Neuerung | Möglicher Unterbau |
 |---|---|
 | Domäne umbenennen (`rendom`, `gpfixup`) und Domänencontroller umbenennen (`netdom computername`) | `samba-tool domain backup rename` erzeugt nur eine umbenannte Kopie für einen neuen Domänencontroller; Clients müssten neu beitreten |
-| Gesamtstruktur-Vertrauensstellungen anlegen (`domadmin` zeigt sie nur an) | `samba-tool domain trust` |
 | Active Directory-Schema: Klassen und Attribute, auch deaktivieren | LDAP |
 | Befehlszeilentools `dsquery`, `dsadd`, `dsmod`, `gpresult`, `schtasks` | vorhandene Kerne, systemd-Timer |
 | Active Directory-Verbunddienste (AD FS, R2) | offen, z.B. Keycloak |

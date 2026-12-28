@@ -18,6 +18,8 @@
 #include "res/foxres.h"
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
+#include "../common/edition/edition.h"
+#include "trustcore.h"
 
 #include <string>
 #include <vector>
@@ -27,6 +29,7 @@
 #include <sstream>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <strings.h>
 
 static FXApp* app = NULL;
 static bool g_haveRoot = false;
@@ -122,6 +125,7 @@ static std::vector<std::string> ldapValues(const std::string& base, const std::s
 // ---------------------------------------------------------------------
 struct DomainFacts {
 	std::string baseDN, dnsName, netbios, description, level;
+	bool forestRoot = false;
 };
 
 static DomainFacts readDomain() {
@@ -129,6 +133,8 @@ static DomainFacts readDomain() {
 	auto base = ldapValues("", "base", "(objectClass=*)", "defaultNamingContext");
 	if (base.empty()) return d;
 	d.baseDN = base[0];
+	auto root = ldapValues("", "base", "(objectClass=*)", "rootDomainNamingContext");
+	d.forestRoot = !root.empty() && strcasecmp(root[0].c_str(), d.baseDN.c_str()) == 0;
 	// DC=linux,DC=zwiebelchen,DC=org -> linux.zwiebelchen.org
 	std::string dns, rest = d.baseDN;
 	while (!rest.empty()) {
@@ -362,17 +368,38 @@ class AddTrustDialog : public FXDialogBox {
 	FXDECLARE(AddTrustDialog)
 private:
 	FXTextField *domainField = nullptr, *userField = nullptr, *passField = nullptr;
+	FXComboBox *typeField = nullptr, *directionField = nullptr;
+	bool outgoingDefault = false;
 protected:
 	AddTrustDialog() {}
 public:
 	enum { ID_OK = FXDialogBox::ID_LAST };
-	AddTrustDialog(FXWindow* owner, bool outgoing)
-		: FXDialogBox(owner, outgoing ? "Vertraute Domäne hinzufügen" : "Vertrauende Domäne hinzufügen",
-		              DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,470,0) {
+	AddTrustDialog(FXWindow* owner, bool outgoing, bool forestAllowed)
+		: FXDialogBox(owner, "Vertrauensstellung einrichten",
+		              DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,520,0), outgoingDefault(outgoing) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,12, 0,6);
 		FXMatrix* m = new FXMatrix(main, 2, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 12,4);
-		new FXLabel(m, outgoing ? "&Vertraute Domäne:" : "&Vertrauende Domäne:", NULL, JUSTIFY_LEFT);
+		new FXLabel(m, "DNS-Name der Partnerdomäne:", NULL, JUSTIFY_LEFT);
 		domainField = new FXTextField(m, 26, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		if (ice2kedition::tools() >= ice2kedition::Srv03) {
+			new FXLabel(m, "Geltungsbereich:", NULL, JUSTIFY_LEFT);
+			typeField = new FXComboBox(m, 28, NULL, 0, COMBOBOX_STATIC | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+			typeField->appendItem("Externe Domänenvertrauensstellung");
+			if (forestAllowed) typeField->appendItem("Gesamtstruktur (transitiv)");
+			typeField->setNumVisible(2);
+			typeField->setCurrentItem(0);
+			new FXLabel(m, "Richtung:", NULL, JUSTIFY_LEFT);
+			directionField = new FXComboBox(m, 28, NULL, 0, COMBOBOX_STATIC | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+			directionField->appendItem("Ausgehend (wir vertrauen dem Partner)");
+			directionField->appendItem("Eingehend (Partner vertraut uns)");
+			directionField->appendItem("Beidseitig");
+			directionField->setNumVisible(3);
+			directionField->setCurrentItem(outgoing ? 0 : 1);
+			new FXLabel(main, forestAllowed
+				? "Für Gesamtstrukturen müssen beide DNS-Namen Stammdomänen sein.\nDNS-Auflösung und Vertrauensrechte auf beiden Seiten sind erforderlich."
+				: "Gesamtstruktur-Vertrauen ist nur an der Stammdomäne verfügbar.", NULL, JUSTIFY_LEFT);
+		}
+
 		new FXHorizontalSeparator(main, SEPARATOR_GROOVE | LAYOUT_FILL_X);
 		new FXLabel(main, "Sie müssen sich an der anderen Domäne als Benutzer mit der Berechtigung,\n"
 		                  "die Vertrauensstellung zu ändern, anmelden, um den Vorgang abschließen zu können.", NULL, JUSTIFY_LEFT);
@@ -388,8 +415,8 @@ public:
 		new FXButton(btnf, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,88,0, 4,4,3,3);
 	}
 	long onOk(FXObject*, FXSelector, void*) {
-		if (trimStr(domainField->getText().text()).empty() || trimStr(userField->getText().text()).empty()) {
-			ice2kui::error(this, MBOX_OK, "Active Directory", "Geben Sie die Domäne und einen Benutzernamen an.");
+		if (!ice2kad::validDnsDomain(domain()) || !ice2kad::validAccount(user()) || !ice2kad::validSecret(password())) {
+			ice2kui::error(this, MBOX_OK, "Active Directory", "Geben Sie einen DNS-Domänennamen, einen Benutzernamen und ein Kennwort ohne Zeilenumbruch oder führende Leerzeichen an.");
 			return 1;
 		}
 		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
@@ -397,12 +424,60 @@ public:
 	std::string domain() const { return trimStr(domainField->getText().text()); }
 	std::string user() const { return trimStr(userField->getText().text()); }
 	std::string password() const { return passField->getText().text(); }
+	ice2ktrust::Type type() const { return typeField && typeField->getCurrentItem() == 1 ? ice2ktrust::Type::Forest : ice2ktrust::Type::External; }
+	ice2ktrust::Direction direction() const {
+		int i = directionField ? directionField->getCurrentItem() : (outgoingDefault ? 0 : 1);
+		return i == 2 ? ice2ktrust::Direction::Both : i == 1 ? ice2ktrust::Direction::Incoming : ice2ktrust::Direction::Outgoing;
+	}
 	virtual ~AddTrustDialog() {}
 };
 FXDEFMAP(AddTrustDialog) AddTrustDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, AddTrustDialog::ID_OK, AddTrustDialog::onOk),
 };
 FXIMPLEMENT(AddTrustDialog, FXDialogBox, AddTrustDialogMap, ARRAYNUMBER(AddTrustDialogMap))
+
+// Remote administration requires actual remote credentials, not the local root account.
+static bool withRemoteCredentials(FXWindow* owner, const std::string& domain,
+                                  std::vector<std::string> args, std::string& output) {
+	FXDialogBox dialog(owner, "Anmeldung an der Partnerdomäne", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,410,0);
+	FXVerticalFrame* main = new FXVerticalFrame(&dialog, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,12,0,8);
+	new FXLabel(main, (FXString("Partner: ") + domain.c_str()), NULL, JUSTIFY_LEFT);
+	new FXLabel(main, "Verwaltungskonto (UPN oder DOMÄNE\\Benutzer):", NULL, JUSTIFY_LEFT);
+	auto* user = new FXTextField(main, 32, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+	user->setText((std::string("Administrator@")+domain).c_str());
+	new FXLabel(main, "Kennwort:", NULL, JUSTIFY_LEFT);
+	auto* pass = new FXTextField(main, 32, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
+	auto* buttons = new FXHorizontalFrame(main, LAYOUT_FILL_X | PACK_UNIFORM_WIDTH);
+	new FXButton(buttons, "Fortfahren", NULL, &dialog, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT);
+	new FXButton(buttons, "Abbrechen", NULL, &dialog, FXDialogBox::ID_CANCEL, BUTTON_NORMAL);
+	if (!dialog.execute(PLACEMENT_OWNER)) return false;
+	std::string account = trimStr(user->getText().text()), secret = pass->getText().text();
+	if (!ice2kad::validAccount(account) || !ice2kad::validSecret(secret)) {
+		ice2kui::error(owner, MBOX_OK, "Active Directory", "Ungültige Anmeldedaten.");
+		return false;
+	}
+	ice2kad::AuthFile auth(secret);
+	if (!auth) { ice2kui::error(owner, MBOX_OK, "Active Directory", "Anmeldedatei konnte nicht sicher erstellt werden."); return false; }
+	args.insert(args.end(), {"-U", ice2kad::qualifiedAccount(account, domain), "-A", auth.path()});
+	owner->getApp()->beginWaitCursor();
+	int rc = runAsRootCaptured(args, output);
+	owner->getApp()->endWaitCursor();
+	if (rc != 0) {
+		ice2kui::error(owner, MBOX_OK, "Active Directory", "Vorgang fehlgeschlagen. Prüfen Sie beide Seiten:\n\n%s", condenseError(output).c_str());
+		return false;
+	}
+	return true;
+}
+
+static bool removeTrustBoth(FXWindow* owner, const std::string& domain) {
+	if (!g_haveRoot) { ice2kui::error(owner, MBOX_OK, "Active Directory", "Root-Rechte fehlen."); return false; }
+	if (ice2kui::question(owner, MBOX_YES_NO, "Active Directory",
+		"Vertrauensstellung zu %s auf beiden Seiten entfernen? Zugriff über diese Vertrauensstellung kann danach entfallen.",
+		domain.c_str()) != MBOX_CLICKED_YES) return false;
+	std::string output;
+	return withRemoteCredentials(owner, domain,
+		{"timeout", "180", "samba-tool", "domain", "trust", "delete", domain, "--delete-location=both"}, output);
+}
 
 // Eigenschaften einer Vertrauensstellung (dsprop.dll, Dialog 246)
 class TrustPropertiesDialog : public FXDialogBox {
@@ -412,7 +487,7 @@ private:
 protected:
 	TrustPropertiesDialog() {}
 public:
-	enum { ID_VALIDATE = FXDialogBox::ID_LAST, ID_DELETE };
+	enum { ID_VALIDATE = FXDialogBox::ID_LAST, ID_DELETE, ID_NAMESPACES };
 	bool deleted = false;
 	TrustPropertiesDialog(FXWindow* owner, const DomainFacts& d, const TrustInfo& t)
 		: FXDialogBox(owner, FXString("Eigenschaften von ") + t.name.c_str(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,480,0), trust(t) {
@@ -440,30 +515,50 @@ public:
 		new FXHorizontalSeparator(page, SEPARATOR_GROOVE | LAYOUT_FILL_X);
 		FXHorizontalFrame* v = new FXHorizontalFrame(page, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 8,0);
 		new FXLabel(v, "Klicken Sie auf \"Überprüfen\", um diese Vertrauensstellung zu überprüfen\n"
-		               "und ggf. zurückzusetzen. Dies ist bei der Problembehandlung hilfreich.", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
+		               "und die Netlogon-Verbindung zu prüfen.", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
 		new FXButton(v, "Üb&erprüfen", NULL, this, ID_VALIDATE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_TOP, 0,0,0,0, 8,8,3,3);
+		if (t.type == "Forest")
+			new FXButton(page, "Namensräume prüfen...", NULL, this, ID_NAMESPACES, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_RIGHT);
 		new FXButton(page, "Vertrauensstellung aufheben", NULL, this, ID_DELETE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_RIGHT, 0,0,0,0, 8,8,3,3);
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(outer, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
 		new FXFrame(btnf, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
 		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,88,0, 4,4,3,3);
 	}
 	long onValidate(FXObject*, FXSelector, void*) {
-		getApp()->beginWaitCursor();
+		if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Active Directory", "Root-Rechte fehlen."); return 1; }
 		std::string out;
-		int rc = runAsRootCaptured({ "timeout", "60", "samba-tool", "domain", "trust", "validate", trust.name }, out);
+		if (trust.direction == "INCOMING") {
+			ice2kui::information(this, MBOX_OK, "Active Directory", "Eingehenden Trust auf der Partnerdomäne als ausgehenden Trust prüfen.");
+			return 1;
+		}
+		if (trust.direction == "BOTH") {
+			if (!withRemoteCredentials(this, trust.name, {"timeout","180","samba-tool","domain","trust","validate",trust.name,"--validate-location=both"}, out)) return 1;
+		} else {
+			getApp()->beginWaitCursor();
+			int rc = runAsRootCaptured({"timeout","60","samba-tool","domain","trust","validate",trust.name,"--validate-location=local"}, out);
+			getApp()->endWaitCursor();
+			if (rc != 0) { ice2kui::error(this, MBOX_OK, "Active Directory", "Prüfung fehlgeschlagen:\n\n%s", condenseError(out).c_str()); return 1; }
+		}
+		ice2kui::information(this, MBOX_OK, "Active Directory", "Samba meldet eine erfolgreiche Netlogon-Prüfung. Anwendungszugriff bitte separat testen.");
+		return 1;
+	}
+	long onNamespaces(FXObject*, FXSelector, void*) {
+		if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Active Directory", "Root-Rechte fehlen."); return 1; }
+		std::string out;
+		getApp()->beginWaitCursor();
+		int rc = runAsRootCaptured({"timeout","60","samba-tool","domain","trust","namespaces",trust.name,"--refresh=check"}, out);
 		getApp()->endWaitCursor();
-		if (rc != 0) ice2kui::error(this, MBOX_OK, "Active Directory", "Die Überprüfung ist fehlgeschlagen:\n\n%s", condenseError(out).c_str());
-		else ice2kui::information(this, MBOX_OK, "Active Directory", "Die Vertrauensstellung wurde überprüft und ist in Ordnung.");
+		if (rc != 0) { ice2kui::error(this, MBOX_OK, "Active Directory", "Namensraumprüfung fehlgeschlagen:\n\n%s", condenseError(out).c_str()); return 1; }
+		FXDialogBox dlg(this, "Gesamtstruktur-Namensräume (nur Prüfung)", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE | DECOR_RESIZE, 0,0,630,400);
+		auto* frame = new FXVerticalFrame(&dlg, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		auto* detail = new FXText(frame, NULL, 0, TEXT_READONLY | FRAME_SUNKEN | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		detail->setText(out.c_str());
+		new FXButton(frame, "Schließen", NULL, &dlg, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | LAYOUT_RIGHT);
+		dlg.execute(PLACEMENT_OWNER);
 		return 1;
 	}
 	long onDelete(FXObject*, FXSelector, void*) {
-		if (ice2kui::question(this, MBOX_YES_NO, "Active Directory",
-		        "Soll die Vertrauensstellung zu %s wirklich aufgehoben werden?", trust.name.c_str()) != MBOX_CLICKED_YES) return 1;
-		std::string out;
-		if (runAsRootCaptured({ "timeout", "60", "samba-tool", "domain", "trust", "delete", trust.name }, out) != 0) {
-			ice2kui::error(this, MBOX_OK, "Active Directory", "Die Vertrauensstellung konnte nicht aufgehoben werden:\n\n%s", condenseError(out).c_str());
-			return 1;
-		}
+		if (!removeTrustBoth(this,trust.name)) return 1;
 		deleted = true;
 		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
 	}
@@ -472,6 +567,7 @@ public:
 FXDEFMAP(TrustPropertiesDialog) TrustPropertiesDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, TrustPropertiesDialog::ID_VALIDATE, TrustPropertiesDialog::onValidate),
 	FXMAPFUNC(SEL_COMMAND, TrustPropertiesDialog::ID_DELETE, TrustPropertiesDialog::onDelete),
+	FXMAPFUNC(SEL_COMMAND, TrustPropertiesDialog::ID_NAMESPACES, TrustPropertiesDialog::onNamespaces),
 };
 FXIMPLEMENT(TrustPropertiesDialog, FXDialogBox, TrustPropertiesDialogMap, ARRAYNUMBER(TrustPropertiesDialogMap))
 
@@ -491,7 +587,7 @@ protected:
 public:
 	enum { ID_ADD_OUT = FXDialogBox::ID_LAST, ID_EDIT_OUT, ID_DEL_OUT, ID_ADD_IN, ID_EDIT_IN, ID_DEL_IN, ID_MODE, ID_OK };
 	DomainPropertiesDialog(FXWindow* owner, const DomainFacts& d)
-		: FXDialogBox(owner, FXString("Eigenschaften von ") + d.dnsName.c_str(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,520,480), dom(d) {
+		: FXDialogBox(owner, FXString("Eigenschaften von ") + d.dnsName.c_str(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,640,480), dom(d) {
 		FXVerticalFrame* outer = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 6,6,6,6, 0,6);
 		FXTabBook* tabs = new FXTabBook(outer, NULL, 0, TABBOOK_NORMAL | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 
@@ -526,7 +622,8 @@ public:
 			FXPacker* lf = new FXPacker(h, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
 			lst = new FXIconList(lf, NULL, 0, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 			lst->appendHeader("Domänenname", NULL, 200);
-			lst->appendHeader("Transitiv", NULL, 80);
+			lst->appendHeader("Typ", NULL, 100);
+			lst->appendHeader("Transitiv", NULL, 70);
 			FXVerticalFrame* b = new FXVerticalFrame(h, LAYOUT_FILL_Y | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 0,4);
 			new FXButton(b, addText, NULL, this, add, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 8,8,3,3);
 			new FXButton(b, "B&earbeiten...", NULL, this, edit, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 8,8,3,3);
@@ -544,10 +641,11 @@ public:
 	void reloadTrusts() {
 		std::string error;
 		trusts = listTrusts(error);
+		if (!error.empty()) ice2kui::error(this, MBOX_OK, "Active Directory", "Vertrauensstellungen konnten nicht geladen werden: %s", error.c_str());
 		outgoing.clear(); incoming.clear();
 		outList->clearItems(); inList->clearItems();
 		for (auto& t : trusts) {
-			FXString line = FXString(t.name.c_str()) + "\t" + (t.transitive == "Yes" ? "Ja" : "Nein");
+			FXString line = FXString(t.name.c_str()) + "\t" + (t.type == "Forest" ? "Gesamtstruktur" : t.type == "External" ? "Extern" : t.type.c_str()) + "\t" + (t.transitive == "Yes" ? "Ja" : "Nein");
 			// Bidirektional erscheint wie im Original in beiden Listen.
 			if (t.direction == "OUTGOING" || t.direction == "BOTH") { outgoing.push_back(t); outList->appendItem(line); }
 			if (t.direction == "INCOMING" || t.direction == "BOTH") { incoming.push_back(t); inList->appendItem(line); }
@@ -555,15 +653,21 @@ public:
 	}
 	void addTrust(bool out) {
 		if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Active Directory", "Ohne Root-Rechte kann nichts geändert werden."); return; }
-		AddTrustDialog dlg(this, out);
+		AddTrustDialog dlg(this, out, ice2ktrust::canCreateForest(ice2kedition::tools() >= ice2kedition::Srv03, dom.forestRoot));
 		if (!dlg.execute(PLACEMENT_OWNER)) return;
+		if (strcasecmp(dom.dnsName.c_str(), dlg.domain().c_str()) == 0) {
+			ice2kui::error(this, MBOX_OK, "Active Directory", "Die eigene Domäne kann kein Vertrauenspartner sein.");
+			return;
+		}
+		ice2kad::AuthFile auth(dlg.password());
+		if (!auth) { ice2kui::error(this, MBOX_OK, "Active Directory", "Temporäre Anmeldedatei konnte nicht sicher erstellt werden."); return; }
+		auto args = ice2ktrust::createArgs(dlg.domain(), dlg.type(), dlg.direction(), dlg.user(), auth.path());
+		if (args.empty()) return;
 		getApp()->beginWaitCursor();
 		std::string o;
-		int rc = runAsRootCaptured({ "timeout", "120", "samba-tool", "domain", "trust", "create", dlg.domain(),
-		                             "--type=external", std::string("--direction=") + (out ? "outgoing" : "incoming"),
-		                             "-U", dlg.user() + "%" + dlg.password() }, o);
+		int rc = runAsRootCaptured(args, o);
 		getApp()->endWaitCursor();
-		if (rc != 0) ice2kui::error(this, MBOX_OK, "Active Directory", "Die Vertrauensstellung konnte nicht erstellt werden:\n\n%s", condenseError(o).c_str());
+		if (rc != 0) ice2kui::error(this, MBOX_OK, "Active Directory", "Erstellung oder Prüfung fehlgeschlagen. Prüfen Sie beide Seiten vor einem erneuten Versuch:\n\n%s", condenseError(o).c_str());
 		reloadTrusts();
 	}
 	void editTrust(bool out) {
@@ -573,18 +677,14 @@ public:
 		if (i < 0 || i >= (int)v.size()) return;
 		TrustPropertiesDialog dlg(this, dom, v[i]);
 		dlg.execute(PLACEMENT_OWNER);
-		if (dlg.deleted) reloadTrusts();
+		reloadTrusts();
 	}
 	void deleteTrust(bool out) {
 		FXIconList* lst = out ? outList : inList;
 		std::vector<TrustInfo>& v = out ? outgoing : incoming;
 		int i = lst->getCurrentItem();
 		if (i < 0 || i >= (int)v.size()) return;
-		if (ice2kui::question(this, MBOX_YES_NO, "Active Directory",
-		        "Soll die Vertrauensstellung zu %s wirklich entfernt werden?", v[i].name.c_str()) != MBOX_CLICKED_YES) return;
-		std::string o;
-		if (runAsRootCaptured({ "timeout", "60", "samba-tool", "domain", "trust", "delete", v[i].name }, o) != 0)
-			ice2kui::error(this, MBOX_OK, "Active Directory", "Die Vertrauensstellung konnte nicht entfernt werden:\n\n%s", condenseError(o).c_str());
+		removeTrustBoth(this, v[i].name);
 		reloadTrusts();
 	}
 	long onAddOut(FXObject*, FXSelector, void*) { addTrust(true); return 1; }

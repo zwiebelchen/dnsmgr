@@ -92,3 +92,5 @@ ntbackup/test_backupcore
 dfs/agent.h
 dfs/test_dfsdomain
 hvmgr/test_transfer
+
+domadmin/test_trustcore
