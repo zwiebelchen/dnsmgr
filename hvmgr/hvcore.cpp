@@ -402,7 +402,40 @@ bool Libvirt::list(std::vector<Vm>& out, std::string& error) {
 
 bool Libvirt::power(const Vm& vm, Action a, std::string& e) {
 	static const char* const V[] = { "start", "shutdown", "destroy", "managedsave", "suspend", "resume", "reset", "managedsave-remove" };
+	if (a == START && !startNetworks(vm.id, e)) return false;
 	return command(virsh({ V[a], vm.id }), e);
+}
+
+// Ein Computer startet nicht, solange eines seiner Netzwerke steht ("network
+// 'default' is not active"). Debian legt "default" an, startet es aber nicht.
+bool Libvirt::startNetworks(const std::string& id, std::string& e) {
+	dhcpBusy.clear();
+	Config c;
+	std::vector<Network> all;
+	if (!config(id, c, e) || !networks(all, e)) return false;
+	for (auto& k : c.nics) for (auto& n : all) if (n.name == k.network && !k.network.empty()) {
+		if (!n.active && !command(virsh({ "net-start", n.uuid }), e)) {
+			std::string why = "Das virtuelle Netzwerk \"" + n.name + "\" konnte nicht gestartet werden.\n\n" + trim(e);
+			if (e.find("DHCP server socket") != std::string::npos) {
+				dhcpBusy = n.name;
+				why += "\n\nAuf dem Server läuft schon ein DHCP-Server (z.B. Kea aus der DHCP-Verwaltung). Schalten Sie im Manager für virtuelle Netzwerke bei diesem Netzwerk die Adressvergabe über DHCP ab.";
+			}
+			else if (e.find("Cannot check dnsmasq") != std::string::npos || e.find("cannot execute") != std::string::npos) why += "\n\nEs fehlt vermutlich das Programm dnsmasq: sudo apt install dnsmasq-base";
+			else if (e.find("already in use") != std::string::npos) why += "\n\nDer Adressbereich ist schon vergeben. Ändern Sie ihn im Manager für virtuelle Netzwerke.";
+			e = why;
+			return false;
+		}
+		// auch nach einem Neustart des Servers, sonst scheitert dort der
+		// automatische Start des Computers
+		std::string ignored;
+		if (!n.autostart) command(virsh({ "net-autostart", n.uuid }), ignored);
+		n.active = n.autostart = true;
+	}
+	return true;
+}
+
+bool Libvirt::dropDhcp(const std::string& network, std::string& e) {
+	return command({ "sh", "-c", "export LC_ALL=C.UTF-8; v='virsh -q -c qemu:///system'; x=$($v net-dumpxml --inactive \"$1\") && printf '%s\\n' \"$x\" | sed '/<dhcp>/,/<\\/dhcp>/d' | $v net-define /dev/stdin", "sh", network }, e);
 }
 
 bool Libvirt::config(const std::string& id, Config& c, std::string& e) {
@@ -434,6 +467,7 @@ bool Libvirt::save(const Config& old, const Config& now, bool running, std::stri
 	}
 	const std::string text = xml::dump(d);
 	if (!command(virsh({ "define", "/dev/stdin" }), o, e, &text)) return false;
+	if (now.autostart && !old.autostart && !startNetworks(now.id, e)) return false;
 	if (old.autostart != now.autostart) { Args a = virsh({ "autostart", now.id }); if (!now.autostart) a.push_back("--disable"); if (!command(a, e)) return false; }
 	if (running) for (auto& k : now.disks) if (k.kind != Disk::HARD) for (auto& w : old.disks) if (w.node == k.node && w.path != k.path) {
 		Args a = virsh({ "change-media", now.id, k.dev, "--live", "--force" });
@@ -470,7 +504,7 @@ bool Libvirt::create(Config& c, std::string& e) {
 	o.clear();
 	if (!command(virsh({ "domuuid", "--domain", c.name }), o, e)) return false;
 	c.id = trim(o);
-	if (c.autostart) return command(virsh({ "autostart", c.id }), e);
+	if (c.autostart) return startNetworks(c.id, e) && command(virsh({ "autostart", c.id }), e);
 	return true;
 }
 

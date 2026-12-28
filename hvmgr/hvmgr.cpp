@@ -440,7 +440,7 @@ public:
 		if (q && !ask(q)) return;
 		std::string e;
 		Server* s = server();
-		if (!work(this, "Der Status von \"" + fx(v.name) + "\" wird geändert...", [&] { return s->backend->power(v, a, e); })) failed("Fehler beim Versuch, den Status des virtuellen Computers \"" + v.name + "\" zu ändern.", e);
+		if (!changePower(this, "Der Status von \"" + fx(v.name) + "\" wird geändert...", s->backend.get(), dynamic_cast<hv::Libvirt*>(s->backend.get()), v, a, e)) failed("Fehler beim Versuch, den Status des virtuellen Computers \"" + v.name + "\" zu ändern.", e);
 		load(true);
 		select(selected);
 	}

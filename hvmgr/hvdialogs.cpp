@@ -52,6 +52,18 @@ bool work(FXWindow* owner, const FXString& what, std::function<bool()> fn) {
 	return ok;
 }
 
+bool changePower(FXWindow* owner, const FXString& what, hv::Backend* b, hv::Libvirt* virt, const hv::Vm& vm, hv::Action a, std::string& e) {
+	if (virt) virt->dhcpBusy.clear();
+	auto go = [&] { return work(owner, what, [&] { return b->power(vm, a, e); }); };
+	if (go()) return true;
+	if (!virt || virt->dhcpBusy.empty()) return false;
+	const std::string n = virt->dhcpBusy;
+	if (ice2kui::question(owner, MBOX_YES_NO, TITLE, "Das virtuelle Netzwerk \"%s\" kann nicht starten, weil auf dem Server schon ein DHCP-Server läuft\n(z.B. Kea aus der DHCP-Verwaltung).\n\n"
+	                      "Soll das Netzwerk künftig keine Adressen mehr verteilen? Virtuelle Computer daran\nbrauchen dann eine feste IP-Adresse. Der vorhandene DHCP-Server bleibt unverändert.", n.c_str()) != MBOX_CLICKED_YES) return false;
+	e.clear();
+	return virt->dropDhcp(n, e) && go();
+}
+
 static void fail(FXWindow* w, const std::string& head, const std::string& why) { ice2kui::error(w, MBOX_OK, TITLE, "%s\n\n%s", head.c_str(), why.c_str()); }
 
 bool browseFile(FXWindow* owner, const Host& h, FXTextField* f, const char* patterns) {
@@ -257,7 +269,7 @@ bool newVmWizard(FXWindow* owner, Host& h, std::string& id) {
 		hv::Vm v;
 		v.id = c.id;
 		std::string err;
-		if (!work(owner, "Der virtuelle Computer wird gestartet...", [&] { return h.backend->power(v, hv::START, err); })) fail(owner, "\"" + c.name + "\" konnte nicht gestartet werden.", err);
+		if (!changePower(owner, "Der virtuelle Computer wird gestartet...", h.backend, h.virt, v, hv::START, err)) fail(owner, "\"" + c.name + "\" konnte nicht gestartet werden.", err);
 	}
 	return true;
 }

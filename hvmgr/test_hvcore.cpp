@@ -164,6 +164,32 @@ int main(int argc, char* argv[]) {
 	w.device = "eth0";
 	ok(xml::parse(hv::networkXml(w), nn) && hv::readNetwork(nn, r) && r.type == hv::Network::EXTERNAL && r.device == "eth0", "extern, Karte");
 
+	{	// Starten schaltet das Netzwerk ein, das der Computer braucht -- und nur das
+		std::vector<std::string> did;
+		std::string netErr;
+		hv::Libvirt l([&](const hv::Args& a, std::string& o, std::string& e, const std::string*) {
+			std::string all;
+			for (auto& x : a) all += x + " ";
+			if (all.find("dumpxml --inactive --security-info") != std::string::npos) o = "<domain type='kvm'><name>x</name><memory unit='KiB'>524288</memory><vcpu>1</vcpu><devices><interface type='network'><mac address='52:54:00:00:00:01'/><source network='default'/><model type='virtio'/></interface></devices></domain>";
+			else if (all.find("dominfo") != std::string::npos) o = "Autostart: disable\n";
+			else if (all.find("net-list") != std::string::npos) o = "<network><name>default</name><uuid>u-1</uuid><forward mode='nat'/></network><info>Active: no\nAutostart: no\n</info><network><name>anderes</name><uuid>u-2</uuid></network><info>Active: no\nAutostart: no\n</info>";
+			else { did.push_back(all.substr(all.find("system ") + 7)); if (all.find("net-start") != std::string::npos && !netErr.empty()) { e = netErr; return 1; } }
+			return 0;
+		});
+		hv::Vm m;
+		m.id = "vm-1";
+		std::string e;
+		ok(l.power(m, hv::START, e) && did == std::vector<std::string>({ "net-start u-1 ", "net-autostart u-1 ", "start vm-1 " }), "Netzwerk mitstarten", e);
+		did.clear();
+		netErr = "Cannot check dnsmasq binary dnsmasq: No such file or directory";
+		ok(!l.power(m, hv::START, e) && did.size() == 1 && e.find("dnsmasq-base") != std::string::npos, "Netzwerk geht nicht: Grund nennen", e);
+		ok(l.dhcpBusy.empty(), "kein DHCP-Konflikt");
+		netErr = "dnsmasq: failed to bind DHCP server socket: Address already in use";
+		ok(!l.power(m, hv::START, e) && l.dhcpBusy == "default" && e.find("DHCP-Server") != std::string::npos, "DHCP-Konflikt erkannt", e);
+		did.clear();
+		ok(l.power(m, hv::TURN_OFF, e) && did.size() == 1, "Ausschalten ohne Netzwerk", e);
+	}
+
 	// Proxmox: Antworten im Format der API
 	std::vector<hv::Args> calls;
 	hv::Proxmox p([&](const hv::Args& a, std::string& o, std::string&, const std::string*) {

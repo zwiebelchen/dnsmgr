@@ -330,7 +330,7 @@ public:
 		const char* q = a == hv::TURN_OFF ? "Möchten Sie den virtuellen Computer wirklich ausschalten?\n\nNicht gespeicherte Daten gehen verloren." : a == hv::SHUTDOWN ? "Möchten Sie das Betriebssystem im virtuellen Computer herunterfahren?" : a == hv::RESET ? "Möchten Sie den virtuellen Computer wirklich zurücksetzen?\n\nNicht gespeicherte Daten gehen verloren." : NULL;
 		if (q && ice2kui::question(this, MBOX_YES_NO, TITLE, "%s", q) != MBOX_CLICKED_YES) return 1;
 		std::string e;
-		if (!work(this, "Der Status wird geändert...", [&] { return virt->power(vm, a, e); })) ice2kui::error(this, MBOX_OK, TITLE, "Der Status konnte nicht geändert werden.\n\n%s", e.c_str());
+		if (!changePower(this, "Der Status wird geändert...", virt, virt, vm, a, e)) ice2kui::error(this, MBOX_OK, TITLE, "Der Status konnte nicht geändert werden.\n\n%s", e.c_str());
 		refresh();
 		status();
 		canvas->setFocus();

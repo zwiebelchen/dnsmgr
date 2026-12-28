@@ -115,6 +115,11 @@ public:
 	virtual bool full() const { return true; }
 	virtual bool list(std::vector<Vm>& out, std::string& error);
 	virtual bool power(const Vm& vm, Action a, std::string& error);
+	bool startNetworks(const std::string& id, std::string& error);   // die der Computer braucht
+	// Nach einem gescheiterten Start: das Netzwerk, dessen DHCP-Dienst nicht
+	// starten konnte, weil auf dem Server schon einer läuft (z.B. Kea)
+	std::string dhcpBusy;
+	bool dropDhcp(const std::string& network, std::string& error);
 	virtual bool snapshots(const Vm& vm, std::vector<Snapshot>& out, std::string& error);
 	virtual bool takeSnapshot(const Vm& vm, const std::string& name, std::string& error);
 	virtual bool applySnapshot(const Vm& vm, const Snapshot& s, std::string& error);

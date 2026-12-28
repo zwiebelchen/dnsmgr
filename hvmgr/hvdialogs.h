@@ -22,6 +22,9 @@ std::string wordNetworks();                         // virtuelle Netzwerke, ab 2
 // Führt fn in einem eigenen Faden aus und zeigt solange einen Balken.
 bool work(FXWindow* owner, const FXString& what, std::function<bool()> fn);
 extern bool g_busy;
+// Ändert den Status; startet dabei benötigte Netzwerke und fragt, wenn ihr
+// DHCP-Dienst einem anderen auf dem Server in die Quere kommt.
+bool changePower(FXWindow* owner, const FXString& what, hv::Backend* b, hv::Libvirt* virt, const hv::Vm& vm, hv::Action a, std::string& error);
 
 bool newVmWizard(FXWindow* owner, Host& h, std::string& id);
 bool newDiskWizard(FXWindow* owner, Host& h, std::string& path);
