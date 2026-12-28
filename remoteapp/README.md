@@ -46,6 +46,86 @@ Liste aus `/etc/weston-rail/apps.conf`; Kommentare und unbekannte Einträge
 der Datei bleiben erhalten. Hinzufügen aus dem Startmenü oder als eigener
 Befehl, Eigenschaften, Entfernen, RDP-Datei erstellen.
 
+## Gruppen und Rechte (DE)
+
+1. Vor dem Aktivieren der Rechte den Sitzungshost samt Feed und **Web Access** über
+   **Neue Version...** aktualisieren. Alte RemoteApp-Sitzungen abmelden.
+2. In AD Sicherheitsgruppen anlegen, z. B. `RemoteApp-Web`, `RemoteApp-Office`
+   und `RemoteApp-Finanzen`. Mit `getent group GRUPPE` und `id BENUTZER`
+   auf dem Sitzungshost prüfen. Lokale Gruppen sowie per Winbind/SSSD sichtbare
+   AD-Gruppen werden durch NSS aufgelöst.
+3. **Gruppen und Rechte...**: Web-Access-Beschränkung aktivieren und die
+   zugelassenen Benutzergruppen eintragen; Anwendungsrechte aktivieren.
+   Anwendungsgruppen zeilenweise als `office=RemoteApp-Office`,
+   `finanzen=RemoteApp-Finanzen` definieren.
+4. In den Programmeigenschaften den Anwendungsgruppenalias eintragen. Eine
+   optionale zusätzliche Benutzergruppenliste schränkt die geerbte Regel
+   weiter ein (UND). Kommas in einer Liste bedeuten ODER; `*` = alle
+   authentifizierten Nicht-root-Konten; leer = niemand.
+5. Mit verschiedenen Konten Anmeldung, Liste, Feed und direkten RAIL-Start prüfen.
+
+Bestehende Anmeldung über PAM bleibt unverändert. Tatsächlichen NSS-Anmeldenamen
+verwenden, kein stilles Entfernen von Domänenpräfixen. Der Windows-Feed verlangt
+jetzt HTTPS-Basic-Anmeldung beim Broker; die Web-Access-Zugangsliste gilt nur für
+das Browserportal. Die Anwendungsrechte gelten für beide und für native RAIL-
+Starts. Nicht zugewiesene Programme sind bei aktiver Anwendungsrichtlinie gesperrt,
+es sei denn, sie haben eigene Rechte. Ohne Richtlinie bleibt die alte App-Freigabe
+für authentifizierte Konten erhalten. Die Oberfläche prüft den Broker und die
+aktive Web-Version, validiert die Datei und ersetzt sie atomar. In der aktiven
+Anwendungsrichtlinie sind RAIL-Aliase statt ausführbarer Pfade erforderlich.
+NSS-Cache und bereits laufende Sitzungen beachten. Kein OS-Sandboxing oder
+Schutz gegen Kennwortraten; HTTPS und eigenes Netz/VPN verwenden.
+
+## Groups and permissions (EN)
+
+Update the session host (including the feed) and Web Access first; log off any
+old RemoteApp sessions. Create AD security groups and verify their membership
+with `getent group GROUP` and `id USER` on the session host. Local Linux groups
+also work; AD groups must be visible to NSS through Winbind/SSSD.
+
+Open **Gruppen und Rechte...** (Groups and permissions). Enable the Web Access
+restriction and specify the permitted NSS groups. Enable application permissions
+and define one logical application group per line, e.g.
+`office=RemoteApp-Office` and `finance=RemoteApp-Finance`. Assign the group alias
+in the program properties. The optional additional group restriction is an
+intersection (AND); comma-separated group names within one rule are OR.
+`*` permits all authenticated non-root accounts; an empty list denies access.
+
+The existing PAM login remains. Use the actual NSS login name; domain prefixes
+are no longer silently removed. The HTTPS workspace feed authenticates via
+HTTP Basic and PAM. The portal admission rule applies only to the browser;
+application permissions apply to the feed, browser and native RAIL launches.
+Unassigned apps are denied with application policy enabled unless they have a
+separate rule. Legacy app configurations without policy retain their original
+authenticated access. The manager validates the policy before publishing it.
+With application policy active, use RAIL aliases, not raw executable paths.
+Membership changes follow the NSS cache; existing sessions need separate logoff.
+This is a publication ACL, not OS application sandboxing. Use trusted TLS and
+private network/VPN; password-guessing throttling is not implemented.
+
+Configuration example (same file for all services):
+
+```ini
+[access]
+web-groups=RemoteApp-Web
+app-policy=required
+
+[app-group]
+name=office
+allowed-groups=RemoteApp-Office
+
+[app]
+name=writer
+title=Writer
+command=/usr/bin/libreoffice --writer
+group=office
+client-arguments=false
+```
+
+Check manually with `sudo weston-rail-access --validate /etc/weston-rail/apps.conf`.
+See [Weston RAIL access policy](https://github.com/zwiebelchen/weston-mirror/blob/freerdp3-debian13/README-RAIL.md)
+for more details.
+
 ## Was fehlt
 
 - Dialoge des Originals: RemoteApp-Manager und RemoteApp-Assistent aus Server
@@ -59,7 +139,7 @@ Befehl, Eigenschaften, Entfernen, RDP-Datei erstellen.
   eigenem Zertifikat gehört dort `2` hin
 - Kennwörter für den Arbeitsbereich (`weston-rail-passwd`) und der Port von
   `weston-rail-feed`
-- Freigabe einzelner Programme nur für bestimmte Gruppen
+- Bremse gegen Kennwortraten und vollständiger Integrationstest der neuen Gruppenrechte mit AD und Windows-Clients
 
 Geprüft: Bau und Aktualisierung des Sitzungshosts über die Oberfläche (unter
 Ubuntu 24.04), Port, Programme, RDP-Datei, Veröffentlichen des Web Access mit

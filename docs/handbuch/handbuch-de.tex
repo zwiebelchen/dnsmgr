@@ -651,9 +651,23 @@ Der Dienst selbst lauscht nur auf \prog{127.0.0.1:8081}. Ohne Veröffentlichung 
 \end{hinweis}
 
 \subsubsection*{Wer darf sich anmelden?}
-Jedes Konto, das der Server kennt: lokale Benutzer und, auf einem Domänencontroller, auch Domänenbenutzer. Der Benutzername genügt; \prog{FIRMA\textbackslash name} geht ebenfalls. \prog{root} kann keine Programme starten.
+Die bestehende Anmeldung bleibt erhalten: Der Broker prüft Benutzername, Kennwort und Kontostatus über PAM. Lokale Konten und Domänenkonten, die das Linux-System über NSS (etwa Winbind oder SSSD) auflösen kann, werden unterstützt. Verwenden Sie den tatsächlichen NSS-Anmeldenamen, den \prog{id BENUTZER} kennt. Eine Domänenangabe wird nicht mehr stillschweigend entfernt. \prog{root} ist ausgeschlossen.
+
+\subsubsection*{Anwendungsgruppen und Berechtigungen}
+\begin{enumerate}
+\item Bei bestehenden Installationen zuerst den Sitzungshost (einschließlich Arbeitsbereich) und Web Access über \ui{Neue Version...} aktualisieren. Alle bisherigen RemoteApp-Sitzungen abmelden; alte Weston-Prozesse kennen die neue Rechteprüfung nicht.
+\item In Active Directory, beispielsweise mit \prog{dsadmin}, Sicherheitsgruppen wie \prog{RemoteApp-Web}, \prog{RemoteApp-Office} und \prog{RemoteApp-Finanzen} anlegen und die Benutzer aufnehmen. Auf dem Sitzungshost mit \prog{getent group GRUPPE} und \prog{id BENUTZER} prüfen, ob NSS die Gruppen und Mitgliedschaften kennt. Lokale Linux-Gruppen funktionieren ebenso.
+\item Im RemoteApp-Manager \ui{Gruppen und Rechte...} öffnen. Die Web-Access-Beschränkung aktivieren und \prog{RemoteApp-Web} eintragen. Das ist die Zugangsvoraussetzung für das Browserportal, unabhängig vom Programm.
+\item Anwendungsrechte aktivieren. Anwendungsgruppen zeilenweise anlegen, etwa \prog{office=RemoteApp-Office} und \prog{finanzen=RemoteApp-Finanzen}. Mehrere zugelassene Benutzergruppen werden durch Kommas getrennt (ODER). \prog{*} erlaubt alle authentifizierten Konten, eine leere Liste niemanden.
+\item Unter den \ui{Eigenschaften} jedes Programms den Anwendungsgruppenalias (zum Beispiel \prog{office}) setzen. Alle Programme dieser Gruppe erben dieselben Rechte. Bei Bedarf die zusätzliche Gruppenprüfung setzen: Der Benutzer muss dann sowohl die Anwendungsgruppe als auch mindestens eine der zusätzlichen Benutzergruppen erfüllen (UND).
+\item Mit zwei unterschiedlich berechtigten Konten testen: Anmeldung, Programmliste, direkten Aufruf einer nicht zugelassenen RDP-Datei sowie den Arbeitsbereich. Nicht nur das Ausblenden, sondern auch der Start muss abgelehnt werden.
+\end{enumerate}
+Die logischen Anwendungsgruppen sind keine IIS-Anwendungspools und keine Sammlung von Sitzungshosts. Sie werden im Browser als Gruppen dargestellt. Der Windows-Arbeitsbereich verwendet HTTPS mit HTTP-Basic-Anmeldung (PAM) und liefert nur erlaubte Programme samt RDP-Dateien und Symbolen; Browserzugang und Windows-Arbeitsbereich haben getrennte Zugangsvoraussetzungen. Der native RAIL-Start prüft dieselben Anwendungsrechte auf dem Host.
+
+Ohne konfigurierte Rechte bleibt die alte Programmliste für authentifizierte Konten erhalten. Sobald Anwendungsrechte aktiv sind, werden nicht zugewiesene Programme gesperrt, außer sie besitzen eigene Rechte. Der Manager validiert die Konfiguration vor dem Speichern; bei unauflösbaren Gruppen werden Zugriffe auf die betreffenden Ressourcen verweigert. Gruppenmitgliedschaften werden für neue Zugriffe erneut über NSS abgefragt; dessen Cache kann Änderungen verzögern. Bereits laufende Programme müssen bei einem Rechteentzug separat beendet werden. Bei aktiver Anwendungsrichtlinie sind nur RDP-Aliase erlaubt, keine ausführbaren Pfade.
+
 \begin{achtung}
-Der Zugang lässt sich noch nicht auf eine Gruppe beschränken, und falsche Kennwörter sperren niemanden aus. Machen Sie Web Access deshalb nicht direkt aus dem Internet erreichbar, sondern nur im eigenen Netz oder über VPN (Kapitel~\ref{ch:vpn}).
+Die Richtlinie beschränkt den Start veröffentlichter RemoteApps, nicht sämtliche Betriebssystemzugriffe. Programme mit Shell-, Makro- oder Startfunktionen sind entsprechend abzusichern. Web Access und Feed nur mit vertrauenswürdigem HTTPS-Zertifikat und über das eigene Netz oder VPN betreiben (Kapitel~\ref{ch:vpn}); eine eigene Bremse gegen Kennwortraten ist noch nicht implementiert.
 \end{achtung}
 
 \subsubsection*{Arbeiten im Browser}

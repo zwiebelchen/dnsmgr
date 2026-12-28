@@ -45,7 +45,7 @@ Nachschlagen:
 | [`printmgr/`](printmgr/README.md) | Druckserver | CUPS, Samba | Ordner "Drucker" mit Assistent, Warteschlangen, Freigaben; ab 2003 R2 "Druckverwaltung" |
 | [`logon/`](logon/README.md) | Windows-Anmeldung (LightDM-Greeter) | LightDM (`liblightdm-gobject`), PAM/winbind | Strg+Alt+Entf, Anmeldedialog mit "Anmelden an:", Herunterfahren |
 | [`plymouth/`](plymouth/README.md) | Startbildschirm (Plymouth-Theme) | Plymouth (Script-Plugin) | Startbildschirm aus `ntoskrnl.exe`, drehendes Farbband, Fortschrittsbalken, Kennwortabfrage |
-| [`remoteapp/`](remoteapp/README.md) | RemoteApp-Manager (Zusatz, bei Windows erst ab 2008) | weston-rail (`weston-mirror`, `weston-rail-web`) | einrichten, Port, Programme veröffentlichen, RDP-Dateien |
+| [`remoteapp/`](remoteapp/README.md) | RemoteApp-Manager (Zusatz, bei Windows erst ab 2008) | weston-rail (`weston-mirror`, `weston-rail-web`) | einrichten, Port, Programme veröffentlichen, RDP-Dateien, Web- und Anwendungsgruppen (NSS/AD) |
 | [`rras/`](rras/README.md) | Routing und RAS | Kernel-Routing, nftables, WireGuard/OpenVPN/strongSwan | Routingschnittstellen, statische Routen, Paketfilter, NAT mit Portweiterleitung und Basisfirewall, VPN-Server mit Clientverwaltung |
 | [`secpol/`](secpol/README.md) | Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) | wie `dsadmin` (GPO-Sicherheitseinstellungen) | drei Konsolen über `--local`, `--domain`, `--dc` |
 | [`services/`](services/README.md) | Dienste | systemd | auflisten, starten/beenden, Starttyp, Konto, Wiederherstellung, Abhängigkeiten |
@@ -144,7 +144,7 @@ Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 | Ressourcen-Manager für Dateiserver (2003 R2, `fsrm.msc`) | [`fsrm/`](fsrm/README.md) | **teilweise**: Kontingente (hart und weich, automatisch für Unterordner), Kontingent- und Dateiprüfungsvorlagen, Dateiprüfungen (aktiv über Samba, passiv per Durchlauf), Dateigruppen, Berichtsaufträge. Offen: Ausnahmen, Befehle bei Schwellenwerten, E-Mail an den Benutzer, CSV/XML |
 | Sicherung (`ntbackup.exe`) | [`ntbackup/`](ntbackup/README.md) | **teilweise**: Sichern, Wiederherstellen und Planen mit Assistenten, Systemstatus, Volumeschattenkopie, Berichte, Automatische Systemwiederherstellung. Offen: Active Directory in der Oberfläche zurückspielen, Bandlaufwerke und Medienpools, `.bkf`-Dateien |
 | Gruppenrichtlinienobjekt-Editor (aus AD-Benutzer und -Computer heraus) | [`dsadmin/`](dsadmin/README.md) | **umgesetzt**: Softwareinstallation, Skripts, Sicherheitseinstellungen (Kennwort-, Kontosperrungs-, Kerberos-, Überwachungs- und Ereignisprotokoll-Richtlinien, Benutzerrechte, Sicherheitsoptionen, eingeschränkte Gruppen, Systemdienste, Registrierung, Dateisystem), Administrative Vorlagen, Ordnerumleitung. Offen: Richtlinien öffentlicher Schlüssel, IP-Sicherheitsrichtlinien, Internet Explorer-Wartung, Remoteinstallationsdienste |
-| RemoteApp-Manager (Server 2008 und 2008 R2, `remoteprograms.msc`) | [`remoteapp/`](remoteapp/README.md) | **teilweise**, vorgezogen als Zusatz: weston-rail einrichten und aktualisieren, Port, Programme veröffentlichen, RDP-Dateien. Offen: siehe "Was noch fehlt" |
+| RemoteApp-Manager (Server 2008 und 2008 R2, `remoteprograms.msc`) | [`remoteapp/`](remoteapp/README.md) | **teilweise**, vorgezogen als Zusatz: weston-rail einrichten und aktualisieren, Port, Programme veröffentlichen, RDP-Dateien, Web Access und logische Anwendungsgruppen mit serverseitigen NSS-/AD-Rechten. Offen: siehe "Was noch fehlt" |
 
 Geräte-Manager, Systemeigenschaften und ähnliche Systemsteuerungs-
 Werkzeuge kommen aus ice2k selbst und sind nicht Teil dieses Repos.
@@ -181,7 +181,7 @@ nächsten Abschnitt.
 | Internetdienste | Eigenschaften und Assistenten nach `w3scfg.dll` und `fscfg.dll`, Kerberos-Anmeldung, Übernahme vorhandener ProFTPD-Server |
 | Internetauthentifizierungsdienst | Texte und Symbole des Originals (`iassnap.dll`, `rasuser.dll`), EAP-TLS (Smartcard, Zertifikat), Register "Einwählen" in `dsadmin`, RADIUS-Proxy, Protokoll in SQL |
 | Druckserver | Texte und Symbole des Originals (`printui.dll`, `pmcsnap.dll`), Treiberverteilung (`print$`), Verfügbarkeitszeiten, Druckerpool, eigene Formulare, Veröffentlichung in AD, Bereitstellung über Gruppenrichtlinien |
-| RemoteApp | Web Access: Anmeldung prüfen, Zugang auf eine Gruppe beschränken, Bremse gegen Kennwortraten; Dialoge und RemoteApp-Assistent nach dem Original aus Server 2008 R2 (bisher eigene), fertige Debian-Pakete für weston-rail, Zertifikate, Kennwörter des Arbeitsbereichs, Trennen einer Sitzung (braucht einen Befehl im Broker) |
+| RemoteApp | Web Access und Feed: Bremse gegen Kennwortraten, Ende-zu-Ende-Test der neuen Gruppenrechte mit AD und Windows-Clients; fertige Debian-Pakete für weston-rail, Zertifikate, Trennen einer Sitzung (braucht einen Befehl im Broker) |
 | Exchange | Exchange-Aufgaben in `dsadmin`, Nachrichtenverfolgung, Connectors |
 
 #### Mehrere Server
