@@ -20,11 +20,16 @@
 
 #include <algorithm>
 #include <set>
+#include <cerrno>
 #include <cstring>
 #include <ctime>
+#include <fcntl.h>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using namespace ice2kui;
@@ -42,6 +47,50 @@ struct Server {
 	static std::string upper(std::string s) { for (char& c : s) c = (char)toupper((unsigned char)c); return s; }
 	static std::string hostUpper() { char h[256] = ""; gethostname(h, sizeof h - 1); return upper(h); }
 };
+
+// ---------------------------------------------------------------------
+// Gemerkte Server: ~/.config/ice2k/hvmgr-servers, einer je Zeile
+// ---------------------------------------------------------------------
+// Nicht in der Registry von FOX: Die schreibt jedes Fenster als Ganzes mit dem
+// Stand von seinem eigenen Start, und Einträge aus anderen Fenstern gingen
+// verloren.
+static std::string serverFile() {
+	const char* h = getenv("HOME");
+	return h && *h ? std::string(h) + "/.config/ice2k/hvmgr-servers" : "";
+}
+static std::vector<std::string> readServers(FXApp* a) {
+	std::vector<std::string> v;
+	std::ifstream f(serverFile());
+	// Bis Dezember 2026 stand die Liste in der Registry
+	std::istringstream old(f ? "" : a->reg().readStringEntry("Servers", "list", ""));
+	std::istream& in = f ? (std::istream&)f : old;
+	for (std::string l; std::getline(in, l, f ? '\n' : '\t'); ) if (!l.empty() && std::find(v.begin(), v.end(), l) == v.end()) v.push_back(l);
+	return v;
+}
+// Ändert nur diesen einen Eintrag am jetzigen Stand der Datei
+static bool changeServers(FXApp* a, const std::string& target, bool keep) {
+	const std::string f = serverFile(), d = f.substr(0, f.rfind('/')), tmp = f + ".new";
+	if (f.empty()) { errno = ENOENT; return false; }
+	mkdir(d.substr(0, d.rfind('/')).c_str(), 0700);
+	mkdir(d.c_str(), 0700);
+	const int lock = open((f + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (lock < 0) return false;
+	bool ok = flock(lock, LOCK_EX) == 0;
+	if (ok) {
+		std::vector<std::string> v = readServers(a);
+		const auto i = std::find(v.begin(), v.end(), target);
+		if (keep && i == v.end()) v.push_back(target);
+		if (!keep && i != v.end()) v.erase(i);
+		std::ofstream o(tmp);
+		for (auto& x : v) o << x << "\n";
+		o.close();
+		ok = o && rename(tmp.c_str(), f.c_str()) == 0;
+	}
+	const int why = errno;
+	close(lock);
+	errno = why;
+	return ok;
+}
 
 // Setzt für die Dauer eines Befehls den Server ein, dem er gilt.
 class Use {
@@ -144,11 +193,9 @@ public:
 		tree->expandTree(tree->getFirstItem());
 		return s;
 	}
-	void remember() {
-		std::string t;
-		for (auto& s : servers) if (!s->state.target.empty()) t += (t.empty() ? "" : "\t") + s->state.target;
-		getApp()->reg().writeStringEntry("Servers", "list", t.c_str());
-		getApp()->reg().write();
+	// Trägt einen Server in die gemerkte Liste ein oder aus
+	void remember(const std::string& target, bool keep) {
+		if (!target.empty() && !changeServers(getApp(), target, keep)) failed("Die Serverliste konnte nicht gespeichert werden.", serverFile() + ": " + strerror(errno));
 	}
 	// Untersucht den Server beim ersten Anklicken
 	void probe(Server& s) {
@@ -500,7 +547,7 @@ public:
 			if (!t.empty() && !remote::connectTo(this, getApp(), t)) return;
 		}
 		Server* s = add(fresh.state);
-		remember();
+		remember(t, true);
 		tree->killSelection();
 		tree->setCurrentItem(s->item);
 		tree->selectItem(s->item);
@@ -615,8 +662,7 @@ HvWindow::HvWindow(FXApp* a, const remote::State& first) : FXMainWindow(a, TITLE
 	Server* s = add(first);
 	// Dieser Computer immer, dazu die gemerkten Server; verbunden wird erst beim Anklicken
 	if (!first.target.empty()) add(remote::State());
-	std::istringstream in(a->reg().readStringEntry("Servers", "list", ""));
-	for (std::string t; std::getline(in, t, '\t'); ) {
+	for (auto& t : readServers(a)) {
 		bool known = false;
 		remote::Target x;
 		std::string e;
@@ -676,6 +722,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 	}
 	if (c == C_FORGET) {
 		if (servers.size() < 2 || !ask("Möchten Sie " + s->name() + " aus der Konsole entfernen?\n\nAuf dem Server selbst ändert sich nichts.")) return 1;
+		const std::string gone = s->state.target;
 		{ Use u(*s); remote::forget(); }
 		FXTreeItem* i = s->item;
 		for (size_t k = 0; k < servers.size(); k++) if (servers[k].get() == s) { servers.erase(servers.begin() + k); break; }
@@ -683,7 +730,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		tree->killSelection();
 		tree->setCurrentItem(servers[0]->item);
 		tree->selectItem(servers[0]->item);
-		remember();
+		remember(gone, false);
 		onTree(NULL, 0, NULL);
 		return 1;
 	}

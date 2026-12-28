@@ -101,6 +101,7 @@ Proxmox geht nur mit dem Knoten, mit dem man verbunden ist.
 
 | Datei | Inhalt |
 |---|---|
+| `~/.config/ice2k/hvmgr-servers` | gemerkte Server, je Benutzer, ohne Kennwörter |
 | `/etc/ice2k/hvmgr.conf` | Standardordner für Festplatten |
 | `/etc/libvirt/qemu/` | Beschreibungen der virtuellen Computer |
 | `/var/lib/libvirt/images/` | Festplatten (Vorgabe) |
