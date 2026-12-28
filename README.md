@@ -192,6 +192,29 @@ nächsten Abschnitt.
 - Server-Manager mit Rollen und Features
 - Remotedesktopdienste als vollständige Rolle; der RemoteApp-Manager ist der
   vorgezogene Anfang
+- **Hyper-V-Manager** (ab Server 2008, `virtmgmt.msc`): eigenes Programm im
+  MMC-Rahmen, Backend QEMU/KVM über libvirt
+  - virtuelle Computer mit Assistent anlegen, starten, anhalten, speichern,
+    Einstellungen, Snapshots/Prüfpunkte
+  - Manager für virtuelle Netzwerke/Switches, Datenträger-Assistent,
+    Verbindungsfenster zur Konsole (VNC/SPICE)
+  - Umfang und Bezeichnungen nach dem Versionsschalter (2008 "Snapshots",
+    ab 2012 R2 "Prüfpunkte")
+- **Windows Admin Center** (seit 2018, als Browseroberfläche): auf Cockpit
+  aufsetzen, Aussehen und Bedienung wie im Original
+  - Es baut **nicht** auf der MMC auf, sondern löst sie teilweise ab: eine
+    Webanwendung mit Gateway, die Server über PowerShell und WMI (WinRM)
+    verwaltet. Der FOX-Rahmen in `common/mmc` hilft hier also nicht.
+  - Cockpit hat denselben Aufbau: Webserver, eine Brücke auf dem Server,
+    Werkzeuge als einzelne Pakete aus HTML und JavaScript. Übernehmen lassen
+    sich Anmeldung, Rechte, Terminal, Dateizugriff und Prozessstart.
+  - Vorgesehen sind eigene Cockpit-Pakete im Aussehen des Originals statt
+    umgefärbter Cockpit-Seiten. Das mitgelieferte Branding ändert nur
+    Anmeldeseite und Navigation, nicht die Seiten selbst.
+  - Für Dienste dieses Projekts (DNS, DHCP, AD ...) die GUI-freien Kerne
+    (`*core.cpp`) über Kommandozeilenprogramme nutzen, nicht neu schreiben
+  - Vorher klären: Übersichtsseite mit mehreren Servern (Cockpit ist auf
+    einen Server je Anmeldung ausgelegt), Verhalten bei Cockpit-Updates
 
 ### 5. Eingebaut, aber noch nicht am echten Dienst geprüft
 
