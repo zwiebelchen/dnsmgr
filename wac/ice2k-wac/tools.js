@@ -77,18 +77,133 @@
 
     // ---- Active Directory ----------------------------------------------------------
     tools.push({ id: "directory", title: "Active Directory", icon: "directory", open(S) {
-        const SAM = "/var/lib/samba/private/sam.ldb";
-        const go = () => reload();
-        const enable = on => rows => S.busy(rows.reduce((p, r) => p.then(() => S.run(["samba-tool", "user", on ? "enable" : "disable", r.account])), Promise.resolve())).then(() => { ui.toast((rows.length === 1 ? "\"" + rows[0].name + "\" wurde" : rows.length + " Konten wurden") + (on ? " aktiviert." : " deaktiviert.")); go(); }, ui.fail);
-        const accounts = r => r.length > 0 && r.every(x => x.enabled !== null);
+        const SAM = "/var/lib/samba/private/sam.ldb", go = () => reload();
+        let all = [], base = "";
+        const samba = (args, input) => S.run(["samba-tool"].concat(args), { input: input === undefined ? "" : input }).then(t => t, ex => { throw ex.problem && ex.problem !== "unknown" ? ex : new Error(core.sambaError(ex.message)); });
+        const each = (rows, fn) => rows.reduce((p, r) => p.then(() => fn(r)), Promise.resolve());
+        const enable = on => rows => S.busy(each(rows, r => samba(["user", on ? "enable" : "disable", r.account]))).then(() => { ui.toast((rows.length === 1 ? "\"" + rows[0].name + "\" wurde" : rows.length + " Konten wurden") + (on ? " aktiviert." : " deaktiviert.")); go(); }, ui.fail);
+        const accounts = r => r.length > 0 && r.every(x => x.enabled !== null), user = r => one(r) && r[0].type === "Benutzer", group = r => one(r) && r[0].type === "Gruppe";
+        const ous = std => [["", std]].concat(all.filter(x => x.type === "Organisationseinheit").map(x => [core.relativeDn(x.dn), (x.folder ? x.folder + "/" : "") + x.name]).sort((x, y) => x[1].localeCompare(y[1], "de")));
+        const pwFields = [{ name: "pw", label: "Kennwort", type: "password" }, { name: "pw2", label: "Kennwort bestätigen", type: "password" }, { name: "must", label: "Benutzer muss Kennwort bei der nächsten Anmeldung ändern", type: "check", value: true }];
+        const pwCheck = v => !v.pw ? "Geben Sie ein Kennwort ein." : /\n/.test(v.pw) ? "Das Kennwort enthält ein ungültiges Zeichen." : v.pw !== v.pw2 ? "Die Kennwörter stimmen nicht überein." : "";
+        const setPw = (sam, v) => samba(["user", "setpassword", sam].concat(v.must ? ["--must-change-at-next-login"] : []), v.pw + "\n" + v.pw + "\n");
+        const done = text => ok => { if (ok) { ui.toast(text); go(); } };
+        const newUser = () => ui.panel({ title: "Neuer Benutzer", ok: "Erstellen", fields: [{ name: "given", label: "Vorname" }, { name: "sn", label: "Nachname" }, { name: "sam", label: "Anmeldename", note: "höchstens 20 Zeichen" }, { name: "ou", label: "Ordner", type: "select", options: ous("Users (Standard)") }].concat(pwFields),
+            check: v => !core.validSam(v.sam) ? "Der Anmeldename fehlt, ist zu lang oder enthält ein ungültiges Zeichen." : !(v.given + v.sn).trim() ? "Geben Sie einen Vor- oder Nachnamen ein." : pwCheck(v),
+            run: async v => {
+                await samba(["user", "create", v.sam, "--random-password"].concat(v.given.trim() ? ["--given-name=" + v.given.trim()] : [], v.sn.trim() ? ["--surname=" + v.sn.trim()] : [], v.ou ? ["--userou=" + v.ou] : []));
+                // Lehnt die Kennwortrichtlinie ab, bleibt kein halbes Konto zurück
+                try { await setPw(v.sam, v); } catch (ex) { await samba(["user", "delete", v.sam]).catch(() => {}); throw ex; }
+            } }).then(done("Der Benutzer wurde angelegt."));
+        const newGroup = () => ui.panel({ title: "Neue Gruppe", ok: "Erstellen", fields: [{ name: "sam", label: "Name" }, { name: "text", label: "Beschreibung" }, { name: "ou", label: "Ordner", type: "select", options: ous("Users (Standard)") },
+                { name: "scope", label: "Bereich", type: "select", value: "Global", options: [["Domain", "Lokal (in Domäne)"], ["Global", "Global"], ["Universal", "Universal"]] }, { name: "kind", label: "Typ", type: "select", value: "Security", options: [["Security", "Sicherheit"], ["Distribution", "Verteiler"]] }],
+            check: v => core.validSam(v.sam, true) ? "" : "Der Name fehlt oder enthält ein ungültiges Zeichen.",
+            run: v => samba(["group", "add", v.sam, "--group-scope=" + v.scope, "--group-type=" + v.kind].concat(v.text.trim() ? ["--description=" + v.text.trim()] : [], v.ou ? ["--groupou=" + v.ou] : [])) }).then(done("Die Gruppe wurde angelegt."));
+        // Mitglied und Gruppe: add/remove, für beide Seiten derselbe Befehl
+        const member = (verb, g, sam) => samba(["group", verb, g, sam]);
+        const join = r => {
+            const isGroup = r.type === "Gruppe", have = isGroup ? r.members : r.memberOf;
+            const pick = all.filter(x => x.account && x.dn !== r.dn && !have.includes(x.dn) && (isGroup || x.type === "Gruppe")).map(x => [x.account, x.type + ", " + x.name]);
+            return ui.panel({ title: isGroup ? "Mitglied hinzufügen" : "Zu Gruppe hinzufügen", ok: "Hinzufügen", text: "\"" + r.name + "\"", fields: [{ name: "sam", label: isGroup ? "Benutzer, Computer oder Gruppe" : "Gruppe", list: pick, note: "Tippen Sie die ersten Buchstaben des Anmelde- oder Gruppennamens." }],
+                check: v => pick.some(p => p[0].toLowerCase() === v.sam.trim().toLowerCase()) ? "" : "Diesen Namen gibt es nicht, oder er ist schon eingetragen.",
+                run: v => isGroup ? member("addmembers", r.account, v.sam.trim()) : member("addmembers", v.sam.trim(), r.account) }).then(done("Die Mitgliedschaft wurde eingetragen."));
+        };
+        const names = (r, list, title, isGroup) => list.length > 0 && h("div", null, h("span", null, title), list.map(dn => {
+            const o = all.find(x => x.dn === dn), n = o ? o.name : dn.replace(/^[A-Z]+=((?:[^,\\]|\\.)*).*/i, "$1");
+            const drop = () => ui.confirm("Mitgliedschaft entfernen", "\"" + (isGroup ? n : r.name) + "\" ist danach nicht mehr Mitglied von \"" + (isGroup ? r.name : n) + "\".", "Entfernen", () => isGroup ? member("removemembers", r.account, o.account) : member("removemembers", o.account, r.account)).then(done("Die Mitgliedschaft wurde entfernt."));
+            return h("div", null, n + " ", o && o.account && h("a", { role: "button", tabindex: "0", onclick: drop, onkeydown: ev => { if (ev.key === "Enter") drop(); } }, "entfernen"));
+        }));
         const list = ui.list({ key: r => r.dn, multi: true, empty: "Dieser Server ist kein Domänencontroller, oder das Verzeichnis ist leer.",
             columns: [{ title: "Name", get: r => r.name }, { title: "Typ", get: r => r.type }, { title: "Status", get: r => r.enabled === null ? "" : r.enabled ? "Aktiviert" : "Deaktiviert", show: r => r.enabled === false ? h("span", { class: "st-warn" }, "Deaktiviert") : r.enabled ? "Aktiviert" : "" }, { title: "Anmeldename", get: r => r.account }, { title: "Ordner", get: r => r.folder }, { title: "Beschreibung", get: r => r.description }],
-            commands: [{ icon: "start", label: "Aktivieren", on: r => accounts(r) && r.some(x => !x.enabled), run: enable(true) },
+            commands: [{ icon: "add", label: "Neuer Benutzer", run: newUser, on: () => all.length > 0 }, { icon: "users", label: "Neue Gruppe", run: newGroup, on: () => all.length > 0 },
+                { icon: "key", label: "Kennwort zurücksetzen", on: user, run: r => ui.panel({ title: "Kennwort zurücksetzen", text: "Neues Kennwort für \"" + r[0].name + "\"", fields: pwFields.concat([{ name: "unlock", label: "Kontosperrung aufheben", type: "check" }]), check: pwCheck,
+                    run: v => setPw(r[0].account, v).then(() => v.unlock && samba(["user", "unlock", r[0].account])) }).then(done("Das Kennwort wurde geändert.")) },
+                { icon: "copy", label: "Mitgliedschaft hinzufügen", on: r => one(r) && (r[0].enabled !== null || r[0].type === "Gruppe"), run: r => join(r[0]) },
+                { icon: "start", label: "Aktivieren", on: r => accounts(r) && r.some(x => !x.enabled), run: enable(true) },
                 { icon: "stop", label: "Deaktivieren", on: r => accounts(r) && r.some(x => x.enabled), run: r => ui.confirm("Konten deaktivieren", ["Die Benutzer oder Computer können sich danach nicht mehr anmelden:", h("ul", null, r.map(x => h("li", null, x.name)))], "Deaktivieren").then(ok => ok && enable(false)(r)) },
+                { icon: "remove", label: "Löschen", on: r => r.length > 0 && r.every(x => !x.system && ["Benutzer", "Gruppe", "Computer"].includes(x.type)), run: r => ui.confirm("Löschen", ["Gelöschte Konten lassen sich nicht einfach wiederherstellen. Ein neues mit demselben Namen bekommt eine andere SID und damit keine der alten Rechte. Oft genügt Deaktivieren.", h("ul", null, r.map(x => h("li", null, x.type + ": " + x.name)))], "Löschen",
+                    () => each(r, x => samba([{ Benutzer: "user", Gruppe: "group", Computer: "computer" }[x.type], "delete", x.type === "Computer" ? x.account.replace(/\$$/, "") : x.account]))).then(ok => ok && go()) },
                 { icon: "refresh", label: "Aktualisieren", run: go }],
-            detail: r => [h("h3", null, r.name), h("div", { class: "facts" }, [["Pfad", r.dn], ["E-Mail", r.mail], ["Mitglied von", r.memberOf.map(d => d.replace(/^CN=([^,]*).*/, "$1")).join(", ")], ["Mitglieder", r.members.map(d => d.replace(/^CN=([^,]*).*/, "$1")).join(", ")]].filter(x => x[1]).map(x => h("div", null, h("span", null, x[0]), x[1])))] });
-        const reload = load(S, list, () => S.script("[ -f \"$1\" ] || exit 0; exec ldbsearch -H \"$1\" '(|(&(objectCategory=person)(objectClass=user))(objectClass=computer)(objectClass=group)(objectClass=contact))' objectClass name sAMAccountName description mail userAccountControl member memberOf 2>/dev/null", [SAM]).then(core.directory));
+            detail: r => [h("h3", null, r.name), h("div", { class: "facts" }, [["Pfad", r.dn], ["E-Mail", r.mail]].filter(x => x[1]).map(x => h("div", null, h("span", null, x[0]), x[1])), names(r, r.memberOf, "Mitglied von", false), names(r, r.members, "Mitglieder", true))] });
+        const reload = load(S, list, () => S.script("[ -f \"$1\" ] || exit 0; exec ldbsearch -H \"$1\" '(|(&(objectCategory=person)(objectClass=user))(objectClass=computer)(objectClass=group)(objectClass=contact)(objectClass=organizationalUnit))' objectClass name ou sAMAccountName description mail userAccountControl member memberOf isCriticalSystemObject 2>/dev/null", [SAM]).then(t => all = core.directory(t)));
         return [TITLE("Active Directory"), list.el];
+    } });
+
+    // Werkzeuge, die ein Programm von ice2k auf dem Server brauchen (Paket ice2k-cli)
+    const cli = (S, name) => (args) => S.run([name].concat(args)).then(t => t, ex => { throw ex.problem === "not-found" ? new Error("Auf diesem Server fehlt das Programm " + name + ". Installieren Sie das Paket ice2k-cli.") : ex; })
+        .catch(ex => { if (ex.exit_status !== 3) throw ex; ui.toast(ex.message, true); return ""; });     // gespeichert, aber nicht wirksam
+
+    // ---- DHCP ------------------------------------------------------------------------
+    tools.push({ id: "dhcp", title: "DHCP", icon: "network", open(S) {
+        const run = cli(S, "ice2k-dhcp"), get = () => run(["show"]).then(JSON.parse);
+        const note = h("p", { class: "note", hidden: true }, "Der Dienst kea-dhcp4-server läuft nicht. Clients bekommen zurzeit keine Adressen.");
+        const read = pick => () => get().then(d => { note.hidden = d.running; return pick(d); });
+        const nice = s => s.name ? s.name + " (" + s.subnet + ")" : s.subnet;
+        const common = s => [{ name: "name", label: "Name", value: s && s.name }], opts = s => [{ name: "router", label: "Router (Standardgateway)", value: s && s.router }, { name: "dns", label: "DNS-Server", value: s && s.dns, note: "mehrere mit Komma getrennt" }, { name: "domain", label: "DNS-Domäne", value: s && s.domain }, { name: "hours", label: "Leasedauer in Stunden", value: String(s ? s.hours || 1 : 192), type: "number" }];
+        const tail = v => [v.name.trim(), v.router.trim(), v.dns.trim(), v.domain.trim(), v.hours];
+        const scopes = () => {
+            const list = ui.list({ key: s => s.subnet, empty: "Keine Bereiche.", columns: [{ title: "Bereich", get: s => s.subnet }, { title: "Name", get: s => s.name }, { title: "Status", get: s => s.active ? "Aktiv" : "Deaktiviert", show: s => h("span", { class: s.active ? "st-good" : "st-warn" }, s.active ? "Aktiv" : "Deaktiviert") }, { title: "Adresspool", get: s => s.pools.join(", ") },
+                    { title: "Belegt", cls: "num", get: s => s.used + " von " + s.total, sort: s => s.total ? s.used / s.total : 0 }, { title: "Router", get: s => s.router }, { title: "DNS-Server", get: s => s.dns }],
+                commands: [{ icon: "add", label: "Neuer Bereich", run: () => ui.panel({ title: "Neuer Bereich", ok: "Erstellen", fields: common().concat([{ name: "net", label: "Netz", note: "zum Beispiel 192.168.1.0/24" }, { name: "from", label: "Erste Adresse" }, { name: "to", label: "Letzte Adresse" }], opts()), text: "In einem Netz darf nur ein DHCP-Server Adressen verteilen. Schalten Sie den des Routers vorher ab.",
+                        run: v => run(["add-scope", v.net.trim(), v.from.trim(), v.to.trim()].concat(tail(v))) }).then(ok => ok && go()) },
+                    { icon: "edit", label: "Eigenschaften", on: one, run: r => ui.panel({ title: nice(r[0]), fields: common(r[0]).concat(opts(r[0])), run: v => run(["set-scope", r[0].subnet].concat(tail(v))) }).then(ok => ok && go()) },
+                    { icon: "lock", label: "Aktivieren/Deaktivieren", on: one, run: r => ui.confirm(r[0].active ? "Bereich deaktivieren" : "Bereich aktivieren", r[0].active ? "Clients in " + nice(r[0]) + " bekommen danach keine Adresse mehr und verlieren ihre beim Ablauf der Lease." : "Clients in " + nice(r[0]) + " bekommen danach wieder Adressen.", r[0].active ? "Deaktivieren" : "Aktivieren", () => run([r[0].active ? "deactivate" : "activate", r[0].subnet])).then(ok => ok && go()) },
+                    { icon: "remove", label: "Löschen", on: one, run: r => ui.confirm("Bereich löschen", "\"" + nice(r[0]) + "\" wird mit " + r[0].reservations.length + " Reservierungen gelöscht.", "Löschen", () => run(["delete-scope", r[0].subnet])).then(ok => ok && go()) }, { icon: "refresh", label: "Aktualisieren", run: () => go() }] });
+            const go = load(S, list, read(d => d.scopes));
+            return list.el;
+        };
+        let known = [];
+        const reserve = (l) => ui.panel({ title: "Neue Reservierung", ok: "Erstellen", fields: [{ name: "net", label: "Bereich", type: "select", value: l && l.subnet, options: known.map(s => [s.subnet, nice(s)]) }, { name: "ip", label: "IP-Adresse", value: l && l.ip }, { name: "mac", label: "MAC-Adresse", value: l && l.mac }, { name: "name", label: "Name", value: l && l.name }],
+            run: v => run(["add-reservation", v.net, v.ip.trim(), v.mac.trim(), v.name.trim()]) });
+        const leases = () => {
+            const list = ui.list({ key: l => l.ip, empty: "Zurzeit hat kein Client eine Adresse.", columns: [{ title: "IP-Adresse", get: l => l.ip }, { title: "Name", get: l => l.name }, { title: "MAC-Adresse", get: l => l.mac }, { title: "Gültig bis", cls: "nowrap", get: l => when(l.expire * 1000), sort: l => l.expire }, { title: "Status", get: l => l.declined ? "Adresskonflikt" : "Aktiv", show: l => h("span", { class: l.declined ? "st-bad" : "" }, l.declined ? "Adresskonflikt" : "Aktiv") }],
+                commands: [{ icon: "lock", label: "Reservieren", on: l => one(l) && known.some(s => s.id === l[0].subnetId), run: l => reserve(Object.assign({ subnet: known.find(s => s.id === l[0].subnetId).subnet }, l[0])).then(ok => { if (ok) { ui.toast("Die Adresse ist reserviert."); go(); } }) }, { icon: "refresh", label: "Aktualisieren", run: () => go() }] });
+            const go = load(S, list, read(d => { known = d.scopes; return d.leases; }));
+            return list.el;
+        };
+        const reservations = () => {
+            const list = ui.list({ key: r => r.subnet + r.ip, empty: "Keine Reservierungen.", columns: [{ title: "IP-Adresse", get: r => r.ip }, { title: "Name", get: r => r.name }, { title: "MAC-Adresse", get: r => r.mac }, { title: "Bereich", get: r => r.subnet }],
+                commands: [{ icon: "add", label: "Neue Reservierung", on: () => known.length > 0, run: () => reserve().then(ok => ok && go()) }, { icon: "remove", label: "Löschen", on: one, run: r => ui.confirm("Reservierung löschen", "\"" + (r[0].name || r[0].mac) + "\" bekommt danach eine beliebige freie Adresse statt " + r[0].ip + ".", "Löschen", () => run(["delete-reservation", r[0].subnet, r[0].ip])).then(ok => ok && go()) }, { icon: "refresh", label: "Aktualisieren", run: () => go() }] });
+            const go = load(S, list, read(d => { known = d.scopes; return d.scopes.flatMap(s => s.reservations.map(r => Object.assign({ subnet: s.subnet }, r))); }));
+            return list.el;
+        };
+        return [TITLE("DHCP"), note, ui.tabs([["Bereiche", scopes], ["Adressleases", leases], ["Reservierungen", reservations]])];
+    } });
+
+    // ---- DNS --------------------------------------------------------------------------
+    tools.push({ id: "dns", title: "DNS", icon: "server", open(S) {
+        const run = cli(S, "ice2k-dns"), crumbs = h("nav", { class: "crumbs", "aria-label": "Zone" }), page = h("div");
+        page.style.display = "contents";
+        let dc = false;
+        const TYPES = [["A", "Host (A)"], ["AAAA", "Host (AAAA, IPv6)"], ["CNAME", "Alias (CNAME)"], ["MX", "Mailserver (MX)"], ["TXT", "Text (TXT)"], ["SRV", "Dienst (SRV)"], ["PTR", "Zeiger (PTR)"], ["NS", "Namenserver (NS)"]], editable = r => TYPES.some(t => t[0] === r.rawType);
+        const HINT = "A: 192.168.1.10. MX: 10 mail.firma.example. SRV: Priorität Gewichtung Port Ziel. Ein Ziel mit Punkt gilt als vollständiger Name.";
+        const zones = () => {
+            ui.fill(crumbs, h("button", { onclick: zones }, "Zonen"));
+            const list = ui.list({ key: z => z.name, open: z => records(z, ""), empty: "Keine Zonen.", columns: [{ title: "Name", get: z => z.name, show: z => h("a", { onclick: ev => { ev.stopPropagation(); records(z, ""); } }, z.name) }, { title: "Typ", get: z => z.type }, { title: "Richtung", get: z => z.reverse ? "Reverse-Lookupzone" : "Forward-Lookupzone" }, { title: "Master", get: z => z.masters.join(", ") }],
+                commands: [{ icon: "add", label: "Neue Zone", run: () => ui.panel({ title: "Neue primäre Zone", ok: "Erstellen", fields: [{ name: "name", label: "Zonenname", note: "zum Beispiel firma.example oder 1.168.192.in-addr.arpa" }].concat(dc ? [{ name: "kind", label: "Speichern", type: "select", value: "ad", options: [["ad", "In Active Directory"], ["file", "In einer Datei auf diesem Server"]] }] : []),
+                        run: v => run(["create-zone", v.name.trim().toLowerCase(), v.kind || "file"]) }).then(ok => ok && go()) },
+                    { icon: "remove", label: "Löschen", on: z => one(z) && !z[0].name.startsWith("_msdcs."), run: z => ui.confirm("Zone löschen", ["Alle Einträge in \"" + z[0].name + "\" gehen verloren." + (z[0].ad ? " Die Zone verschwindet auf allen Domänencontrollern. Ist es die Zone der Domäne selbst, kann sich niemand mehr anmelden." : "")], "Löschen", () => run(["delete-zone", z[0].name])).then(ok => ok && go()) },
+                    { icon: "restart", label: "Cache leeren", run: () => S.busy(run(["flush"])).then(() => ui.toast("Der DNS-Cache ist leer."), ui.fail) }, { icon: "refresh", label: "Aktualisieren", run: () => go() }] });
+            ui.fill(page, list.el);
+            const go = load(S, list, () => run(["zones"]).then(t => { const d = JSON.parse(t); dc = d.dc; if (d.warning) ui.toast(d.warning, true); return d.zones; }));
+        };
+        const records = (z, path) => {
+            const parts = path ? path.split(".") : [];
+            ui.fill(crumbs, h("button", { onclick: zones }, "Zonen"), "›", h("button", { onclick: () => records(z, "") }, z.name), parts.map((p, i) => { const sub = parts.slice(parts.length - 1 - i).join("."); return ["›", h("button", { onclick: () => records(z, sub) }, parts[parts.length - 1 - i])]; }));
+            const down = r => r.name + (path ? "." + path : "");
+            const form = r => [{ name: "name", label: "Name", value: r ? (r.rawName === "@" ? "" : r.rawName) : "", note: r ? "bezogen auf die Zone " + z.name : "leer für " + (path ? path + "." : "") + z.name + " selbst" }, { name: "type", label: "Typ", type: "select", value: r ? r.rawType : "A", options: r ? TYPES.filter(t => t[0] === r.rawType) : TYPES }, { name: "data", label: "Daten", value: r ? r.rawData : "", note: HINT }];
+            const check = v => core.dnsLine(v.name, v.type, v.data).error || "";
+            const list = ui.list({ key: r => r.rawName + " " + r.rawType + " " + r.rawData + (r.folder ? "/" : ""), open: r => r.folder && records(z, down(r)), empty: "Keine Einträge.",
+                columns: [{ title: "Name", get: r => r.name, sort: r => (r.folder ? "0" : "1") + r.name, show: r => r.folder ? h("a", { onclick: ev => { ev.stopPropagation(); records(z, down(r)); } }, r.name + "/") : r.name }, { title: "Typ", get: r => r.folder ? "Domäne" : r.type }, { title: "Daten", get: r => r.data }],
+                commands: z.editable ? [{ icon: "add", label: "Neuer Eintrag", run: () => ui.panel({ title: "Neuer Eintrag", ok: "Erstellen", fields: form(), check, run: v => run(["add", z.name, path, core.dnsLine(v.name, v.type, v.data).line]) }).then(ok => ok && go()) },
+                    { icon: "edit", label: "Bearbeiten", on: r => one(r) && !r[0].folder && editable(r[0]), run: r => ui.panel({ title: "Eintrag bearbeiten", fields: form(r[0]), check, run: v => run(["modify", z.name, r[0].rawName, r[0].rawType, r[0].rawData, core.dnsLine(v.name, v.type, v.data).line]) }).then(ok => ok && go()) },
+                    { icon: "remove", label: "Löschen", on: r => one(r) && !r[0].folder && r[0].rawType !== "SOA", run: r => ui.confirm("Eintrag löschen", "Möchten Sie den Eintrag \"" + r[0].name + "\" (" + r[0].type + ", " + r[0].data + ") löschen?", "Löschen", () => run(["delete", z.name, r[0].rawName, r[0].rawType, r[0].rawData])).then(ok => ok && go()) }, { icon: "refresh", label: "Aktualisieren", run: () => go() }]
+                    : [{ icon: "refresh", label: "Aktualisieren", run: () => go() }] });
+            ui.fill(page, list.el);
+            const go = load(S, list, () => run(["records", z.name].concat(path ? [path] : [])).then(JSON.parse));
+        };
+        zones();
+        return [TITLE("DNS"), crumbs, page];
     } });
 
     // ---- Dateien ---------------------------------------------------------------------
@@ -137,8 +252,26 @@
             return [crumbs, list.el, pick];
         };
         const shares = () => {
-            const list = ui.list({ key: r => r.name, empty: "Keine Dateifreigaben. Neue legen Sie in der Computerverwaltung an.", columns: [{ title: "Name", get: r => r.name }, { title: "Pfad", get: r => r.path, show: r => h("a", { onclick: () => { S.state.dir = r.path; S.reload(); } }, r.path) }, { title: "Zugriff", get: r => r.readonly ? "Schreibgeschützt" : "Lesen und Schreiben" }, { title: "Beschreibung", get: r => r.comment }], commands: [{ icon: "refresh", label: "Aktualisieren", run: () => go() }] });
-            const go = load(S, list, () => S.script("command -v testparm >/dev/null || exit 0; testparm -s 2>/dev/null").then(core.shares));
+            const CONF = "/etc/samba/smb.conf", system = r => /^(sysvol|netlogon)$/i.test(r.name);
+            let all = [];
+            // Erst prüfen, dann ersetzen: Mit einer kaputten smb.conf startet Samba nicht mehr
+            const write = async (old, now) => {
+                const text = core.editShare(await S.run(["cat", CONF]), old, now);
+                if (text === null) throw new Error("\"" + old + "\" steht nicht in " + CONF + ".");
+                await S.script("t=$(mktemp \"$1.XXXXXX\") || exit 1; cat > \"$t\"; if ! e=$(testparm -s \"$t\" 2>&1 >/dev/null); then rm -f \"$t\"; echo \"$e\" >&2; exit 1; fi; cp -p \"$1\" \"$1.ice2k-alt\" && cat \"$t\" > \"$1\"; r=$?; rm -f \"$t\"; [ $r = 0 ] && smbcontrol all reload-config >/dev/null 2>&1; exit $r", [CONF], text);
+            };
+            const form = r => ui.panel({ title: r ? "Freigabe " + r.name : "Neue Freigabe", ok: r ? "OK" : "Erstellen", text: "Wer auf die Dateien zugreifen darf, bestimmen zusätzlich die Rechte des Ordners.",
+                fields: [{ name: "name", label: "Freigabename", value: r && r.name }, { name: "path", label: "Ordner", value: r && r.path }, { name: "comment", label: "Beschreibung", value: r && r.comment }, { name: "readonly", label: "Schreibgeschützt", type: "check", value: r && r.readonly }, { name: "make", label: "Ordner anlegen, falls er fehlt", type: "check" }],
+                check: v => core.shareProblem(v, all.filter(x => x !== r).map(x => x.name)),
+                run: async v => {
+                    await S.script(v.make ? "mkdir -p -- \"$1\"" : "[ -d \"$1\" ] || { echo \"Den Ordner $1 gibt es nicht.\" >&2; exit 1; }", [v.path.trim()]);
+                    await write(r ? r.name : "", { name: v.name.trim(), path: v.path.trim(), comment: v.comment.trim(), readonly: v.readonly });
+                } }).then(ok => ok && go());
+            const list = ui.list({ key: r => r.name, empty: "Keine Dateifreigaben.", columns: [{ title: "Name", get: r => r.name }, { title: "Pfad", get: r => r.path, show: r => h("a", { onclick: () => { S.state.dir = r.path; S.reload(); } }, r.path) }, { title: "Zugriff", get: r => r.readonly ? "Schreibgeschützt" : "Lesen und Schreiben" }, { title: "Beschreibung", get: r => r.comment }],
+                commands: [{ icon: "add", label: "Neue Freigabe", run: () => form() }, { icon: "edit", label: "Eigenschaften", on: r => one(r) && !system(r[0]), run: r => form(r[0]) },
+                    { icon: "remove", label: "Freigabe beenden", on: r => one(r) && !system(r[0]), run: r => ui.confirm("Freigabe beenden", "\"" + r[0].name + "\" ist danach im Netz nicht mehr erreichbar. Der Ordner " + r[0].path + " und seine Dateien bleiben erhalten.", "Beenden", () => write(r[0].name, null)).then(ok => ok && go()) },
+                    { icon: "refresh", label: "Aktualisieren", run: () => go() }] });
+            const go = load(S, list, () => S.script("command -v testparm >/dev/null || exit 0; testparm -s 2>/dev/null").then(t => all = core.shares(t)));
             return list.el;
         };
         return [TITLE("Dateien und Dateifreigabe"), ui.tabs([["Dateien", browse], ["Dateifreigaben", shares]])];
@@ -252,6 +385,32 @@
             return list.el;
         };
         return [TITLE("Speicher"), ui.tabs([["Volumes", volumes], ["Datenträger", disks]])];
+    } });
+
+    // ---- Virtuelle Computer ----------------------------------------------------------------
+    tools.push({ id: "vms", title: "Virtuelle Computer", icon: "server", open(S) {
+        const run = cli(S, "ice2k-hv"), OFF = 0, RUNNING = 1, PAUSED = 2, SAVED = 3;
+        const is = (...p) => r => one(r) && p.includes(r[0].phase);
+        const act = (verb, text) => r => S.busy(run([verb, r[0].id])).then(() => { ui.toast("\"" + r[0].name + "\" " + text); setTimeout(go, 800); }, ex => { ui.fail(ex); go(); });
+        const list = ui.list({ key: r => r.id, empty: "Keine virtuellen Computer.", columns: [{ title: "Name", get: r => r.name }, { title: "Status", get: r => r.state, show: r => h("span", { class: r.phase === RUNNING ? "st-good" : r.phase === PAUSED ? "st-warn" : "" }, r.state) }, { title: "CPU", cls: "num", get: r => r.phase === RUNNING ? r.cpu + " %" : "", sort: r => r.cpu }, { title: "Arbeitsspeicher", cls: "num", get: r => r.memory ? core.size(r.memory * 1048576) : "", sort: r => r.memory }, { title: "Betriebszeit", cls: "num", get: r => r.uptime >= 0 ? core.duration(r.uptime) : "", sort: r => r.uptime }, { title: "Knoten", get: r => r.node }],
+            commands: [{ icon: "start", label: "Starten", on: is(OFF, SAVED), run: act("start", "wird gestartet.") }, { icon: "power", label: "Herunterfahren", on: is(RUNNING), run: r => ui.confirm("Herunterfahren", "Möchten Sie das Betriebssystem in \"" + r[0].name + "\" herunterfahren?", "Herunterfahren").then(ok => ok && act("shutdown", "wird heruntergefahren.")(r)) },
+                { icon: "stop", label: "Ausschalten", on: is(RUNNING, PAUSED), run: r => ui.confirm("Ausschalten", "Das wirkt wie ein gezogener Netzstecker. In \"" + r[0].name + "\" können Daten verloren gehen.", "Ausschalten").then(ok => ok && act("off", "ist ausgeschaltet.")(r)) },
+                { icon: "lock", label: "Speichern", on: is(RUNNING, PAUSED), run: act("save", "wird gespeichert.") }, { icon: "tasks", label: "Anhalten", on: is(RUNNING), run: act("pause", "ist angehalten.") }, { icon: "start", label: "Fortsetzen", on: is(PAUSED), run: act("resume", "läuft weiter.") },
+                { icon: "copy", label: "Snapshot", on: is(OFF, RUNNING, PAUSED, SAVED), run: r => ui.panel({ title: "Snapshot erstellen", ok: "Erstellen", fields: [{ name: "name", label: "Name", value: r[0].name + " - (" + when(Date.now()).replace(/, /, " - ") + ")" }], check: v => v.name.trim() ? "" : "Geben Sie einen Namen ein.", run: v => run(["snapshot", r[0].id, v.name.trim()]) }).then(ok => { if (ok) { ui.toast("Der Snapshot wurde erstellt."); list.refresh(); } }) },
+                { icon: "refresh", label: "Aktualisieren", run: () => go() }],
+            detail: r => {
+                const box = h("div", null, "Wird geladen ...");
+                run(["snapshots", r.id]).then(t => {
+                    const s = JSON.parse(t || "[]");
+                    const link = (text, fn) => h("a", { role: "button", tabindex: "0", onclick: fn, onkeydown: ev => { if (ev.key === "Enter") fn(); } }, text);
+                    ui.fill(box, s.length ? s.map(x => h("div", null, when(x.time * 1000) + "  " + x.name + (x.current ? " (aktuell)" : "") + "  ",
+                        link("anwenden", () => ui.confirm("Snapshot anwenden", "\"" + r.name + "\" wird auf den Stand von \"" + x.name + "\" zurückgesetzt. Alles seitdem geht verloren.", "Anwenden", () => run(["apply", r.id, x.key])).then(ok => ok && go())), "  ",
+                        link("löschen", () => ui.confirm("Snapshot löschen", "Der jetzige Zustand des Computers ändert sich nicht. Zurück zu \"" + x.name + "\" geht danach nicht mehr.", "Löschen", () => run(["delete-snapshot", r.id, x.key])).then(ok => ok && list.refresh())))) : "Keine Snapshots.");
+                }, ex => { box.textContent = ui.message(ex); });
+                return [h("h3", null, r.name + ": Snapshots"), box];
+            } });
+        const get = () => run(["list"]).then(t => JSON.parse(t).vms), go = load(S, list, get);
+        return [TITLE("Virtuelle Computer"), list.el];
     } });
 
     // ---- Terminal -----------------------------------------------------------------------------------------------------------

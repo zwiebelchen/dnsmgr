@@ -214,6 +214,33 @@
         return out;
     };
 
+    // smb.conf mit geänderter, neuer (old leer) oder gelöschter (now leer)
+    // Freigabe. Zeilen, die hier nicht einstellbar sind, bleiben stehen.
+    core.editShare = function (text, old, now) {
+        const ours = ["path", "directory", "comment", "read only", "writeable", "writable", "write ok"], out = [];
+        const own = now && ["\tpath = " + now.path].concat(now.comment ? ["\tcomment = " + now.comment] : [], "\tread only = " + (now.readonly ? "yes" : "no"));
+        let inside = false, found = false;
+        for (const l of text.replace(/\n$/, "").split("\n")) {
+            const s = /^\s*\[(.+)\]\s*$/.exec(l);
+            if (s) {
+                inside = !!old && s[1].trim().toLowerCase() === old.toLowerCase();
+                if (inside) { found = true; if (now) out.push("[" + now.name + "]", ...own); continue; }
+            } else if (inside) {
+                if (!now) { if (!/^\s*[#;]/.test(l)) continue; } else if (ours.includes(l.split("=")[0].trim().toLowerCase())) continue;
+            }
+            out.push(l);
+        }
+        if (old && !found) return null;
+        if (!old) out.push("", "[" + now.name + "]", ...own);
+        return out.join("\n") + "\n";
+    };
+    core.shareProblem = function (v, taken) {
+        if (!v.name.trim() || v.name.length > 80 || /[\[\]\/\\:*?"<>|;=,+\n%]/.test(v.name) || /^(global|homes|printers|print\$|netlogon|sysvol)$/i.test(v.name.trim())) return "Der Freigabename fehlt oder ist nicht erlaubt.";
+        if (taken.some(t => t.toLowerCase() === v.name.trim().toLowerCase())) return "Eine Freigabe mit diesem Namen gibt es schon.";
+        if (!/^\/./.test(v.path) || /[\n%]/.test(v.path) || /(^|\/)\.\.(\/|$)/.test(v.path)) return "Geben Sie einen vollständigen Pfad ein, zum Beispiel /srv/daten.";
+        return /\n/.test(v.comment) ? "Die Beschreibung darf nur eine Zeile haben." : "";
+    };
+
     // ---- Active Directory: Ausgabe von ldbsearch ---------------------------------------------
     core.ldif = function (text) {
         const out = [];
@@ -238,11 +265,52 @@
             const cls = r.objectclass || [], uac = Number(one(r, "useraccountcontrol"));
             const type = cls.includes("computer") ? "Computer" : cls.includes("group") ? "Gruppe" : cls.includes("user") ? "Benutzer" : cls.includes("contact") ? "Kontakt" : cls.includes("organizationalUnit") ? "Organisationseinheit" : "Objekt";
             const parts = r.dn.split(/(?<!\\),/);
-            return { dn: r.dn, type, name: one(r, "name") || one(r, "cn"), account: one(r, "samaccountname"), description: one(r, "description"), mail: one(r, "mail"),
+            return { dn: r.dn, type, system: one(r, "iscriticalsystemobject") === "TRUE", name: one(r, "name") || one(r, "ou") || one(r, "cn"), account: one(r, "samaccountname"), description: one(r, "description"), mail: one(r, "mail"),
                      enabled: type === "Benutzer" || type === "Computer" ? !(uac & 2) : null, members: r.member || [], memberOf: r.memberof || [],
                      folder: parts.slice(1).filter(p => !/^DC=/i.test(p)).map(p => p.replace(/^[^=]*=/, "")).reverse().join("/") };
         }).sort((a, b) => a.name.localeCompare(b.name, "de"));
     };
+
+    // ---- DNS --------------------------------------------------------------
+    core.validIp4 = s => /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(s) && s.split(".").every(n => Number(n) < 256);
+    core.validIp6 = s => /^[0-9a-f:.]+$/i.test(s) && s.includes(":") && !s.includes(":::") && (s.match(/::/g) || []).length < 2 && (s.includes("::") ? s.split(":").length <= 8 : s.split(":").length === 8);
+    // Zeile für eine Zonendatei; { line } oder { error }. Zielnamen mit Punkt
+    // gelten als vollständig und bekommen den Punkt am Ende.
+    core.dnsLine = function (name, type, data) {
+        const n = name.trim() || "@", d = data.trim(), bad = error => ({ error });
+        const target = t => t.includes(".") && !t.endsWith(".") ? t + "." : t, host = t => /^[A-Za-z0-9_*]([A-Za-z0-9_.-]*)$/.test(t) && !t.includes("..");
+        if (n !== "@" && !host(n)) return bad("Der Name darf nur Buchstaben, Ziffern, Punkte, Binde- und Unterstriche enthalten.");
+        const p = d.split(/\s+/), num = x => /^\d{1,5}$/.test(x) && Number(x) < 65536;
+        const line = x => ({ line: n + " IN " + type + " " + x });
+        switch (type) {
+        case "A": return core.validIp4(d) ? line(d) : bad("Geben Sie eine IPv4-Adresse ein, zum Beispiel 192.168.1.10.");
+        case "AAAA": return core.validIp6(d) ? line(d) : bad("Geben Sie eine IPv6-Adresse ein, zum Beispiel 2001:db8::10.");
+        case "CNAME": case "NS": case "PTR": return p.length === 1 && host(d) ? line(target(d)) : bad("Geben Sie den Namen des Ziels ein, zum Beispiel srv1.firma.example.");
+        case "MX": return p.length === 2 && num(p[0]) && host(p[1]) ? line(p[0] + " " + target(p[1])) : bad("Geben Sie Priorität und Mailserver ein, zum Beispiel 10 mail.firma.example.");
+        case "SRV": return p.length === 4 && p.slice(0, 3).every(num) && host(p[3]) ? line(p.slice(0, 3).join(" ") + " " + target(p[3])) : bad("Geben Sie Priorität, Gewichtung, Port und Ziel ein, zum Beispiel 0 5 5222 srv1.firma.example.");
+        case "TXT": {
+            if (!d || /[\n\r]/.test(d)) return bad("Geben Sie den Text ein.");
+            if (/^"/.test(d)) return /^("([^"\\]|\\.)*"\s*)+$/.test(d) ? line(d) : bad("Der Text beginnt mit einem Anführungszeichen, das schließende fehlt.");
+            // höchstens 255 Zeichen je Stück
+            return line(d.match(/[^]{1,250}/g).map(x => "\"" + x.replace(/(["\\])/g, "\\$1") + "\"").join(" "));
+        }
+        default: return bad("Dieser Typ wird hier nicht unterstützt.");
+        }
+    };
+
+    // ---- Active Directory ---------------------------------------------------
+    // Meldungen von samba-tool auf den Satz kürzen, der zählt
+    core.sambaError = function (text) {
+        const lines = String(text).split("\n").map(l => l.trim()).filter(l => l && !/^(File |\^|Traceback|New Password|Retype Password|Weak crypto|Load smb|Loaded services)/i.test(l));
+        const l = lines.find(x => /^ERROR/.test(x)) || lines[0] || "Unbekannter Fehler.";
+        const m = l.replace(/^ERROR(\([^)]*\))?:\s*/, "").replace(/^uncaught exception - /, "").replace(/^Failed to [a-z ]+'[^']*':?\s*/i, "");
+        if (/already (exists|in use)|Entry .* already/i.test(m)) return "Diesen Namen gibt es schon.";
+        if (/check_password_restrictions|password (is too|does not meet)|constraint violation.*password|too short|complexity/i.test(m)) return "Das Kennwort entspricht nicht den Kennwortrichtlinien der Domäne (Länge, Komplexität oder Verlauf).";
+        return m;
+    };
+    core.validSam = (s, group) => s.length > 0 && s.length <= (group ? 256 : 20) && !/["\/\\[\]:;|=,+*?<>@\n]/.test(s) && !/^[-\s.]|[\s.]$/.test(s);
+    // DN ohne den Teil der Domäne, für --userou
+    core.relativeDn = dn => dn.split(/(?<!\\),/).filter(p => !/^DC=/i.test(p)).join(",");
 
     if (typeof module !== "undefined" && module.exports) module.exports = core;
     else root.core = core;

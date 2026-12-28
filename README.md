@@ -36,6 +36,7 @@ Nachschlagen:
 | [`gpmc/`](gpmc/README.md) | Gruppenrichtlinienverwaltung (Zusatz zu 2003, ab 2008 fest) | wie `dsadmin` | Verknüpfungen, Vererbung, Sicherheitsfilterung, Berichte, Sichern, Wiederherstellen und Kopieren von GPOs |
 | [`exadmin/`](exadmin/README.md) | Exchange System-Manager, Exchange-Installation (`exsetup`) | Postfix, Dovecot, Prosody (XMPP), SOGo, Apache, Samba AD | Installations-Assistent mit ForestPrep/DomainPrep und Wahl der Weboberfläche; Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Verteilergruppen, Warteschlangen, ab Exchange 2003 Mailfilter; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
 | [`owa/`](owa/README.md) | Outlook Web Access 2000 und 2003 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
+| [`cli/`](cli/README.md) | (Zusatz) | BIND, Samba, Kea, libvirt, Proxmox | `ice2k-dns`, `ice2k-dhcp`, `ice2k-hv`: dieselben Kerne ohne Oberfläche, Ausgabe als JSON |
 | [`wac/`](wac/README.md) | Admin Center (ab 2018) | Cockpit | Server im Browser verwalten, mehrere Server: Übersicht, Dateien, Dienste, Ereignisse, Updates, Active Directory, Terminal |
 | [`inetmgr/`](inetmgr/README.md) | Internetdienste-Manager | Apache, ProFTPD | Websites und FTP-Sites, virtuelle Verzeichnisse, SSL, Zugriff, Sicherungskopien |
 | [`ias/`](ias/README.md) | Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS, winbind | Clients, RAS-Richtlinien, Profile, Protokollierung |
@@ -227,10 +228,9 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 - **Windows Admin Center** (seit 2018, als Browseroberfläche): begonnen, siehe
   [`wac/`](wac/README.md). Es löst die MMC teilweise ab und baut nicht auf ihr
   auf; hier setzt es auf Cockpit auf. Offen:
-  - Werkzeuge für DNS, DHCP, RemoteApp und virtuelle Computer, über die
-    GUI-freien Kerne (`*core.cpp`) statt neu geschrieben
-  - Active Directory: anlegen, Kennwort zurücksetzen, Mitgliedschaften
-  - Freigaben, Netzwerkadapter und Partitionen ändern; Firewall, Zertifikate
+  - Werkzeug für RemoteApp; virtuelle Computer anlegen und einstellen
+  - Active Directory: Organisationseinheiten, Verschieben, weitere Angaben
+  - Netzwerkadapter und Partitionen ändern; Firewall, Zertifikate
   - Englisch, dunkle Darstellung, Texte und Symbole des Originals
 
 ### 5. Eingebaut, aber noch nicht am echten Dienst geprüft

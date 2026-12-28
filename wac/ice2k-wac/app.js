@@ -12,6 +12,9 @@
     const go = (host, tool) => { location.hash = host === null ? "#/" : "#/server/" + encodeURIComponent(host) + "/" + tool; };
     const validHost = n => /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*(?::\d{1,5})?$/.test(n);
 
+    // Cockpits Versprechen melden Fehler aus then() nicht weiter, echte schon
+    const native = p => new Promise((resolve, reject) => p.then(resolve, reject));
+
     function header(server) {
         return h("header", { class: "top" }, h("button", { class: "brand", onclick: () => go(null) }, "Admin Center"), h("button", { class: "where", onclick: () => go(null) }, ui.icon("server"), server ? "Server-Manager" : "Alle Verbindungen"), h("span", { class: "fill" }),
             h("button", { onclick: askAdmin, title: hosts[current].admin ? "Administratorzugriff ist aktiv" : "Administratorzugriff anfordern" }, ui.icon("lock"), hosts[current].admin ? "Administrator" : "Eingeschränkt"),
@@ -72,9 +75,9 @@
         const progress = h("div", { class: "progress" });
         let busy = 0;
         const opts = o => Object.assign({ superuser: "try" }, far ? { host: far } : {}, o);
-        const run = (args, o) => { o = o || {}; const p = cockpit.spawn(args, opts({ err: "message", environ: ["LC_ALL=C.UTF-8"] })); if (o.input !== undefined) p.input(o.input); return p; };
+        const run = (args, o) => { o = o || {}; const p = cockpit.spawn(args, opts({ err: "message", environ: ["LC_ALL=C.UTF-8"] })); if (o.input !== undefined) p.input(o.input); return native(p); };
         const key = host + "/" + tool.id;
-        const S = { host: far, label, opts, run, alive, state: states[key] = states[key] || {}, script: (text, args, input) => run(["sh", "-c", text, "sh"].concat(args || []), { input }), bytes: (text, args) => cockpit.spawn(["sh", "-c", text, "sh"].concat(args || []), opts({ err: "message", environ: ["LC_ALL=C.UTF-8"], binary: true })).then(b => new TextDecoder().decode(b)), reload: () => route(),
+        const S = { host: far, label, opts, run, alive, state: states[key] = states[key] || {}, script: (text, args, input) => run(["sh", "-c", text, "sh"].concat(args || []), { input }), bytes: (text, args) => native(cockpit.spawn(["sh", "-c", text, "sh"].concat(args || []), opts({ err: "message", environ: ["LC_ALL=C.UTF-8"], binary: true }))).then(b => new TextDecoder().decode(b)), reload: () => route(),
             every(ms, fn) { const loop = () => { if (!alive()) return; if (document.hidden) { timers.push(setTimeout(loop, ms)); return; } Promise.resolve(fn()).catch(() => {}).then(() => { if (alive()) timers.push(setTimeout(loop, ms)); }); }; timers.push(setTimeout(loop, ms)); },
             busy(p) { progress.classList.toggle("on", !!++busy); const end = () => progress.classList.toggle("on", !!--busy); p.then(end, end); return p; } };
         const nav = h("nav", { "aria-label": "Tools" }), fillNav = q => ui.fill(nav, tools.filter(t => t.title.toLowerCase().includes(q)).map(t => h("a", { href: "#/server/" + encodeURIComponent(host) + "/" + t.id, class: t === tool ? "on" : "", "aria-current": t === tool ? "page" : null }, ui.icon(t.icon), t.title)));

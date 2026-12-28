@@ -78,3 +78,7 @@ docs/handbuch/*.fls
 docs/handbuch/*.log
 docs/handbuch/*.out
 docs/handbuch/*.toc
+
+cli/ice2k-dns
+cli/ice2k-dhcp
+cli/ice2k-hv

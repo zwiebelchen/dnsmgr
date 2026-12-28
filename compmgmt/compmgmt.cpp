@@ -325,14 +325,21 @@ static bool modifyShare(const FXString& name, const FXString& newPath, const FXS
 				out << "\tpath = " << newPath.text() << "\n";
 				out << "\tcomment = " << newComment.text() << "\n";
 				out << "\tread only = " << (newReadOnly ? "yes" : "no") << "\n";
-				out << "\tguest ok = no\n";
 				wrote = true;
 				continue;
 			}
 			out << line << "\n";
 			continue;
 		}
-		if (inTarget) continue; // alte Zeilen des Zielabschnitts ueberspringen, wir haben ihn schon neu geschrieben
+		if (inTarget) {
+			// Nur die drei Angaben des Dialogs ersetzen. Alles andere (valid users,
+			// vfs objects, Rechte ...) gehoert dem Administrator und bleibt.
+			FXString key = trimmed.left(trimmed.find('=') < 0 ? trimmed.length() : trimmed.find('=')); key.trim(); key.lower();
+			static const char* const ours[] = { "path", "directory", "comment", "read only", "writeable", "writable", "write ok" };
+			bool skip = false;
+			for (auto o : ours) if (key == o) skip = true;
+			if (skip) continue;
+		}
 		out << line << "\n";
 	}
 	if (!wrote) { errorMsg = "Freigabe \"" + name + "\" nicht in smb.conf gefunden."; return false; }

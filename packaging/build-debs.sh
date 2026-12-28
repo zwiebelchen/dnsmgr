@@ -66,12 +66,12 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
 fi
-if selected_has dhcpmgr; then
+if selected_has dhcpmgr || selected_has cli; then
 	[ -e /usr/include/boost/json.hpp ] || need libboost-json-dev
 fi
 if selected_has logon; then
@@ -137,7 +137,8 @@ tsadmin|Terminaldiensteverwaltung (Sitzungen von xrdp, RemoteApp, Konsole und SS
 logon|Windows-2000-Anmeldung als LightDM-Greeter|icoutils, imagemagick, python3
 plymouth|Windows-2000-Startbildschirm als Plymouth-Theme|plymouth-label
 owa|Outlook Web Access 2000 (Weboberfläche für Mail, Kalender und Kontakte)|sogo, apache2, python3-dateutil
-wac|Admin Center (Server im Browser verwalten, auf Cockpit)|openssh-client
+wac|Admin Center (Server im Browser verwalten, auf Cockpit)|openssh-client, ice2k-cli
+cli|Kommandozeilenprogramme ice2k-dns, ice2k-dhcp und ice2k-hv (für das Admin Center)|
 '
 
 wanted() {
@@ -239,6 +240,16 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		echo " Weboberfläche im Stil von Outlook Web Access aus Exchange 2000: Mail" >> "$stage/DEBIAN/control"
 		echo " über IMAP/SMTP, Kalender und Kontakte über CalDAV/CardDAV (SOGo)," >> "$stage/DEBIAN/control"
 		echo " globales Adressbuch aus dem Active Directory." >> "$stage/DEBIAN/control"
+	elif [ "$prog" = cli ]; then
+		pkg=ice2k-cli
+		# Ohne Oberfläche: gehört auf jeden Server, den das Admin Center verwaltet
+		make -C "$ROOT/cli" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
+		strip --strip-unneeded "$stage"/usr/bin/* 2>/dev/null || true
+		install -D -m 644 "$ROOT/cli/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		write_control "$stage" "$pkg" "$desc" "$(shlibdeps "$stage")" "$recommends"
+		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+		echo " Dieselben Kerne wie dnsmgr, dhcpmgr und hvmgr, Ausgabe als JSON. Braucht" >> "$stage/DEBIAN/control"
+		echo " weder FOX noch einen Desktop." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = wac ]; then
 		pkg=ice2k-wac
 		debarch=all

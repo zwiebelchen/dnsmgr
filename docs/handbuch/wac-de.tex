@@ -7,7 +7,7 @@ Das Admin Center zeigt Ihre Server in einer Weboberfläche, wie das Windows Admi
 \section{Schritt 1: Einrichten}
 Auf dem Server, den Sie im Browser aufrufen:
 \begin{lstlisting}
-apt install ice2k-wac
+apt install ice2k-wac ice2k-cli
 ice2k-wac-setup on
 \end{lstlisting}
 Der zweite Befehl startet den Webserver und ersetzt Cockpits eigene Oberfläche. Mit \prog{ice2k-wac-setup off} holen Sie sie zurück.
@@ -26,7 +26,7 @@ Geben Sie Port 9090 nur im Firmennetz frei, nicht zum Internet. Wer sich hier an
 Ein eigenes Zertifikat legen Sie als \file{/etc/cockpit/ws-certs.d/srv1.cert} und \file{srv1.key} ab, zum Beispiel aus Ihrer Zertifizierungsstelle. Starten Sie danach \prog{cockpit} neu.
 
 \section{Schritt 3: Weitere Server hinzufügen}
-Der andere Server braucht SSH und das Paket \prog{cockpit-bridge}, sonst nichts.
+Der andere Server braucht SSH und das Paket \prog{cockpit-bridge}. Für DNS, DHCP und virtuelle Computer installieren Sie dort zusätzlich \prog{ice2k-cli}.
 \begin{enumerate}
 \item \ui{Alle Verbindungen} \then{} \ui{Hinzufügen}, dann Name oder Adresse eingeben. Heißt Ihr Konto dort anders, schreiben Sie \prog{konto@srv2}.
 \item Klicken Sie auf den neuen Eintrag. Das Admin Center zeigt den Fingerabdruck des Servers. Vergleichen Sie ihn am Server selbst:
@@ -41,7 +41,14 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 Dienst neu starten & \ui{Dienste}, Dienst wählen, \ui{Neu starten}. Unten stehen seine letzten Meldungen. \\\addlinespace
 Fehler suchen & \ui{Ereignisse}, Ebene \ui{Ab Fehler} und Zeitraum wählen \\\addlinespace
 Updates einspielen & \ui{Updates} \then{} \ui{Nach Updates suchen}, dann \ui{Updates installieren}. Sie können den Browser währenddessen schließen. \\\addlinespace
-Benutzer der Domäne sperren & \ui{Active Directory}, Konto wählen, \ui{Deaktivieren} (nur auf dem Domänencontroller) \\\addlinespace
+Benutzer anlegen & \ui{Active Directory}, \ui{Neuer Benutzer}. Unter \ui{Ordner} wählen Sie die OU, davon hängen die Gruppenrichtlinien ab. \\\addlinespace
+Kennwort vergessen, Konto gesperrt & \ui{Active Directory}, Benutzer wählen, \ui{Kennwort zurücksetzen}, bei Bedarf Haken bei \ui{Kontosperrung aufheben} \\\addlinespace
+Gruppe zuweisen & \ui{Active Directory}, Benutzer oder Gruppe wählen, \ui{Mitgliedschaft hinzufügen}. Entfernen: unten in den Einzelheiten. \\\addlinespace
+Benutzer der Domäne sperren & \ui{Active Directory}, Konto wählen, \ui{Deaktivieren} \\\addlinespace
+DNS-Eintrag anlegen & \ui{DNS}, Zone öffnen, \ui{Neuer Eintrag} \\\addlinespace
+Feste Adresse für ein Gerät & \ui{DHCP\then Adressleases}, Gerät wählen, \ui{Reservieren} \\\addlinespace
+Ordner freigeben & \ui{Dateien und Dateifreigabe\then Dateifreigaben}, \ui{Neue Freigabe} \\\addlinespace
+Virtuellen Computer starten & \ui{Virtuelle Computer}, Computer wählen, \ui{Starten}. Seine Snapshots stehen unten. \\\addlinespace
 Datei holen oder ablegen & \ui{Dateien und Dateifreigabe}, bis 64~MB je Datei \\\addlinespace
 Platz prüfen & \ui{Speicher}. Ab 90~\% wird der Balken rot. \\\addlinespace
 Alles andere & \ui{Terminal} \\
@@ -50,7 +57,7 @@ Alles andere & \ui{Terminal} \\
 \shot[0.95]{wac-dienste}{Dienste mit den letzten Meldungen des ausgewählten Dienstes}
 
 \begin{hinweis}
-\ui{Löschen} unter \ui{Dateien und Dateifreigabe} ist endgültig, einen Papierkorb gibt es nicht. DNS, DHCP und Gruppenrichtlinien verwalten Sie weiterhin mit den Programmen aus den vorigen Kapiteln.
+\ui{Löschen} unter \ui{Dateien und Dateifreigabe} ist endgültig, einen Papierkorb gibt es nicht. Gruppenrichtlinien, Exchange und alles Weitere verwalten Sie mit den Programmen aus den vorigen Kapiteln.
 \end{hinweis}
 
 \section{Wenn die Verbindung scheitert}
@@ -58,6 +65,7 @@ Alles andere & \ui{Terminal} \\
 Seite nicht erreichbar & \prog{systemctl status cockpit.socket}; Port 9090 in der Firewall \\\addlinespace
 Anmeldung abgelehnt & Sie verwenden \prog{root} oder ein Konto, das nur in der Domäne besteht und dem Server nicht bekannt ist. \\\addlinespace
 \ui{Cockpit ist nicht installiert} & Auf dem anderen Server fehlt \prog{cockpit-bridge}. \\\addlinespace
+\ui{Auf diesem Server fehlt das Programm ...} & Auf dem Server, den Sie gerade verwalten, das Paket \prog{ice2k-cli} installieren. \\\addlinespace
 Anderer Schlüssel als beim letzten Mal & Server neu installiert? Dann \prog{ssh-keygen -R srv2}. Sonst zuerst klären, wer antwortet. \\
 \end{longtab}
 

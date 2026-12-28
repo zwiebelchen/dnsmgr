@@ -29,5 +29,16 @@ eq("Netz", c.networks([{ ifname: "lo", link_type: "loopback" }, { ifname: "eth0"
 eq("Freigaben", c.shares("[global]\n\tworkgroup = X\n[daten]\n\tpath = /srv/d\n\tread only = No\n[print$]\n\tpath = /x"), [{ name: "daten", path: "/srv/d", comment: "", readonly: false }]);
 const ad = c.directory("# record 1\ndn: CN=Berg\\, Clara,OU=Vertrieb,OU=Firma,DC=x,DC=y\nobjectClass: top\nobjectClass: user\nname:: QmVyZywgQ2zDpHJh\nuserAccountControl: 514\nsAMAccountName: cb\n erg\n\n# returned 1 records\n");
 eq("Verzeichnis", ad.map(a => [a.type, a.name, a.account, a.enabled, a.folder]), [["Benutzer", "Berg, Clära", "cberg", false, "Firma/Vertrieb"]]);
+eq("DNS A", [c.dnsLine("", "A", "1.2.3.4"), !!c.dnsLine("x", "A", "1.2.3.400").error, !!c.dnsLine("a b", "A", "1.2.3.4").error], [{ line: "@ IN A 1.2.3.4" }, true, true]);
+eq("DNS AAAA", ["2001:db8::1", "::1", "1:2:3:4:5:6:7:8", "1::2::3", "1:2:3", "zz::1"].map(x => !c.dnsLine("x", "AAAA", x).error), [true, true, true, false, false, false]);
+eq("DNS Ziele", [c.dnsLine("m", "MX", "10 mail.x.de").line, c.dnsLine("w", "CNAME", "srv1").line, c.dnsLine("_s._tcp", "SRV", "0 5 5222 a.b.").line, !!c.dnsLine("m", "MX", "mail.x.de").error], ["m IN MX 10 mail.x.de.", "w IN CNAME srv1", "_s._tcp IN SRV 0 5 5222 a.b.", true]);
+eq("DNS TXT", [c.dnsLine("@", "TXT", 'v=spf1 "x" -all').line, c.dnsLine("t", "TXT", '"a" "b"').line, !!c.dnsLine("t", "TXT", '"a').error, c.dnsLine("t", "TXT", "x".repeat(300)).line.length], ['@ IN TXT "v=spf1 \\"x\\" -all"', 't IN TXT "a" "b"', true, 314]);
+eq("samba-tool", [c.sambaError("ERROR(ldb): Failed to add user 'x': - LDAP error 68 LDAP_ENTRY_ALREADY_EXISTS - <Entry CN=x already exists>"), c.sambaError("New Password: \nERROR(exception): Failed to set password: 0000052D: Constraint violation - check_password_restrictions: the password is too short.\n  File \"x\"")], ["Diesen Namen gibt es schon.", "Das Kennwort entspricht nicht den Kennwortrichtlinien der Domäne (Länge, Komplexität oder Verlauf)."]);
+eq("Anmeldename", ["cberg", "c.berg", "-x", "a b", "a/b", "", "x".repeat(21), "x."].map(x => c.validSam(x)), [true, true, false, true, false, false, false, false]);
+const smb = "[global]\n\tworkgroup = X\n[Daten]\n\t; Hinweis\n\tpath = /srv/d\n\twriteable = yes\n\tvalid users = @a\n[z]\n\tpath = /z\n";
+eq("Freigabe ändern", c.editShare(smb, "daten", { name: "Daten2", path: "/srv/e", comment: "C", readonly: true }), "[global]\n\tworkgroup = X\n[Daten2]\n\tpath = /srv/e\n\tcomment = C\n\tread only = yes\n\t; Hinweis\n\tvalid users = @a\n[z]\n\tpath = /z\n");
+eq("Freigabe löschen", [c.editShare(smb, "z", null).includes("/z"), c.editShare(smb, "z", null).includes("valid users"), c.editShare(smb, "fehlt", null)], [false, true, null]);
+eq("Freigabe neu", c.editShare("[global]\n", "", { name: "n", path: "/n", comment: "", readonly: false }), "[global]\n\n[n]\n\tpath = /n\n\tread only = no\n");
+eq("Freigabename", [["a b", "/x"], ["global", "/x"], ["a]", "/x"], ["Daten", "/x"], ["b", "x"], ["b", "/a/../etc"]].map(x => !c.shareProblem({ name: x[0], path: x[1], comment: "" }, ["daten"])), [true, false, false, false, false, false]);
 console.log((n - bad) + " von " + n + " Prüfungen bestanden");
 process.exit(bad ? 1 : 0);

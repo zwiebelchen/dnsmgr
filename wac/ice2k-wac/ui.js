@@ -66,9 +66,9 @@
                 let i;
                 if (f.type === "select") i = h("select", { class: "field" }, f.options.map(o => h("option", { value: o[0], selected: o[0] === f.value }, o[1])));
                 else if (f.type === "check") i = h("input", { type: "checkbox", checked: !!f.value });
-                else i = h("input", { class: "field", type: f.type || "text", value: f.value || "", autocomplete: f.type === "password" ? "new-password" : "off", spellcheck: "false" });
+                else i = h("input", { class: "field", list: f.list ? "liste-" + f.name : null, type: f.type || "text", value: f.value || "", autocomplete: f.type === "password" ? "new-password" : "off", spellcheck: "false" });
                 inputs[f.name] = i;
-                return f.type === "check" ? h("label", { class: "check" }, i, f.label) : h("label", null, h("span", null, f.label), i, f.note && h("small", { class: "note" }, f.note));
+                return f.type === "check" ? h("label", { class: "check" }, i, f.label) : h("label", null, h("span", null, f.label), i, f.list && h("datalist", { id: "liste-" + f.name }, f.list.map(o => h("option", { value: o[0] }, o[1]))), f.note && h("small", { class: "note" }, f.note));
             });
             const form = h("form", { class: "panel", role: "dialog", "aria-modal": "true", "aria-label": opts.title,
                 onsubmit: ev => {
@@ -143,7 +143,7 @@
             mark();
         }
         const el = [h("div", { class: "commands" }, buttons, h("span", { class: "fill" }), opts.extra, count, search), h("div", { class: "grid" }, h("table", null, h("thead", null, h("tr", null, heads)), body)), detail];
-        return { el, set(r) { rows = r; const keys = new Set(r.map(opts.key)); selected = new Set([...selected].filter(k => keys.has(k))); draw(); }, chosen, clear() { search.value = ""; } };
+        return { el, set(r) { rows = r; const keys = new Set(r.map(opts.key)); selected = new Set([...selected].filter(k => keys.has(k))); draw(); }, chosen, refresh: mark, clear() { search.value = ""; } };
     };
 
     // ---- Register --------------------------------------------------------------------
