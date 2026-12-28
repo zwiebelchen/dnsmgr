@@ -388,6 +388,29 @@ Die Gruppe \prog{PC-Betreuung} soll auf allen Arbeitsplätzen Administrator sein
 \item Bei \ui{Diese Gruppe ist Mitglied von} \prog{Administrators} aus \ui{Builtin} auswählen. Das ist auf deutschen Clients die Gruppe \prog{Administratoren}. Verwenden Sie nicht die obere Liste \ui{Mitglieder}: Sie ersetzt alle vorhandenen Mitglieder.
 \end{enumerate}
 
+\section{Alle Richtlinien an einer Stelle (gpmc)}\label{sec:gpmc}
+\shot{gpmc}{Der Bericht zeigt, was eine Richtlinie festlegt}
+\prog{gpmc} zeigt die ganze Domäne mit allen Richtlinien auf einen Blick. Ab einer Handvoll Richtlinien arbeiten Sie damit schneller als über die Eigenschaften jeder OU.
+\begin{tab}{L{56mm}L{94mm}}{\textbf{Frage oder Aufgabe} & \textbf{Weg}}
+Neue Richtlinie für eine OU & Rechtsklick auf die OU\then \ui{Gruppenrichtlinienobjekt hier erstellen und verknüpfen...} \\
+Welche Richtlinien gelten hier? & OU wählen, Register \ui{Gruppenrichtlinienvererbung}. Rang~1 gewinnt. \\
+Was legt diese Richtlinie fest? & Richtlinie wählen, Register \ui{Einstellungen}, auch als HTML-Bericht \\
+Wo wird sie verwendet? & Register \ui{Bereich} \\
+Vorübergehend abschalten & Rechtsklick auf die Verknüpfung, Haken bei \ui{Verknüpfung aktiviert} entfernen \\
+\end{tab}
+
+\subsection*{Nur für bestimmte Gruppen}
+Eine Richtlinie lässt sich auf eine Gruppe beschränken, ohne eine eigene OU anzulegen:
+\begin{enumerate}
+\item Richtlinie wählen, Register \ui{Bereich}. Unter \ui{Sicherheitsfilterung} steht zunächst \ui{Authentifizierte Benutzer}, also alle.
+\item \ui{Hinzufügen...}: die Gruppe auswählen.
+\item \ui{Authentifizierte Benutzer} entfernen. Das Leserecht bleibt dabei absichtlich bestehen.
+\end{enumerate}
+Die Benutzer oder Computer müssen trotzdem in der OU liegen, mit der die Richtlinie verknüpft ist. Computer übernehmen eine neue Gruppenmitgliedschaft erst nach einem Neustart.
+
+\subsection*{Sichern und zurückholen}
+Unter \ui{Gruppenrichtlinienobjekte} sichert \ui{Alle sichern...} jede Richtlinie einzeln. Tun Sie das vor jeder größeren Änderung. \ui{Von Sicherung wiederherstellen...} holt eine einzelne zurück, eine gelöschte finden Sie unter \ui{Sicherungen verwalten...}. Verknüpfungen gehören nicht zur Sicherung und müssen nach dem Löschen neu angelegt werden.
+
 \section{Prüfen, ob es wirkt}
 Auf dem Windows-Client:
 \begin{lstlisting}

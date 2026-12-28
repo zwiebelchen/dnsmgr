@@ -2,6 +2,7 @@
 ice2k-dsadmin|dsadmin
 ice2k-domadmin|domadmin
 ice2k-dssite|dssite
+ice2k-gpmc|gpmc
 ice2k-compmgmt|compmgmt
 ice2k-dhcpmgr|dhcpmgr
 ice2k-services|services

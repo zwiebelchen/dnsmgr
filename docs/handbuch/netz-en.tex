@@ -388,6 +388,29 @@ The group \prog{PC-Betreuung} should be administrator on all workstations:
 \item Under \ui{Diese Gruppe ist Mitglied von} \en{This group is a member of} select \prog{Administrators} from \ui{Builtin}. Do not use the upper list \ui{Mitglieder} \en{Members}: it replaces all existing members.
 \end{enumerate}
 
+\section{All policies in one place (gpmc)}\label{sec:gpmc}
+\shot{gpmc}{The report shows what a policy defines}
+\prog{gpmc} (Group Policy Management) shows the whole domain with all its policies at a glance. With more than a handful of policies it is quicker than the properties of each OU.
+\begin{tab}{L{50mm}L{100mm}}{\textbf{Question or task} & \textbf{How}}
+New policy for an OU & right-click the OU\then \ui{Gruppenrichtlinienobjekt hier erstellen und verknüpfen...} \en{Create and Link a GPO Here} \\
+Which policies apply here? & select the OU, tab \ui{Gruppenrichtlinienvererbung} \en{Group Policy Inheritance}. Rank~1 wins. \\
+What does this policy define? & select the policy, tab \ui{Einstellungen} \en{Settings}, also as an HTML report \\
+Where is it used? & tab \ui{Bereich} \en{Scope} \\
+Switch off temporarily & right-click the link, clear \ui{Verknüpfung aktiviert} \en{Link Enabled} \\
+\end{tab}
+
+\subsection*{For certain groups only}
+You can limit a policy to a group without creating a separate OU:
+\begin{enumerate}
+\item Select the policy, tab \ui{Bereich}. \ui{Sicherheitsfilterung} \en{Security Filtering} initially contains \ui{Authentifizierte Benutzer} \en{Authenticated Users}, that is, everyone.
+\item \ui{Hinzufügen...} \en{Add}: choose the group.
+\item Remove \ui{Authentifizierte Benutzer}. The read permission is kept on purpose.
+\end{enumerate}
+The users or computers still have to be in the OU the policy is linked to. Computers pick up a new group membership only after a restart.
+
+\subsection*{Backing up and restoring}
+Under \ui{Gruppenrichtlinienobjekte} \en{Group Policy Objects}, \ui{Alle sichern...} \en{Back Up All} saves every policy separately. Do this before any major change. \ui{Von Sicherung wiederherstellen...} \en{Restore from Backup} brings back a single one; deleted policies are under \ui{Sicherungen verwalten...} \en{Manage Backups}. Links are not part of the backup and must be created again after a deletion.
+
 \section{Checking that it works}
 On the Windows client:
 \begin{lstlisting}

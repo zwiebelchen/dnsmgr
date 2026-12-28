@@ -18,6 +18,7 @@ common/disk/test_diskcore
 diskmgmt/diskmgmt
 domadmin/domadmin
 secpol/secpol
+gpmc/gpmc
 srvcfg/srvcfg
 rras/rras
 eventvwr/eventvwr

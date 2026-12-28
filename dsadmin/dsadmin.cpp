@@ -696,7 +696,34 @@ static bool deleteGpoCompletely(FXWindow* owner, const FXString& guid, FXString&
 	FXString cred = ensureAdminCreds(owner);
 	if (cred.empty()) { errorMsg = "Ohne Administrator-Anmeldedaten kann das Gruppenrichtlinienobjekt nicht gelöscht werden."; return false; }
 	std::string out;
+	// samba-tool löscht CN=User und scheitert dann an CN=Machine, sobald darunter
+	// verteilte Software liegt (Class Store) -- zurück bliebe ein halbes GPO.
+	const std::string policy = "CN=" + std::string(guid.text()) + ",CN=Policies,CN=System," + std::string(detectDomain().baseDN.text());
+	for (const char* half : { "Machine", "User" }) {
+		const std::string store = "CN=Class Store,CN=" + std::string(half) + "," + policy;
+		std::string ignored;
+		if (runAsRootCaptured({ FXString("ldbsearch"), FXString("-H"), FXString("/var/lib/samba/private/sam.ldb"), FXString("-b"), FXString(store.c_str()), FXString("-s"), FXString("base"), FXString("dn") }, ignored) != 0 ||
+		    lowerCopy(ignored).find("dn: cn=class store") == std::string::npos) continue;
+		if (runAsRootCaptured({ FXString("ldbdel"), FXString("-H"), FXString("/var/lib/samba/private/sam.ldb"), FXString("-r"), FXString(store.c_str()) }, out) != 0) {
+			errorMsg = FXString("Die verteilte Software konnte nicht entfernt werden:\n") + out.c_str();
+			return false;
+		}
+	}
+	out.clear();
 	int rc = runAsRootCaptured({ FXString("samba-tool"), FXString("gpo"), FXString("del"), guid, cred }, out);
+	// Rest eines früher abgebrochenen Löschens (CN=User fehlt schon): Daran
+	// scheitert samba-tool immer, deshalb hier selbst zu Ende bringen.
+	std::string half;
+	if (rc != 0 && guid.length() == 38 && guid[0] == '{' && guid.find('/') < 0 &&
+	    runAsRootCaptured({ FXString("ldbsearch"), FXString("-H"), FXString("/var/lib/samba/private/sam.ldb"), FXString("-b"), FXString(policy.c_str()), FXString("-s"), FXString("one"), FXString("dn") }, half) == 0 &&
+	    lowerCopy(half).find("dn: cn=user,") == std::string::npos) {
+		out.clear();
+		rc = runAsRootCaptured({ FXString("ldbdel"), FXString("-H"), FXString("/var/lib/samba/private/sam.ldb"), FXString("-r"), FXString(policy.c_str()) }, out);
+		if (rc == 0) {
+			FXString realm = detectDomain().realm; realm.lower();
+			runAsRoot({ FXString("rm"), FXString("-rf"), "/var/lib/samba/sysvol/" + realm + "/Policies/" + guid });
+		}
+	}
 	if (rc != 0) { errorMsg = condenseSambaToolError(out).c_str(); return false; }
 	return true;
 }
@@ -789,7 +816,7 @@ static bool extractAdmFromMsi(const FXString& msiPath, std::string& log, FXStrin
 // Kompletter Ablauf: Werkzeuge pruefen/installieren, Download versuchen,
 // bei Fehlschlag manuell nachfragen (Datei-Auswahldialog fuer ein
 // bereits von Hand heruntergeladenes .msi), dann entpacken.
-static bool downloadAndExtractAdmFiles(FXWindow* owner, std::string& log, FXString& errorMsg) {
+[[maybe_unused]] static bool downloadAndExtractAdmFiles(FXWindow* owner, std::string& log, FXString& errorMsg) {
 	if (!haveMsiextract()) {
 		if (!installMsiextract(log, errorMsg)) return false;
 	}
@@ -934,16 +961,17 @@ static bool runLdapChange(FXWindow* owner, const FXString& realm, const std::str
 // String, wenn nicht vorhanden oder bei Fehler).
 static std::string readLdapAttribute(FXWindow* owner, const FXString& realm, const std::string& dn, const std::string& attr) {
 	if (!ensureLdapTools(owner)) return "";
-	if (ensureAdminCreds(owner).empty()) return "";
+	(void)realm;
 	std::string out;
+	// Root liest über den lokalen Zugang (ldapi), ohne Kennwort auf der Befehlszeile.
 	// "-o ldif-wrap=no -LLL" ist entscheidend -- ohne das bricht ldapsearch
 	// lange Werte ueber mehrere Zeilen um, und ein einfaches grep der
 	// ersten Zeile wuerde den Wert (z.B. gPCMachineExtensionNames mit
 	// mehreren GUID-Paaren) mitten im Text abschneiden.
 	runAsRootCaptured({
 		FXString("bash"), FXString("-c"),
-		FXString("LDAPTLS_REQCERT=never ldapsearch -H ldap://127.0.0.1 -Z -x -o ldif-wrap=no -LLL -D '") + g_adminUser + "@" + realm +
-			"' -w '" + g_adminPass + "' -b '" + dn.c_str() + "' -s base '(objectClass=*)' " + attr.c_str() + " 2>/dev/null | grep '^" + attr.c_str() + ":' | sed 's/^" + attr.c_str() + ": //'"
+		FXString("ldapsearch -H ldapi://%2Fvar%2Flib%2Fsamba%2Fprivate%2Fldap_priv%2Fldapi -x -o ldif-wrap=no -LLL") +
+			" -b '" + dn.c_str() + "' -s base '(objectClass=*)' " + attr.c_str() + " 2>/dev/null | grep '^" + attr.c_str() + ":' | sed 's/^" + attr.c_str() + ": //'"
 	}, out);
 	while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
 	return out;
@@ -1605,15 +1633,15 @@ struct SoftwarePackageInfo {
 // die Packages-Container existieren dann evtl. noch gar nicht).
 static std::vector<SoftwarePackageInfo> listSoftwarePackages(FXWindow* owner, const DomainInfo& domain, const FXString& gpoGuid, bool isMachine) {
 	std::vector<SoftwarePackageInfo> out;
-	if (ensureAdminCreds(owner).empty()) return out;
+	if (!ensureLdapTools(owner)) return out;
 	std::string scope = isMachine ? "Machine" : "User";
 	std::string packagesDn = "CN=Packages,CN=Class Store,CN=" + scope + ",CN=" + std::string(gpoGuid.text()) +
 	                          ",CN=Policies,CN=System," + domain.baseDN.text();
 	std::string raw;
 	runAsRootCaptured({
 		FXString("bash"), FXString("-c"),
-		FXString("LDAPTLS_REQCERT=never ldapsearch -H ldap://127.0.0.1 -Z -x -o ldif-wrap=no -LLL -D '") + g_adminUser + "@" + domain.realm +
-			"' -w '" + g_adminPass + "' -b '" + packagesDn.c_str() + "' -s one '(objectClass=packageRegistration)' cn displayName packageFlags msiScriptPath msiScriptName msiFileList versionNumberHi versionNumberLo localeID machineArchitecture installUiLevel 2>/dev/null"
+		FXString("ldapsearch -H ldapi://%2Fvar%2Flib%2Fsamba%2Fprivate%2Fldap_priv%2Fldapi -x -o ldif-wrap=no -LLL") +
+			" -b '" + packagesDn.c_str() + "' -s one '(objectClass=packageRegistration)' cn displayName packageFlags msiScriptPath msiScriptName msiFileList versionNumberHi versionNumberLo localeID machineArchitecture installUiLevel 2>/dev/null"
 	}, raw);
 
 	SoftwarePackageInfo cur;
@@ -1762,17 +1790,13 @@ static bool setPackageDeployment(FXWindow* owner, const DomainInfo& domain, cons
 // Entfernt ein Paket wieder: LDAP-Objekt loeschen + zugehoerige
 // .aas-Datei aus SYSVOL entfernen.
 static bool deleteSoftwarePackage(FXWindow* owner, const DomainInfo& domain, const FXString& gpoGuid, bool isMachine, const SoftwarePackageInfo& pkg, FXString& errorMsg) {
-	if (ensureAdminCreds(owner).empty()) { errorMsg = "Ohne Administrator-Anmeldedaten kann nichts gelöscht werden."; return false; }
+	(void)owner;
 	std::string scope = isMachine ? "Machine" : "User";
 	std::string packageDn = "CN=" + pkg.guid + ",CN=Packages,CN=Class Store,CN=" + scope + ",CN=" + std::string(gpoGuid.text()) +
 	                         ",CN=Policies,CN=System," + domain.baseDN.text();
 	std::string out;
-	int rc = runAsRootCaptured({
-		FXString("bash"), FXString("-c"),
-		FXString("LDAPTLS_REQCERT=never ldapdelete -H ldap://127.0.0.1 -Z -x -D '") + g_adminUser + "@" + domain.realm +
-			"' -w '" + g_adminPass + "' '" + packageDn.c_str() + "'"
-	}, out);
-	if (rc != 0) { errorMsg = "Löschen in AD fehlgeschlagen (siehe Protokoll)."; return false; }
+	int rc = runAsRootCaptured({ FXString("ldbdel"), FXString("-H"), FXString("/var/lib/samba/private/sam.ldb"), FXString(packageDn.c_str()) }, out);
+	if (rc != 0) { errorMsg = FXString("Löschen in AD fehlgeschlagen:\n") + out.c_str(); return false; }
 
 	FXString realmLower = domain.realm; realmLower.lower();
 	std::string aasPath = "/var/lib/samba/sysvol/" + std::string(realmLower.text()) + "/Policies/" +
@@ -4534,8 +4558,11 @@ static std::string readStoredPartValue(const PolHive& hive, const std::string& k
 		uint32_t v = (uint32_t)it->second.data[0] | ((uint32_t)it->second.data[1] << 8)
 		           | ((uint32_t)it->second.data[2] << 16) | ((uint32_t)it->second.data[3] << 24);
 		return std::to_string(v);
-	} else if (it->second.type == REG_TYPE_SZ) {
-		return std::string((const char*)it->second.data.data(), it->second.data.size());
+	} else if (it->second.type == REG_TYPE_SZ || it->second.type == REG_TYPE_EXPAND_SZ) {
+		// UTF-16LE mit Null am Ende
+		std::string v = utf16leToUtf8(std::string((const char*)it->second.data.data(), it->second.data.size()));
+		while (!v.empty() && v.back() == '\0') v.pop_back();
+		return v;
 	}
 	return "";
 }
@@ -11964,6 +11991,23 @@ int main(int argc, char* argv[]) {
 	GpoEditorWindow win(shell, domain, guid, gpoName, opts);
 	win.execute(PLACEMENT_SCREEN);
 	return 0;
+}
+
+#elif defined(GPMC_BUILD)
+
+#include "gpmc.h"
+
+int main(int argc, char* argv[]) {
+	FXApp application("Gpmc", "Ice2KProj");
+	app = &application;
+	application.init(argc, argv);
+	ice2kui::dialogTitle() = gpmc::TITLE;
+	g_haveRoot = (runAsRoot({ FXString("true") }) == 0);
+	gpmc::Window* win = new gpmc::Window(&application);
+	application.create();
+	win->show(PLACEMENT_SCREEN);
+	if (!g_haveRoot) ice2kui::warning(win, MBOX_OK, "Keine Root-Rechte", "Es wurden keine Root-Rechte erlangt.\n\nGruppenrichtlinien können deshalb nicht gelesen oder geändert werden.");
+	return application.run();
 }
 
 #else
