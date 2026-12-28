@@ -181,7 +181,7 @@ nächsten Abschnitt.
 | Internetdienste | Eigenschaften und Assistenten nach `w3scfg.dll` und `fscfg.dll`, Kerberos-Anmeldung, Übernahme vorhandener ProFTPD-Server |
 | Internetauthentifizierungsdienst | Texte und Symbole des Originals (`iassnap.dll`, `rasuser.dll`), EAP-TLS (Smartcard, Zertifikat), Register "Einwählen" in `dsadmin`, RADIUS-Proxy, Protokoll in SQL |
 | Druckserver | Texte und Symbole des Originals (`printui.dll`, `pmcsnap.dll`), Treiberverteilung (`print$`), Verfügbarkeitszeiten, Druckerpool, eigene Formulare, Veröffentlichung in AD, Bereitstellung über Gruppenrichtlinien |
-| RemoteApp | Web Access und Feed: Bremse gegen Kennwortraten, positive Web-Anmeldung mit AD- und lokalem Konto erprobt; Negativtests und Ende-zu-Ende-Test mit Windows-Clients offen; fertige Debian-Pakete für weston-rail, Zertifikate, Trennen einer Sitzung (braucht einen Befehl im Broker) |
+| RemoteApp | Web Access und Feed: Bremse gegen Kennwortraten, Web-Anmeldung mit AD- und lokalem Konto sowie Gruppenentzug im Portal erprobt; direkter unberechtigter RAIL-Start und Ende-zu-Ende-Test mit Windows-Clients offen; fertige Debian-Pakete für weston-rail, Zertifikate, Trennen einer Sitzung (braucht einen Befehl im Broker) |
 | Exchange | Exchange-Aufgaben in `dsadmin`, Nachrichtenverfolgung, Connectors |
 
 #### Mehrere Server

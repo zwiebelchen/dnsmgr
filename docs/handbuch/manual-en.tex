@@ -695,7 +695,7 @@ Logical application groups are neither IIS application pools nor collections of 
 
 Without configured permissions, the legacy program list remains available to authenticated accounts. Once application policy is active, unassigned apps are denied unless they have an explicit rule. The manager validates the configuration before saving; unresolvable groups deny access to the affected resources. Group memberships are queried again through NSS on new requests; its cache may delay changes. Already running programs must be terminated separately when access is revoked. With application policy active, RDP aliases are mandatory, not executable paths.
 
-\textbf{Field test (28 December 2026):} Web login and launching Dia succeeded with both a domain-qualified AD account and a local account with the same short name; Dia displayed the respective separate home directories. Both positive web paths have therefore been exercised in practice, but not all UID, negative-access and Windows client tests. Before production use, especially test accounts without web or application permission, direct RAIL launches and the feed.
+\textbf{Field test (28 December 2026):} Web login and launching Dia succeeded with both a domain-qualified AD account and a local account with the same short name; Dia displayed the respective separate home directories. Removing the Dia group membership left web login available, but the program list was empty. Removing the Web Access group as well prevented login. Both positive web paths and both negative portal tests have thus been exercised in practice. Direct unauthorised launches, actual process UIDs, native RAIL launches and the Windows feed must be tested separately before production use.
 
 
 \begin{achtung}

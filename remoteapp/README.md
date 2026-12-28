@@ -82,8 +82,11 @@ und NSS mit `getent group GRUPPE`, `id 'DOMAIN\user'` und
 Winbind-Cache, Domänenverbindung und AD-Replikation prüfen.
 
 Praxistest 28.12.2026: Beide Kontoarten konnten sich im Webportal anmelden und
-Dia im jeweils eigenen Homeverzeichnis öffnen. Negativtests, tatsächliche
-Prozess-UIDs und Windows-Feed/RAIL-Integration sind gesondert zu prüfen.
+Dia im jeweils eigenen Homeverzeichnis öffnen. Nach Entzug der Dia-Gruppe
+blieb die Web-Anmeldung möglich, aber die Programmliste war leer. Nach Entzug
+auch der Web-Access-Gruppe wurde die Anmeldung abgelehnt. Direkte unberechtigte
+Programmstarts, tatsächliche Prozess-UIDs und Windows-Feed/RAIL-Integration
+sind gesondert zu prüfen.
 
 Der Windows-Feed verlangt jetzt HTTPS-Basic-Anmeldung beim Broker; die Web-Access-Zugangsliste gilt nur für
 das Browserportal. Die Anwendungsrechte gelten für beide und für native RAIL-
@@ -128,9 +131,10 @@ If the membership is still missing, investigate the Winbind cache, domain
 connection and AD replication.
 
 Field test on 28 December 2026: both account types logged into the web portal
-and opened Dia in their respective home directories. Negative-access tests,
-actual process UIDs and Windows feed/RAIL integration remain to be verified
-separately.
+and opened Dia in their respective home directories. Removing the Dia group left web login available but the program list empty;
+removing the Web Access group as well prevented login. Direct unauthorised
+launches, actual process UIDs and Windows feed/RAIL integration remain to be
+verified separately.
 
 The HTTPS workspace feed authenticates via HTTP Basic and PAM. The portal admission rule applies only to the browser;
 application permissions apply to the feed, browser and native RAIL launches.
@@ -178,7 +182,7 @@ for more details.
   eigenem Zertifikat gehört dort `2` hin
 - Kennwörter für den Arbeitsbereich (`weston-rail-passwd`) und der Port von
   `weston-rail-feed`
-- Bremse gegen Kennwortraten; positive Web-Tests mit AD- und lokalem Konto erfolgt, Negativtests und vollständige Windows-Client-Integration noch offen
+- Bremse gegen Kennwortraten; positive Web-Tests mit AD- und lokalem Konto sowie Gruppenentzug im Portal erfolgt; direkter unberechtigter Start und vollständige Windows-Client-Integration noch offen
 
 Geprüft: Bau und Aktualisierung des Sitzungshosts über die Oberfläche (unter
 Ubuntu 24.04), Port, Programme, RDP-Datei, Veröffentlichen des Web Access mit
