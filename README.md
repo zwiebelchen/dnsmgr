@@ -46,7 +46,7 @@ Nachschlagen:
 | [`logon/`](logon/README.md) | Windows-Anmeldung (LightDM-Greeter) | LightDM (`liblightdm-gobject`), PAM/winbind | Strg+Alt+Entf, Anmeldedialog mit "Anmelden an:", Herunterfahren |
 | [`plymouth/`](plymouth/README.md) | Startbildschirm (Plymouth-Theme) | Plymouth (Script-Plugin) | Startbildschirm aus `ntoskrnl.exe`, drehendes Farbband, Fortschrittsbalken, Kennwortabfrage |
 | [`remoteapp/`](remoteapp/README.md) | RemoteApp-Manager (Zusatz, bei Windows erst ab 2008) | weston-rail (`weston-mirror`, `weston-rail-web`) | einrichten, Port, Programme veröffentlichen, RDP-Dateien |
-| [`rras/`](rras/README.md) | Routing und RAS | Kernel-Routing, nftables, WireGuard/OpenVPN/strongSwan | Routingschnittstellen, statische Routen, Paketfilter, VPN-Server mit Clientverwaltung |
+| [`rras/`](rras/README.md) | Routing und RAS | Kernel-Routing, nftables, WireGuard/OpenVPN/strongSwan | Routingschnittstellen, statische Routen, Paketfilter, NAT mit Portweiterleitung und Basisfirewall, VPN-Server mit Clientverwaltung |
 | [`secpol/`](secpol/README.md) | Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) | wie `dsadmin` (GPO-Sicherheitseinstellungen) | drei Konsolen über `--local`, `--domain`, `--dc` |
 | [`services/`](services/README.md) | Dienste | systemd | auflisten, starten/beenden, Starttyp, Konto, Wiederherstellung, Abhängigkeiten |
 | [`srvcfg/`](srvcfg/README.md) | Konfiguration des Servers | Zustand aus smb.conf, systemd und `/etc/ice2k` | Startseite mit Verweisen auf die übrigen Programme |
@@ -174,7 +174,7 @@ nächsten Abschnitt.
 | Gruppenrichtlinien | Richtlinien öffentlicher Schlüssel, IP-Sicherheit; lokale Richtlinien werden gespeichert, aber nicht angewendet |
 | Zertifizierungsstelle | Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | DFS | Status überprüfen, Zeitpläne und Topologien der Replikation |
-| Routing und RAS | Adressumsetzung (NAT), Routingprotokolle, Einwahl, IPv6-Paketfilter, Sperrliste für OpenVPN |
+| Routing und RAS | Routingprotokolle, Einwahl, IPv6-Paketfilter, Sperrliste für OpenVPN |
 | Ereignisanzeige | Protokolleigenschaften, gespeicherte Protokolle öffnen |
 | Systemmonitor | Ablaufverfolgung, binäre Protokolle |
 | Terminaldienste | Verbindungseigenschaften, Sitzungsgrenzen, Berechtigungen, Remoteüberwachung |
@@ -217,9 +217,10 @@ Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Von den Neuerungen 
 | Active Directory-Schema: Klassen und Attribute, auch deaktivieren | LDAP |
 | Befehlszeilentools `dsquery`, `dsadd`, `dsmod`, `gpresult`, `schtasks` | vorhandene Kerne, systemd-Timer |
 | Active Directory-Verbunddienste (AD FS, R2) | offen, z.B. Keycloak |
-| Speicher-Manager für SANs (R2) | open-iscsi, multipath-tools |
+| Datenträgerverwaltung: iSCSI-Ziele verbinden, Multipath erkennen (statt Speicher-Manager für SANs, R2) | open-iscsi, multipath-tools |
+| VSS: Schattenkopien von Freigaben, die Windows-Programme selbst auslösen | Samba FSRVP (`fss_agent`), Snapper |
 | ADAM (AD-Anwendungsmodus) | OpenLDAP |
-| Dienste für UNIX: NFS-Freigaben, UNIX-Attribute in AD | nfs-kernel-server, RFC 2307 |
+| Dienste für UNIX: UNIX-Attribute in AD (NFS-Freigaben sind da, siehe `compmgmt`) | RFC 2307 |
 | Anwendungspools (IIS 6.0) | PHP-FPM-Pools |
 | Watchdog | systemd (`RuntimeWatchdogSec`) |
 

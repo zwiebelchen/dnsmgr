@@ -376,6 +376,17 @@ Den privaten Schlüssel eines WireGuard-Clients speichert der Server nicht. Sich
 \end{hinweis}
 Wird ein OpenVPN-Client gelöscht, bleibt ein bereits ausgegebenes Zertifikat gültig, denn eine Sperrliste gibt es noch nicht.
 
+\subsection*{Gemeinsamer Internetzugang (NAT)}\label{sec:nat}
+Der Server verbindet ein privates Netz mit dem Internet. Er braucht dafür zwei Netzwerkanschlüsse.
+\begin{enumerate}
+\item Beim Aktivieren die Rolle \ui{Internetverbindungsserver} wählen und die Schnittstelle angeben, die ins Internet führt.
+\item Bei den Computern im privaten Netz die private Adresse des Servers als Standardgateway eintragen, am einfachsten im DHCP (Option 003).
+\end{enumerate}
+Verbindungen von außen ins private Netz sind gesperrt. Ausnahmen legen Sie unter \ui{IP-Routing\then Netzwerkadressübersetzung (NAT)} an: \ui{Eigenschaften} der öffentlichen Schnittstelle, \ui{Hinzufügen...}, dann Port und Zielcomputer angeben. Von innen erreichen Sie einen weitergeleiteten Dienst nur über seine private Adresse. \ui{Zuordnungen anzeigen...} listet die laufenden Verbindungen auf.
+\begin{achtung}
+Die \ui{Basisfirewall} schützt zusätzlich den Server selbst und sperrt alles, was Sie nicht als Port freigeben, auch SSH. Das Programm fragt deshalb, ob SSH offen bleiben soll. Laufen auf dem Server Docker oder \prog{ufw}, können deren Regeln die Weiterleitung blockieren; das Programm weist darauf hin.
+\end{achtung}
+
 \subsection*{Paketfilter und Routen}
 \ui{Eingabefilter...} und \ui{Ausgabefilter...} an einer Schnittstelle legen fest, welche IPv4-Pakete durchgelassen werden. Statische Routen stehen unter \ui{IP-Routing}. Beides lädt der Dienst \prog{ice2k-rras} bei jedem Systemstart.
 
@@ -422,6 +433,19 @@ Ein lokales Konto entsteht immer doppelt: als Linux-Konto und als Samba-Konto mi
 \item Zugriffsrechte vergeben Sie über die Dateirechte des Ordners unter Linux.
 \end{enumerate}
 \ui{Sitzungen} und \ui{Geöffnete Dateien} zeigen, wer gerade zugreift. \ui{Sitzung schließen} trennt einen Benutzer.
+
+\subsection*{NFS-Freigaben für Linux und UNIX}\label{sec:nfs}
+Unter Windows gehörte das zu den \emph{Diensten für UNIX}. Hier steht es neben den Windows-Freigaben.
+\begin{enumerate}
+\item \ui{Freigegebene Ordner\then NFS-Freigaben} wählen. Fehlt der NFS-Server, bietet das Programm die Installation an.
+\item \ui{Neue NFS-Freigabe...}: Ordner angeben. Fehlt er, wird er angelegt.
+\item \ui{Hinzufügen...}: Computer, Adresse oder Netz eintragen, etwa \prog{192.168.1.0/24}, und Lesen oder Schreiben erlauben.
+\item Auf dem Client einhängen: \prog{mount -t nfs srv1:/srv/daten /mnt}.
+\end{enumerate}
+\ui{NFS-Clients} zeigt, wer verbunden ist. Vorhandene Einträge in \file{/etc/exports} erscheinen ebenfalls in der Liste; Kommentare und unbekannte Optionen bleiben beim Ändern erhalten.
+\begin{achtung}
+Ohne Kerberos prüft NFS kein Kennwort: Der Server glaubt dem Client die Benutzerkennung (UID). Geben Sie Ordner deshalb nur für einzelne Computer oder das eigene Netz frei, und sorgen Sie für gleiche Kennungen auf allen Computern. \ui{Stammzugriff zulassen} macht root auf dem Client auch hier zu root.
+\end{achtung}
 
 \subsection*{Schattenkopien (ab 2003)}\label{sec:schattenkopien}
 Schattenkopien halten den Inhalt freigegebener Ordner zu festen Zeiten fest. Benutzer holen gelöschte oder überschriebene Dateien damit selbst zurück: im Explorer Rechtsklick auf Datei oder Ordner, \ui{Eigenschaften}, Register \ui{Vorherige Versionen}. Windows 2000 und XP brauchen dafür den \emph{Shadow Copy Client} von Microsoft.
@@ -900,7 +924,6 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \item \textbf{Oberfläche nur auf Deutsch.}
 \item \textbf{Hyper-V-Manager:} geprüft in Emulation mit Linux, nicht mit KVM, Windows-Gästen oder einem echten Proxmox-Knoten.
 \item \textbf{Teil II:} Benutzer, Gruppen, Rechte an Freigaben, Softwarepaket und Beitritt eines Linux-Rechners sind an einer Testdomäne nachvollzogen (Samba 4.19). Die Schritte auf aktuellen Windows-Clients beschreiben das übliche Vorgehen und sind nicht nachgeprüft.
-\item \textbf{Noch nicht vorhanden:} Adressumsetzung (NAT).
 \item \textbf{Lokale Sicherheitsrichtlinie} wird gespeichert, aber nicht angewendet.
 \item \textbf{Noch nicht auf echten Servern geprüft:} LVM-Datenträger, Terminaldiensteverwaltung mit xrdp 0.10, Leistungsprotokolle nach Zeitplan, das Starten und Beenden von Diensten in mehreren Programmen.
 \end{itemize}

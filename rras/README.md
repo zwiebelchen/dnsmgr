@@ -16,7 +16,7 @@ Aktualisieren und Eigenschaften.
 
 - **Konfigurieren und aktivieren**: Der Dialog bietet dieselben
   Serverrollen wie der Assistent des Originals. Umgesetzt sind
-  "Netzwerkrouter" und "Manuell konfigurierter Server" -- beide schalten
+  "Internetverbindungsserver", "VPN-Server", "Netzwerkrouter" und "Manuell konfigurierter Server" -- alle schalten
   die IP-Weiterleitung des Kernels ein, sofort per
   `sysctl -w net.ipv4.ip_forward=1` und dauerhaft über
   `/etc/sysctl.d/99-ice2k-rras.conf`.
@@ -95,6 +95,17 @@ Aktualisieren und Eigenschaften.
   Filter stehen in `/etc/ice2k/rras-filters`; daraus entsteht
   `/etc/ice2k/rras-filter.nft` (Tabelle `inet ice2k_rras`), das mit
   `nft -f` geladen wird.
+- **Netzwerkadressübersetzung (NAT)**, ab 2003 "NAT/Basisfirewall": Knoten
+  unter *IP-Routing*. Schnittstellen sind privat, öffentlich (`masquerade`)
+  oder nur durch die Basisfirewall geschützt. "Dienste und Ports" leitet Ports
+  oder Bereiche an Computer im privaten Netz weiter oder öffnet sie in der
+  Basisfirewall. Unverlangte Pakete aus dem Internet ins private Netz werden
+  verworfen. Einstellungen in `/etc/ice2k/rras-nat`, daraus
+  `/etc/ice2k/rras-nat.nft` (eigene Tabelle `inet ice2k_nat`). "Zuordnungen
+  anzeigen..." liest `conntrack -L`. Verwirft ein anderes Regelwerk (Docker,
+  ufw) die Weiterleitung, sagt das Programm es. Kern mit Test: `natcore.h`,
+  `test_nat.cpp`; geprüft mit echten Paketen zwischen Netzwerk-Namensräumen,
+  IPv6-Regeln nur geladen, nicht mit Paketen geprüft.
 - **Statische Routen** werden sofort gesetzt (`ip route add`) und in
   `/etc/ice2k/rras-routes` gemerkt.
 - **Beim Systemstart** setzt die Unit `ice2k-rras.service` die
@@ -115,10 +126,10 @@ Die gewählte Rolle merkt sich `/etc/ice2k/rras.conf`.
 - Bei OpenVPN gibt es keine Sperrliste (CRL): ein gelöschter Client
   verliert seine Dateien, ein bereits ausgeliefertes Zertifikat bleibt
   aber gültig.
-- Adressumsetzung (Internetverbindungsserver) und Firewallregeln.
 - Routingprotokolle (RIP, OSPF) -- unter Linux wäre FRR der
   naheliegende Unterbau.
-- Adressumsetzung (NAT) für den Internetverbindungsserver.
+- NAT: Adresspool mit mehreren öffentlichen Adressen; Zugriff von innen über
+  die öffentliche Adresse ("Hairpin").
 - "LAN- und Einwählrouting" unterscheidet sich derzeit nur im
   gespeicherten Zustand, solange es keine Einwahl gibt.
 

@@ -376,6 +376,17 @@ The server does not store the private key of a WireGuard client. Save the config
 \end{hinweis}
 If you delete an OpenVPN client, a certificate already handed out remains valid, because there is no revocation list yet.
 
+\subsection*{Shared internet access (NAT)}\label{sec:nat}
+The server connects a private network to the internet. It needs two network connections for this.
+\begin{enumerate}
+\item When enabling, choose the role \ui{Internetverbindungsserver} \en{Internet connection server} and select the interface that leads to the internet.
+\item On the computers in the private network, set the private address of the server as the default gateway, most easily through DHCP (option 003).
+\end{enumerate}
+Connections from outside into the private network are blocked. To make exceptions, go to \ui{IP-Routing\then Netzwerkadressübersetzung (NAT)} \en{Network Address Translation}: \ui{Eigenschaften} \en{Properties} of the public interface, \ui{Hinzufügen...} \en{Add}, then enter the port and the target computer. From inside, a forwarded service can only be reached at its private address. \ui{Zuordnungen anzeigen...} \en{Show Mappings} lists the current connections.
+\begin{achtung}
+The \ui{Basisfirewall} \en{Basic Firewall} also protects the server itself and blocks everything that you do not open as a port, including SSH. The program therefore asks whether SSH should stay open. If Docker or \prog{ufw} runs on the server, its rules may block forwarding; the program points this out.
+\end{achtung}
+
 \subsection*{Packet filters and routes}
 \ui{Eingabefilter...} and \ui{Ausgabefilter...} \en{Input and Output Filters} on an interface determine which IPv4 packets may pass. Static routes are under \ui{IP-Routing}. The \prog{ice2k-rras} service loads both at every system start.
 
@@ -422,6 +433,19 @@ A local account is always created twice: as a Linux account and as a Samba accou
 \item Control access through the Linux permissions of the folder.
 \end{enumerate}
 \ui{Sitzungen} \en{Sessions} and \ui{Geöffnete Dateien} \en{Open Files} show who is connected. \ui{Sitzung schließen} \en{Close Session} disconnects a user.
+
+\subsection*{NFS shares for Linux and UNIX}\label{sec:nfs}
+On Windows, this was part of \emph{Services for UNIX}. Here it sits next to the Windows shares.
+\begin{enumerate}
+\item Select \ui{Freigegebene Ordner\then NFS-Freigaben} \en{Shared Folders, NFS Shares}. If the NFS server is missing, the program offers to install it.
+\item \ui{Neue NFS-Freigabe...} \en{New NFS Share}: enter the folder. If it does not exist, it is created.
+\item \ui{Hinzufügen...} \en{Add}: enter a computer, address or network such as \prog{192.168.1.0/24} and allow reading or writing.
+\item Mount it on the client: \prog{mount -t nfs srv1:/srv/daten /mnt}.
+\end{enumerate}
+\ui{NFS-Clients} shows who is connected. Existing entries in \file{/etc/exports} appear in the list as well; comments and unknown options are kept when you make changes.
+\begin{achtung}
+Without Kerberos, NFS checks no password: the server trusts the user ID (UID) that the client reports. Therefore share folders only with individual computers or your own network, and use the same IDs on all computers. \ui{Stammzugriff zulassen} \en{Allow root access} makes root on the client root here, too.
+\end{achtung}
 
 \subsection*{Shadow copies (2003 and later)}\label{sec:shadow}
 Shadow copies (\ui{Schattenkopien}) keep the contents of shared folders at fixed times. Users can then restore deleted or overwritten files themselves: in Explorer, right-click the file or folder, \emph{Properties}, tab \emph{Previous Versions}. Windows 2000 and XP need Microsoft's \emph{Shadow Copy Client} for this.
@@ -900,7 +924,6 @@ Report bugs at \url{https://github.com/zwiebelchen/dnsmgr/issues}. Please includ
 \item \textbf{German user interface only.}
 \item \textbf{Hyper-V Manager:} tested in emulation with Linux, not with KVM, Windows guests or a real Proxmox node.
 \item \textbf{Part II:} users, groups, share permissions, the software package and joining a Linux machine were carried out in a test domain (Samba 4.19). The steps on current Windows clients describe the usual procedure and have not been verified.
-\item \textbf{Not available yet:} network address translation (NAT).
 \item \textbf{The local security policy} is saved but not applied.
 \item \textbf{Not yet verified on real servers:} LVM volumes, Terminal Services Manager with xrdp 0.10, scheduled performance logs, starting and stopping services in several programs.
 \end{itemize}

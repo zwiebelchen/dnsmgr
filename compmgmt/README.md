@@ -85,6 +85,13 @@ direkt die Freigabe-Abschnitte der `/etc/samba/smb.conf` sowie
   zieht mit, das Home-Verzeichnis behält seinen Namen. Konten des Systems
   (Kennung unter 1000) lassen sich weder umbenennen noch löschen.
 
+**NFS-Freigaben** und **NFS-Clients** (Zusatz; unter Windows in den Diensten für
+UNIX): Freigaben aus `/etc/exports` und `/etc/exports.d/*.exports` anlegen,
+ändern, aufheben. Je Computer oder Netz: Lesen/Schreiben, Stammzugriff,
+anonyme Kennung, Kerberos. Geändert wird nur die betroffene Zeile; lehnt
+`exportfs -ra` sie ab, kommt der vorherige Stand zurück. Kern mit Test:
+`common/nfs`. Geprüft mit `exportfs`, nicht mit einem eingehängten Client.
+
 Ab Server 2003 (`tools=srv03`) steht im Kontextmenü von "Freigegebene Ordner"
 und "Freigaben" der Befehl **Schattenkopien konfigurieren...**, siehe
 [`common/shadow`](../common/shadow/README.md). Eine neue Freigabe auf einem

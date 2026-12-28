@@ -11,9 +11,9 @@
 // gewaehlte Serverrolle merkt sich /etc/ice2k/rras.conf, damit die
 // Konsole beim naechsten Start weiss, was eingerichtet wurde.
 //
-// Noch nicht umgesetzt: Einwaehl- und VPN-Server (Ports, Schnittstellen,
-// Richtlinien) sowie NAT -- die Konsole sagt das an den betreffenden
-// Stellen ausdruecklich, statt etwas vorzutaeuschen.
+// Noch nicht umgesetzt: Einwaehlserver (Modem/ISDN) und Routingprotokolle
+// -- die Konsole sagt das an den betreffenden Stellen ausdruecklich, statt
+// etwas vorzutaeuschen.
 
 #include <fx.h>
 #include <FXPNGIcon.h>
@@ -31,8 +31,10 @@
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
 #include "../common/remote/connect.h"
+#include "../common/edition/edition.h"
 #include "../common/ui/dlg.h"
 #include "vpnclient.h"
+#include "natdlg.h"
 
 static FXApp* app = NULL;
 static bool g_haveRoot = false;
@@ -134,7 +136,7 @@ static std::vector<std::string> splitLines(const std::string& s) {
 // ---------------------------------------------------------------------
 // Zustand: Serverrolle und IP-Weiterleitung.
 // ---------------------------------------------------------------------
-enum ServerRole { ROLE_NONE = 0, ROLE_ROUTER_LAN, ROLE_ROUTER_DIALUP, ROLE_MANUAL, ROLE_VPN };
+enum ServerRole { ROLE_NONE = 0, ROLE_ROUTER_LAN, ROLE_ROUTER_DIALUP, ROLE_MANUAL, ROLE_VPN, ROLE_INTERNET };
 
 struct RrasState {
 	ServerRole role = ROLE_NONE;
@@ -168,6 +170,7 @@ static RrasState readState() {
 		else if (val == "router-dialup") st.role = ROLE_ROUTER_DIALUP;
 		else if (val == "manual") st.role = ROLE_MANUAL;
 		else if (val == "vpn") st.role = ROLE_VPN;
+		else if (val == "internet") st.role = ROLE_INTERNET;
 	}
 	st.forwarding = svcprobe::trimmed(readFileUnprivileged("/proc/sys/net/ipv4/ip_forward")) == "1";
 	return st;
@@ -175,7 +178,7 @@ static RrasState readState() {
 
 static const char* roleKeyword(ServerRole r) {
 	return r == ROLE_ROUTER_LAN ? "router-lan" : r == ROLE_ROUTER_DIALUP ? "router-dialup"
-	     : r == ROLE_MANUAL ? "manual" : r == ROLE_VPN ? "vpn" : "none";
+	     : r == ROLE_MANUAL ? "manual" : r == ROLE_VPN ? "vpn" : r == ROLE_INTERNET ? "internet" : "none";
 }
 
 // Gemeinsames Wurzelsymbol fuer die Dialoge.
@@ -190,6 +193,7 @@ static FXString roleLabel(ServerRole r) {
 	     : r == ROLE_ROUTER_DIALUP ? "Netzwerkrouter (LAN und bei Bedarf wählendes Routing)"
 	     : r == ROLE_MANUAL ? "Manuell konfigurierter Server"
 	     : r == ROLE_VPN ? "VPN-Server"
+	     : r == ROLE_INTERNET ? "Internetverbindungsserver"
 	                        : "Nicht konfiguriert";
 }
 
@@ -401,7 +405,7 @@ public:
 	long onChoice(FXObject*, FXSelector, void*) {
 		switch (choice) {
 			case C_INTERNET: description->setText("Verbindet dieses Netzwerk über eine gemeinsame Verbindung mit dem Internet.\n"
-			                                      "Noch nicht umgesetzt (dafür wären Adressumsetzung und Firewallregeln nötig)."); break;
+			                                      "Richtet die Adressübersetzung (NAT) ein."); break;
 			case C_RAS: description->setText("Nimmt Einwählverbindungen entgegen.\n"
 			                                 "Noch nicht umgesetzt."); break;
 			case C_VPN: description->setText("Nimmt VPN-Verbindungen aus dem Internet entgegen.\n"
@@ -414,16 +418,15 @@ public:
 		return 1;
 	}
 	long onOk(FXObject*, FXSelector, void*) {
-		if (choice == C_INTERNET || choice == C_RAS) {
+		if (choice == C_RAS) {
 			ice2kui::information(this, MBOX_OK, "Routing und RAS",
 				"Diese Serverrolle ist noch nicht umgesetzt.\n\n"
-				"Umgesetzt sind \"VPN-Server\" (WireGuard, OpenVPN, strongSwan), \"Netzwerkrouter\"\n"
-				"und \"Manuell konfigurierter Server\".");
+				"Für Verbindungen aus dem Internet gibt es den \"VPN-Server\".");
 			return 1;
 		}
 		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
 	}
-	ServerRole role() const { return choice == C_ROUTER ? ROLE_ROUTER_LAN : choice == C_VPN ? ROLE_VPN : ROLE_MANUAL; }
+	ServerRole role() const { return choice == C_ROUTER ? ROLE_ROUTER_LAN : choice == C_VPN ? ROLE_VPN : choice == C_INTERNET ? ROLE_INTERNET : ROLE_MANUAL; }
 	virtual ~ConfigureDialog() {}
 };
 FXDEFMAP(ConfigureDialog) ConfigureDialogMap[] = {
@@ -465,7 +468,7 @@ public:
 		routerControls.push_back(new FXRadioButton(sub, "&Nur LAN-Routing", &routingTarget, FXDataTarget::ID_OPTION + 0));
 		routerControls.push_back(new FXRadioButton(sub, "&LAN und bei Bedarf wählendes Routing", &routingTarget, FXDataTarget::ID_OPTION + 1));
 		(new FXCheckButton(page, "R&AS-Server"))->disable();
-		new FXLabel(page, "Einwähl- und VPN-Verbindungen sind noch nicht umgesetzt.", NULL, JUSTIFY_LEFT);
+		new FXLabel(page, "Einwählverbindungen sind nicht umgesetzt. VPN richtet der Assistent ein.", NULL, JUSTIFY_LEFT);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(outer, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
 		new FXFrame(btnf, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
@@ -501,7 +504,7 @@ static bool installRrasUnit(FXString& errorMsg) {
 	std::string script =
 		"#!/bin/sh\n"
 		"# Von ice2k \"Routing und RAS\" erzeugt -- setzt beim Systemstart die\n"
-		"# IP-Weiterleitung, die statischen Routen und die Paketfilter.\n"
+		"# IP-Weiterleitung, statische Routen, Paketfilter und Adressübersetzung.\n"
 		"set -e\n"
 		"conf=/etc/ice2k/rras.conf\n"
 		"[ -f \"$conf\" ] || exit 0\n"
@@ -515,6 +518,7 @@ static bool installRrasUnit(FXString& errorMsg) {
 		"  done < /etc/ice2k/rras-routes\n"
 		"fi\n"
 		"[ -f /etc/ice2k/rras-filter.nft ] && nft -f /etc/ice2k/rras-filter.nft\n"
+		"[ -f /etc/ice2k/rras-nat.nft ] && nft -f /etc/ice2k/rras-nat.nft\n"
 		"exit 0\n";
 	if (!writeFileAsRoot(RRAS_APPLY_SCRIPT, script, errorMsg)) return false;
 	runAsRoot({ FXString("chmod"), FXString("755"), FXString(RRAS_APPLY_SCRIPT) });
@@ -1301,6 +1305,32 @@ static bool applyFilters(const std::vector<PacketFilter>& filters, FXString& err
 	return true;
 }
 
+// Adressübersetzung
+static const char* RRAS_NAT = "/etc/ice2k/rras-nat";
+static const char* RRAS_NAT_NFT = "/etc/ice2k/rras-nat.nft";
+
+static nat::Config loadNat() { return nat::parse(readFileUnprivileged(RRAS_NAT)); }
+
+// Schreibt und lädt die Regeln. warning: Etwas anderes blockiert die Weiterleitung
+static bool applyNat(const nat::Config& c, FXString& errorMsg, std::string& warning) {
+	const std::string old = readFileUnprivileged(RRAS_NAT_NFT);
+	if (!writeFileAsRoot(RRAS_NAT_NFT, nat::nft(c, loadVpnPorts()), errorMsg)) return false;
+	std::string out;
+	if (runAsRootCaptured({ FXString("nft"), FXString("-f"), FXString(RRAS_NAT_NFT) }, out) != 0) {
+		FXString e;
+		writeFileAsRoot(RRAS_NAT_NFT, old, e);
+		errorMsg = FXString("Die Adressübersetzung konnte nicht geladen werden:\n") + svcprobe::trimmed(out).c_str();
+		return false;
+	}
+	if (!writeFileAsRoot(RRAS_NAT, nat::save(c), errorMsg)) return false;
+	out.clear();
+	if (c.active() && runAsRootCaptured({ FXString("nft"), FXString("list"), FXString("ruleset") }, out) == 0) {
+		const std::string by = nat::blockedBy(out);
+		if (!by.empty()) warning = "Ein anderes Regelwerk auf diesem Server verwirft weitergeleitete Pakete\n(nftables-Tabelle \"" + by + "\", zum Beispiel von Docker oder ufw). Solange es nichts\nanderes erlaubt, kommen die Computer im privaten Netz nicht ins Internet.";
+	}
+	return true;
+}
+
 // Gibt die Ports eines VPN-Dienstes frei (und legt das Regelwerk an,
 // falls es noch keines gibt).
 static bool openVpnPorts(const std::vector<std::string>& ports, FXString& errorMsg) {
@@ -1308,8 +1338,11 @@ static bool openVpnPorts(const std::vector<std::string>& ports, FXString& errorM
 	for (auto& p : ports) if (std::find(have.begin(), have.end(), p) == have.end()) have.push_back(p);
 	std::string content = "# Für den VPN-Dienst freigegebene Ports, von ice2k \"Routing und RAS\" verwaltet.\n";
 	for (auto& p : have) content += p + "\n";
-	if (!writeFileAsRoot(RRAS_VPNPORTS, content, errorMsg)) return false;
-	return applyFilters(loadFilters(), errorMsg);
+	if (!writeFileAsRoot(RRAS_VPNPORTS, content, errorMsg) || !applyFilters(loadFilters(), errorMsg)) return false;
+	// Die Basisfirewall lässt diese Ports ebenfalls durch
+	std::string w;
+	const nat::Config n = loadNat();
+	return !n.active() || applyNat(n, errorMsg, w);
 }
 
 static bool saveFilters(const std::vector<PacketFilter>& filters, FXString& errorMsg) {
@@ -1614,7 +1647,8 @@ private:
 	// Knoten unterhalb des Servers -- nur, solange Routing und RAS aktiv ist
 	// (wie im Original).
 	FXTreeItem *ifacesItem = nullptr, *portsItem = nullptr, *ipRoutingItem = nullptr,
-	           *ipGeneralItem = nullptr, *staticRoutesItem = nullptr, *clientsItem = nullptr;
+	           *ipGeneralItem = nullptr, *staticRoutesItem = nullptr, *clientsItem = nullptr, *natItem = nullptr;
+	std::vector<std::string> shownNat;     // Schnittstellen in der Liste
 	std::vector<VpnClient> shownClients;
 	mmc::List* itemList = nullptr;
 	void treeMenu(FXMenuPane* menu);
@@ -1628,7 +1662,10 @@ protected:
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_CONFIGURE, ID_DEACTIVATE, ID_PROPERTIES, ID_REFRESH, ID_ABOUT,
 	       ID_LIST, ID_NEW_ROUTE, ID_DELETE_ROUTE, ID_IN_FILTER, ID_OUT_FILTER, ID_NEW_CLIENT, ID_CLIENT_SETTINGS, ID_DELETE_CLIENT,
-	       ID_EXPORT_CLIENT, ID_EXPORT_CA, ID_EXPORT_SERVER, ID_SERVICECHECK };
+	       ID_EXPORT_CLIENT, ID_EXPORT_CA, ID_EXPORT_SERVER, ID_SERVICECHECK,
+	       ID_NAT_NEW, ID_NAT_PROPS, ID_NAT_DELETE, ID_NAT_MAPPINGS };
+	bool saveNat(const nat::Config& c);
+	long onNat(FXObject*, FXSelector, void*);
 	bool serviceAsked = false;
 	void checkVpnService();
 	long onServiceCheck(FXObject*, FXSelector, void*);
@@ -1684,6 +1721,7 @@ FXDEFMAP(RrasWindow) RrasWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_EXPORT_CA, RrasWindow::onExportCa),
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_EXPORT_SERVER, RrasWindow::onExportServer),
 	FXMAPFUNC(SEL_COMMAND, RrasWindow::ID_DELETE_ROUTE, RrasWindow::onDeleteRoute),
+	FXMAPFUNCS(SEL_COMMAND, RrasWindow::ID_NAT_NEW, RrasWindow::ID_NAT_MAPPINGS, RrasWindow::onNat),
 	FXMAPFUNC(SEL_TIMEOUT, RrasWindow::ID_SERVICECHECK, RrasWindow::onServiceCheck),
 };
 FXIMPLEMENT(RrasWindow, FXMainWindow, RrasWindowMap, ARRAYNUMBER(RrasWindowMap))
@@ -1799,9 +1837,9 @@ long RrasWindow::onServiceCheck(FXObject*, FXSelector, void*) {
 // Unterhalb des Servers erscheinen die Knoten des Originals, sobald
 // Routing und RAS aktiviert ist (Namen aus mprsnap.dll: 13, 21).
 void RrasWindow::buildServerNodes() {
-	for (FXTreeItem* it : { staticRoutesItem, ipGeneralItem, ipRoutingItem, clientsItem, portsItem, ifacesItem })
+	for (FXTreeItem* it : { natItem, staticRoutesItem, ipGeneralItem, ipRoutingItem, clientsItem, portsItem, ifacesItem })
 		if (it) tree->removeItem(it);
-	ifacesItem = portsItem = ipRoutingItem = ipGeneralItem = staticRoutesItem = clientsItem = nullptr;
+	ifacesItem = portsItem = ipRoutingItem = ipGeneralItem = staticRoutesItem = clientsItem = natItem = nullptr;
 	if (!state.configured()) return;
 	ifacesItem = tree->appendItem(serverItem, "Routingschnittstellen", icoNetwork, icoNetwork);
 	portsItem = tree->appendItem(serverItem, "Ports", icoStatus, icoStatus);
@@ -1811,6 +1849,7 @@ void RrasWindow::buildServerNodes() {
 	ipRoutingItem = tree->appendItem(serverItem, "IP-Routing", icoNetwork, icoNetwork);
 	ipGeneralItem = tree->appendItem(ipRoutingItem, "Allgemein", icoNetwork, icoNetwork);
 	staticRoutesItem = tree->appendItem(ipRoutingItem, "Statische Routen", icoNetwork, icoNetwork);
+	natItem = tree->appendItem(ipRoutingItem, ice2kedition::tools() >= ice2kedition::Srv03 ? "NAT/Basisfirewall" : "Netzwerkadressübersetzung (NAT)", icoNetwork, icoNetwork);
 	tree->expandTree(serverItem);
 	tree->expandTree(ipRoutingItem);
 }
@@ -1846,7 +1885,7 @@ void RrasWindow::reload() {
 
 void RrasWindow::showFor(FXTreeItem* item) {
 	if (item == statusItem) { rightPane->setCurrent(1); return; }
-	if (item && (item == ifacesItem || item == portsItem || item == ipGeneralItem || item == staticRoutesItem || item == clientsItem)) {
+	if (item && (item == ifacesItem || item == portsItem || item == ipGeneralItem || item == staticRoutesItem || item == clientsItem || item == natItem)) {
 		rightPane->setCurrent(2);
 		shownRoutes.clear();
 		shownClients.clear();
@@ -1858,6 +1897,22 @@ void RrasWindow::showFor(FXTreeItem* item) {
 			for (auto& c : shownClients)
 				itemList->appendItem(FXString(c.name.c_str()) + "\t" + typeName + "\t" + c.detail.c_str(), icoNetwork, icoNetwork);
 			statusbar->setText(" Rechtsklick in die Liste: Neuen Client anlegen oder einen Client löschen.");
+			return;
+		}
+		if (item == natItem) {
+			setColumns({ { "Schnittstelle", 180 }, { "Typ", 160 }, { "IP-Adresse", 160 }, { "Basisfirewall", 100 }, { "Weiterleitungen", 110 } });
+			const nat::Config c = loadNat();
+			const std::vector<IfaceInfo> have = listInterfaces();
+			shownNat.clear();
+			for (auto& i : c.ifaces) {
+				std::string address = "(fehlt)";
+				for (auto& h : have) if (h.name == i.name) address = h.address.empty() ? "-" : h.address;
+				int n = 0;
+				for (auto& p : c.ports) n += p.iface == i.name && p.on;
+				itemList->appendItem((i.name + "\t" + nat::kindText(i.kind) + "\t" + address + "\t" + (i.kind == nat::PRIVATE ? "-" : i.guarded() ? "aktiviert" : "aus") + "\t" + (i.kind == nat::PRIVATE ? "-" : std::to_string(n))).c_str(), icoNetwork, icoNetwork);
+				shownNat.push_back(i.name);
+			}
+			statusbar->setText(c.active() ? " Adressübersetzung aktiv" : " Rechtsklick auf den Knoten: Neue Schnittstelle... Die öffentliche Schnittstelle führt ins Internet.");
 			return;
 		}
 		if (item == ifacesItem) {
@@ -1912,8 +1967,8 @@ void RrasWindow::showFor(FXTreeItem* item) {
 			  "um Routing und RAS einzurichten.\n\n"
 			  "Weitere Informationen bezüglich der Einrichtung eines Routing- und RAS-Servers finden\n"
 			  "Sie in der Onlinehilfe.\n\n"
-			  "Umgesetzt sind bisher die Rollen \"Netzwerkrouter\" und \"Manuell konfigurierter Server\";\n"
-			  "beide schalten die IP-Weiterleitung des Kernels ein."));
+			  "Zur Wahl stehen Internetverbindungsserver (NAT), VPN-Server, Netzwerkrouter und\n"
+			  "manuell konfigurierter Server."));
 		return;
 	}
 	welcomeTitle->setText("Willkommen");
@@ -1946,6 +2001,8 @@ void RrasWindow::treeMenu(FXMenuPane* menu) {
 		}
 	} else if (item && item == staticRoutesItem) {
 		new FXMenuCommand(menu, "Neue &Statische Route...", NULL, this, ID_NEW_ROUTE);
+	} else if (item && item == natItem) {
+		new FXMenuCommand(menu, "&Neue Schnittstelle...", NULL, this, ID_NAT_NEW);
 	}
 }
 
@@ -1972,6 +2029,27 @@ long RrasWindow::onConfigure(FXObject*, FXSelector, void*) {
 	RrasState st = state;
 	st.role = dlg.role();
 	std::string vpnNote;
+	if (st.role == ROLE_INTERNET) {
+		std::vector<nat::Choice> ifaces;
+		std::string preferred, name;
+		for (auto& i : listInterfaces()) if (i.name != "lo") ifaces.push_back({ i.name, i.address.empty() ? "-" : i.address });
+		for (auto& r : listRoutes()) if (r.dest == "0.0.0.0" && preferred.empty()) preferred = r.iface;
+		bool firewall = false;
+		ice2kui::dialogTitle() = "Routing und RAS";
+		if (!nat::chooseInternet(this, ifaces, preferred, name, firewall)) return 1;
+		nat::Config c = loadNat();
+		c.remove(name);
+		nat::Iface pub;
+		pub.name = name; pub.kind = nat::PUBLIC; pub.firewall = firewall;
+		c.ifaces.push_back(pub);
+		if (firewall) {
+			const FXuint a = ice2kui::question(this, MBOX_YES_NO_CANCEL, "Routing und RAS", "Die Basisfirewall sperrt auf %s alle Verbindungen von außen, auch SSH.\nVerwalten Sie diesen Server über %s, verlieren Sie sonst den Zugriff.\n\nSoll SSH (TCP-Port 22) offen bleiben?", name.c_str(), name.c_str());
+			if (a == MBOX_CLICKED_CANCEL) return 1;
+			if (a == MBOX_CLICKED_YES) { nat::Port p; p.iface = name; p.port = "22"; p.text = "SSH"; c.ports.push_back(p); }
+		}
+		if (!saveNat(c)) return 1;
+		vpnNote = "Die Adressübersetzung über " + name + " ist eingerichtet. Tragen Sie bei den Computern im\nprivaten Netz (oder im DHCP) die private Adresse dieses Servers als Standardgateway ein.";
+	}
 	if (st.role == ROLE_VPN) {
 		VpnSetupDialog vdlg(this);
 		if (!vdlg.execute(PLACEMENT_OWNER)) return 1;
@@ -2028,6 +2106,8 @@ long RrasWindow::onConfigure(FXObject*, FXSelector, void*) {
 	{
 		std::vector<PacketFilter> f = loadFilters();
 		if (!f.empty()) { FXString e; applyFilters(f, e); }
+		const nat::Config n = loadNat();
+		if (n.active() && st.role != ROLE_INTERNET) { FXString e; std::string w; applyNat(n, e, w); }
 	}
 	// Gemerkte statische Routen wieder setzen (der Kernel hat sie nach
 	// einem Neustart nicht mehr).
@@ -2049,12 +2129,14 @@ long RrasWindow::onConfigure(FXObject*, FXSelector, void*) {
 long RrasWindow::onDeactivate(FXObject*, FXSelector, void*) {
 	if (ice2kui::question(this, MBOX_YES_NO, "Routing und RAS",
 	        "Möchten Sie Routing und RAS wirklich deaktivieren?\n\n"
-	        "Die IP-Weiterleitung wird abgeschaltet.") != MBOX_CLICKED_YES) return 1;
+	        "Die IP-Weiterleitung und die Adressübersetzung werden abgeschaltet.") != MBOX_CLICKED_YES) return 1;
 	FXString errorMsg;
 	RrasState st = state;
 	st.role = ROLE_NONE;
 	std::string note;
 	enableRrasUnit(false, note);
+	// Übersetzung und Basisfirewall abschalten; die Einstellungen bleiben
+	{ std::string out; runAsRootCaptured({ FXString("nft"), FXString("delete"), FXString("table"), FXString("inet"), FXString("ice2k_nat") }, out); }
 	if (!applyForwarding(false, errorMsg) || !writeState(st, errorMsg))
 		ice2kui::error(this, MBOX_OK, "Routing und RAS", "%s", errorMsg.text());
 	reload();
@@ -2064,7 +2146,9 @@ long RrasWindow::onDeactivate(FXObject*, FXSelector, void*) {
 long RrasWindow::onProperties(FXObject*, FXSelector, void*) {
 	ServerPropertiesDialog dlg(this, hostName(), state);
 	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
-	if (dlg.role() == state.role) return 1;
+	// VPN- und Internetverbindungsserver sind ebenfalls Router: nichts zu ändern
+	const bool other = state.role != ROLE_ROUTER_LAN && state.role != ROLE_ROUTER_DIALUP && state.role != ROLE_NONE;
+	if (dlg.role() == state.role || (other && dlg.role() != ROLE_NONE)) return 1;
 	if (!g_haveRoot) {
 		ice2kui::error(this, MBOX_OK, "Routing und RAS", "Ohne Root-Rechte kann nichts geändert werden.");
 		return 1;
@@ -2089,12 +2173,82 @@ void RrasWindow::listMenu(FXMenuPane* menu) {
 	} else if (item == clientsItem && row < (int)shownClients.size()) {
 		new FXMenuCommand(menu, "&Konfiguration exportieren...", NULL, this, ID_EXPORT_CLIENT);
 		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_CLIENT);
+	} else if (item == natItem && row < (int)shownNat.size()) {
+		new FXMenuCommand(menu, "&Zuordnungen anzeigen...", NULL, this, ID_NAT_MAPPINGS);
+		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_NAT_DELETE);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_NAT_PROPS);
 	} else if (item == staticRoutesItem && row < (int)shownRoutes.size()) {
 		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_ROUTE);
 	}
 }
 
 long RrasWindow::onListRightClick(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
+
+bool RrasWindow::saveNat(const nat::Config& c) {
+	if (!svcprompt::ensurePackages(this, "Routing und RAS", "die Adressübersetzung", { "nftables" }, rootRunner(), g_haveRoot)) return false;
+	FXString error;
+	std::string warning;
+	getApp()->beginWaitCursor();
+	const bool ok = applyNat(c, error, warning);
+	getApp()->endWaitCursor();
+	if (!ok) ice2kui::error(this, MBOX_OK, "Routing und RAS", "%s", error.text());
+	else if (!warning.empty()) ice2kui::warning(this, MBOX_OK, "Routing und RAS", "%s", warning.c_str());
+	return ok;
+}
+
+long RrasWindow::onNat(FXObject*, FXSelector sel, void*) {
+	using namespace ice2kui;
+	const FXuint id = FXSELID(sel);
+	dialogTitle() = "Adressübersetzung";
+	if (!g_haveRoot) { error(this, MBOX_OK, "Routing und RAS", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
+	nat::Config c = loadNat();
+	const int row = itemList->currentRow();
+	const std::string name = id != ID_NAT_NEW && row >= 0 && row < (int)shownNat.size() ? shownNat[row] : "";
+	if (id == ID_NAT_NEW) {
+		// Alle Schnittstellen, die noch nicht dabei sind
+		std::vector<IfaceInfo> have;
+		for (auto& i : listInterfaces()) if (i.name != "lo" && !c.find(i.name)) have.push_back(i);
+		if (have.empty()) { information(this, MBOX_OK, "Adressübersetzung", "Alle Schnittstellen dieses Servers sind schon eingetragen."); return 1; }
+		std::string pick;
+		{
+			Dlg d(this, "Neue Schnittstelle");
+			mmc::List* l;
+			d.okCancel([&] { const int k = l->currentRow(); if (k < 0) return d.fail("Wählen Sie eine Schnittstelle."); pick = have[k].name; return true; });
+			text(&d, "Für welche Schnittstelle soll die Adressübersetzung gelten?");
+			l = listBox(&d, 140, { { "Schnittstelle", 170 }, { "IP-Adresse", 200 } });
+			for (auto& i : have) l->appendItem((i.name + "\t" + (i.address.empty() ? "-" : i.address)).c_str(), icoNetwork, icoNetwork);
+			l->selectRow(0);
+			if (!d.execute(PLACEMENT_OWNER)) return 1;
+		}
+		if (nat::editIface(this, c, pick)) saveNat(c);
+	} else if (name.empty()) return 1;
+	else if (id == ID_NAT_PROPS) { if (nat::editIface(this, c, name)) saveNat(c); }
+	else if (id == ID_NAT_DELETE) {
+		if (question(this, MBOX_YES_NO, "Adressübersetzung", "Möchten Sie %s wirklich aus der Adressübersetzung entfernen?\n\nAuch die Weiterleitungen dieser Schnittstelle werden gelöscht.", name.c_str()) != MBOX_CLICKED_YES) return 1;
+		c.remove(name);
+		saveNat(c);
+	} else {
+		if (!svcprompt::ensurePackages(this, "Routing und RAS", "die Anzeige der Zuordnungen", { "conntrack" }, rootRunner(), g_haveRoot)) return 1;
+		std::string out;
+		Dlg d(this, "Zuordnungstabelle der Netzwerkadressübersetzung");
+		mmc::List* l = listBox(&d, 300, { { "Protokoll", 65 }, { "Richtung", 75 }, { "Private Adresse", 110 }, { "Port", 55 }, { "Öffentliche Adresse", 120 }, { "Port", 55 }, { "Remoteadresse", 115 }, { "Port", 55 }, { "Zustand", 100 } }, 0);
+		auto fill = [&] {
+			out.clear();
+			runAsRootCaptured({ FXString("sh"), FXString("-c"), FXString("conntrack -L 2>/dev/null") }, out);
+			l->clearItems();
+			for (auto& m : nat::mappings(out)) l->appendItem((m.proto + "\t" + m.direction + "\t" + m.inside + "\t" + m.insidePort + "\t" + m.outside + "\t" + m.outsidePort + "\t" + m.remote + "\t" + m.remotePort + "\t" + m.state).c_str());
+		};
+		new FXFrame(&d, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,770,1);
+		FXHorizontalFrame* b = d.buttons();
+		d.button(b, "Schließen", [&] { d.finish(true); }, BUTTON_DEFAULT | BUTTON_INITIAL);
+		d.button(b, "&Aktualisieren", fill);
+		fill();
+		d.execute(PLACEMENT_OWNER);
+		return 1;
+	}
+	showFor(tree->getCurrentItem());
+	return 1;
+}
 
 // Setzt die Route sofort und merkt sie sich, damit sie beim naechsten
 // Aktivieren wieder gesetzt werden kann -- der Kernel vergisst Routen

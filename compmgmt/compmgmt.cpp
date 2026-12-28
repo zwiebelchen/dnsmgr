@@ -26,6 +26,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <signal.h>
 #include <unistd.h>
 #include <sys/wait.h>
 #include <vector>
@@ -45,6 +46,7 @@
 #include "../common/shadow/shadowpanel.h"
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
+#include "../common/nfs/nfsdlg.h"
 #include "../common/remote/connect.h"
 
 FXApp* app;
@@ -805,7 +807,9 @@ static FXString primaryAddress() {
 	return "127.0.0.1";
 }
 
-enum NodeKind { NK_NONE, NK_USERS, NK_GROUPS, NK_SHARES, NK_SESSIONS, NK_OPENFILES, NK_SERVICES, NK_SNAPIN };
+static int nfsRunner(const std::vector<std::string>& args, const std::string& input, std::string& out);
+
+enum NodeKind { NK_NONE, NK_USERS, NK_GROUPS, NK_SHARES, NK_SESSIONS, NK_OPENFILES, NK_NFS, NK_NFSCLIENTS, NK_SERVICES, NK_SNAPIN };
 
 class CompMgmt : public FXMainWindow {
 	FXDECLARE(CompMgmt)
@@ -834,7 +838,7 @@ private:
 	DiskPanel* diskPanel = NULL;
 	FXTreeItem *storageItem = NULL, *diskItem = NULL;
 	bool eventsLoaded = false;
-	FXTreeItem *sharedFoldersItem, *sharesItem, *sessionsItem, *openFilesItem;
+	FXTreeItem *sharedFoldersItem, *sharesItem, *sessionsItem, *openFilesItem, *nfsItem, *nfsClientsItem;
 	FXTreeItem *svcAppsItem, *servicesItem;
 	FXSwitcher* rightPane;   // 0 = normale Liste, 1 = Dienste-Ansicht, 2 = Ereignisanzeige
 	SvcPanel* svcPanel;
@@ -843,6 +847,7 @@ private:
 	std::vector<ShareInfo> shares;
 	std::vector<SessionInfo> sessions;
 	std::vector<OpenFileInfo> openFiles;
+	std::vector<nfs::Export> nfsExports;
 
 	FXIcon *icoRoot, *icoFolder, *icoUser, *icoUsers, *icoKey;
 	// Symbole der Original-Snap-Ins (aus einem Bildschirmfoto der deutschen
@@ -859,7 +864,7 @@ private:
 	FXString contextUserName, contextGroupName, contextShareName;
 	int contextRow = -1;
 	bool isDC;
-	bool sambaErrorShown = false;
+	bool sambaErrorShown = false, nfsAsked = false;
 	FXLabel* dcNoticeLabel;
 
 protected:
@@ -868,10 +873,14 @@ public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT,
 	       ID_NEWUSER, ID_NEWGROUP, ID_USERPROPS, ID_SETPASSWORD, ID_DELETEUSER,
 	       ID_GROUPPROPS, ID_DELETEGROUP, ID_NEWSHARE, ID_SHAREPROPS, ID_DELETESHARE, ID_OPENSNAPIN,
-	       ID_RENAMEUSER, ID_RENAMEGROUP, ID_CLOSESESSION, ID_CLOSEALLSESSIONS, ID_CLOSEFILE, ID_CLOSEALLFILES, ID_EVTCHANGED, ID_SHADOW };
+	       ID_RENAMEUSER, ID_RENAMEGROUP, ID_CLOSESESSION, ID_CLOSEALLSESSIONS, ID_CLOSEFILE, ID_CLOSEALLFILES, ID_EVTCHANGED, ID_SHADOW,
+	       ID_NEWNFS, ID_NFSPROPS, ID_DELETENFS };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	bool checkSamba();
+	bool checkNfs();
+	void saveNfs(const nfs::Export& e, bool remove);
+	long onNfs(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
 	long onOpenSnapIn(FXObject*, FXSelector, void*);
 	long onListDouble(FXObject*, FXSelector, void*);
@@ -926,6 +935,7 @@ FXDEFMAP(CompMgmt) CompMgmtMap[] = {
 	FXMAPFUNCS(SEL_COMMAND, CompMgmt::ID_RENAMEUSER, CompMgmt::ID_RENAMEGROUP, CompMgmt::onRename),
 	FXMAPFUNCS(SEL_COMMAND, CompMgmt::ID_CLOSESESSION, CompMgmt::ID_CLOSEALLSESSIONS, CompMgmt::onCloseSession),
 	FXMAPFUNCS(SEL_COMMAND, CompMgmt::ID_CLOSEFILE, CompMgmt::ID_CLOSEALLFILES, CompMgmt::onCloseFile),
+	FXMAPFUNCS(SEL_COMMAND, CompMgmt::ID_NEWNFS, CompMgmt::ID_DELETENFS, CompMgmt::onNfs),
 	FXMAPFUNC(SEL_CHANGED, CompMgmt::ID_EVTCHANGED, CompMgmt::onEvtChanged),
 };
 FXIMPLEMENT(CompMgmt, FXMainWindow, CompMgmtMap, ARRAYNUMBER(CompMgmtMap))
@@ -1053,6 +1063,10 @@ CompMgmt::CompMgmt(FXApp* a)
 	sharesItem = tree->appendItem(sharedFoldersItem, "Freigaben", icoFolder, icoFolder);
 	sessionsItem = tree->appendItem(sharedFoldersItem, "Sitzungen", icoFolder, icoFolder);
 	openFilesItem = tree->appendItem(sharedFoldersItem, "Geöffnete Dateien", icoFolder, icoFolder);
+	// Zusatz: unter Windows ein eigenes Snap-In (Dienste für UNIX bzw.
+	// "Microsoft-Dienste für NFS")
+	nfsItem = tree->appendItem(sharedFoldersItem, "NFS-Freigaben", icoFolder, icoFolder);
+	nfsClientsItem = tree->appendItem(sharedFoldersItem, "NFS-Clients", icoFolder, icoFolder);
 	lugItem = tree->appendItem(sysToolsItem, "Lokale Benutzer und Gruppen", icoLusr, icoLusr);
 	usersItem = tree->appendItem(lugItem, "Benutzer", icoFolder, icoFolder);
 	groupsItem = tree->appendItem(lugItem, "Gruppen", icoFolder, icoFolder);
@@ -1147,9 +1161,66 @@ void CompMgmt::showListFor(NodeKind kind) {
 			FXString txt = o.path + "\t" + o.username + "\t" + o.share;
 			list->appendItem(txt, icoFolder, icoFolder);
 		}
+	} else if (kind == NK_NFS) {
+		std::string error;
+		if (!nfs::load(nfsRunner, nfsExports, error) && !error.empty()) ice2kui::error(this, MBOX_OK, "NFS-Freigaben", "Die Freigaben können nicht gelesen werden:\n\n%s", error.c_str());
+		setListColumns(list, { {"Ordnerpfad", 240}, {"Computer und Netze", 240}, {"Zugriff", 160} });
+		for (auto& e : nfsExports) {
+			std::string hosts;
+			int rw = 0;
+			for (auto& c : e.clients) { hosts += (hosts.empty() ? "" : ", ") + (c.host == "*" ? std::string("alle") : c.host); rw += c.writable(); }
+			list->appendItem((e.path + "\t" + hosts + "\t" + (rw == 0 ? "Nur lesen" : rw == (int)e.clients.size() ? "Lesen und schreiben" : "Unterschiedlich")).c_str(), icoFolder, icoFolder);
+		}
+		statuslbl->setText(FXStringFormat("%d NFS-Freigabe(n)", (int)nfsExports.size()));
+	} else if (kind == NK_NFSCLIENTS) {
+		setListColumns(list, { {"Computer", 180}, {"NFS-Version", 90}, {"Name bzw. Ordner", 300}, {"Status", 120} });
+		for (auto& m : nfs::clients(nfsRunner)) list->appendItem((m.address + "\t" + m.version + "\t" + m.name + "\t" + m.state).c_str(), icoUser, icoUser);
+		statuslbl->setText(FXStringFormat("%d Client(s)", (int)list->getNumItems()));
 	} else {
 		setListColumns(list, {});
 	}
+}
+
+// Fehlt der NFS-Server oder steht er: einmal je Sitzung nachfragen
+bool CompMgmt::checkNfs() {
+	if (nfsAsked || !shown()) return true;
+	nfsAsked = true;
+	svcprobe::Runner run = [](const std::vector<std::string>& args, std::string& out) { return nfsRunner(args, "", out); };
+	svcprompt::Service svc;
+	svc.caption = "NFS-Freigaben";
+	svc.what = "Der NFS-Server";
+	svc.unit = "nfs-server";
+	svc.pkgs = { "nfs-kernel-server" };
+	svc.missingHint = "Ohne ihn erreichen Linux- und UNIX-Computer die Freigaben nicht.";
+	const svcprompt::Outcome o = svcprompt::ensure(this, svc, run, g_haveRoot, [this](const char* t) { statuslbl->setText(t); });
+	return o == svcprompt::Running || o == svcprompt::Started || o == svcprompt::Installed;
+}
+
+void CompMgmt::saveNfs(const nfs::Export& e, bool remove) {
+	std::string error, warning;
+	getApp()->beginWaitCursor();
+	const bool ok = nfs::store(nfsRunner, e, remove, error, warning);
+	getApp()->endWaitCursor();
+	if (!ok) ice2kui::error(this, MBOX_OK, "NFS-Freigaben", "%s", error.c_str());
+	else if (!warning.empty()) ice2kui::warning(this, MBOX_OK, "NFS-Freigaben", "Gespeichert. Der NFS-Server meldet dazu:\n\n%s", warning.c_str());
+	showListFor(NK_NFS);
+}
+
+long CompMgmt::onNfs(FXObject*, FXSelector sel, void*) {
+	ice2kui::dialogTitle() = "NFS-Freigaben";
+	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts geändert werden."); return 1; }
+	if (FXSELID(sel) == ID_NEWNFS) {
+		nfs::Export e;
+		if (nfs::editExport(this, e, nfsExports)) saveNfs(e, false);
+		return 1;
+	}
+	if (contextRow < 0 || contextRow >= (int)nfsExports.size()) return 1;
+	nfs::Export e = nfsExports[contextRow];
+	if (FXSELID(sel) == ID_NFSPROPS) {
+		if (nfs::editExport(this, e, nfsExports)) saveNfs(e, false);
+	} else if (ice2kui::question(this, MBOX_YES_NO, "NFS-Freigaben", "NFS-Freigabe \"%s\" wirklich aufheben?\n\nDer Ordner und seine Dateien bleiben erhalten. Verbundene Clients verlieren den Zugriff.", e.path.c_str()) == MBOX_CLICKED_YES)
+		saveNfs(e, true);
+	return 1;
 }
 
 // Freigaben, Sitzungen und geoeffnete Dateien kommen aus "smbstatus" --
@@ -1201,6 +1272,8 @@ long CompMgmt::onTreeChanged(FXObject*, FXSelector, void*) {
 	if (cur == sharesItem) { checkSamba(); showListFor(NK_SHARES); return 1; }
 	if (cur == sessionsItem) { checkSamba(); showListFor(NK_SESSIONS); return 1; }
 	if (cur == openFilesItem) { checkSamba(); showListFor(NK_OPENFILES); return 1; }
+	if (cur == nfsItem) { checkNfs(); showListFor(NK_NFS); return 1; }
+	if (cur == nfsClientsItem) { checkNfs(); showListFor(NK_NFSCLIENTS); return 1; }
 	if (cur == servicesItem) { showListFor(NK_SERVICES); return 1; }
 	if (cur == appLogItem || cur == secLogItem || cur == sysLogItem) {
 		// Erst beim ersten Aufruf einlesen -- das kostet sonst bei jedem
@@ -1262,6 +1335,7 @@ void CompMgmt::treeMenu(FXMenuPane* menu) {
 	}
 	else if (item == sessionsItem) new FXMenuCommand(menu, "A&lle Sitzungen trennen", NULL, this, ID_CLOSEALLSESSIONS);
 	else if (item == openFilesItem) new FXMenuCommand(menu, "&Alle geöffneten Dateien trennen", NULL, this, ID_CLOSEALLFILES);
+	else if (item == nfsItem) new FXMenuCommand(menu, "Neue &NFS-Freigabe...", NULL, this, ID_NEWNFS);
 	else if (item && item == eventViewerItem) return;
 	else if (item && item->getParent() == eventViewerItem) evtPanel->fillTreeMenu(menu);
 	else for (auto& si : snapIns)
@@ -1320,6 +1394,10 @@ void CompMgmt::listMenu(FXMenuPane* menu) {
 	} else if (currentNodeKind == NK_OPENFILES && idx < (int)openFiles.size()) {
 		contextRow = idx;
 		new FXMenuCommand(menu, "&Geöffnete Datei schließen", NULL, this, ID_CLOSEFILE);
+	} else if (currentNodeKind == NK_NFS && idx < (int)nfsExports.size()) {
+		contextRow = idx;
+		new FXMenuCommand(menu, "Freiga&be aufheben", NULL, this, ID_DELETENFS);
+		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_NFSPROPS);
 	} else if (currentNodeKind == NK_SNAPIN) {
 		new FXMenuCommand(menu, "Ö&ffnen", NULL, this, ID_OPENSNAPIN);
 	}
@@ -1728,6 +1806,34 @@ bool CompMgmt::createGroup(const FXString& groupname, FXString& errorMsg) {
 	onRefresh(NULL, 0, NULL);
 	statuslbl->setText("Gruppe " + gname + " angelegt.");
 	return true;
+}
+
+// Als root, mit Eingabe und Ausgabe
+static int nfsRunner(const std::vector<std::string>& args, const std::string& input, std::string& out) {
+	std::vector<char*> argv = { (char*)"i2ksudo" };
+	for (auto& a : args) argv.push_back((char*)a.c_str());
+	argv.push_back(NULL);
+	int in[2], o[2];
+	if (pipe(in) != 0 || pipe(o) != 0) return -1;
+	const pid_t pid = fork();
+	if (pid == 0) {
+		dup2(in[0], 0); dup2(o[1], 1); dup2(o[1], 2);
+		for (int f : { in[0], in[1], o[0], o[1] }) close(f);
+		remote::execvp("i2ksudo", argv.data());
+		_exit(127);
+	}
+	close(in[0]); close(o[1]);
+	if (pid < 0) { close(in[1]); close(o[0]); return -1; }
+	signal(SIGPIPE, SIG_IGN);
+	ssize_t n = write(in[1], input.data(), input.size());     // exports-Dateien passen in den Puffer
+	(void)n;
+	close(in[1]);
+	char buf[4096];
+	while ((n = read(o[0], buf, sizeof buf)) > 0) out.append(buf, n);
+	close(o[0]);
+	int st = 0;
+	waitpid(pid, &st, 0);
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
 // Muss nach der vollstaendigen CompMgmt-Definition stehen.
