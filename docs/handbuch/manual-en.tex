@@ -100,7 +100,7 @@ The script offers to update the system, installs the required packages and compi
 \section{Step 2: build and install the packages}\label{sec:packages}
 \begin{lstlisting}
 sudo apt install build-essential dpkg-dev apt-utils libboost-json-dev \
-                 libcups2-dev libvncserver-dev \
+                 libcups2-dev libvncserver-dev libspice-client-glib-2.0-dev \
                  liblightdm-gobject-dev pkgconf python3-pil
 git clone https://github.com/zwiebelchen/dnsmgr ~/dnsmgr
 cd ~/dnsmgr
@@ -629,6 +629,7 @@ The tree on the left holds several servers side by side. Click \ui{Hyper-V-Manag
 \item Under \ui{Installationsoptionen} \en{Installation Options}, select the ISO file of the operating system.
 \item Finish, start, then \ui{Verbinden...} \en{Connect}.
 \end{enumerate}
+\ui{Generation 2} starts with UEFI, optionally with secure boot. Use it for Windows 8 and later (64-bit) and current Linux distributions, otherwise generation 1. Windows 11 also needs the TPM from \ui{Einstellungen\then Sicherheit} \en{Settings, Security}. The generation cannot be changed later.
 \begin{hinweis}
 For Windows guests, check \ui{Ältere Netzwerkkarte verwenden} \en{Use legacy network adapter}, or install the drivers from the \emph{virtio-win} CD in the guest. Also set the clock to local time under \ui{Einstellungen\then Integrationsdienste} \en{Settings, Integration Services}.
 \end{hinweis}
@@ -649,13 +650,43 @@ Starting a virtual machine also starts its network. If a DHCP server is already 
 A snapshot is not a backup: it is stored in the same file as the disk. Delete it when you no longer need it, because it costs space and speed.
 \end{achtung}
 
+\subsection*{Memory and behavior at shutdown}
+With \ui{Dynamischer Arbeitsspeicher} \en{Dynamic Memory} the server keeps giving each guest as much as it needs, between \ui{Minimaler RAM} and \ui{Maximaler RAM} \en{Minimum, Maximum RAM}. \ui{Automatische Stoppaktion} \en{Automatic Stop Action} determines what happens to the guest when the server shuts down. The service \prog{ice2k-hvhost} takes care of both, even without this program.
+
+\subsection*{Screen and sound}
+\ui{Verbinden...} \en{Connect} opens the screen. \ui{Strg+Alt+Untbr} \en{Ctrl+Alt+Break} turns full screen on and off; a bar appears at the top edge there. Sound needs SPICE: turn the machine off and choose \ui{Einstellungen\then Anzeige und Ton} \en{Settings, Display and Sound}. On Debian the server needs the package \prog{qemu-system-modules-spice} for this.
+
+\subsection*{Moving to another server}\label{sec:moving}
+\shot[0.7]{hvmove}{Target and type of the move}
+Connect Hyper-V Manager to both servers, select the virtual machine and choose \ui{Verschieben...} \en{Move}, or \ui{Auf anderen Server verschieben...} \en{Move to another server} on Proxmox.
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Route} & \textbf{What happens}}
+QEMU/KVM to QEMU/KVM & without interruption if you like (live migration). The servers must reach each other directly (TCP 49152 to 49215) and have similar processors and networks with the same names. \\
+QEMU/KVM to Proxmox and back & the machine shuts down, is copied and starts at the target. The servers do not need to know each other; the data travels encrypted through this program. \\
+\end{tab}
+The original stays, turned off, unless you check \ui{Original samt Festplatten löschen} \en{Delete the original and its disks}. Do not start it together with the copy. Snapshots are not included when copying.
+\begin{achtung}
+Live migration transfers the memory unencrypted. Use it only on a network you trust. If the guest uses BitLocker with a TPM, you need the recovery key after switching between QEMU/KVM and Proxmox.
+\end{achtung}
+
+\subsection*{Replication}
+\ui{Replikation...} \en{Replication} keeps a copy on a second server that is updated regularly, even while the machine is running. If the first server fails, start \ui{<Name> (Replikat)} on the second one. Whatever was written since the last update is lost. \ui{Geplantes Failover...} \en{Planned Failover} shuts the machine down, updates the copy one last time and starts it on the other side.
+\begin{itemize}
+\item Both servers need \prog{rsync}. The first one logs on to the second as root with its own key; SSH has to allow that there (\prog{PermitRootLogin prohibit-password}).
+\item While the replica is running it is not overwritten. The update then reports an error.
+\item Between Proxmox nodes, Proxmox does this itself, but only for disks on ZFS.
+\end{itemize}
+
 \subsection*{Disks, export}
 \ui{Datenträger bearbeiten...} \en{Edit Disk} compacts, enlarges and converts, also from and to VHDX and VMDK. \ui{Exportieren...} \en{Export} copies a machine that is turned off to a folder; \ui{Virtuellen Computer importieren...} \en{Import Virtual Machine} brings it back or moves it to another server.
 
 \subsection*{Proxmox}
-If you connect to a Proxmox node, the list shows all virtual machines of the cluster. You can start, restart, pause, move and rename them and manage snapshots from here. Settings, new machines and the screen remain with the Proxmox web interface for now. Moving has not been tested on a real cluster yet. Try it with an unimportant machine first.
+If you connect to a Proxmox node, the list shows all virtual machines of the cluster. Almost everything works from here: new machines, settings, screen, starting, snapshots, moving and deleting. \ui{Löschen...} \en{Delete} makes Proxmox remove the disks as well. Set up passed-through devices and high availability in the Proxmox web interface.
+\shot[0.7]{hvpve}{Settings of a virtual machine on Proxmox}
+\begin{achtung}
+Settings, wizard, screen and moving have only been tested against a simulated Proxmox so far. Try them with an unimportant machine first.
+\end{achtung}
 
-\ui{Verschieben...} \en{Move} takes a virtual machine to another node, running ones without interruption (live migration). Disks on local storage are copied along. The same wizard can move just the disks to a different storage, which also works with a single node. An ISO image on local storage has to be removed from the CD drive first. Machines that Proxmox manages for high availability are moved by Proxmox itself; only its own interface shows the progress then.
+\ui{Im Cluster verschieben...} \en{Move within the cluster} takes a virtual machine to another node, running ones without interruption (live migration). Disks on local storage are copied along. The same wizard can move just the disks to a different storage, which also works with a single node. An ISO image on local storage has to be removed from the CD drive first. Machines that Proxmox manages for high availability are moved by Proxmox itself; only its own interface shows the progress then.
 
 \input{mail-en}
 

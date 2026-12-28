@@ -23,8 +23,16 @@ nachempfunden, die Symbole selbst gezeichnet.
 - **Festplatten** anlegen (dynamisch, fest, differenzierend), komprimieren,
   erweitern, in VHD, VHDX, VMDK und raw umwandeln, überprüfen
 - **Exportieren und importieren**
+- **1. und 2. Generation** (UEFI, sicherer Start, TPM 2.0), dynamischer
+  Arbeitsspeicher, COM-Anschlüsse, VLAN, automatische Stoppaktion;
+  Netzwerkkarten lassen sich im Betrieb umstecken
+- **Verschieben** auf einen anderen Server: QEMU/KVM nach QEMU/KVM im laufenden
+  Betrieb oder ausgeschaltet, QEMU/KVM nach Proxmox und zurück
+- **Replikation** auf einen zweiten Server, geplantes Failover
+- mehrere Computer zugleich markieren und starten, ausschalten, löschen ...
 - **Verbindung mit virtuellem Computer**: eigenes Fenster mit Bildschirm,
-  Tastatur und Maus, Strg+Alt+Entf, DVD wechseln, Text eingeben
+  Tastatur und Maus, Strg+Alt+Entf, DVD wechseln, Text eingeben, Vollbild
+  (Strg+Alt+Untbr); über VNC oder SPICE, mit SPICE auch Ton
 
 ## Übersetzung der Begriffe
 
@@ -38,6 +46,10 @@ nachempfunden, die Symbole selbst gezeichnet.
 | Externes Netzwerk | vorhandene Bridge, sonst macvtap an der Netzwerkkarte |
 | Gespeicherter Zustand | `virsh managedsave` |
 | Integrationsdienste | qemu-guest-agent |
+| Generation 2 | Maschine `q35` mit OVMF |
+| Dynamischer Arbeitsspeicher, Stoppaktion | Dienst `ice2k-hvhost` auf dem Server (Balloon, `managedsave`); die Werte stehen in den Metadaten des Computers |
+| Livemigration | `virsh migrate --live --copy-storage-all` |
+| Replikat | `ice2k-replica-<UUID>.timer`: kurzer externer Snapshot, `rsync`, zurückführen; bei Proxmox dessen eigene Replikation (nur ZFS) |
 
 Der Name eines Computers steht als Titel (`<title>`) in der Beschreibung, denn
 libvirt kann den eigentlichen Namen im Betrieb nicht ändern. Was andere
@@ -45,10 +57,30 @@ Programme (virt-manager) eingestellt haben, bleibt beim Ändern erhalten.
 
 ## Sicherheit
 
-- Der Bildschirm (VNC) lauscht nur auf `127.0.0.1` des Servers und hat ein
+- Der Bildschirm (VNC, SPICE) lauscht nur auf `127.0.0.1` des Servers und hat ein
   zufälliges Kennwort je Computer. Von außen führt ein Tunnel durch SSH hin.
 - Importieren Sie nur Computer aus vertrauenswürdiger Quelle: Die Beschreibung
   kann Geräte des Servers einbinden.
+
+- Livemigration überträgt Arbeitsspeicher und Festplatten direkt und
+  **unverschlüsselt** von Server zu Server. Nur in einem vertrauten Netz benutzen.
+- Für Replikate meldet sich der Quellserver mit einem eigenen Schlüssel
+  (`/etc/ice2k/replica/id_ed25519`) als root am Ziel an. Beim Entfernen der
+  Replikation bleibt er in `authorized_keys` des Ziels stehen, weil ihn andere
+  Computer noch brauchen können.
+
+## Verschieben zwischen Servern
+
+Beide Server müssen im Baum verbunden sein, einander aber nicht kennen. Auf der
+Quelle gibt `qemu-nbd` die Festplatte nur lesend auf einem Unix-Socket frei; der
+Socket läuft durch beide SSH-Verbindungen dieses Programms, und am Ziel schreibt
+`qemu-img convert`. Leere Bereiche werden nicht übertragen. Der Computer wird
+dafür heruntergefahren und startet am Ziel wieder. Erhalten bleiben Generation,
+UEFI-Einträge, MAC-Adressen, VLAN, Arbeitsspeicher und Anschlüsse. Nicht
+übernommen werden Snapshots, durchgereichte Geräte und zwischen QEMU/KVM und
+Proxmox der Inhalt des TPM. Scheitert etwas, wird das Halbfertige am Ziel
+gelöscht, und der Computer startet wieder auf der Quelle. Livemigration zwischen
+QEMU/KVM und Proxmox gibt es nicht.
 
 ## Proxmox
 
@@ -57,9 +89,13 @@ Vorhanden: Liste (ganzer Cluster), Phasen, Snapshots, umbenennen, Notizen,
 Festplatten) oder nur der Festplatten auf einen anderen Speicher. Alle Befehle
 laufen über `pvesh`; weil das auch bei gescheiterten Aufgaben mit 0 endet, wird
 der Status der Aufgabe abgefragt. Das Verschieben läuft losgelöst weiter, auch
-wenn das Programm endet. Einstellungen, neue Computer und das
-Verbindungsfenster gibt es dort noch nicht. Container (LXC) und Vorlagen
-erscheinen nicht.
+wenn das Programm endet. Container (LXC) und Vorlagen erscheinen nicht.
+
+**Einstellungen** und **Assistent** arbeiten mit den Schlüsseln der
+Konfiguration (`scsi0`, `net0` ...). Geschrieben wird nur der Unterschied, mit
+`digest`, damit gleichzeitige Änderungen auffallen. Die **Konsole** nutzt
+`qm vncproxy` auf dem Knoten, auf dem der Computer liegt. Kopieren von und nach
+Proxmox geht nur mit dem Knoten, mit dem man verbunden ist.
 
 ## Dateien
 
@@ -72,19 +108,20 @@ erscheinen nicht.
 ## Was fehlt
 
 - Texte und Symbole des Originals (`C:\Program Files\Hyper-V`)
-- Proxmox: Einstellungen, Assistent, Konsole
-- Computer der 2. Generation (UEFI, Secure Boot), dynamischer Arbeitsspeicher,
-  COM-Anschlüsse, automatische Stoppaktion, VLAN
-- Netzwerkkarte im Betrieb umstecken, mehrere Computer zugleich auswählen
-- Livemigration zwischen libvirt-Servern, Replikat
-- Verbindungsfenster: Vollbild, SPICE, Ton
+- Livemigration zwischen QEMU/KVM und Proxmox
+- Replikate von Festplatten, die nicht in Dateien liegen (QEMU/KVM)
+- SPICE und Ton bei Proxmox, USB-Umleitung, Ton vom Mikrofon
 
 ## Tests
 
 `make test` prüft den Kern. `./test_hvcore --libvirt` spielt als root alles an
-einem wirklichen libvirt durch und räumt wieder auf.
+einem wirklichen libvirt durch und räumt wieder auf. `make test_transfer` baut ein
+Werkzeug, das Verschieben und Replikate von der Befehlszeile aus anstößt.
 
 Geprüft mit libvirt 10.0 und QEMU 8.2, lokal und über SSH, nur in Emulation
-(kein `/dev/kvm`). Proxmox: Liste und Anzeige an einem echten Server,
-Verschieben und Neustarten nur mit einer Attrappe, deren Verhalten dem Quelltext
-von Proxmox folgt. Nicht geprüft: Windows als Gast, echte Bridges, Debian 13.
+(kein `/dev/kvm`). Livemigration, Verschieben und Replikate liefen mit einem
+Linux-Gast zwischen zwei getrennten libvirt-Servern. Proxmox: Liste und Anzeige
+an einem echten Server, alles andere nur mit einer Attrappe, deren Verhalten dem
+Quelltext von Proxmox folgt (mit echtem QEMU dahinter). Nicht geprüft: Windows
+als Gast, echte Bridges, VLAN (libvirt ab 11.0), gemeinsamer Speicher,
+Proxmox-Replikation, Debian 13.

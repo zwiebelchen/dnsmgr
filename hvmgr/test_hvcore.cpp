@@ -264,6 +264,28 @@ int main(int argc, char* argv[]) {
 	calls.clear();
 	ok(p.removeSnapshot(v[1], s[0], true, err) && calls.size() == 4 && calls[2][2] == "/nodes/pve1/qemu/100/snapshot/nach" && calls[3][2] == "/nodes/pve1/qemu/100/snapshot/vor", "Proxmox: Unterstruktur");
 
+	{	// Einstellungen von Proxmox
+		hv::PveProp d("local:iso/a=b.iso,media=cdrom,size=4M");
+		ok(d.get("") == "local:iso/a=b.iso" && d.get("media") == "cdrom", "Wert mit Gleichheitszeichen", d.get(""));
+		d.set("size", ""); d.set("", "none");
+		ok(d.str() == "none,media=cdrom", "Wert ändern", d.str());
+		ok(hv::pveSize("32G") == 34359738368.0 && hv::pveSize("528K") == 540672 && hv::isDisk("scsi10") && !hv::isDisk("scsihw") && !hv::isDisk("efidisk0"), "Größen und Schlüssel");
+		hv::PveConf c = { { "digest", "abc" }, { "name", "web" }, { "memory", "2048" }, { "net0", "virtio=AA,bridge=vmbr0" }, { "ide0", "none,media=cdrom" } }, w = c;
+		w["memory"] = "4096"; w.erase("ide0"); w["scsi1"] = "lvm:32";
+		std::vector<std::string> later;
+		calls.clear();
+		ok(p.apply(v[1], c, w, later, err) && calls[0] == hv::Args({ "pvesh", "create", "/nodes/pve1/qemu/100/config", "--memory", "4096", "--scsi1", "lvm:32", "--delete", "ide0", "--digest", "abc" }), "nur der Unterschied", err);
+		calls.clear();
+		ok(p.apply(v[1], c, c, later, err) && calls.empty(), "nichts geändert");
+		ok(hv::freeKey(w, "ide") == "ide0" && hv::freeKey(w, "net") == "net1", "freier Platz");
+		hv::Config k;
+		k.name = "Mein Server ä"; k.generation = 2; k.memory = 512; k.dynamic = true; k.minMemory = 256; k.maxMemory = 1024; k.cpus = 3;
+		hv::PveConf t = hv::toPve(k);
+		ok(t["name"] == "Mein-Server" && t["bios"] == "ovmf" && t["memory"] == "1024" && t["balloon"] == "256" && t["description"].find("Mein Server ä") == 0, "nach Proxmox", t["name"]);
+		t["efidisk0"] = "lvm:vm-1-disk-0,efitype=4m,pre-enrolled-keys=1"; t["sockets"] = "2"; t["boot"] = "order=net0;scsi0"; t["scsi0"] = "lvm:vm-1-disk-1";
+		hv::fromPve(t, k);
+		ok(k.generation == 2 && k.secureBoot && k.cpus == 6 && k.dynamic && k.minMemory == 256 && k.boot[0] == "network" && k.boot[1] == "hd", "von Proxmox");
+	}
 	if (argc > 1 && !strcmp(argv[1], "--libvirt")) live();
 	printf("hvcore: %d Prüfungen, %d Fehler\n", n, bad);
 	return bad != 0;

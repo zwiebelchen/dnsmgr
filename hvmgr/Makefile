@@ -35,11 +35,14 @@ res/foxres.h: $(ICONS)
 $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
 
+test_transfer: test_transfer.cpp transfer.o hvcore.o
+	$(CC) -Wall -std=c++17 $^ -lboost_json -o $@
+
 test:
 	$(CC) -Wall -std=c++17 test_hvcore.cpp hvcore.cpp -lboost_json -o test_hvcore && ./test_hvcore
 
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_hvcore
+	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_hvcore test_transfer
 
 install:
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)

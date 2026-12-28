@@ -252,11 +252,8 @@ Dazu kommt in vorhandenen Programmen:
   vorgezogene Anfang
 - **Hyper-V-Manager** ([`hvmgr/`](hvmgr/README.md)), vorgezogen und benutzbar.
   Es fehlt:
-  - Proxmox: Einstellungen, Assistent und Konsole (bisher Liste, Phasen,
-    Snapshots)
-  - Computer der 2. Generation (UEFI), dynamischer Arbeitsspeicher, VLAN,
-    COM-Anschlüsse, automatische Stoppaktion
-  - Livemigration, Replikat; Vollbild und SPICE im Verbindungsfenster
+  - Prüfung an einem echten Proxmox-Cluster (Einstellungen, neue Computer,
+    Konsole, Verschieben)
   - Texte und Symbole des Originals
 - **Windows Admin Center** (seit 2018, als Browseroberfläche): begonnen, siehe
   [`wac/`](wac/README.md). Es löst die MMC teilweise ab und baut nicht auf ihr

@@ -29,7 +29,7 @@ static std::string checkPveName(const std::string& n) {
 }
 
 static FXListBox* choice(FXComposite* p, const std::vector<std::pair<std::string, std::string> >& v, const std::string& now, FXuint opts = 0) {
-	FXListBox* l = new FXListBox(p, NULL, 0, FIELD | LISTBOX_NORMAL | LAYOUT_CENTER_Y | opts);
+	FXListBox* l = new FXListBox(p, NULL, 0, FIELD | LISTBOX_NORMAL | (dynamic_cast<FXHorizontalFrame*>(p) ? LAYOUT_CENTER_Y : 0) | opts);
 	for (auto& x : v) { l->appendItem(fx(x.second)); if (x.first == now) l->setCurrentItem(l->getNumItems() - 1); }
 	l->setNumVisible(std::max(1, std::min(10, l->getNumItems())));
 	return l;
@@ -169,16 +169,18 @@ private:
 			b.set("order", o);
 			put(now, "boot", b.str());
 		}
+		bool stored = false;
 		const bool ok = work(this, "Die Einstellungen werden übernommen...", [&] {
 			if (!p.apply(vm, old, now, wait, e)) return false;
-			for (auto& g : grow) if (now.count(g.first) && !p.resize(vm, g.first, g.second, e)) return false;
+			stored = true;
+			while (!grow.empty()) { const auto g = *grow.begin(); if (now.count(g.first) && !p.resize(vm, g.first, g.second, e)) { e = "Die Festplatte " + g.first + " ließ sich nicht vergrößern: " + e; return false; } grow.erase(g.first); }
 			return true;
 		});
+		// Auch wenn nur das Vergrößern scheitert, ist der Rest schon gespeichert
 		std::string x;
 		Conf c;
-		if (ok) { grow.clear(); saved = true; }
-		if (!ok) return fail("Die Einstellungen konnten nicht übernommen werden.\n\n" + e);
-		if (p.conf(vm, c, x)) old = now = c;
+		if (stored) { saved = true; grow.clear(); if (p.conf(vm, c, x)) old = now = c; }
+		if (!ok) { if (stored) rebuild(); return fail("Die Einstellungen konnten nicht " + std::string(stored ? "vollständig " : "") + "übernommen werden.\n\n" + e); }
 		if (!off && !wait.empty()) ice2kui::information(this, MBOX_OK, TITLE, "Die Einstellungen sind gespeichert.\n\nDiese gelten erst, wenn der virtuelle Computer aus- und wieder eingeschaltet wurde:\n%s", joined(wait, ", ").c_str());
 		return true;
 	}

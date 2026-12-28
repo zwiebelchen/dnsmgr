@@ -518,9 +518,12 @@ static bool live(Side& from, Side& to, const Transfer& t, const Config& c, const
 		a.insert(a.end(), { t.vm.id, "qemu+unix:///system?socket=" + r.path, "--migrateuri", "tcp://" + ip });
 		if (!t.shared) a.insert(a.end(), { "--disks-uri", "tcp://" + ip });
 		Job j(from);
-		if (!j.start("exec \"$@\"\n", a, e)) return undo();
+		// Die gespeicherte Beschreibung mitgeben: Sonst wird der gerade zugeteilte
+		// Arbeitsspeicher am Ziel zum Startwert.
+		a.insert(a.begin(), c.xml);
+		if (!j.start("d=${0%/*}; umask 077; printf '%s' \"$1\" > \"$d/xml\"; shift; exec \"$@\" --persistent-xml \"$d/xml\"\n", a, e)) return undo();
 		if (!j.wait(p, "Der laufende Computer wird übertragen...", e, [&] { std::string y; cmd(from, virsh({ "domjobabort", t.vm.id }), y); })) {
-			if (!p.stop && (e.find("onnect") != std::string::npos || e.find("refused") != std::string::npos || e.find("No route") != std::string::npos)) e += "\n\n" + from.name + " muss " + t.address + " direkt erreichen, TCP 49152 bis 49215.";
+			if (!p.stop && (e.find("onnect") != std::string::npos || e.find("refused") != std::string::npos || e.find("No route") != std::string::npos || e.find("Cannot assign") != std::string::npos)) e += "\n\n" + from.name + " muss " + t.address + " direkt erreichen, TCP 49152 bis 49215.";
 			// Läuft er wirklich noch hier? Dann ist das Kopierte am Ziel wertlos
 			std::string st;
 			if (cmd(from, virsh({ "domstate", t.vm.id }), st, x) && !cmd(to, virsh({ "domstate", t.vm.id }), st, x)) return undo();
@@ -785,7 +788,7 @@ bool replicaEnable(Side& from, Side& to, const Vm& vm, const Replica& r, std::st
 	std::string pub, host, me;
 	if (!sh(from, "umask 077; mkdir -p /etc/ice2k/replica && cd /etc/ice2k/replica || exit 1; [ -e id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -C \"ice2k-replik-$(hostname -s)\" -f id_ed25519 || exit 1; cat id_ed25519.pub", {}, pub, e)) return false;
 	pub = trim(pub);
-	if (!sh(to, "umask 077; h=~root; mkdir -p \"$h/.ssh\"; f=$h/.ssh/authorized_keys; touch \"$f\"; grep -qF -- \"$1\" \"$f\" || { [ -z \"$(tail -c1 \"$f\")\" ] || echo >> \"$f\"; echo \"restrict $1\" >> \"$f\"; }; cat /etc/ssh/ssh_host_*_key.pub; mkdir -p -- \"$2\"", { pub, r.dir }, host, e)) return false;
+	if (!sh(to, "umask 077; h=~root; mkdir -p \"$h/.ssh\"; f=$h/.ssh/authorized_keys; touch \"$f\"; grep -qF -- \"$1\" \"$f\" || { [ -z \"$(tail -c1 \"$f\")\" ] || echo >> \"$f\"; echo \"restrict $1\" >> \"$f\"; }; cat /etc/ssh/ssh_host_*_key.pub; umask 022; mkdir -p -- \"$2\"", { pub, r.dir }, host, e)) return false;
 	std::string known;
 	const std::string h = r.port == 22 ? r.target : "[" + r.target + "]:" + std::to_string(r.port);
 	for (auto& l : split(host)) { std::istringstream i(l); std::string a, b; if (i >> a >> b) known += h + " " + a + " " + b + "\n"; }

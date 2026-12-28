@@ -28,7 +28,8 @@
 # deshalb keine Paketabhängigkeit.
 #
 # Zum Bauen nötig: build-essential (bringt dpkg-dev), FOX (libfox-1.6-dev,
-# von ice2k), libboost-json-dev (dhcpmgr, hvmgr), libvncserver-dev (hvmgr),
+# von ice2k), libboost-json-dev (dhcpmgr, hvmgr), libvncserver-dev und
+# libspice-client-glib-2.0-dev (hvmgr),
 # libcups2-dev (printmgr), liblightdm-gobject-dev und pkgconf (ice2k-logon).
 # Fehlt etwas, sagt das Skript es vor dem Bauen. Siehe packaging/README.md.
 
@@ -77,6 +78,8 @@ if selected_has dhcpmgr || selected_has hvmgr || selected_has cli; then
 fi
 if selected_has hvmgr; then
 	[ -e /usr/include/rfb/rfbclient.h ] || need libvncserver-dev
+	command -v pkg-config >/dev/null || need pkgconf
+	[ -e /usr/include/spice-client-glib-2.0/spice-client.h ] || need libspice-client-glib-2.0-dev
 fi
 if selected_has printmgr; then
 	[ -e /usr/include/cups/ppd.h ] || need libcups2-dev
@@ -133,7 +136,7 @@ inetmgr|Internetdienste-Manager (Websites von Apache, FTP-Sites von ProFTPD)|apa
 fsrm|Ressourcen-Manager für Dateiserver (Kontingente, Dateiprüfung, Speicherberichte)|python3, samba, btrfs-progs, quota, e2fsprogs
 ntbackup|Sicherung mit Zeitplan und Automatischer Systemwiederherstellung|python3, restic, rear, cifs-utils, btrfs-progs
 gpmc|Gruppenrichtlinienverwaltung (Verknüpfungen, Berichte, Sicherungen)|samba, ldb-tools, ldap-utils
-hvmgr|Hyper-V-Manager (virtuelle Computer mit QEMU/KVM oder Proxmox)|libvirt-daemon-system, libvirt-clients, qemu-system-x86, qemu-utils
+hvmgr|Hyper-V-Manager (virtuelle Computer mit QEMU/KVM oder Proxmox)|libvirt-daemon-system, libvirt-clients, qemu-system-x86, qemu-system-modules-spice, qemu-utils, ovmf, swtpm-tools, rsync, gstreamer1.0-pulseaudio
 ias|Internetauthentifizierungsdienst (RADIUS mit FreeRADIUS)|freeradius, openssl, winbind, libpam-winbind, libnss-winbind
 printmgr|Druckserver: Ordner "Drucker" und Druckverwaltung (CUPS und Samba)|cups, cups-client, cups-filters, samba, smbclient
 remoteapp|RemoteApp-Manager (Einrichtung und Programme für weston-rail)|git, iproute2
