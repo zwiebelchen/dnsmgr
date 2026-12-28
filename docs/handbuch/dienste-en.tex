@@ -1,0 +1,195 @@
+% dienste-en.tex -- printers, wireless and VPN step by step; included by netz-en.tex
+% =====================================================================
+\chapter{Printers for everyone}\label{ch:drucker}
+Goal: every computer of the domain knows the printer in the hallway without anyone having to set it up.
+
+\section{Setting up the printer on the server}
+\begin{enumerate}
+\item Give the device a fixed address, for example \prog{192.168.1.30}, and create the name \prog{printer1} in \prog{dnsmgr}.
+\item Start \prog{printmgr}, \ui{Neuer Drucker} \en{Add Printer}. Address \prog{printer1.company.example}, protocol \ui{IPP}, then \ui{Generic} and \ui{IPP Everywhere}. Older devices: protocol \ui{RAW} and the matching model.
+\item Name \prog{Printer1}, share name \prog{Printer1} as well. Print a test page.
+\end{enumerate}
+
+\section{Who may print?}
+By default everyone may. To restrict the printer to a department:
+\begin{enumerate}
+\item Create a security group in \prog{dsadmin}, for example \prog{Drucker-Vertrieb}, and add users or department groups.
+\item \prog{printmgr}, properties of the printer, \ui{Sicherheitseinstellungen} \en{Security}: enter \prog{@Drucker-Vertrieb}.
+\end{enumerate}
+
+\section{Connecting the computers}
+The server does not distribute printer drivers. Every computer needs the manufacturer's driver itself. A startup script installs it and creates the printer for all users of the computer.
+\begin{enumerate}
+\item Unpack the manufacturer's driver and copy it to \file{/srv/software/printer1}. It must contain an \file{.inf} file.
+\item Look up the exact driver name in the \file{.inf} file, for example \prog{Example Universal PCL6}.
+\item Create the script \file{printer1.bat}, one command per line:
+\begin{lstlisting}
+@echo off
+set D=Example Universal PCL6
+set P=powershell -NoProfile -ExecutionPolicy Bypass -Command
+%P% "if (Get-Printer Printer1 -ErrorAction SilentlyContinue) {exit 1}"
+if errorlevel 1 exit /b 0
+pnputil /add-driver \\srv1\Software\printer1\*.inf /install
+%P% "Add-PrinterDriver -Name '%D%'"
+%P% "Add-PrinterPort -Name '\\srv1\Printer1'"
+%P% "Add-Printer -Name Printer1 -DriverName '%D%' -PortName '\\srv1\Printer1'"
+\end{lstlisting}
+\item Create a policy \prog{Printer Hallway} on the OU \prog{Computer} and enter the script under \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (Start/Herunterfahren)\then Starten} \en{Computer Configuration, Windows Settings, Scripts (Startup/Shutdown), Startup} (Chapter~\ref{ch:gpo}).
+\item Restart a test computer and print a test page.
+\end{enumerate}
+For a few computers it is quicker by hand: install the driver, open \prog{\textbackslash\textbackslash srv1} in Explorer and double-click the printer.
+
+Linux computers find the printer on their own if you also share it over IPP.
+
+\section{When nothing comes out}
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Observation} & \textbf{Check}}
+No test page from the server & Device switched on, \prog{ping printer1}? Wrong protocol or model? \\\addlinespace
+Server prints, Windows does not & Is the job in the queue on the server? If not, compare the share name with the port name in the script. \\\addlinespace
+Access denied & Group under \ui{Sicherheitseinstellungen} \en{Security}. New members have to log off and on once. \\\addlinespace
+Pages full of garbage & Wrong driver on the computer. \\
+\end{longtab}
+
+% =====================================================================
+\chapter{Wireless with personal accounts}\label{ch:wlan}
+Goal: everyone logs on to the wireless network with a domain account. When someone leaves, you disable that account only and do not have to change a shared password.
+
+\section{What you need}
+\begin{itemize}
+\item an access point that supports \emph{WPA2-Enterprise} or \emph{WPA3-Enterprise}
+\item a certification authority (\prog{certsrv}, Section~\ref{sec:certsrv})
+\item the Internet Authentication Service (\prog{ias}, Section~\ref{sec:ias})
+\end{itemize}
+
+\section{Step 1: group}
+Create the security group \prog{WLAN-Benutzer} in \prog{dsadmin} and add the department groups. \textbf{Only members of this group get onto the wireless network.}
+
+\section{Step 2: certificate for the server}
+\begin{enumerate}
+\item \prog{certsrv}, if not done yet: \ui{Zertifizierungsstelle einrichten...} \en{Set up certification authority}.
+\item \ui{Neues Zertifikat...} \en{New certificate}, name \prog{srv1.company.example}, purpose \ui{Serverauthentifizierung} \en{Server Authentication}. Save key and certificate.
+\item \ui{CA-Zertifikat exportieren...} \en{Export CA certificate}, save as \file{/srv/software/ca.crt}.
+\end{enumerate}
+
+\section{Step 3: setting up RADIUS}
+\begin{enumerate}
+\item Start \prog{ias}, properties of the server, \ui{Zertifikat\then Zertifikat wählen...} \en{Certificate, Choose certificate}: the two files from step~2.
+\item \ui{Clients\then Neu\then Client...} \en{Clients, New, Client}: name \prog{ap1}, address \prog{192.168.1.31}, key with \ui{Erzeugen...} \en{Generate}. The \emph{client} here is the access point, not the notebook.
+\item \ui{RAS-Richtlinien\then Neu\then RAS-Richtlinie...} \en{Remote Access Policies, New}: name \prog{Wireless}, condition \ui{Windows-Groups} with \prog{WLAN-Benutzer}, grant access.
+\item In the profile, under \ui{Authentifizierung} \en{Authentication}, tick only the entry with \ui{PEAP} and EAP-TTLS.
+\item Answer the question about MS-CHAP v2 in Samba with \ui{Ja} \en{Yes}. Without this setting the server rejects every PEAP logon.
+\end{enumerate}
+
+\section{Step 4: access point}
+\begin{tab}{L{50mm}L{100mm}}{\textbf{Setting} & \textbf{Value}}
+Security & WPA2-Enterprise or WPA3-Enterprise \\
+RADIUS server & \prog{192.168.1.10}, port 1812 \\
+Accounting & \prog{192.168.1.10}, port 1813, optional \\
+Shared secret & from step~3 \\
+\end{tab}
+Keep a second wireless network with an ordinary password until the test has succeeded.
+
+\section{Step 5: distributing the CA certificate}\label{sec:caverteilen}
+The computers have to trust your certification authority. A startup script on the OU \prog{Computer} takes care of that:
+\begin{lstlisting}
+certutil -addstore -f Root \\srv1\Software\ca.crt
+\end{lstlisting}
+The same distribution also helps mail and intranet pages that use your own certificates. Recent versions of Firefox use the Windows store as well.
+
+On phones, install the file \file{ca.crt} in the settings. On an iPhone you then also have to enable trust: \emph{General, About, Certificate Trust Settings}.
+
+\section{Step 6: connecting devices}
+\begin{tab}{L{36mm}L{114mm}}{\textbf{Device} & \textbf{Settings}}
+Windows & Choose the network, \prog{cberg} and password. If Windows shows a certificate, its name must be \prog{srv1.company.example}. \\
+Android & EAP method \emph{PEAP}, phase 2 \emph{MSCHAPV2}, choose the CA certificate, domain \prog{srv1.company.example}, identity \prog{cberg}. Never choose \emph{Do not validate}. \\
+iPhone & User name and password, check the certificate and trust it. \\
+\end{tab}
+To spare users of domain computers any settings, take the profile from a notebook that is already set up:
+\begin{lstlisting}
+netsh wlan export profile name="Company" folder=C:\Temp
+\end{lstlisting}
+Copy the XML file as \file{/srv/software/wlan.xml} and add to the startup script:
+\begin{lstlisting}
+netsh wlan add profile filename="\\srv1\Software\wlan.xml" user=all
+\end{lstlisting}
+
+\needspace{70mm}
+\section{When the logon fails}
+\prog{ias} shows every attempt with its reason under \ui{Letzte Anmeldungen} \en{Recent logons}.
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Finding} & \textbf{Remedy}}
+The attempt does not appear & Check the address of the access point, the key and the firewall (UDP 1812). \\\addlinespace
+No policy matches & The user is not in \prog{WLAN-Benutzer}. \\\addlinespace
+Password wrong although it is right & MS-CHAP v2 is not allowed in Samba, or the password must be changed at the next logon. \\\addlinespace
+Device gives up without a message & It does not trust the certificate, or the name does not match. \\
+\end{longtab}
+
+% =====================================================================
+\chapter{Access from outside (VPN)}\label{ch:vpn}
+Goal: a notebook at home reaches the shares and programs of the company. Never expose shares or Remote Desktop directly to the internet.
+
+These instructions use WireGuard. Section~\ref{sec:rras} lists the other services.
+\begin{achtung}
+WireGuard knows no users, only keys. If you disable an account, the VPN access stays open. When someone leaves or a device is lost, \emph{also} delete the client in \prog{rras}. A group in Active Directory has no effect here.
+\end{achtung}
+
+\section{Step 1: setting up the server}
+\begin{enumerate}
+\item Start \prog{rras}, right-click the server, \ui{Routing und RAS konfigurieren und aktivieren} \en{Configure and Enable Routing and Remote Access}, \ui{VPN-Server}.
+\item \ui{WireGuard}, name \prog{vpn0}, port \prog{51820}, VPN network \prog{10.8.0.0/24}, server address \prog{10.8.0.1}. The VPN network must not be in use in the company or in the users' homes.
+\item Answer the question about the firewall with \ui{Ja} \en{Yes}.
+\end{enumerate}
+
+\section{Step 2: router}
+\begin{enumerate}
+\item Forward UDP port 51820 to \prog{192.168.1.10}.
+\item Add a static route: network \prog{10.8.0.0/24} via \prog{192.168.1.10}. Without it the notebook reaches only the server itself, because the other computers send their replies to the router, which does not know the VPN network.
+\item Set up a permanent name for the line, for example \prog{vpn.company.example}. A dynamic DNS service helps if the address changes.
+\end{enumerate}
+
+\section{Step 3: creating a client}
+\begin{enumerate}
+\item \ui{RAS-Clients\then Neuer Client...} \en{Remote Access Clients, New Client}: name of the person \emph{and} the device, for example \prog{cberg-notebook}. Every device gets a client of its own.
+\item Save the configuration right away. The server does not keep the private key.
+\item Complete the file before passing it on. The program knows neither your public address nor the company network:
+\end{enumerate}
+\begin{lstlisting}
+[Interface]
+PrivateKey = ...
+Address = 10.8.0.2/32
+DNS = 192.168.1.10, company.example
+
+[Peer]
+PublicKey = ...
+Endpoint = vpn.company.example:51820
+AllowedIPs = 10.8.0.0/24, 192.168.1.0/24
+PersistentKeepalive = 25
+\end{lstlisting}
+\begin{tab}{L{34mm}L{116mm}}{\textbf{Line} & \textbf{Why}}
+\prog{DNS} & The notebook finds the server and the domain by name. \\
+\prog{Endpoint} & Your public address instead of the placeholder. \\
+\prog{AllowedIPs} & Add the company network, otherwise only the VPN server is reachable. \\
+\end{tab}
+
+\section{Step 4: on the notebook}
+\begin{enumerate}
+\item Install WireGuard from \prog{wireguard.com}.
+\item \emph{Import tunnel(s) from file}, choose the configuration, \emph{Activate}.
+\item Then delete the file. Whoever has it gets into your network.
+\end{enumerate}
+Hand over the file in person or in an encrypted way, not as ordinary mail.
+
+\section{Step 5: testing}
+Test through the hotspot of a phone, not inside the company network:
+\begin{lstlisting}
+ping 10.8.0.1             VPN server reachable?
+ping 192.168.1.11         another server in the company network?
+nslookup srv1.company.example
+dir \\srv1.company.example\Vertrieb
+\end{lstlisting}
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Finding} & \textbf{Cause}}
+No handshake in the program & Port forwarding, \prog{Endpoint}, or the other network blocks UDP. \\\addlinespace
+Only \prog{10.8.0.1} answers & The route on the router is missing, or \prog{AllowedIPs} lacks the company network. \\\addlinespace
+Addresses work, names do not & The \prog{DNS} line is missing. \\\addlinespace
+Works in the hotel, not at home & The home network also uses \prog{192.168.1.0/24}. In the long run, choose a less common network for the company, such as \prog{10.37.1.0/24}. \\
+\end{longtab}
+The first logon of a user on a notebook has to take place in the company network. Windows then remembers the account and allows logon without a connection.
+

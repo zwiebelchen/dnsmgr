@@ -158,7 +158,7 @@ As long as \ui{Benutzer muss Kennwort bei der nächsten Anmeldung ändern} \en{U
 This script gives every user of an organizational unit an address of the form logon name@domain. Users who already have one are skipped:
 \begin{lstlisting}
 #!/bin/bash
-# as root: ./mailboxes.sh "OU=Users,OU=Company,DC=company,DC=example"
+# as root: ./mailboxes.sh "OU=Benutzer,OU=Firma,DC=company,DC=example"
 domain=company.example
 db=/var/lib/samba/private/sam.ldb
 ldbsearch -H "$db" -b "$1" \
@@ -194,7 +194,7 @@ Umlauts are transcribed (ü becomes ue).
 
 \subsection*{Different addresses for a department}
 \begin{enumerate}
-\item \ui{Vorgang\then Neu\then Empfängerrichtlinie...} \en{Action, New, Recipient Policy}, enter a name, choose \ui{Mitglieder der Gruppe} \en{Members of the group} and type the group name, for example \prog{Sales}.
+\item \ui{Vorgang\then Neu\then Empfängerrichtlinie...} \en{Action, New, Recipient Policy}, enter a name, choose \ui{Mitglieder der Gruppe} \en{Members of the group} and type the group name, for example \prog{Vertrieb}.
 \item Define the pattern on \ui{E-Mail-Adressen}.
 \item The policy must be above the \ui{Default Policy}. For each mailbox only the \emph{first} match applies.
 \end{enumerate}
@@ -229,7 +229,7 @@ Are you allowed to open the mailbox of someone who has left? Clarify this before
 \section{Creating a distribution group}
 Goal: \prog{sales@company.example} reaches everyone in sales.
 \begin{enumerate}
-\item \prog{dsadmin}, organizational unit \prog{Groups}, \ui{Vorgang\then Neu\then Gruppe} \en{Action, New, Group}.
+\item \prog{dsadmin}, organizational unit \prog{Gruppen}, \ui{Vorgang\then Neu\then Gruppe} \en{Action, New, Group}.
 \item Name \prog{Sales Mail}, scope \ui{Global}, type \ui{Verteiler} \en{Distribution}.
 \item \ui{E-Mail-Adresse}: \prog{sales@company.example}, then \ui{OK}.
 \item Double-click the group, tab \ui{Mitglieder} \en{Members}, \ui{Hinzufügen...} \en{Add}: choose people or other groups.
@@ -248,9 +248,9 @@ Nobody has to maintain a group such as \emph{all employees}: a query-based group
 \begin{enumerate}
 \item \ui{Vorgang\then Neu\then Abfragebasierte Verteilergruppe} \en{Query-based Distribution Group}.
 \item Enter name and alias (the part before the @).
-\item \ui{Suchen in} \en{Search in}: the whole domain or an organizational unit, for example\\ \prog{OU=Users,OU=Company,DC=company,DC=example}.
+\item \ui{Suchen in} \en{Search in}: the whole domain or an organizational unit, for example\\ \prog{OU=Benutzer,OU=Firma,DC=company,DC=example}.
 \item Tick who belongs to it, usually only \ui{Benutzer mit Exchange-Postfach} \en{Users with Exchange mailbox}.
-\item Narrow it down if you like, for example to a department: \prog{(department=Sales)}, or a city: \prog{(l=London)}.
+\item Narrow it down if you like, for example to a department: \prog{(department=Vertrieb)}, or a city: \prog{(l=London)}.
 \item \ui{Vorschau...} \en{Preview} shows the recipients. Click \ui{OK} only when they are right.
 \end{enumerate}
 New employees are included automatically after five minutes at the latest.

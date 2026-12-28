@@ -168,7 +168,6 @@ Legen Sie für jede Aufgabe eine Gruppe an: \ui{Vorgang\then Neu\then Gruppe}, B
 \begin{tab}{L{45mm}L{105mm}}{\textbf{Gruppe} & \textbf{Wofür}}
 \prog{Vertrieb}, \prog{Verwaltung} & Zugriff auf den Ordner der Abteilung \\
 \prog{WLAN-Benutzer} & Anmeldung am WLAN über RADIUS \\
-\prog{VPN-Benutzer} & Einwahl von außen \\
 \end{tab}
 Vergeben Sie Rechte nie direkt an Personen. Wechselt jemand die Abteilung, ändern Sie dann nur die Gruppen.
 
@@ -193,7 +192,7 @@ Das sind Vorschläge. Verlangen Verträge oder Ihre Branche andere Werte, gelten
 \begin{longtab}{L{30mm}L{120mm}}{\textbf{Anlass} & \textbf{Schritte}}
 Neue Person & Konto kopieren, Gruppen prüfen, Basisordner anlegen (Abschnitt~\ref{sec:basisordner}), Postfach einrichten (Abschnitt~\ref{sec:postfach}) \\\addlinespace
 Wechsel & in die neue OU verschieben, alte Gruppen entfernen, neue hinzufügen \\\addlinespace
-Austritt, sofort & \ui{Konto deaktivieren}, Kennwort zurücksetzen, VPN- und WLAN-Zugang prüfen, E-Mail regeln (Kapitel~\ref{ch:postfach}) \\\addlinespace
+Austritt, sofort & \ui{Konto deaktivieren}, Kennwort zurücksetzen, VPN-Client löschen (Kapitel~\ref{ch:vpn}), E-Mail regeln (Kapitel~\ref{ch:postfach}) \\\addlinespace
 Austritt, später & Daten übergeben, Konto nach der vereinbarten Frist löschen. Ein gelöschtes Konto lässt sich nicht einfach neu anlegen: Das neue hat eine andere Kennung und keine Rechte an den alten Dateien. \\
 \end{longtab}
 
@@ -461,15 +460,13 @@ Eintragen unter \ui{Computerkonfiguration\then Windows-Einstellungen\then Skript
 \item Installiert sich das Paket von Hand mit \prog{msiexec /i ... /qn}?
 \end{enumerate}
 
+\input{dienste-de}
 % =====================================================================
 \chapter{Weitere Dienste}\label{ch:weitere}
-Das Grundgerüst steht. Diese Dienste bauen darauf auf und verwenden dieselben Konten:
+Diese Dienste bauen auf dem Grundgerüst auf:
 \begin{longtab}{L{38mm}L{76mm}L{34mm}}{\textbf{Bedarf} & \textbf{Vorgehen} & \textbf{Nachschlagen}}
-Drucker für alle & \prog{printmgr}: Drucker einrichten und freigeben. Verbinden per Anmeldeskript mit \prog{rundll32 printui.dll,PrintUIEntry /in /n \textbackslash\textbackslash srv1\textbackslash Drucker1} & Abschnitt~\ref{sec:printmgr} \\\addlinespace
-WLAN mit eigenem Konto & \prog{certsrv}, dann \prog{ias}, Gruppe \prog{WLAN-Benutzer} & Abschnitt~\ref{sec:ias} \\\addlinespace
-Zugriff von außen & \prog{rras} als VPN-Server. Geben Sie nie Freigaben oder RDP direkt ins Internet frei. & Abschnitt~\ref{sec:rras} \\\addlinespace
 Intranet, Website, FTP & \prog{inetmgr} & Abschnitt~\ref{sec:inetmgr} \\\addlinespace
-Eigene Zertifikate & \prog{certsrv}, CA-Zertifikat per Startskript verteilen: \prog{certutil -addstore Root \textbackslash\textbackslash srv1\textbackslash Software\textbackslash ca.crt} & Abschnitt~\ref{sec:certsrv} \\\addlinespace
+Eigene Zertifikate & \prog{certsrv}, CA-Zertifikat verteilen wie in Abschnitt~\ref{sec:caverteilen} & Abschnitt~\ref{sec:certsrv} \\\addlinespace
 E-Mail und Kalender & \prog{exsetup}, danach Adressen in \prog{dsadmin} & Teil~IV ab Kapitel~\ref{ch:exchange} \\\addlinespace
 Arbeiten auf dem Server & \prog{termsvc} für ganze Desktops, \prog{remoteapp} für einzelne Programme & Kapitel~\ref{ch:ts} \\\addlinespace
 Virtuelle Computer & \prog{hvmgr} & Kapitel~\ref{ch:hyperv} \\

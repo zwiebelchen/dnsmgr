@@ -168,7 +168,6 @@ Create one group per purpose: \ui{Vorgang\then Neu\then Gruppe} \en{Action, New,
 \begin{tab}{L{45mm}L{105mm}}{\textbf{Group} & \textbf{Purpose}}
 \prog{Vertrieb}, \prog{Verwaltung} & access to the department folder \\
 \prog{WLAN-Benutzer} & logon to the wireless network through RADIUS \\
-\prog{VPN-Benutzer} & access from outside \\
 \end{tab}
 Never grant permissions directly to people. When someone changes departments, you then only change the groups.
 
@@ -193,7 +192,7 @@ These are suggestions. If contracts or your industry require other values, those
 \begin{longtab}{L{30mm}L{120mm}}{\textbf{Event} & \textbf{Steps}}
 New person & copy an account, check the groups, create the home folder (Section~\ref{sec:basisordner}), set up the mailbox (Section~\ref{sec:postfach}) \\\addlinespace
 Change & move to the new OU, remove old groups, add new ones \\\addlinespace
-Leaving, at once & \ui{Konto deaktivieren} \en{Disable Account}, reset the password, check VPN and wireless access, settle e-mail (Chapter~\ref{ch:postfach}) \\\addlinespace
+Leaving, at once & \ui{Konto deaktivieren} \en{Disable Account}, reset the password, delete the VPN client (Chapter~\ref{ch:vpn}), settle e-mail (Chapter~\ref{ch:postfach}) \\\addlinespace
 Leaving, later & hand over data, delete the account after the agreed period. A deleted account cannot simply be created again: the new one has a different identity and no access to the old files. \\
 \end{longtab}
 
@@ -461,15 +460,13 @@ Add it under \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (
 \item Does the package install by hand with \prog{msiexec /i ... /qn}?
 \end{enumerate}
 
+\input{dienste-en}
 % =====================================================================
 \chapter{More services}\label{ch:weitere}
-The foundation is in place. These services build on it and use the same accounts:
+These services build on the foundation:
 \begin{longtab}{L{38mm}L{76mm}L{34mm}}{\textbf{Need} & \textbf{What to do} & \textbf{Reference}}
-Printers for everyone & \prog{printmgr}: set up and share printers. Connect by logon script with \prog{rundll32 printui.dll,PrintUIEntry /in /n \textbackslash\textbackslash srv1\textbackslash Drucker1} & Section~\ref{sec:printmgr} \\\addlinespace
-Wireless with personal accounts & \prog{certsrv}, then \prog{ias}, group \prog{WLAN-Benutzer} & Section~\ref{sec:ias} \\\addlinespace
-Access from outside & \prog{rras} as VPN server. Never expose shares or RDP directly to the internet. & Section~\ref{sec:rras} \\\addlinespace
 Intranet, website, FTP & \prog{inetmgr} & Section~\ref{sec:inetmgr} \\\addlinespace
-Your own certificates & \prog{certsrv}, distribute the CA certificate by startup script: \prog{certutil -addstore Root \textbackslash\textbackslash srv1\textbackslash Software\textbackslash ca.crt} & Section~\ref{sec:certsrv} \\\addlinespace
+Your own certificates & \prog{certsrv}, distribute the CA certificate as in Section~\ref{sec:caverteilen} & Section~\ref{sec:certsrv} \\\addlinespace
 E-mail and calendar & \prog{exsetup}, then addresses in \prog{dsadmin} & Part~IV, from Chapter~\ref{ch:exchange} \\\addlinespace
 Working on the server & \prog{termsvc} for full desktops, \prog{remoteapp} for single programs & Chapter~\ref{ch:ts} \\\addlinespace
 Virtual machines & \prog{hvmgr} & Chapter~\ref{ch:hyperv} \\

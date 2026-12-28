@@ -167,7 +167,7 @@ nächsten Abschnitt.
 | Gruppenrichtlinien | Richtlinien öffentlicher Schlüssel, IP-Sicherheit; lokale Richtlinien werden gespeichert, aber nicht angewendet |
 | Zertifizierungsstelle | Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | DFS | domänenbasierte Stämme, Replikation der Inhalte |
-| Routing und RAS | Adressumsetzung (NAT), Routingprotokolle, Einwahl, IPv6-Paketfilter, Sperrliste für OpenVPN |
+| Routing und RAS | Adressumsetzung (NAT), Routingprotokolle, Einwahl, IPv6-Paketfilter, Sperrliste für OpenVPN, internes Netz, DNS-Server und öffentliche Adresse in der exportierten VPN-Client-Konfiguration (bisher von Hand zu ergänzen) |
 | Ereignisanzeige | Protokolleigenschaften, gespeicherte Protokolle öffnen |
 | Systemmonitor | Ablaufverfolgung, binäre Protokolle |
 | Terminaldienste | Verbindungseigenschaften, Sitzungsgrenzen, Berechtigungen, Remoteüberwachung |
