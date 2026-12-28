@@ -86,14 +86,14 @@ bool saveServer(const Runner& root, const Paths& p, const VirtualServer& vs, std
 bool deleteServer(const Runner& root, const Paths& p, const VirtualServer& vs, bool deleteAccounts, std::string& error);
 
 // Stellt ein Serverzertifikat aus: aus der ice2k-Zertifizierungsstelle
-// (certsrv), sonst selbstsigniert. names[0] wird CN, alle Namen ins SAN.
+// (certsrv), sonst von einer Wegwerf-Stelle (<name>.ca). names[0] wird CN, alle Namen ins SAN.
 // group: Gruppe, die den Schlüssel lesen darf (leer: nur root).
 bool issueCertificate(const Runner& root, const std::string& caDir, const std::vector<std::string>& names,
                       const std::string& crtPath, const std::string& keyPath, const std::string& group,
                       std::string& source, std::string& error);
 
 // Zertifikat für die Domäne: aus der ice2k-Zertifizierungsstelle (certsrv),
-// sonst selbstsigniert. Nur wenn noch keins da ist (force: neu ausstellen).
+// sonst von einer Wegwerf-Stelle. Nur wenn noch keins da ist (force: neu ausstellen).
 bool ensureCertificate(const Runner& root, const Paths& p, const std::string& domain, bool force,
                        std::string& source, std::string& error);
 

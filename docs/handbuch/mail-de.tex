@@ -47,7 +47,7 @@ Soll der Server zunächst nur intern arbeiten, können Sie den öffentlichen Tei
 \section{Installieren}
 \begin{enumerate}
 \item \prog{exsetup} starten.
-\item \ui{Komponentenauswahl}: \ui{Typisch} übernehmen. Das umfasst Mail, Outlook Web Access und die Verwaltungsprogramme.
+\item \ui{Komponentenauswahl}: \ui{Typisch} übernehmen. Das umfasst Mail, Outlook Web Access und die Verwaltungsprogramme. Den Chatserver wählen Sie einzeln dazu (Abschnitt~\ref{sec:chatinstall}).
 \item \ui{Organisationsname}: etwa der Firmenname. Er lässt sich später nicht ändern und erscheint nur in der Verwaltung.
 \item \ui{E-Mail-Domäne}: der Teil hinter dem @.
 \item \ui{Outlook Web Access}: Weboberfläche wählen.
@@ -435,6 +435,119 @@ Ausgehende E-Mail deaktivieren & bei Verdacht auf ein missbrauchtes Konto: Nicht
 \end{enumerate}
 
 % =====================================================================
+\chapter{Chat (Instant Messaging)}\label{ch:chat}
+Der Chatserver gehört wie im Original zu Exchange und heißt dort Instant Messaging. Dahinter arbeitet Prosody mit dem offenen Protokoll XMPP. Deshalb passt fast jeder XMPP-Client dazu, zum Beispiel Pidgin unter Windows und Linux. Auch der MSN Messenger Service aus Windows 2000 kann sich anmelden. Alle sehen und erreichen sich gegenseitig. Die Adresse sieht aus wie eine E-Mail-Adresse: \prog{cberg@firma.example}.
+
+\section{Dienst installieren}\label{sec:chatinstall}
+\begin{enumerate}
+\item \prog{exsetup} starten.
+\item \ui{Komponentenauswahl}: \ui{Typisch} enthält den Chat \emph{nicht}. Klicken Sie in der Zeile \ui{Microsoft Exchange Instant Messaging Service} auf die Spalte \ui{Aktion} und wählen Sie \ui{Installieren}.
+\item Bis zum Ende \ui{Weiter}.
+\end{enumerate}
+Ist der Mailserver schon eingerichtet, geht es auch ohne den Assistenten: \prog{exadmin} bietet beim Öffnen von \ui{Instant Messaging (RVP)} an, Prosody zu installieren und zu starten. Prüfen: \prog{systemctl status prosody}
+
+\section{Virtuellen Server anlegen}
+\begin{enumerate}
+\item \prog{exadmin}, \ui{Server\then} Ihr Server\ui{\then Protokolle\then Instant Messaging (RVP)}, Rechtsklick, \ui{Neu\then Virtueller Instant Messaging-Server...}
+\item \ui{Anzeigename}: etwa \prog{Firmenchat}. Er erscheint nur in der Verwaltung.
+\item \ui{Virtuelle Website}: \ui{Standardwebsite} für Chatprogramme im Browser, sonst \ui{(Keine)}.
+\item \ui{DNS-Domänenname}: der Teil der Adressen hinter dem @, am besten Ihre Domäne \prog{firma.example}.
+\item \ui{Instant Messaging-Stammserver}: Haken bei \ui{Das Führen von Benutzerkonten für diesen Server zulassen.} setzen. Auf einem Domänencontroller lassen Sie auch \ui{Benutzerkonten aus Active Directory verwenden (Exchange-Features)} angehakt.
+\item \ui{Weiter}, \ui{Fertig stellen}. Der Server läuft sofort.
+\end{enumerate}
+\shot[0.95]{im-server}{Virtueller Server mit eigenen Konten im System-Manager}
+
+\subsection*{Zertifikat}
+Die Verbindung über XMPP ist verschlüsselt. Das Zertifikat stellt Ihre Zertifizierungsstelle aus (\prog{certsrv}, Abschnitt~\ref{sec:certsrv}). Gibt es keine, erzeugt \prog{exadmin} einen eigenen Aussteller nur für diesen Server. Dann fragt jeder Client beim ersten Mal nach. Richten Sie die Zertifizierungsstelle erst später ein, klicken Sie danach in den Eigenschaften des virtuellen Servers auf \ui{Zertifikat neu ausstellen}.
+
+\begin{achtung}
+Chatserver, die vor dieser Fassung ohne Zertifizierungsstelle eingerichtet wurden, haben ein selbstsigniertes Zertifikat. Pidgin lehnt es ab, ohne nachzufragen. Einmal \ui{Zertifikat neu ausstellen} behebt das.
+\end{achtung}
+
+\section{Konten}
+\begin{tab}{L{46mm}L{104mm}}{\textbf{Woher} & \textbf{Vorgehen}}
+Active Directory & \prog{dsadmin}, Benutzer öffnen, Register \ui{Exchange-Features}, \ui{Instant Messaging}, \ui{Aktivieren}, Stammserver wählen. Der Benutzer meldet sich mit seinem Windows-Kennwort an. \\
+Eigene Konten & \prog{exadmin}, Rechtsklick auf den virtuellen Server, \ui{Neu\then Benutzerkonto}. Das Kennwort gilt nur für den Chat. \\
+\end{tab}
+Bei Konten aus Active Directory muss jeder Benutzer einzeln aktiviert werden. Ohne diesen Schritt weist der Server die Anmeldung ab. Kennwörter eigener Konten ändern Sie mit Rechtsklick auf das Konto, \ui{Kennwort festlegen...}
+
+\section{DNS und Firewall}\label{sec:chatdns}
+\begin{tab}{L{26mm}L{46mm}L{76mm}}{\textbf{Port} & \textbf{Wofür} & \textbf{Öffnen für}}
+5222 TCP & Pidgin und andere XMPP-Clients & Firmennetz, für unterwegs besser über VPN \\
+5280 TCP & Chatprogramme im Browser & nur wenn gebraucht \\
+1863 TCP & MSN Messenger Service & nur Firmennetz, unverschlüsselt \\
+\end{tab}
+Clients suchen den Server unter dem Domänennamen. In einer Active-Directory-Domäne zeigt \prog{firma.example} auf die Domänencontroller. Läuft der Chat auf einem anderen Server, sagen Sie den Clients mit einem Eintrag, wo: in \prog{dnsmgr} in der Zone \prog{firma.example} \ui{Andere neue Einträge...}, \ui{Dienst (SRV)}, Name \prog{\_xmpp-client.\_tcp}, Priorität 0, Gewichtung 5, Port 5222, Ziel \prog{srv1.firma.example}. Prüfen:
+\begin{lstlisting}
+host -t SRV _xmpp-client._tcp.firma.example
+\end{lstlisting}
+Ohne diesen Eintrag tragen Sie den Server in jedem Client von Hand ein.
+
+\section{Pidgin einrichten (Windows und Linux)}\label{sec:pidgin}
+Pidgin gibt es kostenlos auf \prog{pidgin.im}. Unter Debian: \prog{sudo apt install pidgin}
+\begin{enumerate}
+\item \ui{Konten\then Konten verwalten\then Hinzufügen...} Beim ersten Start öffnet sich das Fenster von selbst.
+\item Register \ui{Einfach}, Protokoll \ui{XMPP}.
+\begin{tab}{L{40mm}L{98mm}}{\textbf{Feld} & \textbf{Eintrag}}
+Benutzer & \prog{cberg}, ohne @ und Domäne \\
+Domain & \prog{firma.example} \\
+Ressource & leer lassen \\
+Passwort & Windows-Kennwort oder das Kennwort des eigenen Kontos \\
+\end{tab}
+\item \ui{Dieses neue Konto auf dem Server anlegen} \emph{nicht} ankreuzen. Konten legt der Administrator an.
+\item Register \ui{Erweitert}: \ui{Verbindungssicherheit} auf \ui{Verschlüsselung erforderlich}. Fehlt der SRV-Eintrag aus Abschnitt~\ref{sec:chatdns}, bei \ui{Verbindungsserver} \prog{srv1.firma.example} eintragen.
+\item \ui{Hinzufügen}. Fragt Pidgin nach dem Zertifikat, wählen Sie \ui{Akzeptieren}. Es merkt sich die Antwort.
+\end{enumerate}
+\shot[0.62]{im-pidgin}{Konto in Pidgin anlegen}
+\shot[0.55]{im-zertifikat}{Diese Frage kommt nur beim ersten Mal}
+Wer sicher sein will, vergleicht vorher den Fingerabdruck unter \ui{Zertifikat ansehen...} mit dem auf dem Server:
+\begin{lstlisting}
+openssl x509 -noout -fingerprint -sha1 -in /etc/prosody/certs/firma.example.crt
+\end{lstlisting}
+Kollegen fügen Sie mit \ui{Buddys\then Buddy hinzufügen...} und der vollen Adresse \prog{anna@firma.example} hinzu. Der andere muss einmal zustimmen, erst dann sehen Sie, ob er da ist.
+
+\section{MSN Messenger Service (Windows 2000)}\label{sec:msn}
+Gemeint ist der Messenger, der Windows 2000 beiliegt (Version 1 und 2). Neuere Versionen und der Windows Messenger aus Windows XP werden nicht unterstützt, nehmen Sie dort Pidgin.
+
+\subsection*{Auf dem Server}
+\begin{enumerate}
+\item \prog{exadmin}, Eigenschaften des virtuellen Servers, Haken bei \ui{Anmeldung mit dem MSN Messenger Service (Windows 2000) zulassen}.
+\item Der alte Client braucht ein eigenes Messenger-Kennwort. Eigene Konten bekommen es, sobald Sie ihr Kennwort neu festlegen. Bei Konten aus Active Directory: Rechtsklick auf das Konto, \ui{Messenger-Kennwort festlegen...} Die Spalte \ui{MSN Messenger} zeigt, wer eins hat.
+\item Der Client verbindet sich immer mit \prog{messenger.hotmail.com}. Dieser Name muss im Firmennetz auf Ihren Server zeigen: in \prog{dnsmgr} eine \ui{Forward-Lookupzone} \prog{messenger.hotmail.com} anlegen, darin \ui{Neuer Host...} mit \emph{leerem} Namen und der Adresse des Chatservers.
+\end{enumerate}
+\shot[0.6]{im-eigenschaften}{Der untere Haken lässt den MSN Messenger Service zu}
+\begin{achtung}
+Das Protokoll von 1999 kennt keine Verschlüsselung, und der Server muss das Messenger-Kennwort im Klartext speichern (\file{/etc/prosody/ice2k-msnp.passwd}, nur für root und Prosody lesbar). Vergeben Sie dafür ein anderes Kennwort als das von Windows, und öffnen Sie Port 1863 nie zum Internet.
+\end{achtung}
+
+\subsection*{Auf dem Client}
+\begin{enumerate}
+\item Eingabeaufforderung: \prog{ping messenger.hotmail.com} muss die Adresse Ihres Servers zeigen. Für einen einzelnen Rechner genügt statt der DNS-Zone eine Zeile in \prog{\%SystemRoot\%\textbackslash\allowbreak system32\textbackslash\allowbreak drivers\textbackslash\allowbreak etc\textbackslash\allowbreak hosts}:
+\begin{lstlisting}
+192.168.1.10    messenger.hotmail.com
+\end{lstlisting}
+\item MSN Messenger Service starten und anmelden: als Anmeldename die volle Adresse \prog{cberg@firma.example}, dazu das Messenger-Kennwort.
+\item Kontakte mit ihrer vollen Adresse hinzufügen.
+\end{enumerate}
+Unterhaltungen, auch mit mehreren Personen, Status und Anzeigename funktionieren. Dateiübertragung, Einladungen zu NetMeeting und der Hotmail-Posteingang funktionieren nicht.
+
+\section{Wenn die Anmeldung scheitert}
+\begin{longtab}{L{58mm}L{92mm}}{\textbf{Anzeichen} & \textbf{Ursache und Abhilfe}}
+Pidgin: Zertifizierungskette ungültig, das Konto wird deaktiviert & selbstsigniertes Zertifikat einer älteren Fassung. \ui{Zertifikat neu ausstellen}, das Konto in Pidgin wieder aktivieren. \\\addlinespace
+Pidgin: Verbindung nicht möglich & \prog{host srv1.firma.example} auf dem Client prüfen, SRV-Eintrag oder \ui{Verbindungsserver}, Port 5222 in der Firewall \\\addlinespace
+Pidgin: nicht autorisiert & Kennwort falsch, oder Instant Messaging ist für den Benutzer in \prog{dsadmin} nicht aktiviert \\\addlinespace
+MSN Messenger findet den Dienst nicht & \prog{messenger.hotmail.com} zeigt nicht auf Ihren Server, der Haken in den Eigenschaften fehlt, oder Port 1863 ist zu \\\addlinespace
+MSN Messenger lehnt das Kennwort ab & kein Messenger-Kennwort festgelegt, oder nur \prog{cberg} statt der vollen Adresse eingegeben \\
+\end{longtab}
+Auf dem Server helfen diese Befehle:
+\begin{lstlisting}
+sudo prosodyctl check config
+sudo ss -ltnp | grep -E ':(5222|5280|1863) '
+sudo journalctl -u prosody -n 50
+\end{lstlisting}
+Zum Sichern gehören \file{/etc/prosody} und \file{/var/lib/prosody} (Konten, Kontaktlisten).
+
+% =====================================================================
 \chapter{Mail betreiben}\label{ch:mailbetrieb}
 
 \section{System-Manager im Überblick}
@@ -445,7 +558,7 @@ Server\then Warteschlangen & wartende Nachrichten (ab 2003) \\
 Protokolle\then SMTP & Relay, Smarthost, Filter anwenden \\
 Protokolle\then POP3, IMAP4 & aktivieren, Verschlüsselung, Zertifikat \\
 Protokolle\then HTTP & Weboberfläche wählen \\
-Protokolle\then Instant Messaging & virtuelle Chatserver und Konten \\
+Protokolle\then Instant Messaging & virtuelle Chatserver und Konten (Kapitel~\ref{ch:chat}) \\
 Postfachspeicher\then Postfächer & Größe der Postfächer \\
 \end{tab}
 
@@ -461,6 +574,8 @@ mkdir -p "$ziel/vmail"
 rsync -aAX --delete /var/vmail/ "$ziel/vmail/"
 runuser -u postgres -- pg_dump sogo | gzip > "$ziel/sogo.sql.gz"
 tar czf "$ziel/etc.tar.gz" /etc/postfix /etc/dovecot /etc/sogo /etc/ice2k
+# nur mit Chatserver:
+tar czf "$ziel/chat.tar.gz" /etc/prosody /var/lib/prosody
 \end{lstlisting}
 Kopieren Sie \file{/var/backups/mail} danach auf ein anderes Gerät.
 

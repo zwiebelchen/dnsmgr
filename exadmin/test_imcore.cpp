@@ -28,6 +28,20 @@ int main() {
 	assert(validDomain("win2k-server.zwiebelchen.org"));
 	assert(!validDomain("Win2k.org") && !validDomain("a..b") && !validDomain("x;rm"));
 	assert(encodeStoreName("win2k-server.example.org") == "win2k%2dserver%2eexample%2eorg");
+	{	// Zertifikat ohne eigene Zertifizierungsstelle: nicht selbstsigniert
+		// (das lehnt Pidgin ab), gegen <name>.ca prüfbar, Schlüssel passt.
+		std::string dir = "/tmp/ice2k-imcert-test-" + std::to_string(getpid()), src, e, o;
+		assert(issueCertificate(run, dir + "/keine-ca", { "firma.example", "*.firma.example" },
+		                        dir + "/c.crt", dir + "/c.key", "", src, e) || (std::cout << e << "\n", false));
+		auto sh = [&](const std::string& c) { std::string x; return run({ "sh", "-c", "cd " + dir + " && " + c }, x) == 0; };
+		assert(sh("openssl verify -CAfile c.ca -purpose sslserver -verify_hostname srv1.firma.example c.crt"));
+		assert(!sh("openssl verify -CAfile c.crt c.crt"));
+		assert(sh("test \"$(openssl x509 -in c.crt -noout -subject | sed 's/^[a-z]*=//')\" != \"$(openssl x509 -in c.crt -noout -issuer | sed 's/^[a-z]*=//')\""));
+		assert(sh("test \"$(openssl x509 -in c.crt -noout -pubkey)\" = \"$(openssl pkey -in c.key -pubout)\""));
+		assert(sh("test \"$(ls | tr '\\n' ' ')\" = 'c.ca c.crt c.key '"));	// Schlüssel der Stelle ist weg
+		sh("rm -f c.ca c.crt c.key"); rmdir(dir.c_str());
+		std::cout << "Zertifikat: OK\n";
+	}
 	assert(decodeStoreName("lars%2ew") == "lars.w");
 
 	VirtualServer vs;

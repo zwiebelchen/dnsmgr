@@ -294,22 +294,33 @@ bool issueCertificate(const Runner& root, const std::string& caDir, const std::v
 		// nachzufragen.
 		source = "ice2k-Zertifizierungsstelle";
 	} else {
-		// Eigene, minimale Konfiguration statt der von OpenSSL: deren
-		// Vorgabe (v3_ca) macht ein selbstsigniertes Zertifikat zur
-		// Zertifizierungsstelle (CA:TRUE). NSS (Pidgin, Firefox, Thunderbird)
-		// lehnt so ein Zertifikat als Serverzertifikat ab ("ungültige
-		// Zertifizierungskette"); mit CA:FALSE fragt es wie üblich nach.
+		// Keine Zertifizierungsstelle da: eine nur für dieses eine Zertifikat
+		// erzeugen und ihren Schlüssel sofort wieder wegwerfen. Ein wirklich
+		// selbstsigniertes Zertifikat geht nicht: NSS (Pidgin) prüft es als
+		// seine eigene Ausstellerin, findet darin keine (CA:FALSE) und bricht
+		// ab ("ungültige Zertifizierungskette"), ohne nachzufragen; mit
+		// CA:TRUE lehnt es das als Serverzertifikat ab. Ein Zertifikat einer
+		// unbekannten Stelle dagegen lässt sich annehmen.
+		// Das Zertifikat der Stelle bleibt als <name>.ca liegen: Wer die
+		// Nachfrage vermeiden will, verteilt es an die Clients.
 		script +=
-			"printf '%s\\n' '[ req ]' 'distinguished_name = dn' 'prompt = no' 'x509_extensions = ice2k_server' "
+			"printf '%s\\n' '[ req ]' 'distinguished_name = dn' 'prompt = no' "
 			"'[ dn ]' " + q("CN = " + names[0]) + " "
+			"'[ stelle ]' 'basicConstraints = critical, CA:TRUE, pathlen:0' "
+			"'keyUsage = critical, keyCertSign, cRLSign' 'subjectKeyIdentifier = hash' "
 			"'[ ice2k_server ]' 'basicConstraints = critical, CA:FALSE' "
 			"'keyUsage = critical, digitalSignature, keyEncipherment' "
 			"'extendedKeyUsage = serverAuth, clientAuth' "
-			"'subjectKeyIdentifier = hash' "
+			"'subjectKeyIdentifier = hash' 'authorityKeyIdentifier = keyid' "
 			"'subjectAltName = " + san + "' > \"$T/req.cnf\"\n"
-			"openssl req -x509 -config \"$T/req.cnf\" -newkey rsa:2048 -nodes -days 3650 -sha256 "
-			"-keyout \"$T/key\" -out \"$T/crt\" 2>&1\n";
-		source = "selbstsigniert";
+			"openssl req -x509 -config \"$T/req.cnf\" -extensions stelle -newkey rsa:2048 -nodes -days 3650 -sha256 "
+			"-subj " + q("/CN=Aussteller " + names[0]) + " -keyout \"$T/cakey\" -out \"$T/ca\" 2>&1\n"
+			"openssl req -config \"$T/req.cnf\" -newkey rsa:2048 -nodes -keyout \"$T/key\" -out \"$T/csr\" 2>&1\n"
+			"openssl x509 -req -in \"$T/csr\" -CA \"$T/ca\" -CAkey \"$T/cakey\" -set_serial \"0x$(openssl rand -hex 16)\" "
+			"-days 3650 -sha256 -extfile \"$T/req.cnf\" -extensions ice2k_server -out \"$T/crt\" 2>&1\n"
+			"install -m 644 \"$T/ca\" " + q((crtPath.size() > 4 && crtPath.compare(crtPath.size() - 4, 4, ".crt") == 0
+			                                  ? crtPath.substr(0, crtPath.size() - 4) : crtPath) + ".ca") + "\n";
+		source = "eigener Aussteller";
 	}
 	script +=
 		"install -m 644 \"$T/crt\" " + q(crtPath) + "\n" +

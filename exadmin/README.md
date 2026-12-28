@@ -75,8 +75,11 @@ Dabei:
 1. Datei schreiben,
 2. Zertifikat nach `/etc/prosody/certs/<domäne>.crt|.key` -- ausgestellt
    von der eigenen Zertifizierungsstelle aus [`certsrv`](../certsrv/README.md),
-   wenn eine eingerichtet ist, sonst selbstsigniert (Name und `*.<domäne>`
-   im SAN, Server- und Clientauthentifizierung für Server-zu-Server),
+   wenn eine eingerichtet ist, sonst von einem Aussteller, der nur für dieses
+   Zertifikat erzeugt wird (`<domäne>.ca`; sein Schlüssel wird sofort
+   verworfen). Selbstsigniert geht nicht: Pidgin lehnt das ohne Rückfrage
+   ab. Name und `*.<domäne>` stehen im SAN, Server- und
+   Clientauthentifizierung für Server-zu-Server,
 3. `prosodyctl check config` -- lehnt Prosody die neue Fassung ab, wird
    die alte wiederhergestellt,
 4. `systemctl reload prosody`.
@@ -174,7 +177,7 @@ Services", [oben](#installation-exsetup)); er installiert bei Bedarf
 | Postfächer | Maildir unter `/var/vmail/<konto>`, Besitzer `vmail` |
 | Anmeldung (POP3, IMAP4, SMTP) | Dovecot meldet sich per LDAP-Bind mit dem Windows-Konto am lokalen Samba an (`konto` oder `konto@domäne`); Postfix fragt Dovecot (SASL) |
 | Zustellung | Postfix → Dovecot über LMTP; Anschluss 25 und 587 (Übermittlung, nur mit Anmeldung und TLS) |
-| Zertifikat | `/etc/ice2k/exchange/mail.crt` aus der Zertifizierungsstelle von `certsrv`, sonst selbstsigniert (als Serverzertifikat, damit NSS-Programme wie Thunderbird nachfragen statt abzulehnen) |
+| Zertifikat | `/etc/ice2k/exchange/mail.crt` aus der Zertifizierungsstelle von `certsrv`, sonst von einem eigens erzeugten Aussteller (`mail.ca`), damit NSS-Programme wie Thunderbird nachfragen statt abzulehnen |
 | Dovecot | eigene Datei `conf.d/99-ice2k-exchange.conf`, je nach Fassung für 2.3 oder 2.4 (Debian 13); die Debian-Anmeldung über Systemkonten (`auth-system.conf.ext`) wird abgeschaltet, sonst fände Dovecot AD-Benutzer über winbind als Systemkonten |
 | Postfix | über `postconf`: virtuelle Postfächer (`virtual_mailbox_domains`, `virtual_mailbox_maps`), SASL, TLS, Anschluss 587 |
 
