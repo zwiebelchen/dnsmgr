@@ -96,6 +96,35 @@ static void live() {
 	ok(v.remove(m, e) && access((D + ".qcow2").c_str(), F_OK) == 0, "löschen, Festplatte bleibt", e);
 	unlink((D + ".qcow2").c_str()); unlink((D + "-2.qcow2").c_str()); unlink((D + "-d.qcow2").c_str()); unlink((D + ".iso").c_str());
 
+	{	// 2. Generation, dynamischer Speicher, COM, VLAN, Karte im Betrieb umstecken
+		hv::Config n;
+		n.name = "ice2k-test2"; n.generation = 2; n.secureBoot = true; n.memory = 256;
+		n.dynamic = true; n.minMemory = 128; n.maxMemory = 512; n.stop = hv::Config::STOP_SAVE;
+		n.com[0].type = hv::Com::PIPE; n.com[0].target = "/run/ice2k-test-com1"; n.com[1].type = hv::Com::TCP; n.com[1].target = "127.0.0.1:4577";
+		hv::Disk k; k.bus = "scsi"; k.dev = "sda"; k.kind = hv::Disk::DVD; n.disks.push_back(k);
+		hv::Nic c0; c0.model = "virtio"; c0.network = "default"; n.nics.push_back(c0);
+		if (ok(v.create(n, e), "2. Generation anlegen", e)) {
+			hv::Config g2;
+			ok(v.config(n.id, g2, e) && g2.generation == 2 && g2.secureBoot && g2.dynamic && g2.memory == 256 && g2.minMemory == 128 && g2.maxMemory == 512 && g2.stop == hv::Config::STOP_SAVE, "Gen 2 zurücklesen", e);
+			ok(g2.com[0] == n.com[0] && g2.com[1] == n.com[1], "COM-Anschlüsse", g2.com[0].target + " " + g2.com[1].target);
+			hv::Vm m2; m2.id = n.id;
+			ok(v.power(m2, hv::START, e), "Gen 2 starten", e);
+			ok(v.config(n.id, g2, e) && g2.memory == 256, "Startspeicher bleibt");
+			hv::Config g3 = g2;
+			g3.nics[0].network.clear();
+			ok(v.save(g2, g3, true, e), "Kabel im Betrieb ziehen", e);
+			ok(v.config(n.id, g2, e) && g2.nics[0].network.empty(), "gezogen", e);
+			g3 = g2; g3.nics[0].network = "default";
+			ok(v.save(g2, g3, true, e) && v.config(n.id, g2, e) && g2.nics[0].network == "default", "wieder einstecken", e);
+			ok(v.power(m2, hv::TURN_OFF, e), "Gen 2 ausschalten", e);
+			v.config(n.id, g2, e);
+			g3 = g2; g3.secureBoot = false; g3.dynamic = false; g3.stop = hv::Config::STOP_DEFAULT; g3.com[0] = g3.com[1] = hv::Com();
+			ok(v.save(g2, g3, false, e) && v.config(n.id, g2, e) && !g2.secureBoot && !g2.dynamic && g2.generation == 2 && g2.com[0].type == hv::Com::NONE, "zurücknehmen", e);
+			ok(v.power(m2, hv::START, e) && v.power(m2, hv::TURN_OFF, e), "ohne Secure Boot starten", e);
+			ok(v.remove(m2, e), "Gen 2 löschen", e);
+		}
+	}
+
 	std::vector<hv::Network> w;
 	hv::Network q;
 	q.name = "ice2k-testnetz";

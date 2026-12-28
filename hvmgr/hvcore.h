@@ -50,13 +50,27 @@ struct Nic {
 	std::string network;         // libvirt-Netzwerk, sonst:
 	std::string bridge;          // direkt an einer Bridge
 	std::string mac;
+	int vlan = 0;                // 0: keine Kennung
 	int node = -1;
 	bool legacy() const { return model != "virtio"; }
 };
 
+struct Com {                     // COM 1 und 2
+	enum Type { NONE, PIPE, TCP, OTHER } type = NONE;
+	std::string target;          // Socket-Datei bzw. Adresse:Anschluss
+	bool operator==(const Com& o) const { return type == o.type && target == o.target; }
+};
+
 struct Config {
 	std::string id, name, notes;
-	long memory = 512;           // MB
+	int generation = 1;          // 2: UEFI, nur SCSI
+	bool secureBoot = false, tpm = false;
+	long memory = 512;           // MB beim Start
+	bool dynamic = false;        // dynamischer Arbeitsspeicher
+	long minMemory = 512, maxMemory = 512;
+	int buffer = 20;             // Prozent, die frei bleiben sollen
+	enum Stop { STOP_DEFAULT, STOP_SAVE, STOP_OFF, STOP_SHUTDOWN } stop = STOP_DEFAULT;
+	Com com[2];
 	int cpus = 1;
 	std::vector<Disk> disks;
 	std::vector<Nic> nics;
@@ -139,6 +153,7 @@ public:
 	bool insert(const std::string& id, const std::string& dev, const std::string& path, std::string& error);   // DVD/Diskette, auch im Betrieb
 	// Legt einen Computer nach unserer Vorlage an; id kommt zurück.
 	bool create(Config& c, std::string& error);
+	bool hostService(const Config& c, std::string& error);   // dynamischer Speicher, Stoppaktion
 	bool remove(const Vm& vm, std::string& error);       // Festplattendateien bleiben
 	bool screenshot(const std::string& id, std::string& image);
 	bool addresses(const std::string& id, std::vector<std::string>& ips);

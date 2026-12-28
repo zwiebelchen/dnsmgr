@@ -19,6 +19,7 @@
 #include "../common/ui/dlg.h"
 
 #include <algorithm>
+#include <set>
 #include <cstring>
 #include <ctime>
 #include <memory>
@@ -111,6 +112,7 @@ class HvWindow : public FXMainWindow {
 	std::vector<hv::Snapshot> shownSnaps;
 	std::vector<std::pair<FXTreeItem*, int> > snapItems;
 	std::string selected;                 // Kennung des gewählten Computers
+	std::set<std::string> group;          // bei mehreren: alle markierten
 	std::string actionState;              // wofür der Aktionsbereich gebaut ist
 	std::unique_ptr<FXMenuPane> popup;
 	int ticks = 0;
@@ -179,6 +181,8 @@ public:
 			if (!o.empty() && o[0] == '/') s.host.disks = o;
 		}
 	}
+	// Alle in der Liste markierten Computer
+	std::vector<hv::Vm> marked() const { std::vector<hv::Vm> v; if (Server* s = server()) for (int r : list->selectedRows()) if (r >= 0 && r < (int)s->vms.size()) v.push_back(s->vms[r]); return v; }
 	const hv::Vm* vm() const { Server* s = server(); if (s) for (auto& v : s->vms) if (v.id == selected) return &v; return NULL; }
 
 	void load(bool force) {
@@ -197,14 +201,17 @@ public:
 		Server* s = server();
 		FXint x, y;
 		list->getPosition(x, y);
+		std::set<std::string> keep;                  // Mehrfachauswahl über das Neuladen retten
+		keep.swap(group);
 		list->clearItems();
 		int sel = -1;
+		std::vector<int> also;
 		if (s) for (auto& v : s->vms) {
 			const bool on = v.phase == hv::RUNNING || v.phase == hv::PAUSED;
 			const int r = list->appendItem(fx(v.name + "\t" + hv::phaseText(v.phase) + "\t" + (on ? std::to_string(v.cpu) + " %" : "") + "\t" + (on && v.memory ? std::to_string(v.memory) + " MB" : "") + "\t" + hv::uptimeText(v.uptime) + "\t"), icon(v.phase), icon(v.phase));
-			if (v.id == selected) sel = r;
+			if (v.id == selected) sel = r; else if (keep.count(v.id)) also.push_back(r);
 		}
-		if (sel >= 0) { list->selectRow(sel); list->setPosition(x, y); } else { list->deselect(); selected.clear(); }
+		if (sel >= 0) { list->selectRow(sel); for (int r : also) list->markRow(r); list->setPosition(x, y); if (!also.empty()) group = keep; } else { list->deselect(); selected.clear(); }
 		const int n = s ? (int)s->vms.size() : 0;
 		status->setText(!s ? FXString(" ") : !s->problem.empty() ? fx(s->problem) : fx(std::to_string(n) + (n == 1 ? " virtueller Computer auf " : " virtuelle Computer auf ") + s->name() + "  (" + s->backend->product() + ")"));
 		buildActions();
@@ -319,6 +326,22 @@ public:
 		if (!m) return v;
 		auto one = [&](const std::string& t, FXuint id, int ic = -1) { Item i; i.text = t; i.id = id; i.icon = ic < 0 ? NULL : icons[ic]; v.push_back(i); };
 		const bool own = s->host.virt;
+		const std::vector<hv::Vm> all = marked();
+		if (all.size() > 1) {	// nur, was für alle zugleich Sinn hat
+			bool on = false, off = false, run = false, paused = false, rest = true;
+			for (auto& x : all) { on = on || x.phase == hv::RUNNING || x.phase == hv::PAUSED; run = run || x.phase == hv::RUNNING; paused = paused || x.phase == hv::PAUSED; off = off || x.phase == hv::OFF || x.phase == hv::SAVED; rest = rest && (x.phase == hv::OFF || x.phase == hv::SAVED); }
+			if (off) one("S&tarten", C_START, I_START);
+			if (on) one("&Ausschalten...", C_OFF, I_STOP);
+			if (run) { one("&Herunterfahren...", C_SHUTDOWN, I_SHUTDOWN); one("Ne&u starten...", C_REBOOT, I_RESET); }
+			if (on) one("S&peichern", C_SAVE, I_SAVE);
+			if (run) one("A&nhalten", C_PAUSE, I_PAUSE);
+			if (paused) one("&Fortsetzen", C_RESUME, I_RESUME);
+			if (on) one("&Zurücksetzen...", C_RESET, I_RESET);
+			one("-", 0);
+			one("&" + wordSnapshot(), C_SNAPSHOT, I_SNAP);
+			if (own && rest) { one("-", 0); one("&Löschen...", C_DELETE, I_DELETE); }
+			return v;
+		}
 		const hv::Phase p = m->phase;
 		if (own) { one("&Verbinden...", C_CONNECT, I_CONNECT); one("&Einstellungen...", C_SETTINGS, I_SETTINGS); one("-", 0); }
 		if (p == hv::OFF || p == hv::SAVED) one("S&tarten", C_START, I_START);
@@ -360,7 +383,7 @@ public:
 	}
 	// Der Bereich rechts: dieselben Befehle wie in den Menüs
 	void buildActions() {
-		std::string want = std::to_string((size_t)server()) + selected + (server() ? std::to_string(server()->found) + std::to_string(server()->tried) : "") + (vm() ? std::to_string(vm()->phase) + vm()->name : "") + (shownSnaps.empty() ? "" : "s") + (snapshot() ? snapshot()->key + snapshot()->name : "") + std::to_string(servers.size());
+		std::string phases; for (auto& x : marked()) phases += std::to_string(x.phase); std::string want = std::to_string((size_t)server()) + selected + "/" + phases + (server() ? std::to_string(server()->found) + std::to_string(server()->tried) : "") + (vm() ? std::to_string(vm()->phase) + vm()->name : "") + (shownSnaps.empty() ? "" : "s") + (snapshot() ? snapshot()->key + snapshot()->name : "") + std::to_string(servers.size());
 		if (want == actionState) return;
 		actionState = want;
 		// Erst nach dem laufenden Ereignis: Es kann von einem dieser Einträge kommen
@@ -387,7 +410,7 @@ public:
 		};
 		section(server() ? server()->name() : TITLE, serverItems());
 		if (server()) { Item r; r.text = "Aktualisieren"; r.id = ID_REFRESH; r.icon = icons[I_REFRESH]; section("", {}); new ActionLink(actions, r, [this](FXWindow* w) { handle(w, FXSEL(SEL_COMMAND, ID_REFRESH), NULL); }); }
-		if (vm()) section(vm()->name, vmItems());
+		if (vm()) section(marked().size() > 1 ? std::to_string(marked().size()) + " virtuelle Computer" : vm()->name, vmItems());
 		if (snapshot()) section(snapshot()->name.size() > 30 ? snapshot()->name.substr(0, 27) + "..." : snapshot()->name, snapItemsMenu());
 		actions->create();
 		actions->recalc();
@@ -400,7 +423,7 @@ public:
 	long onCommand(FXObject*, FXSelector, void*);
 	long onTree(FXObject*, FXSelector, void*) { selected.clear(); load(true); select(""); return 1; }
 	long onTreeMenu(FXObject*, FXSelector, void* p) { return console->treeRightClick(p); }
-	long onList(FXObject*, FXSelector, void*) { Server* s = server(); const int r = list->currentRow(); const std::string id = s && r >= 0 && r < (int)s->vms.size() ? s->vms[r].id : ""; if (id != selected) select(id); return 1; }
+	long onList(FXObject*, FXSelector, void*) { Server* s = server(); const int r = list->currentRow(); const std::string id = s && r >= 0 && r < (int)s->vms.size() ? s->vms[r].id : ""; group.clear(); const std::vector<hv::Vm> m = marked(); if (m.size() > 1) for (auto& v : m) group.insert(v.id); if (id != selected) select(id); else buildActions(); return 1; }
 	long onListMenu(FXObject*, FXSelector, void* p) { return console->listRightClick(p); }
 	long onThumb(FXObject* o, FXSelector sel, void* p) { return ((FXEvent*)p)->click_count == 2 ? onListOpen(o, sel, p) : 1; }
 	long onListOpen(FXObject*, FXSelector, void*) { if (vm() && server()->host.virt) handle(this, FXSEL(SEL_COMMAND, C_CONNECT), NULL); return 1; }
@@ -437,12 +460,29 @@ public:
 		ice2kui::information(this, MBOX_OK, "Info", "%s\n\nNachbau des Snap-Ins aus Windows Server 2008 für ice2k.\nVirtuelle Computer laufen mit QEMU/KVM (libvirt) oder auf Proxmox VE.", TITLE);
 		return 1;
 	}
+	static bool suits(hv::Phase p, hv::Action a) {
+		switch (a) {
+		case hv::START: return p == hv::OFF || p == hv::SAVED;
+		case hv::RESUME: return p == hv::PAUSED;
+		case hv::PAUSE: case hv::SHUTDOWN: case hv::REBOOT: return p == hv::RUNNING;
+		case hv::DISCARD_SAVED: return p == hv::SAVED;
+		default: return p == hv::RUNNING || p == hv::PAUSED;
+		}
+	}
 	void power(hv::Action a, const char* q) {
-		const hv::Vm v = *vm();
-		if (q && !ask(q)) return;
-		std::string e;
+		std::vector<hv::Vm> all = marked();
+		if (all.empty()) all.push_back(*vm());
+		const bool many = all.size() > 1;
+		all.erase(std::remove_if(all.begin(), all.end(), [&](const hv::Vm& v) { return many && !suits(v.phase, a); }), all.end());
+		std::string names, errors;
+		for (auto& v : all) names += "\n- " + v.name;
+		if (q && !ask(many ? std::string(q) + "\n\nBetroffen sind " + std::to_string(all.size()) + ":" + names : q)) return;
 		Server* s = server();
-		if (!changePower(this, "Der Status von \"" + fx(v.name) + "\" wird geändert...", s->backend.get(), dynamic_cast<hv::Libvirt*>(s->backend.get()), v, a, e)) failed("Fehler beim Versuch, den Status des virtuellen Computers \"" + v.name + "\" zu ändern.", e);
+		for (auto& v : all) {
+			std::string e;
+			if (!changePower(this, "Der Status von \"" + fx(v.name) + "\" wird geändert...", s->backend.get(), dynamic_cast<hv::Libvirt*>(s->backend.get()), v, a, e)) errors += "\n\n\"" + v.name + "\": " + e;
+		}
+		if (!errors.empty()) failed("Fehler beim Versuch, den Status zu ändern.", errors.substr(2));
 		load(true);
 		select(selected);
 	}
@@ -531,6 +571,7 @@ HvWindow::HvWindow(FXApp* a, const remote::State& first) : FXMainWindow(a, TITLE
 	FXLabel* ignored;
 	FXPacker* p = pane("Virtuelle Computer", 210, ignored);
 	list = new mmc::List(p, this, ID_LIST, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	list->setMultiSelect(true);
 	for (auto& c : { std::make_pair("Name", 160), std::make_pair("Phase", 100), std::make_pair("CPU-Auslastung", 92), std::make_pair("Zugewiesener Speicher", 130), std::make_pair("Betriebszeit", 80), std::make_pair("Status", 80) }) list->appendHeader(c.first, NULL, c.second);
 	p = pane(fx(wordSnapshot(true)), 150, snapHead);
 	snaps = new FXTreeList(p, this, ID_SNAPS, TREELIST_BROWSESELECT | TREELIST_SHOWS_LINES | TREELIST_SHOWS_BOXES | TREELIST_ROOT_BOXES | LAYOUT_FILL_X | LAYOUT_FILL_Y);
@@ -657,12 +698,17 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 	case C_CONNECT: openConnection(); return 1;
 	case C_SETTINGS: if (vmSettings(this, h, v)) { load(true); select(selected); } return 1;
 	case C_EXPORT: exportDialog(this, h, v); return 1;
-	case C_DELETE:
-		if (!ask("Möchten Sie den virtuellen Computer \"" + v.name + "\" wirklich löschen?\n\nDie virtuellen Festplatten bleiben erhalten, die Liste der " + wordSnapshot(true) + " geht verloren.")) return 1;
-		if (!work(this, "Der virtuelle Computer wird gelöscht...", [&] { return h.virt->remove(v, e); })) failed("\"" + v.name + "\" konnte nicht gelöscht werden.", e);
+	case C_DELETE: {
+		std::vector<hv::Vm> all = marked();
+		if (all.empty()) all.push_back(v);
+		std::string names;
+		for (auto& x : all) names += "\n- " + x.name;
+		if (!ask((all.size() > 1 ? "Möchten Sie diese " + std::to_string(all.size()) + " virtuellen Computer wirklich löschen?\n" + names : "Möchten Sie den virtuellen Computer \"" + v.name + "\" wirklich löschen?") + "\n\nDie virtuellen Festplatten bleiben erhalten, die Liste der " + wordSnapshot(true) + " geht verloren.")) return 1;
+		for (auto& x : all) if (!work(this, "\"" + fx(x.name) + "\" wird gelöscht...", [&] { return h.virt->remove(x, e); })) failed("\"" + x.name + "\" konnte nicht gelöscht werden.", e);
 		load(true);
 		select("");
 		return 1;
+	}
 	}
 	switch (c) {
 	case C_START: power(hv::START, NULL); break;
@@ -680,7 +726,9 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		struct tm m;
 		localtime_r(&t, &m);
 		strftime(b, sizeof b, " - (%d.%m.%Y - %H:%M:%S)", &m);
-		if (!work(this, fx(wordSnapshot()) + " wird erstellt...", [&] { return s->backend->takeSnapshot(v, v.name + b, e); })) failed(wordSnapshot() + " konnte nicht erstellt werden.", e);
+		std::vector<hv::Vm> all = marked();
+		if (all.empty()) all.push_back(v);
+		for (auto& x : all) if (!work(this, fx(wordSnapshot() + " von \"" + x.name + "\" wird erstellt..."), [&] { return s->backend->takeSnapshot(x, x.name + b, e); })) failed(wordSnapshot() + " von \"" + x.name + "\" konnte nicht erstellt werden.", e);
 		load(true);
 		select(selected);
 		break;

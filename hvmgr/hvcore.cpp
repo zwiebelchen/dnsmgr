@@ -104,6 +104,18 @@ std::string checkPath(const std::string& p) {
 std::string check(const Config& c, long host) {
 	if (c.memory < 16) return "Der Arbeitsspeicher muss mindestens 16 MB betragen.";
 	if (host > 0 && c.memory > host) return "Der Server hat nur " + std::to_string(host) + " MB Arbeitsspeicher.";
+	if (c.dynamic) {
+		if (c.minMemory < 16 || c.minMemory > c.memory) return "Das Minimum muss zwischen 16 MB und dem Arbeitsspeicher beim Start liegen.";
+		if (c.maxMemory < c.memory) return "Das Maximum darf nicht kleiner sein als der Arbeitsspeicher beim Start.";
+		if (host > 0 && c.maxMemory > host) return "Der Server hat nur " + std::to_string(host) + " MB Arbeitsspeicher.";
+		if (c.buffer < 5 || c.buffer > 200) return "Der Puffer muss zwischen 5 und 200 Prozent liegen.";
+	}
+	for (auto& p : c.com) {
+		if (p.type == Com::PIPE && !checkPath(p.target).empty()) return "Geben Sie für den COM-Anschluss den vollständigen Pfad einer Socket-Datei an.";
+		if (p.type == Com::TCP) { const size_t k = p.target.rfind(':'); const int n = k == std::string::npos ? 0 : atoi(p.target.c_str() + k + 1); in_addr i; if (n < 1 || n > 65535 || inet_pton(AF_INET, p.target.substr(0, k).c_str(), &i) != 1) return "Geben Sie für den COM-Anschluss Adresse und Port an, zum Beispiel 127.0.0.1:4555."; }
+	}
+	for (auto& n : c.nics) if (n.vlan < 0 || n.vlan > 4094) return "Die VLAN-ID muss zwischen 1 und 4094 liegen.";
+	if (c.generation == 2) for (auto& d : c.disks) if (d.bus == "ide" || d.bus == "fdc") return "Computer der 2. Generation haben nur SCSI-Laufwerke.";
 	if (c.cpus < 1 || c.cpus > 240) return "Die Anzahl der Prozessoren ist ungültig.";
 	for (auto& d : c.disks) {
 		if (d.kind == Disk::HARD && d.path.empty()) return "Für eine Festplatte fehlt die Datei.";
@@ -149,6 +161,24 @@ static bool readDom(const xml::Node& d, Config& c) {
 	const std::string unit = d.attr("memory", "unit");
 	const double m = atof(d.value("memory").c_str());
 	c.memory = (long)(unit == "MiB" ? m : unit == "GiB" ? m * 1024 : unit == "b" || unit == "bytes" ? m / 1048576 : m / 1024);
+	c.maxMemory = c.minMemory = c.memory;
+	if (const xml::Node* os = d.find("os")) {
+		const xml::Node* l = os->find("loader");
+		if (os->attr("firmware") == "efi" || (l && l->attr("type") == "pflash")) c.generation = 2;
+		if (l && l->attr("secure") == "yes") c.secureBoot = true;
+		// Mit Startschlüsseln von Microsoft, sonst prüft Secure Boot nichts
+		if (const xml::Node* f = os->find("firmware")) for (auto& x : f->kids) if (x.attr("name") == "enrolled-keys") c.secureBoot = x.attr("enabled") == "yes";
+	}
+	if (const xml::Node* md = d.find("metadata")) if (const xml::Node* i = md->find("ice2k:hvmgr")) {
+		const std::string st = i->attr("stop"), mn = i->attr("min");
+		c.stop = st == "save" ? Config::STOP_SAVE : st == "off" ? Config::STOP_OFF : st == "shutdown" ? Config::STOP_SHUTDOWN : Config::STOP_DEFAULT;
+		if (!mn.empty()) {	// <memory> ist die Obergrenze, der Startwert steht bei uns: libvirt ändert <currentMemory> im Betrieb
+			c.dynamic = true;
+			c.minMemory = atol(mn.c_str());
+			c.memory = std::max(16L, atol(i->attr("start").c_str()));
+			c.buffer = atoi(i->attr("buffer").c_str());
+		}
+	}
 	c.cpus = atoi(d.value("vcpu").c_str());
 	c.localtime = d.attr("clock", "offset") == "localtime";
 	const xml::Node* dev = d.find("devices");
@@ -173,9 +203,20 @@ static bool readDom(const xml::Node& d, Config& c) {
 			i.model = x.attr("model", "type");
 			i.mac = x.attr("mac", "address");
 			if (const xml::Node* s = x.find("source")) { i.network = s->attr("network"); i.bridge = s->attr(x.attr("type") == "direct" ? "dev" : "bridge"); }
+			// Kabel gezogen: Das Netzwerk bleibt eingetragen, zählt hier aber nicht
+			if (x.attr("link", "state") == "down") i.network = i.bridge = "";
+			if (const xml::Node* v = x.find("vlan")) i.vlan = atoi(v->attr("tag", "id").c_str());
 			c.nics.push_back(i);
 			ordered(x, "network");
 		} else if (x.name == "channel" && x.attr("target", "name") == "org.qemu.guest_agent.0") c.agent = true;
+		else if (x.name == "tpm") c.tpm = true;
+		else if (x.name == "serial") {
+			const int p = atoi(x.attr("target", "port").c_str());
+			if (p < 0 || p > 1) continue;
+			const std::string t = x.attr("type");
+			c.com[p].type = t == "unix" ? Com::PIPE : t == "tcp" ? Com::TCP : Com::OTHER;
+			c.com[p].target = t == "unix" ? x.attr("source", "path") : t == "tcp" ? x.attr("source", "host") + ":" + x.attr("source", "service") : t;
+		}
 	}
 	if (const xml::Node* os = d.find("os")) for (auto& b : os->kids) if (b.name == "boot") c.boot.push_back(b.attr("dev"));
 	std::stable_sort(order.begin(), order.end(), [](const std::pair<int, std::string>& a, const std::pair<int, std::string>& b) { return a.first < b.first; });
@@ -211,16 +252,24 @@ static void writeDisk(xml::Node& x, const Disk& k, const std::string& format) {
 }
 
 static void writeNic(xml::Node& x, const Nic& n) {
+	const bool down = x.attr("link", "state") == "down";
 	const std::string net = x.attr("source", "network"), dev = x.attr("type") == "direct" ? x.attr("source", "dev") : x.attr("source", "bridge");
-	if (net != n.network || dev != n.bridge || x.attr("type").empty()) {
-		x.drop("source");
-		x.drop("target");
-		x.drop("link");
-		// Ohne Netzwerk: Karte bleibt eingebaut, das Kabel ist gezogen
-		if (!n.network.empty()) { x.set("type", "network"); x.add("source").set("network", n.network); }
-		else if (!n.bridge.empty()) { x.set("type", "bridge"); x.add("source").set("bridge", n.bridge); }
-		else { x.set("type", "user"); x.add("link").set("state", "down"); }
+	if (n.network.empty() && n.bridge.empty()) {
+		// Nicht verbunden: Die Karte bleibt eingebaut, das Kabel ist gezogen. Das
+		// alte Netzwerk bleibt stehen, sonst ginge der Wechsel nicht im Betrieb.
+		if (x.attr("type").empty()) x.set("type", "user");
+		if (!down) { x.drop("link"); x.add("link").set("state", "down"); }
+	} else {
+		if (down) x.drop("link");
+		if (net != n.network || dev != n.bridge || x.attr("type").empty()) {
+			x.drop("source");
+			x.drop("target");
+			if (!n.network.empty()) { x.set("type", "network"); x.add("source").set("network", n.network); }
+			else { x.set("type", "bridge"); x.add("source").set("bridge", n.bridge); }
+		}
 	}
+	const int was = x.find("vlan") ? atoi(x.find("vlan")->attr("tag", "id").c_str()) : 0;
+	if (was != n.vlan) { x.drop("vlan"); if (n.vlan) x.add("vlan").add("tag").set("id", std::to_string(n.vlan)); }
 	if (!n.mac.empty()) x.get("mac").set("address", n.mac);
 	if (x.attr("model", "type") != n.model) { x.drop("address"); x.get("model").set("type", n.model); }
 }
@@ -230,18 +279,42 @@ static std::string formatOf(const std::string& p) {
 	return ends(".qcow2") ? "qcow2" : ends(".vhdx") ? "vhdx" : ends(".vhd") ? "vpc" : ends(".vmdk") ? "vmdk" : ends(".vdi") ? "vdi" : "raw";
 }
 
+// Die Firmware sucht libvirt selbst aus; hier steht nur, was sie können soll.
+// Der Variablenspeicher gehört zur alten Firmware und wird neu angelegt.
+static void firmware(xml::Node& d, bool secure) {
+	xml::Node& os = d.get("os");
+	for (const char* k : { "loader", "nvram", "firmware" }) os.drop(k);
+	os.set("firmware", "efi");
+	xml::Node& f = os.add("firmware");
+	for (const char* n : { "secure-boot", "enrolled-keys" }) { xml::Node& x = f.add("feature"); x.set("enabled", secure ? "yes" : "no"); x.set("name", n); }
+	if (secure) d.get("features").get("smm").set("state", "on");
+	else d.get("features").drop("smm");
+}
+
 std::string writeConfig(const Config& c) {
 	xml::Node d;
 	Config was;
 	if (!xml::parse(c.xml, d) || !readDom(d, was)) return "";
 	if (c.name != was.name) { if (c.name == d.value("name")) d.drop("title"); else d.get("title").setText(c.name); }
 	if (c.notes != was.notes) { if (c.notes.empty()) d.drop("description"); else d.get("description").setText(c.notes); }
-	if (c.memory != was.memory) {
+	if (c.memory != was.memory || c.dynamic != was.dynamic || (c.dynamic && c.maxMemory != was.maxMemory)) {
 		d.drop("currentMemory");
 		xml::Node& m = d.get("memory");
 		m.set("unit", "MiB");
-		m.setText(std::to_string(c.memory));
+		m.setText(std::to_string(c.dynamic ? c.maxMemory : c.memory));
+		if (c.dynamic) { xml::Node& n = d.get("currentMemory"); n.set("unit", "MiB"); n.setText(std::to_string(c.memory)); }
 	}
+	if (c.dynamic != was.dynamic || c.stop != was.stop || (c.dynamic && (c.memory != was.memory || c.minMemory != was.minMemory || c.buffer != was.buffer))) {
+		xml::Node& md = d.get("metadata");
+		md.drop("ice2k:hvmgr");
+		if (c.dynamic || c.stop != Config::STOP_DEFAULT) {
+			xml::Node& i = md.add("ice2k:hvmgr");
+			i.set("xmlns:ice2k", "https://github.com/zwiebelchen/dnsmgr/hvmgr");
+			if (c.stop != Config::STOP_DEFAULT) i.set("stop", c.stop == Config::STOP_SAVE ? "save" : c.stop == Config::STOP_OFF ? "off" : "shutdown");
+			if (c.dynamic) { i.set("min", std::to_string(c.minMemory)); i.set("start", std::to_string(c.memory)); i.set("buffer", std::to_string(c.buffer)); }
+		}
+	}
+	if (c.generation == 2 && c.secureBoot != was.secureBoot) firmware(d, c.secureBoot);
 	if (c.cpus != was.cpus) {
 		d.get("vcpu").setText(std::to_string(c.cpus));
 		d.get("vcpu").unset("current");
@@ -273,6 +346,33 @@ std::string writeConfig(const Config& c) {
 		keep.push_back(x);
 	}
 	dev.kids = keep;
+	for (int p = 0; p < 2; p++) if (!(c.com[p] == was.com[p])) {
+		for (auto x = dev.kids.begin(); x != dev.kids.end(); ) {
+			// <console type='pty'> ist nur ein zweiter Name für COM 1
+			const bool mine = (x->name == "serial" && atoi(x->attr("target", "port").c_str()) == p) || (p == 0 && x->name == "console" && x->attr("target", "type") != "virtio");
+			if (mine) x = dev.kids.erase(x); else ++x;
+		}
+		if (c.com[p].type != Com::PIPE && c.com[p].type != Com::TCP) continue;
+		xml::Node& x = dev.add("serial");
+		xml::Node& o = x.add("source");
+		o.set("mode", "bind");
+		if (c.com[p].type == Com::PIPE) { x.set("type", "unix"); o.set("path", c.com[p].target); }
+		else {
+			const size_t k = c.com[p].target.rfind(':');
+			x.set("type", "tcp");
+			o.set("host", c.com[p].target.substr(0, k));
+			o.set("service", c.com[p].target.substr(k + 1));
+			x.add("protocol").set("type", "telnet");
+		}
+		x.add("target").set("port", std::to_string(p));
+	}
+	if (c.tpm && !was.tpm) {
+		xml::Node& t = dev.add("tpm");
+		t.set("model", "tpm-crb");
+		xml::Node& b = t.add("backend");
+		b.set("type", "emulator");
+		b.set("version", "2.0");
+	} else if (!c.tpm && was.tpm) dev.drop("tpm");
 	bool scsi = false;
 	for (auto& k : c.disks) {
 		scsi = scsi || k.bus == "scsi";
@@ -297,7 +397,7 @@ std::string writeConfig(const Config& c) {
 std::string newDomain(const Config& c, bool kvm, const std::string& pw) {
 	const std::string base = std::string("<domain type='") + (kvm ? "kvm" : "qemu") + "'><name>" + xml::escape(c.name) + "</name>"
 		"<memory unit='MiB'>16</memory><vcpu>0</vcpu>"
-		"<os><type arch='x86_64' machine='pc'>hvm</type></os><features><acpi/><apic/></features>" +
+		"<os" + (c.generation == 2 ? " firmware='efi'" : "") + "><type arch='x86_64' machine='" + (c.generation == 2 ? "q35" : "pc") + "'>hvm</type></os><features><acpi/><apic/></features>" +
 		(kvm ? "<cpu mode='host-model'/>" : "") +
 		"<clock offset='utc'/><on_poweroff>destroy</on_poweroff><on_reboot>restart</on_reboot><on_crash>destroy</on_crash>"
 		"<devices><input type='tablet' bus='usb'/>"
@@ -306,6 +406,12 @@ std::string newDomain(const Config& c, bool kvm, const std::string& pw) {
 		"<video><model type='vga'/></video><memballoon model='virtio'/></devices></domain>";
 	Config n = c;
 	n.xml = base;
+	if (n.generation == 2) {
+		xml::Node d;
+		xml::parse(n.xml, d);
+		firmware(d, n.secureBoot);
+		n.xml = xml::dump(d);
+	}
 	if (n.boot.empty()) n.boot = { "cdrom", "hd", "network", "fd" };
 	std::string x = writeConfig(n);
 	// Die Startreihenfolge entspricht der Vorgabe und stünde sonst nicht da
@@ -482,6 +588,7 @@ bool Libvirt::save(const Config& old, const Config& now, bool running, std::stri
 	}
 	const std::string text = xml::dump(d);
 	if (!command(virsh({ "define", "/dev/stdin" }), o, e, &text)) return false;
+	if (!hostService(now, e)) return false;
 	if (now.autostart && !old.autostart && !startNetworks(now.id, e)) return false;
 	if (old.autostart != now.autostart) { Args a = virsh({ "autostart", now.id }); if (!now.autostart) a.push_back("--disable"); if (!command(a, e)) return false; }
 	if (running) for (auto& k : now.disks) if (k.kind != Disk::HARD) for (auto& w : old.disks) if (w.node == k.node && w.path != k.path) {
@@ -489,7 +596,149 @@ bool Libvirt::save(const Config& old, const Config& now, bool running, std::stri
 		if (k.path.empty()) a.push_back("--eject"); else { a.push_back("--update"); a.push_back("--source"); a.push_back(k.path); }
 		if (!command(a, e)) return false;
 	}
+	if (running) for (auto& k : now.nics) for (auto& w : old.nics) if (w.node == k.node && k.node >= 0 && (w.network != k.network || w.bridge != k.bridge || w.vlan != k.vlan)) {
+		int i = 0;
+		for (auto& x : d.get("devices").kids) if (x.name == "interface" && i++ == k.node) {
+			// Adresse und Alias der laufenden Karte kennt nur libvirt
+			xml::Node y = x;
+			y.drop("address");
+			const std::string text2 = xml::dump(y);
+			o.clear();
+			if (command(virsh({ "update-device", now.id, "/dev/stdin", "--live" }), o, e, &text2)) break;
+			e = "Die Einstellung ist gespeichert, lässt sich im Betrieb aber nicht umstellen. Sie gilt nach dem nächsten Ausschalten und Starten.\n\n" + e;
+			return false;
+		}
+	}
 	return true;
+}
+
+// Dynamischer Arbeitsspeicher und automatische Stoppaktion je Computer: Beides
+// kann libvirt nicht. Der Dienst läuft auf dem Server, auch ohne dieses Programm.
+static const char HVHOST[] = R"PY(#!/usr/bin/python3
+# ice2k-hvhost -- Zusatzdienst des Hyper-V-Managers von ice2k
+# Von ice2k (hvmgr) angelegt; Aenderungen gehen beim naechsten Speichern verloren.
+import re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+NS = "{https://github.com/zwiebelchen/dnsmgr/hvmgr}hvmgr"
+
+
+def virsh(*a):
+    p = subprocess.run(("virsh", "-q", "-c", "qemu:///system") + a, capture_output=True, text=True, errors="replace", env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+    return p.stdout if p.returncode == 0 else None
+
+
+def computers():
+    for u in (virsh("list", "--uuid") or "").split():
+        x = virsh("dumpxml", u)
+        if x:
+            d = ET.fromstring(x)
+            i = d.find("metadata/" + NS)
+            if i is not None:
+                yield u, d, i
+
+
+def host_free():
+    m = re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read())
+    return int(m.group(1)) if m else 0
+
+
+def target(stats, lo, hi, buffer, free):
+    """Neue Groesse in KiB oder None; stats: dommemstat, alles in KiB"""
+    actual, avail = stats.get("actual"), stats.get("available")
+    usable = stats.get("usable", stats.get("unused"))
+    if not actual or not avail or usable is None:
+        return None                              # Gast ohne Balloon-Treiber
+    used = max(0, avail - usable)
+    want = int(used * (1 + buffer / 100.0)) + max(0, actual - avail)
+    want = min(hi, max(lo, want))
+    if want < actual:
+        want = max(want, int(actual * 0.9))      # langsam abgeben, sofort zuteilen
+    else:
+        want = min(want, actual + max(0, free - 512 * 1024))
+    return want if abs(want - actual) > actual * 0.03 or want in (lo, hi) and want != actual else None
+
+
+def balance(asked):
+    for u, d, i in computers():
+        if not i.get("min"):
+            continue
+        if u not in asked:
+            virsh("dommemstat", u, "--period", "5", "--live")
+            asked.add(u)
+        st = {k: int(v) for k, v in re.findall(r"^(\w+) (\d+)$", virsh("dommemstat", u) or "", re.M)}
+        m = d.find("memory")
+        hi = int(m.text) * {"KiB": 1, "MiB": 1024, "GiB": 1048576}.get(m.get("unit", "KiB"), 1)
+        t = target(st, int(i.get("min")) * 1024, hi, int(i.get("buffer", "20")), host_free())
+        if t:
+            virsh("setmem", u, str(t), "--live")
+
+
+def stop():
+    s = subprocess.run(["systemctl", "is-system-running"], capture_output=True, text=True).stdout.strip()
+    if s != "stopping" and "--force" not in sys.argv:
+        return                                   # nur der Dienst endet, nicht der Server
+    wait = []
+    for u, d, i in list(computers()):
+        a = i.get("stop")
+        if a == "save":
+            virsh("managedsave", u)
+        elif a == "off":
+            virsh("destroy", u)
+        elif a == "shutdown":
+            virsh("shutdown", u)
+            wait.append(u)
+    end = time.time() + 120
+    while wait and time.time() < end:
+        time.sleep(2)
+        on = (virsh("list", "--uuid") or "").split()
+        wait = [u for u in wait if u in on]
+    for u in wait:
+        virsh("managedsave", u)                  # reagiert nicht: lieber speichern als ausschalten
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["stop"]:
+        stop()
+    else:
+        asked = set()
+        while True:
+            balance(asked)
+            time.sleep(10)
+)PY";
+static const char HVHOST_INSTALL[] = R"SH(set -e
+f=/usr/local/lib/ice2k/ice2k-hvhost; u=/etc/systemd/system/ice2k-hvhost.service
+mkdir -p /usr/local/lib/ice2k
+cat > "$f.neu"
+if [ -e "$u" ] && cmp -s "$f.neu" "$f"; then rm -f "$f.neu"; exit 0; fi
+chmod 755 "$f.neu"; mv "$f.neu" "$f"
+cat > "$u" <<END
+# Von ice2k (hvmgr) angelegt
+[Unit]
+Description=Hyper-V-Manager: dynamischer Arbeitsspeicher und Stoppaktion
+# Beim Herunterfahren vor diesen beiden an der Reihe
+After=libvirtd.service libvirt-guests.service
+
+[Service]
+ExecStart=/usr/bin/python3 $f run
+ExecStop=/usr/bin/python3 $f stop
+TimeoutStopSec=10min
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+END
+[ -d /run/systemd/system ] || exit 0
+systemctl daemon-reload
+systemctl enable -q ice2k-hvhost.service
+systemctl restart ice2k-hvhost.service
+)SH";
+bool Libvirt::hostService(const Config& c, std::string& e) {
+	if (!c.dynamic && c.stop == Config::STOP_DEFAULT) return true;
+	std::string o;
+	const std::string t = HVHOST;
+	return command({ "sh", "-c", HVHOST_INSTALL }, o, e, &t);
 }
 
 bool Libvirt::insert(const std::string& id, const std::string& dev, const std::string& path, std::string& e) {
@@ -519,6 +768,7 @@ bool Libvirt::create(Config& c, std::string& e) {
 	o.clear();
 	if (!command(virsh({ "domuuid", "--domain", c.name }), o, e)) return false;
 	c.id = trim(o);
+	if (!hostService(c, e)) return false;
 	if (c.autostart) return startNetworks(c.id, e) && command(virsh({ "autostart", c.id }), e);
 	return true;
 }

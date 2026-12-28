@@ -141,6 +141,23 @@ bool newVmWizard(FXWindow* owner, Host& h, std::string& id) {
 		return true;
 	}, name);
 
+	p = w.page("Generation angeben");
+	FXRadioButton* gen1 = new FXRadioButton(p, "Generation &1");
+	gen1->setCheck(TRUE);
+	wrapped(p, "      BIOS, IDE und ältere Netzwerkkarte. Für 32-Bit-Systeme und alles bis Windows 7.");
+	FXRadioButton* gen2 = new FXRadioButton(p, "Generation &2");
+	wrapped(p, "      UEFI, auf Wunsch mit sicherem Start, Laufwerke nur am SCSI-Controller. Für 64-Bit-\n      Systeme ab Windows 8 und aktuelle Linux-Distributionen. Windows braucht schon bei\n      der Installation den SCSI-Treiber von der CD \"virtio-win\".");
+	FXCheckButton* secure = new FXCheckButton(p, "&Sicheren Start aktivieren (Secure Boot)", NULL, 0, CHECKBUTTON_NORMAL | LAYOUT_FIX_X, 24);
+	secure->setCheck(TRUE);
+	setOn(secure, false);
+	w.radios({ gen1, gen2 }, [&] { setOn(secure, gen2->getCheck()); });
+	wrapped(p, "Die Generation lässt sich später nicht mehr ändern.");
+	w.leave([&] {
+		std::string o;
+		if (gen2->getCheck() && h.backend->run({ "sh", "-c", "ls /usr/share/OVMF/OVMF_CODE*.fd /usr/share/qemu/firmware/*.json" }, o, o, NULL) != 0) return w.fail("Auf dem Server fehlt die UEFI-Firmware. Installieren Sie sie mit:\nsudo apt install ovmf");
+		return true;
+	});
+
 	p = w.page("Speicher zuweisen");
 	wrapped(p, "Geben Sie die Größe des Arbeitsspeichers an, der diesem virtuellen Computer zugewiesen\nwird. Er muss für das Gastbetriebssystem ausreichen und auf dem Server frei sein.");
 	r = row(p);
@@ -148,6 +165,8 @@ bool newVmWizard(FXWindow* owner, Host& h, std::string& id) {
 	FXTextField* mem = field(r, "1024", 8);
 	label(r, "MB");
 	if (h.virt->hostMemory) wrapped(p, "Der Server hat insgesamt " + fx(std::to_string(h.virt->hostMemory)) + " MB.");
+	FXCheckButton* dyn = new FXCheckButton(p, "&Dynamischen Arbeitsspeicher für diesen virtuellen Computer verwenden");
+	wrapped(p, "      Zwischen der Hälfte und dem Doppelten dieses Werts, je nach Bedarf des Gastes. Die\n      Grenzen lassen sich in den Einstellungen ändern.");
 	hv::Config c;
 	w.leave([&] {
 		c.memory = atol(mem->getText().text());
@@ -227,7 +246,8 @@ bool newVmWizard(FXWindow* owner, Host& h, std::string& id) {
 	w.entering([&] {
 		sum->clearItems();
 		sum->appendItem("Name\t" + name->getText());
-		sum->appendItem("Arbeitsspeicher\t" + mem->getText() + " MB");
+		sum->appendItem(FXString("Generation\t") + (gen2->getCheck() ? secure->getCheck() ? "2 (UEFI, sicherer Start)" : "2 (UEFI)" : "1"));
+		sum->appendItem("Arbeitsspeicher\t" + mem->getText() + (dyn->getCheck() ? " MB, dynamisch" : " MB"));
 		sum->appendItem("Netzwerk\t" + net->getItemText(net->getCurrentItem()) + (legacy->getCheck() ? " (ältere Netzwerkkarte)" : ""));
 		sum->appendItem("Festplatte\t" + (create->getCheck() ? fx(target()) + " (" + dsize->getText() + " GB)" : use->getCheck() ? have->getText() : FXString("Keine")));
 		sum->appendItem("Betriebssystem\t" + (iiso->getCheck() ? "Von " + iso->getText() : icd->getCheck() ? FXString("Vom CD/DVD-Laufwerk") : inet->getCheck() ? FXString("Vom Netzwerk") : FXString("Wird später installiert")));
@@ -237,15 +257,20 @@ bool newVmWizard(FXWindow* owner, Host& h, std::string& id) {
 		c.name = trimmed(name->getText());
 		c.disks.clear();
 		c.nics.clear();
-		const bool made = create->getCheck();
+		const bool made = create->getCheck(), two = gen2->getCheck();
+		c.generation = two ? 2 : 1;
+		c.secureBoot = two && secure->getCheck();
+		c.dynamic = dyn->getCheck();
+		c.minMemory = std::max(16L, c.memory / 2);
+		c.maxMemory = h.virt->hostMemory ? std::max(c.memory, std::min(c.memory * 2, h.virt->hostMemory)) : c.memory * 2;
 		const std::string path = made ? target() : trimmed(have->getText());
-		if (!later->getCheck()) { hv::Disk d; d.bus = "ide"; d.dev = "hda"; d.path = path; c.disks.push_back(d); }
+		if (!later->getCheck()) { hv::Disk d; d.bus = two ? "scsi" : "ide"; d.dev = two ? "sda" : "hda"; d.path = path; c.disks.push_back(d); }
 		hv::Disk dvd;
-		dvd.kind = hv::Disk::DVD; dvd.bus = "ide"; dvd.dev = "hdc";
+		dvd.kind = hv::Disk::DVD; dvd.bus = two ? "scsi" : "ide"; dvd.dev = two ? "sdb" : "hdc";
 		if (iiso->getCheck()) dvd.path = trimmed(iso->getText()); else if (icd->getCheck()) dvd.path = "/dev/sr0";
 		c.disks.push_back(dvd);
 		hv::Nic n;
-		n.model = legacy->getCheck() ? "e1000" : "virtio";
+		n.model = legacy->getCheck() && !two ? "e1000" : "virtio";
 		const int k = net->getCurrentItem();
 		if (k > 0 && k <= (int)nets.size()) n.network = nets[k - 1].name; else if (k > 0) n.bridge = net->getItemText(k).text() + 7;
 		c.nics.push_back(n);
@@ -451,7 +476,7 @@ void inspectDisk(FXWindow* owner, Host& h, std::string path) {
 // ---------------------------------------------------------------------
 namespace {
 class Settings : public Dlg {
-	enum Page { ADD, BIOS, MEMORY, CPU, IDE0, IDE1, SCSI, OTHERBUS, DISK, NIC, NAME, INTEGRATION, SNAPDIR, AUTOSTART, HEADING };
+	enum Page { ADD, BIOS, MEMORY, CPU, IDE0, IDE1, SCSI, OTHERBUS, DISK, NIC, NAME, INTEGRATION, SNAPDIR, AUTOSTART, HEADING, SECURITY, COM, AUTOSTOP };
 	struct Ref { Page page; int index; };
 	Host& h;
 	const hv::Vm vm;
@@ -506,7 +531,9 @@ private:
 		auto add = [&](FXTreeItem* p, const std::string& t, const unsigned char* i, Page g, int n = 0) { FXTreeItem* x = tree->appendItem(p, fx(t), ic(i), ic(i)); refs[x] = Ref{ g, n }; return x; };
 		FXTreeItem* hw = add(NULL, "Hardware", resico_hv_ctrl, HEADING);
 		add(hw, "Hardware hinzufügen", resico_hv_add, ADD);
-		add(hw, "BIOS", resico_hv_bios, BIOS);
+		const bool gen2 = now.generation == 2;
+		add(hw, gen2 ? "Firmware" : "BIOS", resico_hv_bios, BIOS);
+		if (gen2) add(hw, "Sicherheit", resico_hv_settings, SECURITY);
 		add(hw, "Arbeitsspeicher (" + std::to_string(now.memory) + " MB)", resico_hv_mem, MEMORY);
 		add(hw, "Prozessor (" + std::to_string(now.cpus) + ")", resico_hv_cpu, CPU);
 		auto disks = [&](FXTreeItem* p, std::function<bool(const hv::Disk&)> which) {
@@ -517,22 +544,25 @@ private:
 			}
 			tree->expandTree(p);
 		};
-		disks(add(hw, "IDE-Controller 0", resico_hv_ctrl, IDE0), [](const hv::Disk& d) { return d.dev == "hda" || d.dev == "hdb"; });
-		disks(add(hw, "IDE-Controller 1", resico_hv_ctrl, IDE1), [](const hv::Disk& d) { return d.dev == "hdc" || d.dev == "hdd"; });
-		bool scsi = scsiWanted, rest = false;
+		if (!gen2) disks(add(hw, "IDE-Controller 0", resico_hv_ctrl, IDE0), [](const hv::Disk& d) { return d.dev == "hda" || d.dev == "hdb"; });
+		if (!gen2) disks(add(hw, "IDE-Controller 1", resico_hv_ctrl, IDE1), [](const hv::Disk& d) { return d.dev == "hdc" || d.dev == "hdd"; });
+		bool scsi = scsiWanted || gen2, rest = false;
 		for (auto& d : now.disks) { scsi = scsi || d.bus == "scsi"; rest = rest || (d.bus != "scsi" && d.bus != "ide" && d.bus != "fdc"); }
 		if (scsi) disks(add(hw, "SCSI-Controller", resico_hv_ctrl, SCSI), [](const hv::Disk& d) { return d.bus == "scsi"; });
 		if (rest) disks(add(hw, "Weitere Controller", resico_hv_ctrl, OTHERBUS), [](const hv::Disk& d) { return d.bus != "scsi" && d.bus != "ide" && d.bus != "fdc"; });
 		for (int i = 0; i < (int)now.nics.size(); i++) add(hw, std::string(now.nics[i].legacy() ? "Ältere Netzwerkkarte (" : "Netzwerkkarte (") + netName(now.nics[i]) + ")", resico_hv_nic, NIC, i);
+		for (int i = 0; i < 2; i++) add(hw, "COM " + std::to_string(i + 1) + " (" + comText(now.com[i]) + ")", resico_hv_ctrl, COM, i);
 		disks(hw, [](const hv::Disk& d) { return d.bus == "fdc"; });
 		FXTreeItem* m = add(NULL, "Verwaltung", resico_hv_settings, HEADING, 1);
 		add(m, "Name", resico_hv_name, NAME);
 		add(m, "Integrationsdienste", resico_hv_integration, INTEGRATION);
 		add(m, "Speicherort der " + wordSnapshot() + "dateien", resico_hv_snap, SNAPDIR);
 		add(m, "Automatische Startaktion", resico_hv_autostart, AUTOSTART);
+		add(m, "Automatische Stoppaktion", resico_hv_off, AUTOSTOP);
 		tree->expandTree(hw);
 		tree->expandTree(m);
 	}
+	static std::string comText(const hv::Com& c) { return c.type == hv::Com::NONE ? "Keiner" : c.type == hv::Com::PIPE ? c.target.substr(c.target.rfind('/') + 1) : c.type == hv::Com::TCP ? c.target : "anderer Typ"; }
 	static std::string netName(const hv::Nic& n) { return !n.network.empty() ? n.network : !n.bridge.empty() ? "Bridge " + n.bridge : "Nicht verbunden"; }
 
 	void change() {
@@ -607,8 +637,10 @@ private:
 			mmc::List* l = listBox(right, 130, { { "Gerät", 300 } });
 			l->appendItem("SCSI-Controller", NULL, ic(resico_hv_ctrl));
 			l->appendItem("Netzwerkkarte", NULL, ic(resico_hv_nic));
-			l->appendItem("Ältere Netzwerkkarte", NULL, ic(resico_hv_nic));
-			l->appendItem("Diskettenlaufwerk", NULL, ic(resico_hv_floppy));
+			if (now.generation == 1) {
+				l->appendItem("Ältere Netzwerkkarte", NULL, ic(resico_hv_nic));
+				l->appendItem("Diskettenlaufwerk", NULL, ic(resico_hv_floppy));
+			}
 			l->selectRow(1);
 			button(right, "&Hinzufügen", [=] {
 				const int k = l->currentRow();
@@ -632,14 +664,81 @@ private:
 			put(0);
 			break;
 		}
+		case SECURITY: {
+			FXVerticalFrame* g = group(right, "Sicherer Start");
+			FXCheckButton* sb = new FXCheckButton(g, "&Sicheren Start aktivieren (Secure Boot)");
+			sb->setCheck(now.secureBoot);
+			wrapped(g, "Es startet dann nur ein Betriebssystem, das Microsoft signiert hat. Windows und die\ngroßen Linux-Distributionen sind das. Nach einer Änderung vergisst der Computer seine\nUEFI-Einträge und sucht das Betriebssystem neu.");
+			g = group(right, "Verschlüsselungsunterstützung");
+			FXCheckButton* t = new FXCheckButton(g, "&Trusted Platform Module aktivieren (TPM 2.0)");
+			t->setCheck(now.tpm);
+			wrapped(g, "Windows 11 verlangt es. Auf dem Server ist dafür das Paket swtpm-tools nötig.\nBeim Entfernen gehen darin gespeicherte Schlüssel verloren, zum Beispiel von BitLocker.");
+			take = [=] {
+				std::string o;
+				if (t->getCheck() && !now.tpm && h.backend->run({ "sh", "-c", "command -v swtpm_setup" }, o, o, NULL) != 0) return fail("Auf dem Server fehlt das Paket swtpm-tools. Installieren Sie es mit:\nsudo apt install swtpm swtpm-tools");
+				now.secureBoot = sb->getCheck(); now.tpm = t->getCheck();
+				return true;
+			};
+			break;
+		}
+		case COM: {
+			const int k = r.index;
+			wrapped(right, "Über den COM-Anschluss erreichen Sie die serielle Konsole des Gastbetriebssystems.");
+			FXRadioButton* a = new FXRadioButton(right, "&Keiner");
+			FXRadioButton* b = new FXRadioButton(right, "&Benannte Pipe (Socket-Datei auf dem Server):");
+			FXTextField* p = field(right, now.com[k].type == hv::Com::PIPE ? now.com[k].target : "/run/ice2k-com-" + vm.id.substr(0, 8) + "-" + std::to_string(k + 1));
+			FXRadioButton* c = new FXRadioButton(right, "&Netzwerk (Telnet), Adresse:Anschluss:");
+			FXTextField* n = field(right, now.com[k].type == hv::Com::TCP ? now.com[k].target : "127.0.0.1:" + std::to_string(4555 + k));
+			wrapped(right, "Verbinden: socat -,raw,echo=0 UNIX-CONNECT:<Datei>  oder  telnet <Adresse> <Anschluss>\nTelnet ist unverschlüsselt und ohne Kennwort. Mit 127.0.0.1 erreicht den Anschluss nur\nder Server selbst.");
+			const bool other = now.com[k].type == hv::Com::OTHER;
+			FXRadioButton* x = other ? new FXRadioButton(right, "So &lassen, wie ihn ein anderes Programm angelegt hat (" + fx(now.com[k].target) + ")") : NULL;
+			(now.com[k].type == hv::Com::PIPE ? b : now.com[k].type == hv::Com::TCP ? c : x ? x : a)->setCheck(TRUE);
+			std::vector<FXRadioButton*> all = { a, b, c };
+			if (x) all.push_back(x);
+			auto sync = [=] { setOn(p, b->getCheck()); setOn(n, c->getCheck()); };
+			radios(all, sync);
+			sync();
+			take = [=] {
+				if (x && x->getCheck()) return true;
+				hv::Com v;
+				if (b->getCheck()) { v.type = hv::Com::PIPE; v.target = trimmed(p->getText()); }
+				if (c->getCheck()) { v.type = hv::Com::TCP; v.target = trimmed(n->getText()); }
+				hv::Config t;
+				t.com[k] = v;
+				if (!fail(hv::check(t, 0))) return false;
+				now.com[k] = v;
+				return true;
+			};
+			break;
+		}
 		case MEMORY: {
 			wrapped(right, "Geben Sie an, wie viel Arbeitsspeicher diesem virtuellen Computer zugewiesen wird.");
 			FXHorizontalFrame* f = row(right);
-			label(f, "&RAM:", 60);
+			label(f, "&RAM beim Start:", 110);
 			FXTextField* m = field(f, std::to_string(now.memory), 8);
 			label(f, "MB");
-			if (h.virt->hostMemory) wrapped(right, "Der Server hat insgesamt " + fx(std::to_string(h.virt->hostMemory)) + " MB.");
-			take = [=] { const long old = now.memory; now.memory = atol(m->getText().text()); hv::Config c; c.memory = now.memory; if (fail(hv::check(c, h.virt->hostMemory))) return true; now.memory = old; return false; };
+			if (h.virt->hostMemory) label(f, "(Der Server hat " + fx(std::to_string(h.virt->hostMemory)) + " MB.)");
+			FXVerticalFrame* g = group(right, "Dynamischer Arbeitsspeicher");
+			FXCheckButton* dy = new FXCheckButton(g, "&Dynamischen Arbeitsspeicher aktivieren");
+			dy->setCheck(now.dynamic);
+			FXVerticalFrame* in = new FXVerticalFrame(g, LAYOUT_FILL_X, 0,0,0,0, 20,0,0,0, 0,4);
+			auto num = [&](const char* t, long v, const char* u) { FXHorizontalFrame* l = row(in); label(l, t, 130); FXTextField* x = field(l, std::to_string(v), 8); label(l, u); return x; };
+			FXTextField* lo = num("&Minimaler RAM:", now.dynamic ? now.minMemory : std::min(512L, now.memory), "MB");
+			FXTextField* hi = num("Ma&ximaler RAM:", now.dynamic ? now.maxMemory : now.memory * 2, "MB");
+			FXTextField* bu = num("&Puffer:", now.buffer, "Prozent bleiben im Gast frei");
+			setOn(in, now.dynamic);
+			dy->setTarget(on([=] { setOn(in, dy->getCheck()); }));
+			wrapped(g, "Der Server teilt laufend so viel zu, wie der Gast braucht. Der Gast braucht dafür den\nBalloon-Treiber; Linux bringt ihn mit, für Windows liegt er auf der CD \"virtio-win\".");
+			take = [=] {
+				hv::Config c;
+				c.memory = atol(m->getText().text());
+				c.dynamic = dy->getCheck();
+				if (c.dynamic) { c.minMemory = atol(lo->getText().text()); c.maxMemory = atol(hi->getText().text()); c.buffer = atoi(bu->getText().text()); }
+				if (!fail(hv::check(c, h.virt->hostMemory))) return false;
+				now.memory = c.memory; now.dynamic = c.dynamic;
+				if (c.dynamic) { now.minMemory = c.minMemory; now.maxMemory = c.maxMemory; now.buffer = c.buffer; }
+				return true;
+			};
 			break;
 		}
 		case CPU: {
@@ -658,7 +757,7 @@ private:
 		case SCSI: controllerPage("scsi", 0); break;
 		case OTHERBUS: wrapped(right, "Diese Laufwerke hat ein anderes Programm angelegt. Sie können hier bearbeitet und\nentfernt werden."); break;
 		case DISK: diskPage(r.index, always); break;
-		case NIC: nicPage(r.index); break;
+		case NIC: nicPage(r.index, always); break;
 		case NAME: {
 			always = true;
 			text(right, "&Name:");
@@ -689,6 +788,17 @@ private:
 			(now.autostart ? b : a)->setCheck(TRUE);
 			radios({ a, b });
 			take = [=] { now.autostart = b->getCheck(); return true; };
+			break;
+		}
+		case AUTOSTOP: {
+			always = true;
+			wrapped(right, "Welche automatische Stoppaktion soll dieser virtuelle Computer ausführen, wenn der\nServer heruntergefahren wird?");
+			std::vector<FXRadioButton*> all;
+			for (const char* t : { "&Vorgabe des Servers (Dienst libvirt-guests)", "&Zustand des virtuellen Computers speichern", "Virtuellen Computer &ausschalten", "&Gastbetriebssystem herunterfahren" }) all.push_back(new FXRadioButton(right, t));
+			all[now.stop]->setCheck(TRUE);
+			radios(all);
+			wrapped(right, "Zum Speichern muss auf der Festplatte so viel Platz frei sein, wie der Computer\nArbeitsspeicher hat. Reagiert das Gastbetriebssystem zwei Minuten lang nicht auf das\nHerunterfahren, wird es stattdessen gespeichert.");
+			take = [=] { for (int i = 0; i < 4; i++) if (all[i]->getCheck()) now.stop = (hv::Config::Stop)i; return true; };
 			break;
 		}
 		}
@@ -753,8 +863,11 @@ private:
 		};
 	}
 
-	void nicPage(int i) {
+	void nicPage(int i, bool& always) {
 		hv::Nic& n = now.nics[i];
+		// Das Kabel lässt sich im Betrieb umstecken, die Karte selbst nicht tauschen
+		const bool run = !off && n.node >= 0 && vm.phase != hv::SAVED;
+		always = run;
 		wrapped(right, "Geben Sie die Konfiguration der Netzwerkkarte an, oder entfernen Sie sie.");
 		FXHorizontalFrame* r = row(right);
 		label(r, "&Netzwerk:", 80);
@@ -765,6 +878,13 @@ private:
 		if (std::find(all.begin(), all.end(), std::make_pair(n.network, n.bridge)) == all.end()) all.emplace_back(n.network, n.bridge);
 		for (auto& a : all) { hv::Nic t; t.network = a.first; t.bridge = a.second; l->appendItem(fx(netName(t))); if (a.first == n.network && a.second == n.bridge) l->setCurrentItem(l->getNumItems() - 1); }
 		l->setNumVisible(std::min(10, l->getNumItems()));
+		r = row(right);
+		FXCheckButton* vl = new FXCheckButton(r, "&VLAN-ID verwenden:", NULL, 0, CHECKBUTTON_NORMAL | LAYOUT_CENTER_Y);
+		FXTextField* vid = field(r, n.vlan ? std::to_string(n.vlan) : "", 6);
+		label(r, "(1 bis 4094, braucht libvirt ab 11.0)");
+		vl->setCheck(n.vlan != 0);
+		setOn(vid, n.vlan != 0);
+		vl->setTarget(on([=] { setOn(vid, vl->getCheck()); }));
 		FXVerticalFrame* g = group(right, "MAC-Adresse");
 		FXRadioButton* dyn = new FXRadioButton(g, "&Dynamisch");
 		FXRadioButton* fix = new FXRadioButton(g, "&Statisch:");
@@ -773,8 +893,17 @@ private:
 		setOn(mac, !n.mac.empty());
 		radios({ dyn, fix }, [=] { setOn(mac, fix->getCheck()); });
 		wrapped(right, n.legacy() ? "Diese Karte erkennen auch Betriebssysteme ohne virtio-Treiber. Sie ist langsamer." : "Im Gast ist ein virtio-Treiber nötig. Linux bringt ihn mit; für Windows gibt es ihn auf der\nCD \"virtio-win\". Ohne Treiber nehmen Sie die ältere Netzwerkkarte.");
-		button(right, "&Entfernen", [=] { now.nics.erase(now.nics.begin() + i); later(ADD, 0); }, LAYOUT_RIGHT);
+		FXButton* rm = button(right, "&Entfernen", [=] { now.nics.erase(now.nics.begin() + i); later(ADD, 0); }, LAYOUT_RIGHT);
+		if (run) { setOn(g, false); setOn(rm, false); }
 		take = [=] {
+			const int id = vl->getCheck() ? atoi(vid->getText().text()) : 0;
+			if (vl->getCheck() && (id < 1 || id > 4094)) return fail("Die VLAN-ID muss zwischen 1 und 4094 liegen.");
+			if (run) {
+				now.nics[i].network = all[l->getCurrentItem()].first;
+				now.nics[i].bridge = all[l->getCurrentItem()].second;
+				now.nics[i].vlan = id;
+				return true;
+			}
 			std::string m = fix->getCheck() ? trimmed(mac->getText()) : "";
 			for (char& c : m) c = c == '-' ? ':' : (char)tolower(c);
 			unsigned b[6]; char x;
@@ -783,6 +912,7 @@ private:
 			else now.nics[i].mac = m;
 			now.nics[i].network = all[l->getCurrentItem()].first;
 			now.nics[i].bridge = all[l->getCurrentItem()].second;
+			now.nics[i].vlan = id;
 			return true;
 		};
 	}
