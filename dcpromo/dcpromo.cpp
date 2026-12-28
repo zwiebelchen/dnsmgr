@@ -29,6 +29,10 @@
 #include <time.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <ifaddrs.h>
+#include "joincore.h"
 #include <atomic>
 #include <vector>
 #include <string>
@@ -520,7 +524,7 @@ static FXString detectDlzModuleName() {
 	return "dlz_bind9_9.so";
 }
 
-static bool configureBindForModernAd(const FXString& realm, FXString& errorMsg) {
+static bool configureBindForModernAd(const FXString& realm, FXString& errorMsg, bool keepExistingZones = false) {
 	backupFileOnce(BIND_LOCAL);
 	backupFileOnce(BIND_OPTIONS);
 	FXString bindDnsConf = "/var/lib/samba/bind-dns/named.conf";
@@ -549,6 +553,12 @@ static bool configureBindForModernAd(const FXString& realm, FXString& errorMsg) 
 	                     "// Von dnsmgr verwaltete Zonen stehen als eigene zone{}-Bloecke weiterhin\n"
 	                     "// unabhaengig davon in dieser Datei bzw. per include.\n"
 	                     "include \"/var/lib/samba/bind-dns/named.conf\";\n";
+	if (keepExistingZones) {
+		std::string previous = readFile(BIND_LOCAL);
+		if (!bindConfHasActive(previous, "/var/lib/samba/bind-dns/named.conf"))
+			local = previous + "\ninclude \"/var/lib/samba/bind-dns/named.conf\";\n";
+		else local = previous;
+	}
 	if (!writeFileAsRoot(BIND_LOCAL, local)) { errorMsg = "Konnte named.conf.local nicht schreiben."; return false; }
 
 	std::string opts = readFile(BIND_OPTIONS);
@@ -812,6 +822,11 @@ static void enableDomainLogon(const FXString& netbios, std::string& log) {
 
 static bool provisionDomain(const FXString& dnsName, const FXString& netbios, const FXString& adminPass,
                              bool win2kCompatible, std::string& log, FXString& errorMsg) {
+	if (runAsRoot({"test","!","-e","/var/lib/samba/private/sam.ldb"})!=0 ||
+	    runAsRoot({"test","!","-e","/var/lib/samba/ice2k-replica-join"})!=0) {
+		errorMsg = "Lokale AD-Daten oder Beitrittsmarker vorhanden. Keine neue Domäne provisionieren.";
+		return false;
+	}
 	fixHostsForDC(dnsName, log);
 
 	log += "Bestehende smb.conf sichern (falls vorhanden)...\n";
@@ -1011,6 +1026,178 @@ static bool configureNtpForWindows(std::string& log, FXString& errorMsg) {
 	return true;
 }
 
+// Additional writable DC. The host must already have a static IP, working
+// AD DNS and a correct hostname. Never replace local domain/member state.
+static std::string shortHostName() {
+	char host[256] = "";
+	if (gethostname(host, sizeof(host)-1) != 0) return {};
+	return std::string(host).substr(0, std::string(host).find('.'));
+}
+
+static std::vector<std::string> ipv4Addresses(const std::string& host) {
+	std::vector<std::string> addresses;
+	addrinfo hints{}, *res = nullptr;
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_STREAM;
+	if (getaddrinfo(host.c_str(), nullptr, &hints, &res) != 0) return addresses;
+	for (auto* p = res; p; p = p->ai_next) {
+		char addr[INET_ADDRSTRLEN];
+		if (inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(p->ai_addr)->sin_addr, addr, sizeof(addr)))
+			addresses.emplace_back(addr);
+	}
+	freeaddrinfo(res);
+	return addresses;
+}
+
+static bool ownIPv4(const std::string& address) {
+	if (address.compare(0,4,"127.") == 0) return false;
+	ifaddrs* list = nullptr;
+	if (getifaddrs(&list) != 0) return false;
+	bool found = false;
+	for (auto* p = list; p; p = p->ifa_next) {
+		if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET) continue;
+		char addr[INET_ADDRSTRLEN];
+		if (inet_ntop(AF_INET,&reinterpret_cast<sockaddr_in*>(p->ifa_addr)->sin_addr,addr,sizeof(addr))
+			&& address == addr) found = true;
+	}
+	freeifaddrs(list);
+	return found;
+}
+
+static int captureJoinCommand(const std::vector<std::string>& args, std::string& out) {
+	std::vector<FXString> fx;
+	for (const auto& a : args) fx.emplace_back(a.c_str());
+	return runAsRootCaptured(fx, out);
+}
+
+static const char* JOIN_MARKER = "/var/lib/samba/ice2k-replica-join";
+
+static bool replicaJoin(const FXString& domain, const FXString& source, const FXString& account,
+                        const FXString& secret, std::string& log, FXString& errorMsg) {
+	const std::string dom=domain.text(), dc=source.text(), host=shortHostName(), user=account.text();
+	auto fail = [&](const char* msg) { errorMsg = msg; return false; };
+	if (!ice2kjoin::validTarget(dom,dc,host) || !ice2kad::validAccount(user))
+		return fail("Ungültige Domäne, Quell-DC, Kontoname oder eigener Computername.");
+	ice2kad::AuthFile auth(secret.text());
+	if (!auth) return fail("Geschützte Kennwortdatei konnte nicht erstellt werden.");
+	// Fail closed if access checks fail, or remnants of a previous join exist.
+	if (runAsRoot({"test","!","-e","/var/lib/samba/private/sam.ldb"}) != 0 ||
+	    runAsRoot({"test","!","-e",JOIN_MARKER}) != 0 ||
+	    runAsRoot({"test","!","-e",FXString(SMB_CONF)+BACKUP_SUFFIX}) != 0)
+		return fail("Lokale AD-Daten oder alte Sicherungen vorhanden. Keinen weiteren Beitritt durchführen.");
+	std::string out;
+	if (runAsRootCaptured({"testparm","-s","--parameter-name=server role"},out) != 0 ||
+	    !ice2kjoin::containsLine(out,"standalone server"))
+		return fail("Nur ein eigenständiger, noch nicht in eine Domäne eingebundener Server ist zulässig.");
+	if (isServiceActive("samba-ad-dc")) return fail("Der AD-Dienst läuft bereits.");
+	auto self=ipv4Addresses(host+"."+dom), remote=ipv4Addresses(dc);
+	if (self.empty() || !std::all_of(self.begin(),self.end(),ownIPv4))
+		return fail("Eigener FQDN muss auf eine echte lokale statische IPv4-Adresse zeigen (nicht Loopback).");
+	if (remote.empty() || std::any_of(remote.begin(),remote.end(),ownIPv4) ||
+	    std::any_of(remote.begin(),remote.end(),[](const std::string& a){return a.compare(0,4,"127.")==0;}))
+		return fail("Quell-DC muss über AD-DNS auf einen anderen Rechner aufgelöst werden.");
+	log += "Überprüfe Domäne und Quell-DC...\n";
+	out.clear();
+	if (captureJoinCommand({"timeout","30","samba-tool","domain","info",remote.front()},out)!=0 ||
+	    ice2kjoin::lower(ice2kjoin::infoValue(out,"Domain"))!=ice2kjoin::lower(dom) ||
+	    ice2kjoin::lower(ice2kjoin::infoValue(out,"DC name"))!=ice2kjoin::lower(dc)) {
+		log += out+"\n";
+		return fail("Quell-DC konnte nicht als Server der angegebenen Domäne bestätigt werden.");
+	}
+	log += out+"\n";
+	// An authenticated, successful list is required to rule out reusing
+	// an existing computer/DC name. A failed LDAP request is not absence.
+	out.clear();
+	if (captureJoinCommand({"timeout","90","samba-tool","computer","list","-H","ldap://"+dc,
+	    "-U",ice2kad::qualifiedAccount(user,dom),"-A",auth.path()},out)!=0)
+		return fail("Kontenprüfung am Quell-DC fehlgeschlagen (DNS, Zeit und Berechtigungen prüfen).");
+	if (!ice2kjoin::accountExists(out, dc.substr(0,dc.find('.'))) || ice2kjoin::accountExists(out,host))
+		return fail("Computername bereits in AD vorhanden oder Quell-DC-Konto fehlt in der Liste. Einen eindeutigen Namen verwenden.");
+
+	// The root-owned marker is also an atomic guard against simultaneous
+	// join attempts. Keep it even on errors to prevent blind retries.
+	if (runAsRoot({"mkdir","-m","700",JOIN_MARKER})!=0 ||
+	    !writeFileAsRoot(FXString(JOIN_MARKER)+"/details","Replica of "+dom+" via "+dc+"\n"))
+		return fail("Beitrittsmarker konnte nicht exklusiv angelegt werden.");
+	log += "Sichere lokale Samba-Konfiguration und stoppe klassische Samba-Dienste...\n";
+	if (runAsRoot({"cp","-a","--",SMB_CONF,FXString(SMB_CONF)+BACKUP_SUFFIX})!=0)
+		return fail("smb.conf konnte nicht gesichert werden.");
+	if (runAsRoot({"systemctl","stop","smbd","nmbd","winbind"})!=0)
+		return fail("Klassische Samba-Dienste konnten nicht gestoppt werden.");
+	if (runAsRoot({"rm","--",SMB_CONF})!=0) return fail("Alte smb.conf konnte nicht entfernt werden.");
+
+	log += "Führe Samba-DC-Beitritt mit AD-Replikation aus...\n";
+	out.clear();
+	auto args=ice2kjoin::joinArgs(dom,dc,host,user,auth.path());
+	int rc=captureJoinCommand(args,out);
+	log += out+"\n";
+	if (rc!=0)
+		return fail("Beitritt fehlgeschlagen. Daten und Sicherung bleiben erhalten; AD-Metadaten am Quell-DC prüfen. Nicht erneut beitreten oder löschen.");
+	DomainState state=detectDomainState();
+	if (!state.isProvisioned || ice2kjoin::lower(state.realm.text())!=ice2kjoin::lower(dom))
+		return fail("Samba-Beitritt meldet Erfolg, aber lokale AD-Konfiguration ist nicht eindeutig.");
+	installKrb5Conf(log);
+	std::string conf=readFile(SMB_CONF);
+	conf=smbConfSetOrRemove(conf,"template shell","/bin/bash");
+	conf=smbConfSetOrRemove(conf,"template homedir","/home/%D/%U");
+	if (!writeFileAsRoot(SMB_CONF,conf)) return fail("smb.conf konnte nicht ergänzt werden.");
+	enableDomainLogon(state.workgroup,log);
+	if (!configureBindForModernAd(domain,errorMsg,true)) return false;
+	out.clear();
+	if (runAsRootCaptured({"named-checkconf"},out)!=0) {
+		log+=out+"\n";
+		return fail("BIND-Konfiguration ungültig. Beitritt bleibt erhalten; DNS vor Dienststart korrigieren.");
+	}
+	if (!configureNtpForWindows(log,errorMsg)) return false;
+	if (runAsRoot({"systemctl","disable","--now","smbd","nmbd","winbind"})!=0)
+		return fail("Klassische Samba-Dienste konnten nicht deaktiviert werden.");
+	restartAndEnableAdServices(log);
+	// Keep the known-working upstream AD resolver until replication/DNS
+	// has been verified explicitly by the administrator.
+	if (!g_servicesRunning || !g_servicesEnabled)
+		return fail("DC beigetreten, jedoch Dienste nicht vollständig bereit. Protokoll prüfen.");
+	out.clear();
+	rc=runAsRootCaptured({"timeout","90","samba-tool","drs","showrepl"},out);
+	log+=out+"\n";
+	if (rc!=0 || !ice2kjoin::hasInboundReplication(out))
+		return fail("DC beigetreten, aber kein eingehender Replikationspartner nachweisbar.");
+	out.clear();
+	rc=runAsRootCaptured({"timeout","90","samba-tool","drs","showrepl","--summary"},out);
+	log+=out+"\n";
+	if (rc!=0 || out.find("[ALL GOOD]")==std::string::npos)
+		return fail("DC beigetreten, aber Replikationsdiagnose meldet Fehler; nach Abschluss erneut prüfen.");
+	out.clear();
+	rc=runAsRootCaptured({"timeout","90","samba-tool","dbcheck"},out);
+	log+=out+"\n";
+	if (rc!=0) return fail("DC beigetreten, aber Datenbankprüfung fehlgeschlagen.");
+	log += "AD-Datenbank/DNS-Dienste wurden eingerichtet. Replikationsausgabe auf Fehler prüfen.\n"
+	       "WICHTIG: Samba synchronisiert SYSVOL/Gruppenrichtliniendateien nicht automatisch.\n"
+	       "Vor Client-Nutzung SYSVOL mit ACLs synchronisieren, DNS und Kerberos testen; "
+	       "bis dahin neuen DC nur in einer kontrollierten Testumgebung betreiben.\n";
+	return true;
+}
+
+// The existing destructive local removal is only permitted if Samba can
+// prove there is exactly one NTDS Settings object in the local forest.
+static bool singleDcRemovalAllowed() {
+	if (runAsRoot({"test","!","-e",JOIN_MARKER})!=0) return false;
+	std::string out;
+	const char* script =
+		"from samba.param import LoadParm\n"
+		"from samba.auth import system_session\n"
+		"from samba.samdb import SamDB\n"
+		"import ldb\n"
+		"lp=LoadParm(); lp.load_default()\n"
+		"db=SamDB(session_info=system_session(),lp=lp)\n"
+		"rows=db.search(base=db.get_config_basedn(),scope=ldb.SCOPE_SUBTREE,"
+		"expression='(objectClass=nTDSDSA)',attrs=['objectGUID'])\n"
+		"own=db.search(base=db.get_config_basedn(),scope=ldb.SCOPE_SUBTREE,expression='(objectGUID=%s)' % db.get_ntds_GUID(),attrs=['objectGUID'])\n"
+		"raise SystemExit(0 if len(rows)==1 and len(own)==1 and rows[0].dn==own[0].dn else 1)\n";
+	// Use a direct local Samba database read rather than interpreting a
+	// failed network discovery as proof that no partners exist.
+	return runAsRootCaptured({"timeout","30","/usr/bin/python3","-c",script},out)==0;
+}
+
 // ---------------------------------------------------------------------
 // Migration: Windows-2000-Kompatibilität aufheben, auf die moderne
 // BIND9-DLZ-Integration wechseln.
@@ -1058,11 +1245,13 @@ static bool migrateToModernAd(const FXString& dnsName, std::string& log, FXStrin
 // "Active Directory entfernen" -- das Gegenstueck zu provisionDomain().
 // Genau wie im Original: einfach 'dcpromo' auf einem bestehenden DC
 // nochmal ausfuehren entfernt AD wieder und macht den Server zu einem
-// eigenstaendigen Server mit lokaler Benutzerverwaltung. Da wir nur den
-// Fall "einziger DC einer eigenen Domaene" unterstuetzen, ist das
-// gleichbedeutend mit "Domaene komplett aufloesen".
+// eigenstaendigen Server mit lokaler Benutzerverwaltung. Der destruktive Weg ist nur bei lokal nachweisbarem Einzel-DC zulässig.
 // ---------------------------------------------------------------------
 static bool removeActiveDirectory(std::string& log, FXString& errorMsg) {
+	if (!singleDcRemovalAllowed()) {
+		errorMsg = "Entfernen gesperrt: Einzel-DC-Topologie nicht sicher nachweisbar. Replizierte DCs regulär mit samba-tool domain demote herunterstufen.";
+		return false;
+	}
 	log += "Stoppe Samba (AD) und BIND9...\n";
 	runAsRoot({ FXString("systemctl"), FXString("stop"), FXString("samba-ad-dc") });
 	runAsRoot({ FXString("systemctl"), FXString("stop"), bindUnit() });
@@ -1113,7 +1302,8 @@ class ProvisionWorker : public FXThread {
 public:
 	bool isMigration = false;
 	bool isRemoval = false;
-	FXString dnsName, netbios, adminPw, realm;
+	bool isJoin = false;
+	FXString dnsName, netbios, adminPw, realm, sourceDc, joinAccount;
 	bool win2kCompatible = false;
 	std::vector<FXString> missingPkgs;
 
@@ -1127,8 +1317,10 @@ public:
 		if (ok) {
 			if (isRemoval) ok = removeActiveDirectory(log, errorMsg);
 			else if (isMigration) ok = migrateToModernAd(realm, log, errorMsg);
+			else if (isJoin) ok = replicaJoin(dnsName, sourceDc, joinAccount, adminPw, log, errorMsg);
 			else ok = provisionDomain(dnsName, netbios, adminPw, win2kCompatible, log, errorMsg);
 		}
+		adminPw.clear();
 		g_workerLog = log;
 		g_workerResult = ok;
 		g_workerErrorMsg = errorMsg;
@@ -1222,6 +1414,7 @@ private:
 
 	DomainState domainState;
 	bool migrating; // true, wenn PAGE_RUNNING fuer die Migration statt Neuprovisionierung laeuft
+	bool wasJoin = false;
 	bool wasRemoval = false; // true, wenn PAGE_RUNNING fuer "Active Directory entfernen" laeuft
 	ProvisionWorker* worker = NULL;
 	time_t runStartTime = 0;
@@ -1247,9 +1440,11 @@ protected:
 public:
 	enum {
 		ID_BACK = FXMainWindow::ID_LAST, ID_NEXT, ID_CANCEL, ID_FINISH, ID_MIGRATE, ID_REMOVE_AD,
-		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_FIXED
+		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_FIXED, ID_JOIN
 	};
 
+	long onJoin(FXObject*, FXSelector, void*);
+	long onWindowClose(FXObject*, FXSelector, void*);
 	long onBack(FXObject*, FXSelector, void*);
 	long onNext(FXObject*, FXSelector, void*);
 	long onCancelBtn(FXObject*, FXSelector, void*);
@@ -1272,6 +1467,8 @@ public:
 };
 
 FXDEFMAP(DcPromoWizard) DcPromoWizardMap[] = {
+	FXMAPFUNC(SEL_CLOSE, 0, DcPromoWizard::onWindowClose),
+	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_JOIN, DcPromoWizard::onJoin),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_BACK, DcPromoWizard::onBack),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_NEXT, DcPromoWizard::onNext),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_CANCEL, DcPromoWizard::onCancelBtn),
@@ -1456,8 +1653,9 @@ void DcPromoWizard::build03() {
 	text(p, "Soll dieser Server zu einem Domänencontroller für eine neue Domäne oder zu einem\nzusätzlichen Domänencontroller für eine bestehende Domäne werden?", 44, 12, face);
 	radio(p, "D&omänencontroller für eine neue Domäne", 45, 44, true, true);
 	text(p, "Wählen Sie diese Option, um eine neue untergeordnete Domäne, eine neue\nDomänenstruktur oder eine neue Domänengesamtstruktur zu erstellen. Dieser Server\nwird der primäre Domänencontroller der neuen Domäne werden.", 62, 64, face);
-	radio(p, "Z&usätzlicher Domänencontroller für eine bestehende Domäne", 45, 111, false, false);
-	text(p, "Diese Option ist in diesem Programm noch nicht umgesetzt.", 62, 131, face);
+	new FXButton(p, "Bestehender Domäne beitreten...", NULL, this, ID_JOIN,
+		BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 45, 120, 310, 28);
+	text(p, "Zusätzlichen DC mit AD-Replikation einrichten (SYSVOL separat).", 45, 156, face);
 
 	p = pg[PAGE03_DOMAINTYPE];
 	text(p, "Folgenden Domänentyp erstellen:", 44, 12, face);
@@ -1627,7 +1825,15 @@ void DcPromoWizard::gotoPage(int page) {
 		btnCancel->hide();
 		btnNext->disable(); // wird von onPollTimer wieder aktiviert, sobald der Hintergrund-Thread fertig ist
 	} else if (page == PAGE_FINISH) {
-		if (wasRemoval) {
+		if (!g_workerResult) {
+			finishLabel->setText("Vorgang fehlgeschlagen oder nur teilweise abgeschlossen.\n"
+				"Details und Hinweise stehen im Protokoll auf der vorigen Seite.");
+		} else if (wasJoin) {
+			finishLabel->setText("AD-Beitritt abgeschlossen; Dienste laufen.\n\n"
+				"Vor dem produktiven Einsatz: SYSVOL separat synchronisieren,\n"
+				"Replikation, DNS und Kerberos prüfen.\n"
+				"Der bisherige AD-DNS-Resolver bleibt zunächst konfiguriert.");
+		} else if (wasRemoval) {
 			finishLabel->setText(
 				"Active Directory wurde entfernt.\n\n"
 				"Der Server ist wieder ein eigenständiger Server -- die lokale\n"
@@ -1960,6 +2166,8 @@ long DcPromoWizard::onNext(FXObject*, FXSelector, void*) {
 }
 
 long DcPromoWizard::onCancelBtn(FXObject*, FXSelector, void*) {
+	if (worker) return 1;
+	if (g_workerDone) { getApp()->exit(0); return 1; }
 	if (ice2kui::question(this, MBOX_YES_NO, "Abbrechen",
 	        "Assistent wirklich abbrechen? Bisher wurde noch nichts verändert.") == MBOX_CLICKED_YES) {
 		getApp()->exit(0);
@@ -1969,6 +2177,65 @@ long DcPromoWizard::onCancelBtn(FXObject*, FXSelector, void*) {
 
 long DcPromoWizard::onFinish(FXObject*, FXSelector, void*) {
 	getApp()->exit(0);
+	return 1;
+}
+
+long DcPromoWizard::onWindowClose(FXObject*, FXSelector, void*) {
+	if (worker) return 1; // do not terminate a join/provision/demotion mid-flight
+	return onCancelBtn(nullptr,0,nullptr);
+}
+
+long DcPromoWizard::onJoin(FXObject*, FXSelector, void*) {
+	if (!V03 || !g_haveRoot || domainState.isProvisioned || worker) return 1;
+	if (!checkHostName()) return 1;
+	FXDialogBox dialog(this,"Zusätzlichen Domänencontroller einrichten",DECOR_TITLE|DECOR_BORDER|DECOR_CLOSE,0,0,570,0);
+	FXVerticalFrame* body = new FXVerticalFrame(&dialog,LAYOUT_FILL_X|LAYOUT_FILL_Y,0,0,0,0,16,16,16,16,0,8);
+	new FXLabel(body,"Bestehende AD-Domäne – schreibbarer Replikat-DC",nullptr,JUSTIFY_LEFT);
+	new FXLabel(body,"Voraussetzungen: frischer eigenständiger Server, statische IP, eigener FQDN,\n"
+		"AD-DNS zum Quell-DC, synchronisierte Uhr und Sicherung.\n"
+		"Bestehende Dateifreigaben werden nicht übernommen. SYSVOL separat einrichten.",nullptr,JUSTIFY_LEFT);
+	FXMatrix* fields=new FXMatrix(body,2,MATRIX_BY_COLUMNS|LAYOUT_FILL_X);
+	auto field=[&](const char* label,const char* initial,FXuint opts=0){
+		new FXLabel(fields,label,nullptr,JUSTIFY_LEFT);
+		auto* f=new FXTextField(fields,34,nullptr,0,FRAME_SUNKEN|LAYOUT_FILL_X|opts);
+		f->setText(initial); return f;
+	};
+	auto* domain=field("DNS-Domäne:","");
+	auto* source=field("Vorhandener DC (FQDN):","");
+	auto* account=field("Domänenadministrator:","Administrator");
+	auto* password=field("Kennwort:","",TEXTFIELD_PASSWD);
+	FXHorizontalFrame* buttons=new FXHorizontalFrame(body,LAYOUT_FILL_X|PACK_UNIFORM_WIDTH);
+	new FXFrame(buttons,LAYOUT_FILL_X);
+	new FXButton(buttons,"Beitritt starten",nullptr,&dialog,FXDialogBox::ID_ACCEPT,BUTTON_NORMAL|BUTTON_DEFAULT);
+	new FXButton(buttons,"Abbrechen",nullptr,&dialog,FXDialogBox::ID_CANCEL,BUTTON_NORMAL);
+	if (!dialog.execute(PLACEMENT_OWNER)) return 1;
+	FXString dom=domain->getText().trim().lower(), dc=source->getText().trim().lower(), user=account->getText().trim(), pw=password->getText();
+	password->setText("");
+	if (!ice2kjoin::validTarget(dom.text(),dc.text(),shortHostName()) ||
+	    !ice2kad::validAccount(user.text()) || !ice2kad::validSecret(pw.text())) {
+		ice2kui::error(this,MBOX_OK,"Angaben prüfen","Bitte gültige DNS-Namen, einen eindeutigen Rechnernamen, ein Konto und Kennwort angeben.");
+		return 1;
+	}
+	if (ice2kui::question(this,MBOX_YES_NO,"DC-Beitritt bestätigen",
+	    "Dieser Server wird ein schreibbarer DC von %s.\n"
+	    "Der Quell-DC ist %s. SYSVOL ist noch separat zu synchronisieren.\n"
+	    "Nur in einem vorbereiteten Test-/Wartungsfenster fortfahren.",
+	    dom.text(),dc.text())!=MBOX_CLICKED_YES) return 1;
+	std::vector<FXString> missing=findMissingPackages();
+	if (!missing.empty()) {
+		FXString list; for (const auto& pkg:missing) list+=pkg+"\n";
+		if (ice2kui::question(this,MBOX_YES_NO,"Fehlende Pakete","Jetzt per apt installieren?\n%s",list.text())!=MBOX_CLICKED_YES) return 1;
+	}
+	migrating=false; wasRemoval=false; wasJoin=true;
+	worker=new ProvisionWorker();
+	worker->isJoin=true; worker->dnsName=dom; worker->sourceDc=dc; worker->joinAccount=user;
+	worker->adminPw=pw; pw.clear(); worker->missingPkgs=missing;
+	g_workerDone=false; g_servicesRunning=false; g_servicesEnabled=false;
+	gotoPage(PAGE_RUNNING);
+	runStartTime=time(NULL);
+	logSet("Beitritt und AD-Replikation laufen im Hintergrund.");
+	worker->start();
+	getApp()->addTimeout(this,ID_POLLTIMER,300);
 	return 1;
 }
 
@@ -2016,9 +2283,14 @@ long DcPromoWizard::onRemoveAD(FXObject*, FXSelector, void*) {
 		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann Active Directory nicht entfernt werden.");
 		return 1;
 	}
+	if (!singleDcRemovalAllowed()) {
+		ice2kui::error(this,MBOX_OK,"Entfernen gesperrt",
+			"Ein Einzel-DC ist nicht sicher nachweisbar. Replikat-DCs mit samba-tool domain demote herunterstufen; kein lokales Löschen.");
+		return 1;
+	}
 	if (ice2kui::question(this, MBOX_YES_NO, "Active Directory entfernen",
-	        "Die Domäne \"%s\" wird komplett entfernt. Da nur der Fall \"einziger\n"
-	        "Domänencontroller einer eigenen Domäne\" unterstützt wird, bedeutet das:\n"
+	        "Die lokal als Einzel-DC erkannte Domäne \"%s\" wird komplett entfernt.\n"
+	        "Nur fortfahren, wenn definitiv keine anderen DCs existieren.\n"
 	        "ALLE Domänenkonten, -gruppen und -einstellungen gehen dabei verloren.\n\n"
 	        "Der Server wird danach wieder zu einem eigenständigen Server mit lokaler\n"
 	        "Benutzerverwaltung (wie vor der Installation von Active Directory).\n\n"

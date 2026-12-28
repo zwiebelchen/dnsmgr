@@ -61,3 +61,7 @@ uninstall:
 	rm -f $(SYSTEMDDIR)/samba-ad-dc.service.d/ice2k-wait-ip.conf $(SYSTEMDDIR)/lightdm.service.d/ice2k-wait-dc.conf
 
 -include $(DEPS)
+
+.PHONY: test
+test:
+	$(CC) -Wall -Wextra -std=c++17 test_joincore.cpp -o test_joincore && ./test_joincore

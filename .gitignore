@@ -94,3 +94,5 @@ dfs/test_dfsdomain
 hvmgr/test_transfer
 
 domadmin/test_trustcore
+
+dcpromo/test_joincore

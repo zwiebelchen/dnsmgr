@@ -42,7 +42,7 @@ One server is enough for a small network. Still, separate what you can. The doma
 \end{tab}
 The consoles on \prog{srv1} can manage the other servers too (Section~\ref{sec:remote}).
 \begin{hinweis}
-\prog{dcpromo} currently sets up only one domain controller per domain. If it fails, nobody can log on anew. A tested backup (Chapter~\ref{ch:backup}) is therefore mandatory, not optional.
+\prog{dcpromo} supports joining additional writable domain controllers from Server 2003. SYSVOL synchronisation must be set up separately; verified two-DC operation is still outstanding. A tested backup (Chapter~\ref{ch:backup}) remains mandatory.
 \end{hinweis}
 
 % =====================================================================

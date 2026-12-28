@@ -7,17 +7,54 @@ als AD-Domain-Controller** (`samba-tool domain provision`).
 
 ![Willkommen-Seite](../docs/dcpromo/screenshots/screenshot-willkommen.png)
 
-## Umfang -- bewusst nur der häufigste Fall
+## Umfang
 
-Dieser Assistent bildet **nur** "Domänencontroller für eine neue
-Domäne" + "Neue Domänenstruktur erstellen" + "Neue Gesamtstruktur aus
-Domänenstrukturen erstellen" ab -- die mit Abstand häufigste
-Kombination beim Original. Bewusst (noch) nicht unterstützt, aber
-**nicht endgültig ausgeschlossen** für später:
-- "Zusätzlicher Domänencontroller für eine bestehende Domäne"
-  (bräuchte laufende Replikation gegen einen erreichbaren DC)
-- "Untergeordnete Domäne" / "Gesamtstruktur beitreten" (Trust-
-  Beziehungen zwischen mehreren Domänen)
+Der Assistent legt eine neue Domäne in einer neuen Gesamtstruktur an.
+Ab `tools=srv03` kann er alternativ einen **zusätzlichen schreibbaren
+Domänencontroller** über Samba DRS in eine bestehende Domäne aufnehmen.
+Neue Unterdomänen und weitere Domänen innerhalb einer Gesamtstruktur werden
+nicht unterstützt. Gesamtstruktur-Vertrauensstellungen zwischen unabhängigen
+Forests verwaltet [domadmin](../domadmin/README.md).
+
+### Zusätzlichen DC einrichten (Server 2003 oder höher)
+
+1. Einen frischen, eigenständigen Server mit eindeutiger kurzer Rechnerkennung
+   (maximal 15 Zeichen), statischer IPv4-Adresse und eigenem FQDN vorbereiten.
+   Der eigene FQDN muss auf diese lokale Adresse zeigen, nicht auf Loopback.
+   Vorhandene Dateifreigaben werden nicht übernommen; bestehende AD- oder
+   Mitgliedsserver sind nicht geeignet.
+2. DNS auf einen funktionierenden DC der Zieldomäne einstellen, die Zeit
+   synchronisieren und eine geprüfte Sicherung der Domäne erstellen. Die
+   Zieldomäne braucht AD-integriertes DNS und eine moderne Funktionsebene
+   (mindestens 2003). Ein isoliertes Test-/Wartungsfenster vorsehen.
+3. In `dcpromo` bis zur DC-Typseite gehen, **Bestehender Domäne beitreten...**
+   wählen und DNS-Domäne, FQDN des vorhandenen DC sowie ein berechtigtes
+   Domänenadministratorkonto mit Kennwort eingeben. Das Kennwort wird über
+   eine temporäre Datei mit Modus 0600 übergeben, nicht in der Prozessliste.
+4. Die Prüfung kontrolliert die lokale IPv4-Auflösung, den Standalone-Status,
+   den Quell-DC und einen eindeutigen AD-Computernamen. Danach sichert sie
+   `smb.conf`, führt `samba-tool domain join ... DC --dns-backend=BIND9_DLZ`
+   aus und richtet BIND, Kerberos, NTP und die Samba-Dienste ein.
+   Der bestehende AD-DNS-Resolver bleibt vorerst bestehen.
+5. Protokoll und Replikation an **beiden** DCs prüfen:
+   `samba-tool drs showrepl`, `samba-tool drs showrepl --summary` und
+   `samba-tool dbcheck`. Die neue lokale DNS-Zone, SRV-Records, Kerberos
+   und Anmeldung müssen separat geprüft werden.
+
+**Wichtig:** AD-Datenbank und AD-integrierte DNS-Partitionen können über DRS
+repliziert werden. Samba besitzt aber keine automatische DFS-R-/FRS-
+SYSVOL-Replikation. Ohne eine getrennt eingerichtete SYSVOL-Synchronisation
+einschließlich ACLs ist der DC nicht für den produktiven Client-Betrieb
+freizugeben. Eine echte Zwei-DC-Integration wurde für diese Erweiterung
+noch nicht getestet; getestet wurden Build und Kommando-/Validierungslogik.
+
+Bei einem abgebrochenen oder teilweise erfolgreichen Beitritt bleiben
+die Daten, die Sicherung und der Marker
+`/var/lib/samba/ice2k-replica-join` erhalten. Nicht blind erneut beitreten,
+Daten löschen oder den Zustand per VM-Snapshot zurückdrehen. Erst die
+AD-Metadaten an den Partner-DCs und lokale Dienste prüfen; falls nötig
+regulär mit `samba-tool domain demote` und anschließendem kontrolliertem
+Neuaufsetzen arbeiten. Eine grafische reguläre Herabstufung steht noch aus.
 
 Ebenfalls weggelassen: individuelle Pfade für Datenbank/Protokolldatei/
 SYSVOL (Windows-NTFS-Pfade wie `C:\WINNT\NTDS` ergeben unter Linux
@@ -51,9 +88,11 @@ nebeneinander mit den von `dnsmgr` verwalteten Zonen.
 Genau wie im Original: `dcpromo` auf einem bestehenden Domänencontroller
 noch einmal auszuführen bietet an, Active Directory wieder zu entfernen
 und den Server zu einem eigenständigen Server mit lokaler
-Benutzerverwaltung zu machen. Da dieser Assistent nur "einziger
-Domänencontroller einer eigenen Domäne" unterstützt, bedeutet das:
-Domäne komplett auflösen.
+Benutzerverwaltung zu machen. Dieser destruktive Weg löst die gesamte Domäne auf und ist nur bei einem
+Einzel-DC zulässig. Der Assistent prüft die lokale AD-Konfigurationspartition
+auf genau ein eigenes NTDS-Settings-Objekt und sperrt bei Fehlern, mehreren
+DCs oder einem Replikat-Beitrittsmarker. Der Administrator muss zusätzlich
+sicherstellen, dass tatsächlich keine weiteren DCs existieren.
 
 Der Button **"Active Directory entfernen..."** auf der Status-Seite
 warnt deutlich (alle Domänendaten gehen verloren, nicht rückgängig
@@ -186,10 +225,10 @@ DNS-Registrierungsdiagnose, Berechtigungen, Kennwort, Zusammenfassung.
 ![Willkommen](../docs/dcpromo/screenshots/srv03-willkommen.png)
 ![DNS-Registrierungsdiagnose](../docs/dcpromo/screenshots/srv03-dns-diagnose.png)
 
-- Es entsteht immer eine Domäne mit Funktionsebene 2003 und BIND9-DLZ. Für
+- Bei einer Neuanlage entsteht eine Domäne mit Funktionsebene 2003 und BIND9-DLZ. Für
   Windows-2000-Clients (SMB1, NTLMv1) vorher `tools=2k` einstellen.
-- Optionen, die Samba nicht kann oder die noch fehlen (zusätzlicher
-  Domänencontroller, untergeordnete Domäne, anonymer Lesezugriff), sind
+- Optionen, die Samba nicht kann oder die noch fehlen (untergeordnete
+  Domäne, anonymer Lesezugriff), sind
   ausgegraut und begründet; die Ordner legt Samba fest.
 - Statt des Kennworts für "Verzeichnisdienste wiederherstellen" fragt der
   Assistent das Administratorkennwort der neuen Domäne ab -- diesen Modus

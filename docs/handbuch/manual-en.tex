@@ -253,11 +253,21 @@ Compatible mode enables outdated protocols that are open to attack. Choose it on
 \end{achtung}
 The wizard installs missing packages and also prepares the surroundings: a time service with signed replies for Windows, logon with domain accounts on the server itself, \file{/etc/hosts} and Kerberos.
 
+\subsection*{Additional domain controller (Server 2003 or later)}
+\begin{enumerate}
+\item Prepare a fresh standalone server with a static IPv4 address, unique computer name (at most 15 characters) and its own FQDN resolving to that address. DNS must point to an existing DC in a modern AD domain; clocks must be synchronised. Ensure a verified backup and a maintenance window.
+\item On the DC-type page in \prog{dcpromo}, choose \ui{Bestehender Domäne beitreten...} (Join existing domain). Enter the DNS domain, source DC FQDN, an authorised domain administrator account and its password. The wizard validates the details, uses Samba DRS and configures BIND9-DLZ, Kerberos and services. The existing AD DNS resolver remains configured.
+\item Review the log and replication on both DCs with \prog{samba-tool drs showrepl} and \prog{samba-tool dbcheck}; test DNS SRV records, Kerberos and logon separately. Existing file shares are not carried over.
+\end{enumerate}
+\begin{achtung}
+AD database and AD DNS replicate via DRS, but \textbf{SYSVOL files are not yet automatically replicated}. Synchronise SYSVOL and its ACLs separately before production client use. The build and validation logic have been tested; a real two-DC integration test is still outstanding. On error the join marker, data and backup remain in place; do not retry or delete data without inspecting AD metadata.
+\end{achtung}
+
 \subsection*{Changing it later}
 Run \prog{dcpromo} on the domain controller again. It then offers to:
 \begin{itemize}
 \item end Windows 2000 compatibility. This works in one direction only.
-\item remove Active Directory: \ui{Active Directory entfernen...}. \textbf{All accounts and policies of the domain are lost.}
+\item remove Active Directory: \ui{Active Directory entfernen...}, only for an identifiable single DC. \textbf{All accounts and policies of the domain are lost.} Local deletion is blocked for replica DCs, multiple DCs or uncertain topology; demote regularly with \prog{samba-tool domain demote}.
 \end{itemize}
 
 \section{Users and computers (dsadmin)}
@@ -944,7 +954,7 @@ Report bugs at \url{https://github.com/zwiebelchen/dnsmgr/issues}. Please includ
 \chapter{Known limitations}\label{ch:limits}
 \begin{itemize}
 \item \textbf{Other servers:} each window manages one server, and not all programs can connect (Section~\ref{sec:remote}).
-\item \textbf{One domain controller:} \prog{dcpromo} creates new domains only, no additional domain controllers and no child domains.
+\item \textbf{AD replication:} \prog{dcpromo} supports additional writable DCs from Server 2003. Automatic SYSVOL replication, graphical replica demotion and child domains are still missing.
 \item \textbf{German user interface only.}
 \item \textbf{Hyper-V Manager:} tested in emulation with Linux, not with KVM, Windows guests or a real Proxmox node.
 \item \textbf{Part II:} users, groups, share permissions, the software package and joining a Linux machine were carried out in a test domain (Samba 4.19). The steps on current Windows clients describe the usual procedure and have not been verified.

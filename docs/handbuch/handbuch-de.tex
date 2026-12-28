@@ -253,11 +253,21 @@ Der kompatible Modus schaltet veraltete, angreifbare Protokolle ein. Wählen Sie
 \end{achtung}
 Der Assistent installiert fehlende Pakete und richtet auch das Umfeld ein: Zeitdienst mit signierten Antworten für Windows, Anmeldung von Domänenkonten am Server selbst, \file{/etc/hosts} und Kerberos.
 
+\subsection*{Zusätzlicher Domänencontroller (ab Server 2003)}
+\begin{enumerate}
+\item Einen frischen, eigenständigen Server mit statischer IPv4-Adresse, eindeutigem Rechnernamen (maximal 15 Zeichen) und eigenem FQDN auf dieser Adresse vorbereiten. DNS muss auf einen bestehenden DC der modernen AD-Domäne zeigen; die Uhren müssen synchron sein. Geprüfte Sicherung und Wartungsfenster vorsehen.
+\item In \prog{dcpromo} auf der DC-Typseite \ui{Bestehender Domäne beitreten...} wählen. DNS-Domäne, Quell-DC (FQDN), ein berechtigtes Domänenadministratorkonto und dessen Kennwort eingeben. Der Assistent prüft die Angaben, verwendet Samba DRS und richtet BIND9-DLZ, Kerberos und Dienste ein. Der bisherige AD-DNS-Resolver bleibt bestehen.
+\item Das Protokoll und die Replikation auf beiden DCs mit \prog{samba-tool drs showrepl} und \prog{samba-tool dbcheck} prüfen; DNS-SRV, Kerberos und Anmeldung separat testen. Bestehende Dateifreigaben werden nicht übernommen.
+\end{enumerate}
+\begin{achtung}
+AD-Datenbank und AD-DNS werden per DRS repliziert, \textbf{SYSVOL-Dateien noch nicht automatisch}. Vor produktiver Client-Nutzung SYSVOL samt ACLs separat synchronisieren. Build und Validierungslogik sind getestet, ein echter Zwei-DC-Integrationstest steht aus. Bei einem Fehler bleiben Beitrittsmarker, Daten und Sicherung erhalten; nicht erneut beitreten oder Daten löschen, ohne die AD-Metadaten zu prüfen.
+\end{achtung}
+
 \subsection*{Später ändern}
 Rufen Sie \prog{dcpromo} auf dem Domänencontroller erneut auf. Es bietet dann an:
 \begin{itemize}
 \item die Windows-2000-Kompatibilität aufzuheben. Das geht nur in diese Richtung.
-\item \ui{Active Directory entfernen...}. \textbf{Dabei gehen alle Konten und Richtlinien der Domäne verloren.}
+\item \ui{Active Directory entfernen...} nur bei nachweisbarem Einzel-DC. \textbf{Alle Konten und Richtlinien der Domäne gehen verloren.} Bei Replikat-DCs, mehreren DCs oder unklarer Topologie ist die lokale Löschung gesperrt; regulär mit \prog{samba-tool domain demote} herunterstufen.
 \end{itemize}
 
 \section{Benutzer und Computer (dsadmin)}
@@ -944,7 +954,7 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \chapter{Bekannte Grenzen}\label{ch:grenzen}
 \begin{itemize}
 \item \textbf{Andere Server:} Jedes Fenster verwaltet einen Server, und nicht alle Programme können sich verbinden (Abschnitt~\ref{sec:remote}).
-\item \textbf{Ein Domänencontroller:} \prog{dcpromo} legt nur neue Domänen an, keine zusätzlichen Domänencontroller und keine Unterdomänen.
+\item \textbf{AD-Replikation:} \prog{dcpromo} unterstützt zusätzliche schreibbare DCs ab 2003; automatische SYSVOL-Replikation, grafische Herabstufung von Replikat-DCs und Unterdomänen fehlen noch.
 \item \textbf{Oberfläche nur auf Deutsch.}
 \item \textbf{Hyper-V-Manager:} geprüft in Emulation mit Linux, nicht mit KVM, Windows-Gästen oder einem echten Proxmox-Knoten.
 \item \textbf{Teil II:} Benutzer, Gruppen, Rechte an Freigaben, Softwarepaket und Beitritt eines Linux-Rechners sind an einer Testdomäne nachvollzogen (Samba 4.19). Die Schritte auf aktuellen Windows-Clients beschreiben das übliche Vorgehen und sind nicht nachgeprüft.

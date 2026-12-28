@@ -42,7 +42,7 @@ Für ein kleines Netz genügt ein Server. Trennen Sie trotzdem, was sich trennen
 \end{tab}
 Die Konsolen auf \prog{srv1} können die anderen Server mitverwalten (Abschnitt~\ref{sec:remote}).
 \begin{hinweis}
-\prog{dcpromo} richtet derzeit nur einen Domänencontroller je Domäne ein. Fällt er aus, kann sich niemand neu anmelden. Eine geprüfte Sicherung (Kapitel~\ref{ch:sicherung}) ist deshalb Pflicht und kein Zusatz.
+\prog{dcpromo} kann ab Server 2003 zusätzliche schreibbare Domänencontroller aufnehmen. Die SYSVOL-Synchronisation muss separat eingerichtet werden; ein geprüfter Zwei-DC-Betrieb steht noch aus. Eine geprüfte Sicherung (Kapitel~\ref{ch:sicherung}) bleibt Pflicht.
 \end{hinweis}
 
 % =====================================================================
