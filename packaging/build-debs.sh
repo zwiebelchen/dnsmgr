@@ -120,7 +120,7 @@ domadmin|Active Directory-Domänen und -Vertrauensstellungen|samba, ldb-tools, l
 dsadmin|Active Directory-Benutzer und -Computer mit Gruppenrichtlinienobjekt-Editor|samba, ldb-tools, ldap-utils
 dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils
 eventvwr|Ereignisanzeige (systemd-Journal)|
-exadmin|Exchange System-Manager und Installations-Assistent (SMTP/POP3/IMAP4 über Postfix und Dovecot, Instant Messaging über Prosody)|prosody, lua-ldap, postfix, dovecot-imapd, dovecot-pop3d, dovecot-lmtpd, dovecot-ldap, ldap-utils, ldb-tools, openssl
+exadmin|Exchange System-Manager und Installations-Assistent (SMTP/POP3/IMAP4 über Postfix und Dovecot, Instant Messaging über Prosody)|prosody, lua-ldap, postfix, dovecot-imapd, dovecot-pop3d, dovecot-lmtpd, dovecot-ldap, dovecot-sieve, rspamd, ldap-utils, ldb-tools, openssl
 perfmon|Systemmonitor (Leistungsindikatoren, Protokolle und Warnungen)|
 inetmgr|Internetdienste-Manager (Websites von Apache, FTP-Sites von ProFTPD)|apache2, iproute2, openssl
 gpmc|Gruppenrichtlinienverwaltung (Verknüpfungen, Berichte, Sicherungen)|samba, ldb-tools, ldap-utils

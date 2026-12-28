@@ -584,6 +584,21 @@ def compose():
     return render_template("compose.html", d=data, error="")
 
 
+def over_quota(user, path="/etc/postfix/ice2k-overquota"):
+    """Sperre für volle Postfächer. Diese Oberfläche verschickt lokal ohne
+    Anmeldung, deshalb greift die Prüfung in Postfix hier nicht."""
+    name = user.split("\\")[-1].split("@")[0].lower()
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.split(" ", 1)[0] == name:
+                    return "Ihr Postfach ist voll. Löschen Sie Nachrichten und leeren Sie den Ordner " \
+                           "\"Gelöschte Objekte\", dann können Sie wieder senden."
+    except OSError:
+        pass
+    return ""
+
+
 class RecipientError(Exception):
     pass
 
@@ -726,6 +741,9 @@ def compose_post():
         msg, rcpts = _build_message(form, request.files.getlist("attach"), sender)
         if not rcpts:
             raise RecipientError("Geben Sie mindestens einen Empfänger an.")
+        full = over_quota(g.user)
+        if full:
+            raise RecipientError(full)
         with smtplib.SMTP(CFG["smtp_host"], int(CFG["smtp_port"]), timeout=60) as s:
             s.send_message(msg, from_addr=addr, to_addrs=rcpts)
         del msg["Bcc"]

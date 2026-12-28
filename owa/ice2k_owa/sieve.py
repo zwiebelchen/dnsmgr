@@ -20,7 +20,7 @@ MARK = "# ice2k-owa: "
 RULE_DEFAULTS = {"name": "", "enabled": True, "from": "", "subject": "", "importance": "", "to": "",
                  "only_me": False, "action": "move", "folder": "", "forward": "", "keep": True}
 DEFAULTS = {"rules": [], "oof": {"on": False, "text": "", "since": ""},
-            "junk": {"on": False, "safe": [], "recipients": [], "blocked": [], "trust_contacts": False,
+            "junk": {"on": True, "safe": [], "recipients": [], "blocked": [], "trust_contacts": False,
                      "contacts": []},
             "include": ""}
 

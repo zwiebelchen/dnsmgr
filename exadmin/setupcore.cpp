@@ -1,5 +1,6 @@
 // setupcore.cpp -- siehe setupcore.h
 #include "setupcore.h"
+#include "../common/edition/edition.h"
 #include "../common/svcprobe/svcprobe.h"
 #include <unistd.h>
 #include <cstdlib>
@@ -270,7 +271,7 @@ bool registerServer(const Runner& root, const exch::AdInfo& ad, const std::strin
 std::vector<Step> buildSteps(const Runner& root, const exch::AdInfo& ad, const std::string& host, const Plan& plan,
                              const excore::Paths& p) {
 	std::vector<Step> steps;
-	const std::string top = "Microsoft Exchange 2000";
+	const std::string top = ice2kedition::exchange() >= 2003 ? "Microsoft Exchange Server 2003" : "Microsoft Exchange 2000";
 	if (plan.forestPrep)
 		steps.push_back({ top, "ForestPrep: Exchange-Organisation wird im Active Directory angelegt",
 			[=](std::string& log, std::string& err) { return forestPrep(root, ad, plan.orgName, plan.adminAccount, log, err); } });

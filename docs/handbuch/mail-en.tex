@@ -111,7 +111,7 @@ sudo postconf -e 'smtp_sasl_auth_enable = yes' \
 sudo systemctl reload postfix
 \end{lstlisting}
 \begin{hinweis}
-ice2k does not set up signatures for outgoing mail (DKIM). Large providers increasingly require them. When you send through a smart host, the provider usually signs. For direct delivery, add a service such as OpenDKIM or Rspamd yourself.
+Large providers increasingly require a signature (DKIM). When you send through a smart host, the provider usually signs. For direct delivery, set it up yourself, see section~\ref{sec:dkim}.
 \end{hinweis}
 
 \section{Certificate}
@@ -199,6 +199,26 @@ Umlauts are transcribed (ü becomes ue).
 \item The policy must be above the \ui{Default Policy}. For each mailbox only the \emph{first} match applies.
 \end{enumerate}
 Policies add addresses. They never remove existing ones.
+
+\section{Limiting mailbox size}\label{sec:grenzwerte}
+Without a limit, a single mailbox eventually fills the disk, and then mail stops for everyone. Set the default for all: \prog{exadmin}, \ui{Server\then <name>\then Erste Speichergruppe\then Postfachspeicher} \en{First Storage Group, Mailbox Store}, right-click, \ui{Eigenschaften} \en{Properties}.
+\begin{tab}{L{58mm}L{92mm}}{\textbf{Limit (example)} & \textbf{Effect}}
+\ui{Warnmeldung} \en{Issue warning} at 900~MB & one mail a day to the user \\
+\ui{Senden verbieten} \en{Prohibit send} at 1000~MB & sending stops, receiving continues \\
+\ui{Senden und Empfangen verbieten} \en{Prohibit send and receive} at 1100~MB & senders get a report that the mailbox is full \\
+\end{tab}
+For individual users: \prog{dsadmin}, properties of the user, tab \ui{Exchange Allgemein} \en{Exchange General}, \ui{Speichergrenzwerte...} \en{Storage Limits}. The server checks the warning and the send limit every five minutes; the receive limit applies at once. Anyone who tidies up must also empty the deleted items.
+
+\section{Forwarding and sending on behalf}
+Both are in \prog{dsadmin} in the properties of the user, tab \ui{Exchange Allgemein}, \ui{Übermittlungsoptionen...} \en{Delivery Options}.
+\begin{description}
+\item[Forwarding address] New mail goes to the address given. With \ui{Nachrichten an beide übermitteln} \en{Deliver messages to both} a copy stays in the mailbox. Destinations outside the company are allowed but delicate: customer data leaves the house unnoticed.
+\item[Send on behalf] The users listed under \ui{Senden im Auftrag von} may send from the address of this mailbox, for example the assistant for the management, or everyone who handles \prog{info@}. In Outlook or Thunderbird they add the address as another sender and sign in with their own password.
+\end{description}
+\begin{achtung}
+The right to send only means something if the server also rejects other senders: \prog{exadmin}, \ui{SMTP\then Eigenschaften\then Zugriff} \en{Access}, tick \ui{Authentifizierte Benutzer nur unter eigenen Adressen senden lassen} \en{authenticated users may only send from their own addresses}. New installations have it set. Set it yourself on older ones, otherwise any user can send from any address. The server checks the address on the envelope of the message, not the \ui{From} line shown to the reader.
+\end{achtung}
+This does not let the delegate read the mailbox.
 
 \section{When do changes take effect?}
 The Recipient Update Service (\ui{Empfängeraktualisierungsdienst}) transfers addresses and groups from Active Directory to Postfix and Dovecot: immediately after saving in \prog{dsadmin}, otherwise every five minutes. By hand: \prog{exadmin}, \ui{Empfänger\then Empfängeraktualisierungsdienste}, right-click, \ui{Jetzt aktualisieren} \en{Update Now}.
@@ -361,7 +381,34 @@ Leave \ui{Nachrichten mit leerem Absender filtern} \en{Filter messages with blan
 \end{achtung}
 Operators of block lists have terms of use. Some require registration or allow only a limited number of queries.
 
-The filters do not recognize spam by its content. For that you need a spam filter such as Rspamd in front of Dovecot. If it sets the header \prog{X-Spam-Flag: YES}, the users' junk e-mail filter sorts by it.
+\section{Recognizing spam by its content}\label{sec:imf}
+\ui{Intelligente Nachrichtenfilterung} \en{Intelligent Message Filtering} rates every message from outside from 1 to 9 (SCL). The free filter Rspamd supplies the rating.
+\begin{enumerate}
+\item Install: \prog{sudo apt install rspamd dovecot-sieve}
+\item \prog{exadmin}, \ui{Globale Einstellungen\then Nachrichtenübermittlung} \en{Global Settings, Message Delivery}, right-click, \ui{Eigenschaften} \en{Properties}, tab \ui{Intelligente Nachrichtenfilterung}. To begin with: junk e-mail from 5, action when blocking \ui{Keine Aktion} \en{No Action}.
+\item \ui{SMTP\then Eigenschaften\then Allgemein\then Erweitert...} \en{Properties, General, Advanced}, tick \ui{Intelligenten Nachrichtenfilter anwenden} \en{Apply Intelligent Message Filter}. The filter does not run until you do this.
+\end{enumerate}
+Suspicious mail goes to the user's folder \ui{Junk-E-Mail}. Watch for two weeks what arrives there. After that you can block obvious spam at the door:
+\begin{tab}{L{46mm}L{104mm}}{\textbf{Action} & \textbf{Result}}
+\ui{Ablehnen} \en{Reject} & The sending server is told. A sender blocked by mistake gets a report. Recommended, from 9. \\
+\ui{Löschen} \en{Delete} & Nobody is told, not even after a mistake. \\
+\ui{Archivieren} \en{Archive} & The message is frozen and stays under \ui{Warteschlangen} \en{Queues} until you release or delete it. \\
+\end{tab}
+Users with their own rules in Outlook Web Access control their junk e-mail there.
+
+\section{Signing outgoing mail (DKIM)}\label{sec:dkim}
+\begin{enumerate}
+\item Install Rspamd as above. The spam filter itself need not be switched on.
+\item \prog{exadmin}, \ui{SMTP\then Eigenschaften\then Übermittlung\then DKIM-Signatur (Zusatz)...} \en{Properties, Delivery, DKIM signature (extra)}
+\item Select the domain, \ui{Schlüssel erstellen} \en{Create key}. The TXT record appears below.
+\item Enter it at once at the provider of your \emph{public} domain, like the records in section~\ref{sec:maildns}. Signing begins as soon as the key exists. Some providers want the long value in pieces of at most 255 characters, each in quotation marks.
+\item Check, using the name from the dialog:
+\begin{lstlisting}
+dig +short TXT ice2k20270104._domainkey.company.example
+\end{lstlisting}
+\item Send a message to an account at a large provider and look at its source there. \prog{Authentication-Results} must contain \prog{dkim=pass}.
+\end{enumerate}
+Once SPF and DKIM are right, add the record \prog{\_dmarc.company.example} with the value \prog{v=DMARC1; p=none; rua=mailto:postmaster@company.example}. At first it only produces reports. Tighten \prog{p} to \prog{quarantine} once none of your own messages show up in them.
 
 \section{Queues}
 \shot[0.8]{warteschlangen}{One line for each destination and state}
@@ -452,4 +499,4 @@ Phone does not connect, browser does & The device does not trust the certificate
 \end{longtab}
 
 \section{What is still missing}
-Mailbox size limits, delegate access, public folders, DKIM, content-based spam detection and message tracking do not exist yet. Testing was done with Postfix~3.8 and Dovecot~2.3 in a closed network, not yet with mail from the internet.
+Read access to other mailboxes, public folders and message tracking do not exist yet. Testing was done with Postfix~3.8 and Dovecot~2.3 in a closed network, not yet with mail from the internet.

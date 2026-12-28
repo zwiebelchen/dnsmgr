@@ -4,6 +4,7 @@
 #pragma once
 #include "../common/ui/dlg.h"
 #include "../common/mmc/ask.h"
+#include "spamcore.h"
 
 using ice2kui::Dlg;
 
@@ -58,6 +59,7 @@ class MsgDeliveryDialog : public Dlg {
 	mmc::List* rbl = nullptr;
 	FXCheckButton *blank = nullptr, *silent = nullptr, *drop = nullptr, *limitSize = nullptr, *limitRcpt = nullptr;
 	FXSpinner *size = nullptr, *rcpt = nullptr;
+	FXListBox *gateway = nullptr, *action = nullptr, *store = nullptr;
 	void fillRbl(int sel) {
 		rbl->clearItems();
 		for (auto& b : cfg.blocklists) rbl->appendItem(FXString(b.name.c_str()) + "\t" + b.suffix.c_str() + "\t" + (b.code.empty() ? "(beliebig)" : b.code.c_str()));
@@ -95,16 +97,18 @@ class MsgDeliveryDialog : public Dlg {
 	}
 public:
 	excore::FilterConfig cfg;
+	spamcore::Config spam;
 	std::map<std::string, std::string> limits;   // geänderte Werte für Postfix
-	MsgDeliveryDialog(FXWindow* owner, const excore::FilterConfig& c, std::map<std::string, std::string> pc)
-		: Dlg(owner, "Eigenschaften von Nachrichtenübermittlung", 8), cfg(c) {
+	MsgDeliveryDialog(FXWindow* owner, const excore::FilterConfig& c, const spamcore::Config& sp, std::map<std::string, std::string> pc)
+		: Dlg(owner, "Eigenschaften von Nachrichtenübermittlung", 8), cfg(c), spam(sp) {
 		okCancel([this] {
 			cfg.blankSender = blank->getCheck(); cfg.silent = silent->getCheck(); cfg.dropConnection = drop->getCheck();
 			std::map<std::string, std::string> w = { { "message_size_limit", limitSize->getCheck() ? std::to_string((long)size->getValue() * 1024) : "0" },
 			                                         { "smtpd_recipient_limit", std::to_string(rcpt->getValue()) } }, ch;
 			for (auto& kv : w) if (limits[kv.first] != kv.second) ch[kv.first] = kv.second;
 			limits = ch;
-			return true;
+			spam.gateway = gateway->getCurrentItem() + 1; spam.store = store->getCurrentItem() + 1; spam.action = (spamcore::Action)action->getCurrentItem();
+			return fail(spam.action != spamcore::ACT_NONE && spam.gateway <= spam.store ? "Die Bewertung für die Gatewayblockierung muss höher sein als die für den Ordner \"Junk-E-Mail\"." : "");
 		});
 		FXTabBook* tabs = new FXTabBook(this, NULL, 0, LAYOUT_FILL_X | LAYOUT_FILL_Y);
 		const char* badAddr = "Geben Sie eine E-Mail-Adresse oder eine Domäne mit vorangestelltem @ ein,\nz.B. jemand@example.com oder @example.com.";
@@ -158,21 +162,46 @@ public:
 		lists.emplace_back(new ExEditList(this, p, &cfg.recipients, "Empfänger", 150, "Empfänger", "E-Mail-&Adresse oder Domäne:", badAddr, excore::validSenderEntry));
 		FXCheckButton* dir = new FXCheckButton(p, "Empfänger &filtern, die nicht im Verzeichnis enthalten sind");
 		dir->setCheck(TRUE); dir->disable();       // Postfix nimmt unbekannte Empfänger nie an
+
+		p = exPage(tabs, "Intelligente Nachrichtenfilterung");
+		ice2kui::text(p, "Jede Nachricht von außen bekommt eine SCL-Bewertung (Spam Confidence Level)\nvon 1 bis 9. Je höher, desto wahrscheinlicher ist sie Spam.");
+		auto levels = [&](FXComposite* to, int now) {
+			FXListBox* b = new FXListBox(to, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LISTBOX_NORMAL);
+			for (int i = 1; i <= 9; i++) b->appendItem(FXStringVal(i));
+			b->setNumVisible(9); b->setCurrentItem(now - 1);
+			return b;
+		};
+		g = ice2kui::group(p, "Gatewayblockierungskonfiguration");
+		r = ice2kui::row(g);
+		ice2kui::label(r, "Nachrichten &blockieren mit SCL-Bewertung ab:");
+		gateway = levels(r, spam.gateway);
+		r = ice2kui::row(g);
+		ice2kui::label(r, "Beim Blockieren von &Nachrichten:");
+		action = new FXListBox(r, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LISTBOX_NORMAL);
+		for (auto a : { "Keine Aktion", "Ablehnen", "Löschen", "Archivieren (in der Warteschlange fixieren)" }) action->appendItem(a);
+		action->setNumVisible(4); action->setCurrentItem(spam.action);
+		g = ice2kui::group(p, "Konfiguration für Junk-E-Mail im Informationsspeicher");
+		r = ice2kui::row(g);
+		ice2kui::label(r, "Nach \"Junk-E-Mail\" &verschieben mit SCL-Bewertung ab:");
+		store = levels(r, spam.store);
+		ice2kui::text(p, "Die Bewertung liefert rspamd. Eigene Regeln für sichere und blockierte Absender\nlegt jeder Benutzer in Outlook Web Access fest.");
 	}
 };
 
 // Hinweis aus dem Original: Filter gelten erst, wenn ein virtueller Server sie anwendet
-static bool identificationDialog(FXWindow* owner, excore::FilterConfig& cfg) {
+static bool identificationDialog(FXWindow* owner, excore::FilterConfig& cfg, bool& spam) {
 	Dlg d(owner, "Identifikation");
 	ice2kui::text(&d, "Der virtuelle Server ist über alle IP-Adressen am TCP-Anschluss 25 erreichbar.\n"
 	                  "Die Filter richten Sie unter \"Globale Einstellungen\", \"Nachrichtenübermittlung\" ein.");
 	FXCheckButton* a = new FXCheckButton(&d, "&Absenderfilter anwenden");
 	FXCheckButton* b = new FXCheckButton(&d, "&Empfängerfilter anwenden");
 	FXCheckButton* c = new FXCheckButton(&d, "&Verbindungsfilter anwenden");
+	FXCheckButton* s = new FXCheckButton(&d, "&Intelligenten Nachrichtenfilter anwenden");
+	s->setCheck(spam);
 	a->setCheck(cfg.useSender); b->setCheck(cfg.useRecipient); c->setCheck(cfg.useConnection);
 	d.okCancel([] { return true; });
 	if (!d.execute(PLACEMENT_OWNER)) return false;
-	cfg.useSender = a->getCheck(); cfg.useRecipient = b->getCheck(); cfg.useConnection = c->getCheck();
+	cfg.useSender = a->getCheck(); cfg.useRecipient = b->getCheck(); cfg.useConnection = c->getCheck(); spam = s->getCheck();
 	return true;
 }
 
@@ -234,3 +263,107 @@ public:
 	}
 	virtual void create() { Dlg::create(); search(); }
 };
+
+// ---------------------------------------------------------------------
+// Postfachspeicher: Vorgaben für die Größe der Postfächer
+// ---------------------------------------------------------------------
+class StorePropsDialog : public Dlg {
+	FXCheckButton* on[3];
+	FXSpinner* kb[3];
+	void sync() { for (int i = 0; i < 3; i++) ice2kui::setOn(kb[i], on[i]->getCheck()); }
+public:
+	mbxopt::Limits limits;
+	StorePropsDialog(FXWindow* owner, FXIcon* icon, const FXString& name, const mbxopt::Limits& l) : Dlg(owner, FXString("Eigenschaften von ") + name, 8), limits(l) {
+		okCancel([this] {
+			mbxopt::Limits n;
+			long* to[3] = { &n.warn, &n.send, &n.receive };
+			for (int i = 0; i < 3; i++) *to[i] = on[i]->getCheck() ? kb[i]->getValue() : 0;
+			if (!fail(mbxopt::problem(n))) return false;
+			limits = n;
+			return true;
+		});
+		FXTabBook* tabs = new FXTabBook(this, NULL, 0, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		FXVerticalFrame* p = exPage(tabs, "Grenzwerte");
+		exPageHead(p, icon, name);
+		FXVerticalFrame* g = ice2kui::group(p, "Speichergrenzwerte");
+		FXMatrix* m = new FXMatrix(g, 2, MATRIX_BY_COLUMNS, 0,0,0,0, 0,0,0,0, 12,6);
+		static const char* const names[] = { "&Warnmeldung ausgeben ab (KB):", "&Senden verbieten ab (KB):", "Senden und &Empfangen verbieten ab (KB):" };
+		const long v[3] = { l.warn, l.send, l.receive }, preset[3] = { 900 * 1024, 1000 * 1024, 1100 * 1024 };
+		for (int i = 0; i < 3; i++) {
+			on[i] = new FXCheckButton(m, names[i], Dlg::on([this] { sync(); }), 0, CHECKBUTTON_NORMAL | LAYOUT_CENTER_Y);
+			kb[i] = new FXSpinner(m, 10, NULL, 0, FRAME_SUNKEN | FRAME_THICK | SPIN_NORMAL);
+			kb[i]->setRange(1, 2000000000); kb[i]->setIncrement(1024);
+			kb[i]->setValue((FXint)(v[i] > 0 ? v[i] : preset[i]));
+			on[i]->setCheck(v[i] > 0);
+		}
+		sync();
+		ice2kui::text(p, "Gilt für alle Postfächer ohne eigene Grenzwerte. Eigene legen Sie in\n\"Active Directory-Benutzer und -Computer\" fest, Register \"Exchange Allgemein\".\nWarnungen gehen höchstens einmal am Tag an den Benutzer.");
+	}
+};
+
+// ---------------------------------------------------------------------
+// DKIM-Signatur (Zusatz, kennt das Original nicht)
+// ---------------------------------------------------------------------
+class DkimDialog : public Dlg {
+	std::vector<std::string> domains;
+	std::vector<spamcore::Key> keys;
+	mmc::List* list = nullptr;
+	FXText* text = nullptr;
+	void load(int sel) {
+		keys = spamcore::keys(rootRunner, domains);
+		list->clearItems();
+		for (auto& k : keys) list->appendItem((k.domain + "\t" + (k.selector.empty() ? "Nicht signiert" : "Signiert") + "\t" + k.selector).c_str());
+		if (!keys.empty()) list->selectRow(std::max(0, std::min(sel, (int)keys.size() - 1)));
+		show();
+	}
+	void show() {
+		const int i = list->currentRow();
+		std::string t;
+		if (i >= 0 && i < (int)keys.size()) {
+			const spamcore::Key& k = keys[i];
+			if (k.selector.empty()) t = "Für " + k.domain + " gibt es noch keinen Schlüssel.";
+			else t = "Tragen Sie beim Anbieter Ihrer Domäne diesen TXT-Eintrag ein:\n\nName:\n" + k.name() + "\n\nWert:\n" + k.record;
+		}
+		text->setText(t.c_str());
+	}
+	void change(bool create) {
+		const int i = list->currentRow();
+		if (i < 0 || !g_haveRoot) return;
+		const spamcore::Key k = keys[i];
+		if (!create && k.selector.empty()) return;
+		if (!k.selector.empty() && ice2kui::question(this, MBOX_YES_NO, "DKIM-Signatur", create ? "Für %s gibt es schon einen Schlüssel.\nMit einem neuen müssen Sie auch den DNS-Eintrag ersetzen, sonst sind die Signaturen ungültig.\n\nMöchten Sie einen neuen Schlüssel erstellen?"
+		        : "Sollen Nachrichten von %s nicht mehr signiert werden?\nDer Schlüssel wird gelöscht.", k.domain.c_str()) != MBOX_CLICKED_YES) return;
+		std::string e;
+		getApp()->beginWaitCursor();
+		const bool ok = (create ? spamcore::createKey(rootRunner, k.domain, e) : spamcore::removeKey(rootRunner, k.domain, e)) && spamcore::applyMilter(rootRunner, e);
+		getApp()->endWaitCursor();
+		if (!ok) fail(e);
+		load(i);
+	}
+public:
+	DkimDialog(FXWindow* owner, const std::vector<std::string>& d) : Dlg(owner, "DKIM-Signatur (Zusatz)"), domains(d) {
+		FXHorizontalFrame* b = buttons();
+		button(b, "Schließen", [this] { finish(true); }, BUTTON_DEFAULT | BUTTON_INITIAL);
+		new FXFrame(this, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,540,1);
+		ice2kui::text(this, "Ausgehende Nachrichten werden je Absenderdomäne signiert. Andere Mailserver prüfen\ndie Signatur mit einem Schlüssel, den sie im DNS nachschlagen.");
+		list = ice2kui::listBox(this, 90, { { "Domäne", 240 }, { "Status", 110 }, { "Selektor", 140 } });
+		list->setTarget(on([this] { show(); }, SEL_CHANGED));
+		FXHorizontalFrame* r = ice2kui::row(this);
+		button(r, "Schlüssel &erstellen", [this] { change(true); });
+		button(r, "Schlüssel &löschen", [this] { change(false); });
+		FXPacker* f = new FXPacker(this, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,210, 0,0,0,0);
+		text = new FXText(f, NULL, 0, TEXT_READONLY | TEXT_WORDWRAP | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		load(0);
+	}
+};
+
+// Paket rspamd: Der Befehl läuft sichtbar im Terminal des Benutzers, nicht im Hintergrund
+static bool needRspamd(FXWindow* owner) {
+	if (spamcore::installed(rootRunner)) return true;
+	ice2kui::information(owner, MBOX_OK, "Exchange System-Manager", "Dafür wird das Paket rspamd gebraucht. Installieren Sie es und öffnen Sie den Dialog dann noch einmal:\n\napt install rspamd dovecot-sieve");
+	return false;
+}
+long SmtpPropsDialog::onDkim(FXObject*, FXSelector, void*) {
+	if (needRspamd(this)) DkimDialog(this, domains).execute(PLACEMENT_OWNER);
+	return 1;
+}

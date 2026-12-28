@@ -15,6 +15,7 @@
 #include <fx.h>
 #include <FXPNGImage.h>
 #include "res/foxres.h"
+#include "../common/edition/edition.h"
 #include "../common/ui/msgbox.h"
 #include "setupcore.h"
 
@@ -29,7 +30,13 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 
-static const char* CAPTION = "Microsoft Exchange 2000-Installations-Assistent";
+// Produktname nach dem Schalter exchange= in /etc/ice2k/edition
+static FXString ed(const char* t) {
+	FXString s = t;
+	if (ice2kedition::exchange() >= 2003) { s.substitute("Exchange 2000 Server", "Exchange Server 2003"); s.substitute("Microsoft Exchange 2000-", "Microsoft Exchange Server 2003-"); s.substitute("Exchange 2000", "Exchange Server 2003"); }
+	return s;
+}
+#define CAPTION ed("Microsoft Exchange 2000-Installations-Assistent").text()
 
 // ---------------------------------------------------------------------
 // Hilfsfunktionen
@@ -203,13 +210,14 @@ public:
 		wm->setBackColor(white);
 		FXVerticalFrame* t = new FXVerticalFrame(p, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,10,14,0, 0,14);
 		t->setBackColor(white);
-		FXLabel* l = label(t, title, true);
+		FXLabel* l = label(t, ed(title).text(), true);
 		l->setBackColor(white);
 		if (titleOut) *titleOut = l;
 		return t;
 	}
+	void say(const char* t) { finishText->setText(ed(t)); }
 	FXLabel* whiteLabel(FXComposite* p, const char* text) {
-		FXLabel* l = label(p, text);
+		FXLabel* l = label(p, ed(text).text());
 		l->setBackColor(FXRGB(255,255,255));
 		return l;
 	}
@@ -270,7 +278,7 @@ public:
 		                               "Lesen Sie den folgenden Lizenzvertrag sorgfältig durch.");
 		FXHorizontalFrame* tf = new FXHorizontalFrame(b, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,150, 0,0,0,0);
 		FXText* lic = new FXText(tf, NULL, 0, TEXT_READONLY | TEXT_WORDWRAP | LAYOUT_FILL_X | LAYOUT_FILL_Y);
-		lic->setText(
+		lic->setText(ed(
 			"ice2k -- Exchange 2000 Server (Nachbau)\n\n"
 			"Dieses Programm ist freie Software: Sie können es unter den Bedingungen der "
 			"GNU General Public License, Version 3, wie von der Free Software Foundation "
@@ -281,7 +289,7 @@ public:
 			"Die installierten Dienste stehen unter ihren eigenen Lizenzen: Postfix (EPL 2.0 "
 			"bzw. IBM Public License), Dovecot (MIT und LGPL 2.1), Prosody (MIT), Samba (GPL 3).\n\n"
 			"Microsoft und Exchange sind Marken der Microsoft Corporation. ice2k steht in "
-			"keiner Verbindung zu Microsoft.");
+			"keiner Verbindung zu Microsoft."));
 		lic->setBackColor(getApp()->getBackColor());
 		agree = new FXRadioButton(b, "Ich stimme &zu", this, ID_AGREE);
 		disagree = new FXRadioButton(b, "Ich stimme &nicht zu", this, ID_AGREE);
@@ -445,7 +453,7 @@ public:
 	void fillComponents() {
 		int cur = compList->getCurrentItem();
 		compList->clearItems();
-		compList->appendItem(FXString(rootActionText()) + "\tMicrosoft Exchange 2000\t" + (anyInstalled() ? "Installiert" : ""));
+		compList->appendItem(FXString(rootActionText()) + "\t" + ed("Microsoft Exchange 2000") + "\t" + (anyInstalled() ? "Installiert" : ""));
 		if (mode == MODE_SERVER) {
 			for (int i = 0; i < exsetup::C_COUNT; i++)
 				compList->appendItem(FXString(install[i] ? "Installieren" : "") + "\t      " +
@@ -554,7 +562,7 @@ public:
 		exsetup::Plan pl = plan();
 		summaryList->clearItems();
 		auto line = [&](const std::string& act, const std::string& what) {
-			summaryList->appendItem((act + "\t" + what).c_str());
+			summaryList->appendItem(FXString(act.c_str()) + "\t" + ed(what.c_str()));
 		};
 		if (pl.forestPrep && adopt())
 			line("ForestPrep", "Bestehende Installation übernehmen (Organisation \"" + pl.orgName + "\")");
@@ -716,26 +724,26 @@ public:
 		finished = true;
 		if (!workerOk) {
 			ice2kui::error(this, MBOX_OK, CAPTION, "Bei der Installation ist ein Fehler aufgetreten:\n\n%s", workError.c_str());
-			finishText->setText(
+			say(
 				"Die Installation wurde wegen eines Fehlers nicht\n"
 				"abgeschlossen. Beheben Sie die Ursache, und\n"
 				"starten Sie den Assistenten erneut; erledigte\n"
 				"Schritte werden dabei übersprungen.");
 		} else if (mode == MODE_FORESTPREP) {
-			finishText->setText(
+			say(
 				"Die Gesamtstruktur wurde für Microsoft Exchange 2000\n"
 				"vorbereitet.\n\n"
 				"Führen Sie als Nächstes in jeder Domäne, in der\n"
 				"Exchange-Server oder Postfächer stehen sollen,\n"
 				"DomainPrep aus (exsetup /domainprep).");
 		} else if (mode == MODE_DOMAINPREP) {
-			finishText->setText(
+			say(
 				"Die Domäne wurde für Microsoft Exchange 2000\n"
 				"vorbereitet.\n\n"
 				"Sie können jetzt Exchange-Server in dieser\n"
 				"Domäne installieren.");
 		} else {
-			finishText->setText(
+			say(
 				"Microsoft Exchange 2000 wurde erfolgreich\n"
 				"installiert.\n\n"
 				"Verwalten Sie Exchange mit dem Exchange System-\n"
@@ -779,7 +787,7 @@ static void startError(FXApp* a, const char* text) {
 	FXHorizontalFrame* body = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 16,0);
 	FXIcon* icon = ice2kui::boxIcon(a, 2);
 	if (icon) new FXLabel(body, "", icon, LAYOUT_CENTER_Y);
-	new FXLabel(body, text, NULL, JUSTIFY_LEFT | LAYOUT_CENTER_Y);
+	new FXLabel(body, ed(text), NULL, JUSTIFY_LEFT | LAYOUT_CENTER_Y);
 	new FXHorizontalSeparator(main, SEPARATOR_GROOVE | LAYOUT_FILL_X);
 	new FXButton(main, "OK", NULL, &dlg, FXDialogBox::ID_ACCEPT,
 	             BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | BUTTON_DEFAULT | BUTTON_INITIAL | LAYOUT_CENTER_X, 0,0,0,0, 16,16,3,3);

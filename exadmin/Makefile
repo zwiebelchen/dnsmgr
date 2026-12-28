@@ -8,7 +8,7 @@ LDFLAGS = `fox-config --libs`
 PREFIX = /usr/local
 
 ICONS = res/*/*.gif res/*/*.png
-SOURCES = exadmin.cpp imcore.cpp excore.cpp owacore.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
+SOURCES = exadmin.cpp imcore.cpp excore.cpp spamcore.cpp owacore.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 # Exchange 2000-Installations-Assistent (exsetup /forestprep, /domainprep)
 SETUP_SOURCES = exsetup.cpp setupcore.cpp excore.cpp imcore.cpp owacore.cpp ../common/ui/msgicons.cpp

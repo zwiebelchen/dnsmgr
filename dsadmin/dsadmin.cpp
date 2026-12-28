@@ -3186,6 +3186,7 @@ public:
 FXDEFMAP(ImEnableDialog) ImEnableDialogMap[] = { FXMAPFUNC(SEL_COMMAND, ImEnableDialog::ID_SERVER, ImEnableDialog::onServer) };
 FXIMPLEMENT(ImEnableDialog, FXDialogBox, ImEnableDialogMap, ARRAYNUMBER(ImEnableDialogMap))
 
+#include "exgeneral.h"
 class UserPropertiesDialog : public FXDialogBox {
 	FXDECLARE(UserPropertiesDialog)
 private:
@@ -3256,9 +3257,9 @@ public:
 	       ID_ADDR_NEW, ID_ADDR_EDIT, ID_ADDR_REMOVE, ID_ADDR_PRIMARY, ID_IM_ENABLE, ID_IM_DISABLE, ID_IM_PROPS };
 
 	UserPropertiesDialog(FXWindow* owner, const DomainInfo& domain_, const DirObject& obj)
-		// 640 statt 540: mit den Exchange-Reitern (E-Mail-Adressen, Exchange-Features) passen
+		// 740 statt 540: mit den drei Exchange-Reitern passen
 		// sonst nicht alle Reiter in eine Zeile.
-		: FXDialogBox(owner, "Eigenschaften von " + obj.name, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,640,540),
+		: FXDialogBox(owner, "Eigenschaften von " + obj.name, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,740,540),
 		  domain(domain_), accountName(obj.accountName) {
 		userFullDN = obj.dn.empty() ? domain.baseDN : obj.dn + "," + domain.baseDN;
 
@@ -3292,7 +3293,12 @@ public:
 			auto range = rec.equal_range("proxyaddresses");
 			for (auto it = range.first; it != range.second; ++it) px.push_back(it->second);
 			multiValues["proxyAddresses"] = origMultiValues["proxyAddresses"] = px;
+			std::vector<std::string> ext;
+			auto er = rec.equal_range("extensionname");
+			for (auto it = er.first; it != er.second; ++it) ext.push_back(it->second);
+			multiValues[mbxopt::ATTR] = origMultiValues[mbxopt::ATTR] = ext;
 		}
+		if (exch::hasMailbox(proxies())) buildExchangeGeneralTab(tabs);
 		buildEmailTab(tabs);
 		buildFeaturesTab(tabs);
 		buildMemberOfTab(tabs);
@@ -3752,6 +3758,35 @@ public:
 	// ---- E-Mail-Adressen (exadmin.dll, Dialog 4014) -------------------
 	std::vector<std::string>& proxies() { return multiValues["proxyAddresses"]; }
 
+	// ---- Exchange Allgemein ----------------------------------------------
+	std::vector<std::unique_ptr<ice2kui::Act> > exActs;
+	FXLabel *exLimits = nullptr, *exDelivery = nullptr;
+	void showExchangeGeneral() {
+		const mbxopt::Options o = mbxopt::parse(multiValues[mbxopt::ATTR]);
+		auto kb = [](long v) { return v ? std::to_string(v) + " KB" : std::string("keine"); };
+		exLimits->setText(!o.ownLimits ? "Standardwerte des Postfachspeichers"
+			: ("Warnung: " + kb(o.limits.warn) + ", Senden: " + kb(o.limits.send) + ", Senden und Empfangen: " + kb(o.limits.receive)).c_str());
+		exDelivery->setText((std::string(o.forward.empty() ? "Keine Weiterleitung" : "Weiterleitung an " + o.forward + (o.keepCopy ? " (mit Kopie)" : "")) +
+			(o.delegates.empty() ? "" : ", " + std::to_string(o.delegates.size()) + " Stellvertreter")).c_str());
+	}
+	void buildExchangeGeneralTab(FXTabBook* tabs) {
+		new FXTabItem(tabs, "Exchange Allgemein", NULL);
+		FXVerticalFrame* page = new FXVerticalFrame(tabs, FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10, 0,8);
+		auto part = [&](const char* title, const char* button, FXLabel*& line, std::function<bool(mbxopt::Options&)> edit) {
+			FXVerticalFrame* g = ice2kui::group(page, title);
+			line = new FXLabel(g, " ", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
+			exActs.emplace_back(new ice2kui::Act([this, edit] {
+				mbxopt::Options o = mbxopt::parse(multiValues[mbxopt::ATTR]);
+				if (edit(o)) { multiValues[mbxopt::ATTR] = mbxopt::render(o, multiValues[mbxopt::ATTR]); showExchangeGeneral(); }
+			}, SEL_COMMAND));
+			new FXButton(g, button, NULL, exActs.back().get(), 0, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_RIGHT, 0,0,0,0, 10,10,3,3);
+		};
+		const std::string self = accountName.text();
+		part("Übermittlungsoptionen", "Übermittlungs&optionen...", exDelivery, [this, self](mbxopt::Options& o) { return exgen::editDelivery(this, domain.realm, self, o); });
+		part("Speichergrenzwerte", "Speicher&grenzwerte...", exLimits, [this](mbxopt::Options& o) { return exgen::editLimits(this, o); });
+		showExchangeGeneral();
+	}
+
 	void buildEmailTab(FXTabBook* tabs) {
 		new FXTabItem(tabs, "E-Mail-Adressen", NULL);
 		FXVerticalFrame* page = new FXVerticalFrame(tabs, FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10, 0,5);
@@ -4102,7 +4137,7 @@ public:
 			ldif += "-\n";
 		}
 		ldif += extraLdif();
-		const bool proxyChanged = multiValues["proxyAddresses"] != origMultiValues["proxyAddresses"];
+		const bool proxyChanged = multiValues["proxyAddresses"] != origMultiValues["proxyAddresses"] || multiValues[mbxopt::ATTR] != origMultiValues[mbxopt::ATTR];
 		if (!ldif.empty()) {
 			ldif = "dn: " + std::string(userFullDN.text()) + "\nchangetype: modify\n" + ldif;
 			std::string log;

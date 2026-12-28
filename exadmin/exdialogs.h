@@ -34,9 +34,10 @@ private:
 	std::map<std::string, std::string> orig;
 	excore::FilterConfig* filter = nullptr;
 	bool filterTouched = false;
+	std::vector<std::string> domains;
 	FXComboBox* ipBox = nullptr;
 	FXCheckButton *limitConn = nullptr, *sasl = nullptr, *tlsRequired = nullptr, *authOnlyTls = nullptr,
-	              *relaySasl = nullptr, *limitSize = nullptr;
+	              *relaySasl = nullptr, *limitSize = nullptr, *ownOnly = nullptr;
 	FXSpinner *connCount = nullptr, *timeoutMin = nullptr, *sizeKB = nullptr, *rcptLimit = nullptr,
 	          *firstRetry = nullptr, *maxRetry = nullptr, *delayHours = nullptr, *expireDays = nullptr, *hops = nullptr;
 	FXText* networks = nullptr;
@@ -53,7 +54,9 @@ private:
 protected:
 	SmtpPropsDialog() {}
 public:
-	enum { ID_OK = FXDialogBox::ID_LAST, ID_ADVANCED };
+	enum { ID_OK = FXDialogBox::ID_LAST, ID_ADVANCED, ID_DKIM };
+	bool spam = false;
+	bool ownAddressOnly() const { return ownOnly->getCheck(); }
 	bool filterChanged() const { return filterTouched; }
 	static std::vector<std::string> keys() {
 		return { "inet_interfaces", "smtpd_client_connection_count_limit", "smtpd_timeout", "smtpd_sasl_auth_enable",
@@ -62,9 +65,9 @@ public:
 		         "queue_directory", "minimal_backoff_time", "maximal_backoff_time", "delay_warning_time",
 		         "maximal_queue_lifetime", "hopcount_limit", "myhostname", "relayhost" };
 	}
-	SmtpPropsDialog(FXWindow* owner, FXIcon* icon, const std::map<std::string, std::string>& values, excore::FilterConfig* f = nullptr)
-		: FXDialogBox(owner, "Eigenschaften von Virtueller Standardserver für SMTP", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,480,0),
-		  orig(values), filter(f) {
+	SmtpPropsDialog(FXWindow* owner, FXIcon* icon, const std::map<std::string, std::string>& values, excore::FilterConfig* f, bool spamOn, bool ownAddress, const std::vector<std::string>& mailDomains)
+		: FXDialogBox(owner, "Eigenschaften von Virtueller Standardserver für SMTP", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,520,0),
+		  orig(values), filter(f), domains(mailDomains), spam(spamOn) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,8,8,8, 0,8);
 		FXTabBook* tabs = new FXTabBook(main, NULL, 0, LAYOUT_FILL_X | LAYOUT_FILL_Y);
 
@@ -95,6 +98,8 @@ public:
 		sasl->setCheck(str("smtpd_sasl_auth_enable") == "yes");
 		authOnlyTls = new FXCheckButton(g, "Anmeldung nur über eine &verschlüsselte Verbindung (TLS)");
 		authOnlyTls->setCheck(str("smtpd_tls_auth_only") == "yes");
+		ownOnly = new FXCheckButton(g, "Authentifizierte Benutzer nur unter ei&genen Adressen senden lassen");
+		ownOnly->setCheck(ownAddress);
 		tlsRequired = new FXCheckButton(g, "TLS-Verschlüsselung für alle Verbindungen &erforderlich");
 		tlsRequired->setCheck(str("smtpd_tls_security_level") == "encrypt");
 		FXGroupBox* r = new FXGroupBox(p, "Relaybeschränkungen", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,8,6,8, 0,4);
@@ -147,6 +152,7 @@ public:
 		lbl(m, "&Smarthost:");
 		smarthost = new FXTextField(m, 26, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 		smarthost->setText(str("relayhost").c_str());
+		new FXButton(p, "DKIM-Si&gnatur (Zusatz)...", NULL, this, ID_DKIM, EX_BTN | LAYOUT_RIGHT, 0,0,0,0, 12,12,3,3);
 
 		exOkCancel(this, main, ID_OK);
 	}
@@ -163,6 +169,7 @@ public:
 		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
 	}
 	long onAdvanced(FXObject*, FXSelector, void*);
+	long onDkim(FXObject*, FXSelector, void*);
 	// Nur geänderte Werte
 	std::map<std::string, std::string> changes() const {
 		std::map<std::string, std::string> w;
@@ -208,12 +215,13 @@ public:
 	}
 	virtual ~SmtpPropsDialog() {}
 };
-static bool identificationDialog(FXWindow* owner, excore::FilterConfig& cfg);      // exfilter.h
+static bool identificationDialog(FXWindow* owner, excore::FilterConfig& cfg, bool& spam);      // exfilter.h
 long SmtpPropsDialog::onAdvanced(FXObject*, FXSelector, void*) {
-	if (filter && identificationDialog(this, *filter)) filterTouched = true;
+	if (filter && identificationDialog(this, *filter, spam)) filterTouched = true;
 	return 1;
 }
 FXDEFMAP(SmtpPropsDialog) SmtpPropsDialogMap[] = { FXMAPFUNC(SEL_COMMAND, SmtpPropsDialog::ID_ADVANCED, SmtpPropsDialog::onAdvanced),
+	FXMAPFUNC(SEL_COMMAND, SmtpPropsDialog::ID_DKIM, SmtpPropsDialog::onDkim),
 	FXMAPFUNC(SEL_COMMAND, SmtpPropsDialog::ID_OK, SmtpPropsDialog::onOk) };
 FXIMPLEMENT(SmtpPropsDialog, FXDialogBox, SmtpPropsDialogMap, ARRAYNUMBER(SmtpPropsDialogMap))
 

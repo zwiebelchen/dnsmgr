@@ -73,6 +73,10 @@ std::string renderOwaUnit(const Settings& s);
 bool setup(const Runner& root, const exch::AdInfo& ad, const std::string& mailDomain, Frontend fe,
            const std::string& selfDir, std::string& log, std::string& error, const Paths& p = Paths());
 
+// Formularbasierte Anmeldung von Outlook Web Access 2003 (logon= in owa.conf)
+bool formsLogon(const Runner& root, const Paths& p = Paths());
+bool setFormsLogon(const Runner& root, bool on, std::string& error, const Paths& p = Paths());
+
 // Weboberfläche unter /exchange wechseln (Apache neu laden)
 bool setFrontend(const Runner& root, Frontend fe, std::string& error, const Paths& p = Paths());
 

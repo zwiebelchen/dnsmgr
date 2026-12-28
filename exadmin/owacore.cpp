@@ -508,4 +508,17 @@ bool setFrontend(const Runner& root, Frontend fe, std::string& error, const Path
 	return true;
 }
 
+bool formsLogon(const Runner& root, const Paths& p) { return kvGet(readFile(root, p.owaConf), "logon") != "basic"; }
+
+bool setFormsLogon(const Runner& root, bool on, std::string& error, const Paths& p) {
+	std::string text;
+	for (auto& l : exch::lines(readFile(root, p.owaConf))) if (exch::trim(l.substr(0, l.find('='))) != "logon") text += l + "\n";
+	if (text.empty()) { error = p.owaConf + " fehlt. Outlook Web Access ist nicht eingerichtet."; return false; }
+	text += std::string("logon=") + (on ? "forms" : "basic") + "\n";
+	if (!writeFile(root, p.owaConf, text, error)) return false;
+	std::string out;
+	if (p.services && root({ "systemctl", "try-restart", "ice2k-owa" }, out) != 0) { error = "Outlook Web Access konnte nicht neu gestartet werden:\n" + exch::trim(out); return false; }
+	return true;
+}
+
 } // namespace owacore

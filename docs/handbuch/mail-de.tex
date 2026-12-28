@@ -111,7 +111,7 @@ sudo postconf -e 'smtp_sasl_auth_enable = yes' \
 sudo systemctl reload postfix
 \end{lstlisting}
 \begin{hinweis}
-Eigene Signaturen für ausgehende Mail (DKIM) richtet ice2k nicht ein. Große Anbieter verlangen sie zunehmend. Beim Versand über einen Smarthost signiert meist der Provider; beim direkten Versand ergänzen Sie einen Dienst wie OpenDKIM oder Rspamd selbst.
+Große Anbieter verlangen zunehmend eine Signatur (DKIM). Beim Versand über einen Smarthost signiert meist der Provider; beim direkten Versand richten Sie sie selbst ein, siehe Abschnitt~\ref{sec:dkim}.
 \end{hinweis}
 
 \section{Zertifikat}
@@ -199,6 +199,26 @@ Umlaute werden umgeschrieben (ü zu ue).
 \item Die Richtlinie muss über der \ui{Default Policy} stehen. Je Postfach gilt nur die \emph{erste} passende.
 \end{enumerate}
 Richtlinien ergänzen Adressen. Vorhandene entfernen sie nicht.
+
+\section{Größe der Postfächer begrenzen}\label{sec:grenzwerte}
+Ohne Grenze füllt ein einziges Postfach irgendwann den Datenträger, und dann steht die Mail für alle. Setzen Sie die Vorgabe für alle: \prog{exadmin}, \ui{Server\then <Name>\then Erste Speichergruppe\then Postfachspeicher}, Rechtsklick, \ui{Eigenschaften}.
+\begin{tab}{L{58mm}L{92mm}}{\textbf{Grenze (Beispiel)} & \textbf{Wirkung}}
+Warnmeldung ausgeben ab 900~MB & einmal am Tag eine Mail an den Benutzer \\
+Senden verbieten ab 1000~MB & Senden geht nicht mehr, Empfangen schon \\
+Senden und Empfangen verbieten ab 1100~MB & Absender bekommen einen Bericht, dass das Postfach voll ist \\
+\end{tab}
+Für einzelne Benutzer: \prog{dsadmin}, Eigenschaften des Benutzers, Register \ui{Exchange Allgemein}, \ui{Speichergrenzwerte...}. Warnung und Sendesperre prüft der Server alle fünf Minuten, die Empfangsgrenze gilt sofort. Wer aufräumt, muss auch \ui{Gelöschte Objekte} leeren.
+
+\section{Weiterleiten und im Auftrag senden}
+Beides steht in \prog{dsadmin} in den Eigenschaften des Benutzers, Register \ui{Exchange Allgemein}, \ui{Übermittlungsoptionen...}.
+\begin{description}
+\item[Weiterleitungsadresse] Neue Post geht an die angegebene Adresse. Mit dem Haken bei \ui{Nachrichten an beide übermitteln} bleibt eine Kopie im Postfach. Ziele außerhalb der Firma sind erlaubt, aber heikel: Kundendaten verlassen so unbemerkt das Haus.
+\item[Senden im Auftrag von] Die eingetragenen Benutzer dürfen unter der Adresse dieses Postfachs senden, zum Beispiel die Assistenz für die Geschäftsführung oder alle, die \prog{info@} bearbeiten. In Outlook oder Thunderbird tragen sie die Adresse als weiteren Absender ein und melden sich mit ihrem eigenen Kennwort an.
+\end{description}
+\begin{achtung}
+Das Recht zum Senden wirkt nur, wenn der Server fremde Absender auch ablehnt: \prog{exadmin}, \ui{SMTP\then Eigenschaften\then Zugriff}, Haken bei \ui{Authentifizierte Benutzer nur unter eigenen Adressen senden lassen}. Bei neuen Installationen ist er gesetzt. Bei älteren setzen Sie ihn selbst, sonst kann jeder Benutzer unter jeder Adresse senden. Geprüft wird die Adresse im Umschlag der Nachricht, nicht die angezeigte Zeile \ui{Von}.
+\end{achtung}
+Lesen kann der Stellvertreter das Postfach dadurch nicht.
 
 \section{Wann werden Änderungen wirksam?}
 Der \ui{Empfängeraktualisierungsdienst} überträgt Adressen und Gruppen aus dem Active Directory an Postfix und Dovecot: sofort nach dem Speichern in \prog{dsadmin}, sonst alle fünf Minuten. Von Hand: \prog{exadmin}, \ui{Empfänger\then Empfängeraktualisierungsdienste}, Rechtsklick, \ui{Jetzt aktualisieren}.
@@ -361,7 +381,34 @@ Lassen Sie \ui{Nachrichten mit leerem Absender filtern} ausgeschaltet. Unzustell
 \end{achtung}
 Betreiber von Sperrlisten haben Nutzungsbedingungen. Manche verlangen eine Anmeldung oder erlauben nur eine begrenzte Zahl von Abfragen.
 
-Die Filter erkennen keinen Spam am Inhalt. Dafür brauchen Sie einen Spamfilter wie Rspamd vor Dovecot. Setzt er die Kopfzeile \prog{X-Spam-Flag: YES}, sortiert der Junk-E-Mail-Filter der Benutzer danach.
+\section{Spam am Inhalt erkennen}\label{sec:imf}
+Die \ui{Intelligente Nachrichtenfilterung} bewertet jede Nachricht von außen mit 1 bis 9 (SCL). Die Bewertung liefert der freie Filter Rspamd.
+\begin{enumerate}
+\item Installieren: \prog{sudo apt install rspamd dovecot-sieve}
+\item \prog{exadmin}, \ui{Globale Einstellungen\then Nachrichtenübermittlung}, Rechtsklick, \ui{Eigenschaften}, Register \ui{Intelligente Nachrichtenfilterung}. Für den Anfang: Junk-E-Mail ab 5, beim Blockieren \ui{Keine Aktion}.
+\item \ui{SMTP\then Eigenschaften\then Allgemein\then Erweitert...}, Haken bei \ui{Intelligenten Nachrichtenfilter anwenden}. Erst damit läuft der Filter.
+\end{enumerate}
+Verdächtiges landet im Ordner \ui{Junk-E-Mail} des Benutzers. Schauen Sie zwei Wochen lang zu, was dort ankommt. Danach können Sie eindeutigen Spam schon am Eingang blockieren:
+\begin{tab}{L{46mm}L{104mm}}{\textbf{Aktion} & \textbf{Folge}}
+Ablehnen & Der sendende Server erfährt es. Ein fälschlich blockierter Absender bekommt einen Bericht. Empfohlen, ab 9. \\
+Löschen & Niemand erfährt etwas, auch nicht bei einem Irrtum. \\
+Archivieren & Die Nachricht wird fixiert und liegt unter \ui{Warteschlangen}, bis Sie sie freigeben oder löschen. \\
+\end{tab}
+Wer in Outlook Web Access eigene Regeln hat, steuert die Junk-E-Mail dort selbst.
+
+\section{Ausgehende Mail signieren (DKIM)}\label{sec:dkim}
+\begin{enumerate}
+\item Rspamd installieren wie oben. Der Spamfilter selbst muss dafür nicht eingeschaltet sein.
+\item \prog{exadmin}, \ui{SMTP\then Eigenschaften\then Übermittlung\then DKIM-Signatur (Zusatz)...}
+\item Domäne wählen, \ui{Schlüssel erstellen}. Unten steht der TXT-Eintrag.
+\item Tragen Sie ihn sofort beim Anbieter Ihrer \emph{öffentlichen} Domäne ein, wie die Einträge in Abschnitt~\ref{sec:maildns}. Signiert wird ab dem Erstellen. Manche Anbieter verlangen den langen Wert in Stücken zu höchstens 255 Zeichen, jedes in Anführungszeichen.
+\item Prüfen, mit dem Namen aus dem Dialog:
+\begin{lstlisting}
+dig +short TXT ice2k20270104._domainkey.firma.example
+\end{lstlisting}
+\item Eine Nachricht an ein Konto bei einem großen Anbieter schicken und dort den Quelltext ansehen. In \prog{Authentication-Results} muss \prog{dkim=pass} stehen.
+\end{enumerate}
+Stimmen SPF und DKIM, ergänzen Sie den Eintrag \prog{\_dmarc.firma.example} mit dem Wert \prog{v=DMARC1; p=none; rua=mailto:postmaster@firma.example}. Er bewirkt zunächst nur Berichte. Verschärfen Sie \prog{p} erst auf \prog{quarantine}, wenn dort keine eigenen Nachrichten mehr auffallen.
 
 \section{Warteschlangen}
 \shot[0.8]{warteschlangen}{Eine Zeile je Ziel und Zustand}
@@ -452,4 +499,4 @@ Handy verbindet nicht, Browser schon & Dem Zertifikat fehlt das Vertrauen des Ge
 \end{longtab}
 
 \section{Was noch fehlt}
-Obergrenzen für die Größe von Postfächern, Stellvertreterrechte, öffentliche Ordner, DKIM, Spam-Erkennung am Inhalt und Nachrichtenverfolgung gibt es noch nicht. Geprüft wurde mit Postfix~3.8 und Dovecot~2.3 in einem abgeschlossenen Netz, noch nicht mit Mail aus dem Internet.
+Lesezugriff auf fremde Postfächer, öffentliche Ordner und Nachrichtenverfolgung gibt es noch nicht. Geprüft wurde mit Postfix~3.8 und Dovecot~2.3 in einem abgeschlossenen Netz, noch nicht mit Mail aus dem Internet.

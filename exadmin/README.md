@@ -242,7 +242,18 @@ Eingeschaltet mit `exchange=2003` in `/etc/ice2k/edition` (zum Ausprobieren
 | SMTP → Allgemein → Erweitert...: Filter je Server anwenden | welche Filter in `smtpd_recipient_restrictions` stehen |
 | Warteschlangen direkt am Server, je Ziel eine Zeile, Zustand und weitere Informationen | `postqueue -j` |
 | Nachrichten suchen; Fixieren, Freigeben, Löschen mit/ohne Bericht | `postsuper -h/-H`, `-f` (ab Postfix 3.5), `-d` |
+| Intelligente Nachrichtenfilterung (IMF, SP2): SCL-Schwellen für Gateway und Junk-E-Mail | rspamd als Milter (`/etc/rspamd/local.d`), `/etc/dovecot/ice2k-junk.sieve` als Vorgabeskript |
+| Postfachspeicher → Grenzwerte; Benutzer → Exchange Allgemein | Dovecot-Quota (Empfang), `/etc/postfix/ice2k-overquota` (Senden), Warnung durch den Empfängeraktualisierungsdienst |
+| Übermittlungsoptionen: Weiterleitung, Senden im Auftrag | `/etc/postfix/ice2k-groups`, `ice2k-senders` mit `reject_authenticated_sender_login_mismatch` |
+| HTTP → Einstellungen → Formularbasierte Authentifizierung | `logon=` in `/etc/ice2k/owa.conf` |
+| (Zusatz) DKIM-Signatur je Domäne | rspamd, Schlüssel in `/var/lib/rspamd/dkim` |
 | Ausgehende E-Mail deaktivieren | `defer_transports = smtp relay` |
+
+Einstellungen je Postfach liegen im Attribut `extensionName` des Benutzers
+(`common/exchange/mailboxopts.h`), weil Samba das Exchange-Schema nicht hat.
+rspamd-Einstellungen in `local.d/actions.conf`, `worker-proxy.inc`,
+`milter_headers.conf` und `dkim_signing.conf` werden überschrieben; eigene
+gehören nach `override.d`.
 
 Filter gelten nur für nicht angemeldete Verbindungen von außerhalb der
 Relaybeschränkungen. Zugelassene Adressen umgehen alle Filter. Unbekannte
@@ -251,7 +262,9 @@ Empfänger lehnt Postfix immer ab, der Haken dafür ist deshalb fest gesetzt.
 Geprüft mit Postfix 3.8.6, Dovecot 2.3.21 und Samba-AD: Zustellung von außen,
 Anmeldung über 587, kein offenes Relay, Verteiler- und abfragebasierte Gruppen,
 jede Filterart samt Sperrliste und Ausnahmen, Fixieren, Freigeben, Löschen
-mit und ohne Bericht, ausgehende Mail anhalten. Nicht geprüft: Debian 13 mit
+mit und ohne Bericht, ausgehende Mail anhalten, Grenzwerte (Warnung, Senden,
+Empfangen), Weiterleitung mit und ohne Kopie, Senden im Auftrag, mit rspamd 3.8
+Junk-Ordner, Ablehnen, Löschen, Archivieren und eine gültige DKIM-Signatur. Nicht geprüft: Debian 13 mit
 systemd (Postfix 3.10, Dovecot 2.4) und Mailverkehr mit dem Internet.
 
 ## Outlook Web Access (HTTP)
@@ -389,7 +402,7 @@ Das Paket `ice2k-exadmin` legt `mod_msnp.lua` (MSN Messenger Service) nach
 ## Weiter geplant
 
 - "Exchange-Aufgaben..." in dsadmin (Postfach erstellen/löschen als Assistent),
-  Reiter "Exchange - Allgemein" (Alias, Grenzwerte)
+  Übermittlungsbeschränkungen und Alias in "Exchange Allgemein", Lesezugriff auf fremde Postfächer
 - Roundcube mit dem Skin "owa2000" als zweite Weboberfläche, Nachrichtenverfolgungscenter
 - "Chat-Communities" als Prosody-MUC, DNS-SRV-Einträge
   (`_xmpp-client._tcp`) über `dnsmgr`

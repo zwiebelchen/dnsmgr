@@ -16,6 +16,7 @@
 //                    Minuten (systemd-Timer) und auf Knopfdruck.
 #pragma once
 #include "../common/exchange/exchange.h"
+#include "../common/exchange/mailboxopts.h"
 #include <string>
 #include <vector>
 #include <map>
@@ -40,6 +41,8 @@ struct MailConfig {
 	bool cleartextOnlyTls = true; // Klartextanmeldung nur über TLS
 	bool sieve = false;           // Regeln/Abwesenheitsnotiz: ermittelt, nicht gespeichert
 	int idleMinutes = 30;         // Leerlauftimeout POP3/IMAP4 (0 = nie)
+	mbxopt::Limits limits;        // Vorgaben des Postfachspeichers
+	bool ownAddressOnly = false;  // angemeldete Benutzer senden nur unter eigenen Adressen
 };
 
 // Einstellungen in /etc/ice2k/exchange.conf (Schlüssel=Wert; andere
@@ -82,6 +85,7 @@ struct RusResult {
 	int groups = 0;         // Verteilergruppen mit Adresse
 	int updated = 0;        // Benutzer, deren Adressen ergänzt wurden
 	bool tablesChanged = false;
+	int warned = 0, blocked = 0;   // Größenwarnung verschickt, Senden gesperrt
 	std::vector<std::string> log;
 };
 bool runRus(const Runner& root, const exch::AdInfo& ad, RusResult& result, std::string& error,
@@ -92,6 +96,8 @@ struct Mailbox {
 	long sizeKB = -1;       // -1: noch kein Postfach auf der Platte
 	bool disabled = false;
 };
+// Belegung je Postfachordner in Byte (Summe der Nachrichten)
+std::map<std::string, long long> mailboxSizes(const Runner& root, const Paths& p = Paths());
 std::vector<Mailbox> listMailboxes(const Runner& root, const exch::AdInfo& ad, const Paths& p = Paths());
 
 // Warteschlangen (postqueue -j)

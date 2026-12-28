@@ -670,6 +670,7 @@ public:
 	void mailProperties(const std::string& proto);
 	void httpProperties();
 	void deliveryProperties();
+	void storeProperties();
 	long onQueueFind(FXObject*, FXSelector, void*);
 	long onOutbound(FXObject*, FXSelector, void*);
 	std::vector<std::string> localDomains() const { return exch::acceptedDomains(policies); }
@@ -1148,6 +1149,7 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 		add("Absenderfilterung", c.senders.size() + c.blankSender, c.useSender);
 		add("Verbindungsfilterung", c.blocklists.size() + c.accept.size() + c.deny.size(), c.useConnection);
 		add("Empfängerfilterung", c.recipients.size(), c.useRecipient);
+		add("Intelligente Nachrichtenfilterung", 1, spamcore::load(rootRunner).on);
 		setStatus("Bearbeiten: Rechtsklick -> Eigenschaften");
 		return;
 	}
@@ -1191,7 +1193,7 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		if (!setUpMail) for (FXMenuCommand* m : { a, b, c }) m->disable();
 		return;
 	}
-	if (r.kind == NK_MSGDELIVERY) {
+	if (r.kind == NK_MSGDELIVERY || (r.kind == NK_STORE && r.key == "mailbox")) {
 		tail(true);
 		return;
 	}
@@ -1419,6 +1421,7 @@ long ExAdminWindow::onProperties(FXObject*, FXSelector, void*) {
 	if (r.kind == NK_PROTOVS && r.key != "NNTP") { mailProperties(r.key); return 1; }
 	if (r.kind == NK_HTTPVS) { httpProperties(); return 1; }
 	if (r.kind == NK_MSGDELIVERY) { deliveryProperties(); return 1; }
+	if (r.kind == NK_STORE && r.key == "mailbox") { storeProperties(); return 1; }
 	if (r.kind != NK_IMVS) {
 		if (current().kind == NK_IMVS && list->currentRow() >= 0 && list->currentRow() < (int)shownAccounts.size())
 			return onSetPassword(NULL, 0, NULL);
@@ -1634,10 +1637,28 @@ void ExAdminWindow::httpProperties() {
 	                "(bei der SOGo-Weboberfläche weitergeleitet nach /SOGo)\n\n"
 	                "Mail, Kalender und Kontakte liegen unabhängig davon in\n"
 	                "Dovecot und SOGo; der Wechsel ändert keine Daten.", NULL, JUSTIFY_LEFT);
+	const bool forms = owacore::formsLogon(rootRunner);
+	FXCheckButton* formsBox = nullptr;
+	if (ice2kedition::exchange() >= 2003) {
+		pg = exTab(tabs, "Einstellungen");
+		formsBox = new FXCheckButton(pg, "&Formularbasierte Authentifizierung aktivieren");
+		formsBox->setCheck(forms);
+		new FXLabel(pg, "Mit: Anmeldeseite von Outlook Web Access, die Sitzung endet nach einiger Zeit von selbst.\n"
+		                "Ohne: Anmeldefenster des Browsers, die Sitzung endet erst mit dem Browser.\n\n"
+		                "Gilt für Outlook Web Access, nicht für SOGo.", NULL, JUSTIFY_LEFT);
+	}
 	exOkCancel(&dlg, main, FXDialogBox::ID_ACCEPT);
-	if (!dlg.execute(PLACEMENT_OWNER) || choice == cur || !requireRoot()) return;
+	if (!dlg.execute(PLACEMENT_OWNER)) return;
+	const bool newForms = formsBox ? formsBox->getCheck() : forms;
+	if ((choice == cur && newForms == forms) || !requireRoot()) return;
 	std::string error;
 	getApp()->beginWaitCursor();
+	if (newForms != forms && !owacore::setFormsLogon(rootRunner, newForms, error)) {
+		getApp()->endWaitCursor();
+		ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+		return;
+	}
+	if (choice == cur) { getApp()->endWaitCursor(); return; }
 	bool ok = owacore::setFrontend(rootRunner, (owacore::Frontend)choice, error);
 	if (ok && choice == owacore::FE_OWA) {
 		std::string out;
@@ -1651,11 +1672,11 @@ void ExAdminWindow::httpProperties() {
 // Globale Einstellungen -> Nachrichtenübermittlung -> Eigenschaften
 void ExAdminWindow::deliveryProperties() {
 	if (!mailReady) { onMailSetup(NULL, 0, NULL); return; }
-	MsgDeliveryDialog dlg(this, excore::loadFilter(rootRunner), excore::postconfGet(rootRunner, { "message_size_limit", "smtpd_recipient_limit" }));
+	MsgDeliveryDialog dlg(this, excore::loadFilter(rootRunner), spamcore::load(rootRunner), excore::postconfGet(rootRunner, { "message_size_limit", "smtpd_recipient_limit" }));
 	if (!dlg.execute(PLACEMENT_OWNER) || !requireRoot()) return;
 	std::string error;
 	getApp()->beginWaitCursor();
-	bool ok = excore::saveFilter(rootRunner, dlg.cfg, error, mailPaths) && excore::postconfSet(rootRunner, dlg.limits, error, mailPaths);
+	bool ok = excore::saveFilter(rootRunner, dlg.cfg, error, mailPaths) && excore::postconfSet(rootRunner, dlg.limits, error, mailPaths) && spamcore::save(rootRunner, dlg.spam, error);
 	getApp()->endWaitCursor();
 	if (!ok) { ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str()); return; }
 	const excore::FilterConfig& c = dlg.cfg;
@@ -1664,6 +1685,20 @@ void ExAdminWindow::deliveryProperties() {
 		ice2kui::information(this, MBOX_OK, CAPTION,
 			"Die Filter sind gespeichert, wirken aber erst, wenn der virtuelle SMTP-Server sie anwendet:\n\n"
 			"Protokolle, SMTP, Virtueller Standardserver für SMTP, Eigenschaften, Allgemein, \"Erweitert...\".");
+}
+
+void ExAdminWindow::storeProperties() {
+	if (!mailReady) { onMailSetup(NULL, 0, NULL); return; }
+	StorePropsDialog dlg(this, ico("mbxstore"), "Postfachspeicher", mailCfg.limits);
+	if (!dlg.execute(PLACEMENT_OWNER) || !requireRoot()) return;
+	mailCfg.limits = dlg.limits;
+	std::string error;
+	excore::RusResult rr;
+	getApp()->beginWaitCursor();
+	const bool ok = excore::saveConfig(rootRunner, mailCfg, error) && excore::runRus(rootRunner, ad, rr, error, mailPaths);
+	getApp()->endWaitCursor();
+	if (!ok) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	reload();
 }
 
 long ExAdminWindow::onQueueFind(FXObject*, FXSelector, void*) {
@@ -1714,11 +1749,22 @@ void ExAdminWindow::mailProperties(const std::string& proto) {
 	if (proto == "SMTP") {
 		auto values = excore::postconfGet(rootRunner, SmtpPropsDialog::keys());
 		excore::FilterConfig filter = excore::loadFilter(rootRunner);
-		SmtpPropsDialog dlg(this, ico("smtp"), values, &filter);
+		const spamcore::Config spam = spamcore::load(rootRunner);
+		SmtpPropsDialog dlg(this, ico("smtp"), values, &filter, spam.on, mailCfg.ownAddressOnly, localDomains());
 		if (!dlg.execute(PLACEMENT_OWNER) || !requireRoot()) return;
 		getApp()->beginWaitCursor();
 		bool ok = excore::postconfSet(rootRunner, dlg.changes(), error, mailPaths);
 		if (ok && dlg.filterChanged()) ok = excore::saveFilter(rootRunner, filter, error, mailPaths);
+		if (ok && dlg.spam != spam.on) {
+			spamcore::Config c = spam;
+			c.on = dlg.spam;
+			if (!c.on || needRspamd(this)) ok = spamcore::save(rootRunner, c, error);
+		}
+		if (ok && dlg.ownAddressOnly() != mailCfg.ownAddressOnly) {
+			mailCfg.ownAddressOnly = dlg.ownAddressOnly();
+			excore::RusResult rr;
+			ok = excore::saveConfig(rootRunner, mailCfg, error) && excore::runRus(rootRunner, ad, rr, error, mailPaths);
+		}
 		getApp()->endWaitCursor();
 		if (!ok) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
 	} else {

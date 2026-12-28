@@ -94,6 +94,10 @@ bool loadConfig(const Runner& root, MailConfig& cfg) {
 	if (kv.count("imap")) cfg.imap = kv["imap"] == "1";
 	if (kv.count("cleartext_only_tls")) cfg.cleartextOnlyTls = kv["cleartext_only_tls"] == "1";
 	if (kv.count("idle_minutes")) cfg.idleMinutes = atoi(kv["idle_minutes"].c_str());
+	cfg.limits.warn = atol(kv["limit_warn"].c_str());
+	cfg.limits.send = atol(kv["limit_send"].c_str());
+	cfg.limits.receive = atol(kv["limit_receive"].c_str());
+	cfg.ownAddressOnly = kv["own_address_only"] == "1";
 	return kv.count("maildomain") > 0;
 }
 
@@ -102,6 +106,8 @@ bool saveConfig(const Runner& root, const MailConfig& cfg, std::string& error) {
 	std::map<std::string, std::string> set = {
 		{ "maildomain", cfg.mailDomain }, { "pop3", cfg.pop3 ? "1" : "0" }, { "imap", cfg.imap ? "1" : "0" },
 		{ "cleartext_only_tls", cfg.cleartextOnlyTls ? "1" : "0" }, { "idle_minutes", std::to_string(cfg.idleMinutes) },
+		{ "limit_warn", std::to_string(cfg.limits.warn) }, { "limit_send", std::to_string(cfg.limits.send) },
+		{ "limit_receive", std::to_string(cfg.limits.receive) }, { "own_address_only", cfg.ownAddressOnly ? "1" : "0" },
 	};
 	std::set<std::string> done;
 	for (auto& l : lines(text)) {
@@ -146,13 +152,29 @@ std::string renderDovecotLdap23(const exch::AdInfo& ad) {
 	return o.str();
 }
 
+// Erkennungszeile: Fehlt sie, stammt die Datei von einem älteren Stand
+static const char* const DOVECOT_MARK = "# Fassung 2 (Grenzwerte je Postfach)";
+static const char* const QUOTA_TEXT = "Das Postfach des Empfaengers ist voll.";
+
 std::string renderDovecot(const MailConfig& cfg, const exch::AdInfo& ad, int version, const std::string& vmailUid,
                           const Paths& p) {
 	std::ostringstream o;
 	std::string protocols = std::string(cfg.imap ? "imap " : "") + (cfg.pop3 ? "pop3 " : "") + "lmtp" + (cfg.sieve ? " sieve" : "");
 	o << "# Exchange System-Manager (ice2k): POP3, IMAP4 und Zustellung (LMTP)\n"
 	     "# Diese Datei wird beim Speichern neu geschrieben.\n"
+	  << DOVECOT_MARK << "\n"
 	     "protocols = " << protocols << "\n";
+	// Grenzwerte: je Postfach aus der Tabelle ice2k-users, ohne Wert unbegrenzt
+	if (version >= 24)
+		o << "mail_plugins {\n  quota = yes\n}\n"
+		     "protocol imap {\n  mail_plugins {\n    imap_quota = yes\n  }\n}\n"
+		     "quota \"Postfach\" {\n  quota_storage_size = 0\n}\n"
+		     "quota_exceeded_message = " << QUOTA_TEXT << "\n";
+	else
+		o << "mail_plugins = $mail_plugins quota\n"
+		     "protocol imap {\n  mail_plugins = $mail_plugins imap_quota\n}\n"
+		     "plugin {\n  quota = count:Postfach\n  quota_vsizes = yes\n"
+		     "  quota_exceeded_message = " << QUOTA_TEXT << "\n}\n";
 	if (version >= 24) {
 		o << "mail_driver = maildir\n"
 		     "mail_path = ~/Maildir\n"
@@ -341,6 +363,7 @@ bool savePolicies(const Runner& root, const std::vector<exch::Policy>& policies,
 struct AdUser {
 	std::string dn, sam, given, sn, display;
 	std::vector<std::string> proxies, memberOf;
+	mbxopt::Options opt;
 	bool disabled = false;
 };
 
@@ -348,7 +371,7 @@ static std::vector<AdUser> readUsers(const Runner& root, const exch::AdInfo& ad)
 	std::vector<AdUser> out;
 	for (auto& r : exch::ldapiSearch(root, ad.baseDN,
 	         "(&(objectCategory=person)(objectClass=user)(!(objectClass=computer)))",
-	         { "sAMAccountName", "givenName", "sn", "displayName", "proxyAddresses", "memberOf", "userAccountControl" })) {
+	         { "sAMAccountName", "givenName", "sn", "displayName", "proxyAddresses", "memberOf", "userAccountControl", mbxopt::ATTR })) {
 		AdUser u;
 		u.dn = exch::first(r, "dn");
 		u.sam = exch::first(r, "sAMAccountName");
@@ -357,6 +380,7 @@ static std::vector<AdUser> readUsers(const Runner& root, const exch::AdInfo& ad)
 		u.display = exch::first(r, "displayName");
 		u.proxies = exch::all(r, "proxyAddresses");
 		u.memberOf = exch::all(r, "memberOf");
+		u.opt = mbxopt::parse(exch::all(r, mbxopt::ATTR));
 		u.disabled = (atol(exch::first(r, "userAccountControl").c_str()) & 2) != 0;
 		if (!u.sam.empty() && !u.dn.empty()) out.push_back(u);
 	}
@@ -427,6 +451,73 @@ static std::string groupTable(const Runner& root, const exch::AdInfo& ad, const 
 	return text;
 }
 
+std::map<std::string, long long> mailboxSizes(const Runner& root, const Paths& p) {
+	std::map<std::string, long long> m;
+	std::string out;
+	sh(root, "cd " + q(p.vmail) + " 2>/dev/null || exit 0\nfor d in */; do d=\"${d%/}\"; printf '%s ' \"$d\"; "
+	         "find \"$d/Maildir\" -type f \\( -path '*/cur/*' -o -path '*/new/*' \\) -printf '%s\\n' 2>/dev/null | awk '{s+=$1} END {printf \"%.0f\\n\", s}'; done", out);
+	for (auto& l : lines(out)) { const size_t s = l.rfind(' '); if (s != std::string::npos) m[l.substr(0, s)] = atoll(l.c_str() + s + 1); }
+	return m;
+}
+
+// Größe der Postfächer prüfen: Liefert die Sperrliste für das Senden und
+// verschickt höchstens einmal am Tag eine Warnung. Das Empfangen begrenzt Dovecot.
+static std::string quotaCheck(const Runner& root, const Paths& p, const std::map<std::string, mbxopt::Limits>& limits,
+                              const std::map<std::string, std::string>& primary, RusResult& result) {
+	bool any = false;
+	for (auto& kv : limits) any |= kv.second.warn || kv.second.send || kv.second.receive;
+	if (!any) return "";
+	auto sizes = mailboxSizes(root, p);
+	const std::string state = p.vmail + "/.ice2k-warnungen";
+	std::string blocked, sent, today, out;
+	root({ "date", "+%Y-%m-%d" }, today);
+	today = trim(today);
+	const std::string old = "\n" + readFile(root, state);
+	for (auto& kv : limits) {
+		const mbxopt::Limits& l = kv.second;
+		const auto it = sizes.find(kv.first);
+		if (it == sizes.end()) continue;
+		const long long kb = it->second / 1024;
+		const bool noSend = (l.send && kb >= l.send) || (l.receive && kb >= l.receive), warn = (l.warn && kb >= l.warn) || noSend;
+		if (noSend) { result.blocked++; blocked += kv.first + " REJECT Ihr Postfach ist voll (" + std::to_string(kb) + " KB). Loeschen Sie Nachrichten, dann koennen Sie wieder senden.\n"; }
+		if (!warn) continue;
+		if (old.find("\n" + today + " " + kv.first + "\n") != std::string::npos) { sent += today + " " + kv.first + "\n"; continue; }
+		const auto a = primary.find(kv.first);
+		if (!p.services || a == primary.end() || !exch::validSmtp(a->second)) continue;
+		std::string text = "From: Systemadministrator <postmaster@" + a->second.substr(a->second.rfind('@') + 1) + ">\nTo: " + a->second +
+			"\nSubject: Ihr Postfach ist fast voll\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\nAuto-Submitted: auto-generated\n\n"
+			"Ihr Postfach hat mindestens einen Grenzwert überschritten.\n\nGröße Ihres Postfachs: " + std::to_string(kb) + " KB\n";
+		if (l.warn) text += "  Warnung ab:                      " + std::to_string(l.warn) + " KB\n";
+		if (l.send) text += "  Senden nicht mehr möglich ab:    " + std::to_string(l.send) + " KB\n";
+		if (l.receive) text += "  Empfangen nicht mehr möglich ab: " + std::to_string(l.receive) + " KB\n";
+		text += "\n" + std::string(noSend ? "Sie können zurzeit keine Nachrichten senden.\n" : "") + "Löschen Sie nicht mehr benötigte Nachrichten und leeren Sie den Ordner \"Gelöschte Objekte\".\n";
+		out.clear();
+		if (root({ "sh", "-c", "printf '%s' \"$1\" | sendmail -f '' -- \"$2\"", "sh", text, a->second }, out) == 0) { result.warned++; sent += today + " " + kv.first + "\n"; }
+		else result.log.push_back(kv.first + ": Größenwarnung nicht verschickt: " + trim(out));
+	}
+	std::string e;
+	bool changed;
+	updateFile(root, state, sent, changed, e, "600");
+	return blocked;
+}
+
+// Sperrliste und Absenderprüfung vor eigene Regeln des Administrators setzen
+static bool applySenderRules(const Runner& root, const MailConfig& cfg, const Paths& p) {
+	auto now = postconfGet(root, { "smtpd_sender_restrictions", "smtpd_sender_login_maps" });
+	const std::string block = "check_sasl_access texthash:" + p.postfixDir + "/ice2k-overquota", own = "reject_authenticated_sender_login_mismatch",
+	                  maps = "texthash:" + p.postfixDir + "/ice2k-senders";
+	std::string rest = now["smtpd_sender_restrictions"];
+	for (auto& x : { block, own }) for (size_t i; (i = rest.find(x)) != std::string::npos;) rest.erase(i, x.size());
+	const size_t a = rest.find_first_not_of(" ,\t");
+	rest = a == std::string::npos ? "" : rest.substr(a);
+	const std::string want = block + (cfg.ownAddressOnly ? " " + own : "") + (rest.empty() ? "" : " " + rest);
+	std::vector<std::string> args = { "postconf", "-e" };
+	if (now["smtpd_sender_restrictions"] != want) args.push_back("smtpd_sender_restrictions=" + want);
+	if (now["smtpd_sender_login_maps"] != maps) args.push_back("smtpd_sender_login_maps=" + maps);
+	std::string out;
+	return args.size() > 2 && root(args, out) == 0;
+}
+
 bool runRus(const Runner& root, const exch::AdInfo& ad, RusResult& result, std::string& error, const Paths& p) {
 	if (!ad.isDC) { error = "Dieser Server ist kein Domänencontroller. Exchange setzt Active Directory voraus."; return false; }
 	std::vector<exch::Policy> policies = loadPolicies(root);
@@ -438,7 +529,12 @@ bool runRus(const Runner& root, const exch::AdInfo& ad, RusResult& result, std::
 	root({ "id", "-g", "vmail" }, gid);
 	uid = trim(uid); gid = trim(gid);
 
-	std::string mailboxes, dovecotUsers, domainList;
+	MailConfig cfg;
+	loadConfig(root, cfg);
+	const int dovecot = dovecotVersion(root);
+	std::string mailboxes, dovecotUsers, domainList, senders, forwards;
+	std::map<std::string, std::string> primary;       // Anmeldename -> Hauptadresse
+	std::map<std::string, mbxopt::Limits> limits;
 	for (auto& d : domains) domainList += d + "\n";
 	result.users = (int)users.size();
 	for (auto& u : users) {
@@ -464,7 +560,15 @@ bool runRus(const Runner& root, const exch::AdInfo& ad, RusResult& result, std::
 		}
 		// Tabellen
 		std::string home = p.vmail + "/" + lower(u.sam);
-		dovecotUsers += lower(u.sam) + "::" + uid + ":" + gid + "::" + home + "::\n";
+		const mbxopt::Limits lim = u.opt.ownLimits ? u.opt.limits : cfg.limits;
+		limits[lower(u.sam)] = lim;
+		primary[lower(u.sam)] = lower(exch::primarySmtp(u.proxies));
+		const std::string extra = !lim.receive ? "" : dovecot >= 24 ? "userdb_quota_storage_size=" + std::to_string(lim.receive) + "K"
+		                                                             : "userdb_quota_rule=*:storage=" + std::to_string(lim.receive) + "K";
+		std::string logins = lower(u.sam);
+		for (auto& d : u.opt.delegates) logins += "," + lower(d);
+		const std::string forward = lower(u.opt.forward);
+		dovecotUsers += lower(u.sam) + "::" + uid + ":" + gid + "::" + home + "::" + extra + "\n";
 		for (auto& s : u.proxies) {
 			exch::Proxy px = exch::parseProxy(s);
 			if (px.type != "SMTP") continue;
@@ -473,7 +577,10 @@ bool runRus(const Runner& root, const exch::AdInfo& ad, RusResult& result, std::
 			if (at == std::string::npos) continue;
 			if (std::find(domains.begin(), domains.end(), a.substr(at + 1)) == domains.end()) continue;
 			mailboxes += a + " OK\n";
-			dovecotUsers += a + "::" + uid + ":" + gid + "::" + home + "::\n";
+			dovecotUsers += a + "::" + uid + ":" + gid + "::" + home + "::" + extra + "\n";
+			senders += a + " " + logins + "\n";
+			// Die eigene Adresse darf im Ergebnis wieder vorkommen, Postfix löst sie nur einmal auf
+			if (!forward.empty() && forward != a) forwards += a + " " + forward + (u.opt.keepCopy ? ", " + a : "") + "\n";
 		}
 	}
 	std::string groups = groupTable(root, ad, domains, result.groups);
@@ -482,7 +589,10 @@ bool runRus(const Runner& root, const exch::AdInfo& ad, RusResult& result, std::
 	if (!updateFile(root, p.postfixDir + "/ice2k-domains", head + domainList, c1, error)) return false;
 	if (!updateFile(root, p.postfixDir + "/ice2k-mailboxes", head + mailboxes, c2, error)) return false;
 	if (!updateFile(root, p.dovecotDir + "/ice2k-users", head + dovecotUsers, c3, error)) return false;
-	if (!updateFile(root, p.postfixDir + "/ice2k-groups", head + groups, c4, error)) return false;
+	if (!updateFile(root, p.postfixDir + "/ice2k-groups", head + groups + forwards, c4, error)) return false;
+	bool c5 = false, c6 = false;
+	if (!updateFile(root, p.postfixDir + "/ice2k-senders", head + senders, c5, error)) return false;
+	if (!updateFile(root, p.postfixDir + "/ice2k-overquota", head + quotaCheck(root, p, limits, primary, result), c6, error)) return false;
 	// Installationen aus der Zeit vor den Verteilergruppen kennen die Tabelle noch nicht
 	// (oder verlieren den Eintrag, wenn Postfix neu eingerichtet wird).
 	bool mapSet = false;
@@ -490,9 +600,15 @@ bool runRus(const Runner& root, const exch::AdInfo& ad, RusResult& result, std::
 		std::string map = "texthash:" + p.postfixDir + "/ice2k-groups", now = postconfGet(root, { "virtual_alias_maps" })["virtual_alias_maps"], o;
 		if (now.find(map) == std::string::npos)
 			root({ "postconf", "-e", "virtual_alias_maps=" + (now.empty() || now == "$virtual_maps" ? map : now + " " + map) }, o), mapSet = true;
+		mapSet |= applySenderRules(root, cfg, p);
+		// Installationen von vor den Grenzwerten: Dovecot-Datei einmal erneuern
+		if (readFile(root, p.dovecotDir + "/conf.d/99-ice2k-exchange.conf").find(DOVECOT_MARK) == std::string::npos) {
+			std::string e;
+			if (!applyDovecot(root, cfg, ad, e, p)) result.log.push_back("Dovecot: " + e);
+		}
 	}
-	result.tablesChanged = c1 || c2 || c3 || c4;
-	if ((c1 || c2 || c4 || mapSet) && p.services) {
+	result.tablesChanged = c1 || c2 || c3 || c4 || c5 || c6;
+	if ((c1 || c2 || c4 || c5 || c6 || mapSet) && p.services) {
 		std::string out;
 		root({ "systemctl", "reload", "postfix" }, out);
 	}
@@ -555,7 +671,9 @@ bool setup(const Runner& root, const MailConfig& cfg, const exch::AdInfo& ad, co
 	}
 
 	// 3. Einstellungen und Standardrichtlinie
-	if (!saveConfig(root, cfg, error)) return false;
+	MailConfig fresh = cfg, before;
+	if (!loadConfig(root, before)) fresh.ownAddressOnly = true;     // Neueinrichtung: wie im Original
+	if (!saveConfig(root, fresh, error)) return false;
 	std::vector<exch::Policy> pol = loadPolicies(root);
 	if (pol.empty()) {
 		pol.push_back(exch::defaultPolicy(cfg.mailDomain));
