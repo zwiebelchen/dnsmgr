@@ -156,7 +156,7 @@ nächsten Abschnitt.
 
 | Programm | Fehlt |
 |---|---|
-| alle Konsolen | Ausschneiden/Kopieren/Einfügen, Drag & Drop, Verbindung mit einem anderen Server, eigene Konsolendateien (`.msc`) |
+| alle Konsolen | Verbindung mit anderen Servern (siehe unten), Ausschneiden/Kopieren/Einfügen, Drag & Drop, eigene Konsolendateien (`.msc`) |
 | Computerverwaltung | Systeminformationen, Leistungsprotokolle und Warnungen als Zweig (gibt es im Systemmonitor), Logische Laufwerke, Wechselmedien, Berechtigungen von Freigaben, Kennwortoptionen lokaler Konten |
 | DHCP | Bereichsgruppierungen, Multicast, Klassen, freie Optionen |
 | DNS | Zonenübertragungen einschränken, SOA in den Eigenschaften ändern, Register "Schnittstellen", "Erweitert", "Hinweise auf das Stammverzeichnis" |
@@ -174,6 +174,25 @@ nächsten Abschnitt.
 | Druckserver | Texte und Symbole des Originals (`printui.dll`, `pmcsnap.dll`), Treiberverteilung (`print$`), Verfügbarkeitszeiten, Druckerpool, eigene Formulare, Veröffentlichung in AD, Bereitstellung über Gruppenrichtlinien |
 | RemoteApp | Dialoge und RemoteApp-Assistent nach dem Original aus Server 2008 R2 (bisher eigene), fertige Debian-Pakete für weston-rail, Zertifikate, Kennwörter des Arbeitsbereichs, Trennen einer Sitzung (braucht einen Befehl im Broker) |
 | Exchange | Exchange-Aufgaben in `dsadmin`, Nachrichtenverfolgung, Connectors |
+
+#### Mehrere Server
+
+Ziel: Jede Konsole kann andere Server verwalten, wie im Original.
+
+- Bedienung nach dem Original: "Verbindung mit anderem Computer herstellen..."
+  bei Diensten, Ereignisanzeige und Computerverwaltung; "Server hinzufügen"
+  bzw. "Mit Computer verbinden" mit mehreren Servern im Baum bei DNS, DHCP,
+  Routing und RAS, Internetdiensten, Terminaldiensteverwaltung und
+  Druckverwaltung
+- Übertragung per SSH statt RPC: ein gemeinsamer Baustein in `common/`, der
+  Befehle ausführt und Dateien liest und schreibt, lokal oder auf dem anderen
+  Server. Anmeldung mit Kerberos oder Schlüssel, eine Verbindung je Server
+- Voraussetzung: Alle Programme laufen über diesen Baustein. Bisher starten
+  mehrere ihre Befehle selbst und lesen Dateien direkt
+- Active Directory-Konsolen: Domänencontroller wählen, Zugriff über LDAP und
+  RPC statt SSH, soweit `samba-tool` das kann
+- Neue Programme gleich so bauen; das gilt auch für den Hyper-V-Manager und
+  das Admin Center
 
 ### 3. Windows Server 2003 und R2
 
