@@ -63,7 +63,7 @@ Befehl, Eigenschaften, Entfernen, RDP-Datei erstellen.
 
 Geprüft: Bau und Aktualisierung des Sitzungshosts über die Oberfläche (unter
 Ubuntu 24.04), Port, Programme, RDP-Datei, Veröffentlichen des Web Access mit
-Apache 2.4 (Startseite, WebSocket, Zurückrollen), DNS-Eintrag im AD und in BIND. Nicht geprüft: Installation des
-Web Access, eine Programmsitzung im Browser, Debian 13, echtes systemd.
+Apache 2.4 (Startseite, WebSocket, Zurückrollen), DNS-Eintrag im AD und in BIND. Programmsitzungen im Browser (Dia, XTerm, Chromium). Nicht geprüft: Installation des
+Web Access über die Oberfläche, Debian 13, echtes systemd.
 
 `make test` prüft den Kern (`railcore`) ohne Oberfläche.
