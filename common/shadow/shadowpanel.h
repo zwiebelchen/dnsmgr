@@ -1,0 +1,42 @@
+// shadowpanel.h -- Register "Schattenkopien" wie in Windows Server 2003
+//
+// Steht in den Eigenschaften eines Volumes (common/disk) und als eigener
+// Dialog in der Computerverwaltung unter "Freigegebene Ordner".
+#pragma once
+
+#include "../ui/dlg.h"
+#include "shadowcore.h"
+
+namespace shadow {
+
+class Panel : public FXVerticalFrame {
+	std::vector<std::unique_ptr<ice2kui::Act> > acts;
+	std::vector<Volume> vols;
+	mmc::List *volumes, *copies;
+	FXButton *onBtn, *offBtn, *setBtn, *newBtn, *delBtn;
+	FXLabel* note;
+	std::string wanted;
+	bool loaded = false;
+
+	Volume* current();
+	void fill();                    // Listen aus vols
+	void showCopies();
+	bool action(const char* title, std::function<bool(std::string&)> f);
+	void turnOn();
+	void turnOff();
+	void settings();
+	void create1();
+	void delete1();
+public:
+	Panel(FXComposite* p, const std::string& mount = "", FXuint opts = LAYOUT_FILL_X | LAYOUT_FILL_Y);
+	void reload();
+	void loadOnce() { if (!loaded) reload(); }     // erst beim Öffnen des Registers
+};
+
+void configureDialog(FXWindow* owner);
+
+// Nach dem Anlegen oder Ändern einer Freigabe: auf einem Volume mit
+// Schattenkopien bekommt sie "Vorherige Versionen" gleich mit.
+bool sharesChanged(std::string& error);
+
+} // namespace shadow

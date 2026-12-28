@@ -9,7 +9,7 @@ LDFLAGS = `fox-config --libs`
 PREFIX = /usr/local
 
 ICONS = res/*/*.gif res/*/*.png res/*.gif
-SOURCES = diskmgmt.cpp ../common/disk/diskcore.cpp ../common/disk/diskops.cpp ../common/disk/diskpanel.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
+SOURCES = diskmgmt.cpp ../common/disk/diskcore.cpp ../common/disk/diskops.cpp ../common/disk/diskpanel.cpp ../common/shadow/shadowcore.cpp ../common/shadow/shadowpanel.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 DEPS = $(OBJECTS:.o=.d)
 

@@ -41,6 +41,8 @@
 #include "../common/evt/evtpanel.h"
 #include "../common/mmc/ask.h"
 #include "../common/disk/diskpanel.h"
+#include "../common/edition/edition.h"
+#include "../common/shadow/shadowpanel.h"
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
 #include "../common/remote/connect.h"
@@ -866,7 +868,7 @@ public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT,
 	       ID_NEWUSER, ID_NEWGROUP, ID_USERPROPS, ID_SETPASSWORD, ID_DELETEUSER,
 	       ID_GROUPPROPS, ID_DELETEGROUP, ID_NEWSHARE, ID_SHAREPROPS, ID_DELETESHARE, ID_OPENSNAPIN,
-	       ID_RENAMEUSER, ID_RENAMEGROUP, ID_CLOSESESSION, ID_CLOSEALLSESSIONS, ID_CLOSEFILE, ID_CLOSEALLFILES, ID_EVTCHANGED };
+	       ID_RENAMEUSER, ID_RENAMEGROUP, ID_CLOSESESSION, ID_CLOSEALLSESSIONS, ID_CLOSEFILE, ID_CLOSEALLFILES, ID_EVTCHANGED, ID_SHADOW };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	bool checkSamba();
@@ -876,6 +878,7 @@ public:
 	long onListRightClick(FXObject*, FXSelector, void*);
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
+	long onShadow(FXObject*, FXSelector, void*) { shadow::configureDialog(this); return 1; }
 	long onNewUser(FXObject*, FXSelector, void*);
 	long onNewGroup(FXObject*, FXSelector, void*);
 	long onUserProperties(FXObject*, FXSelector, void*);
@@ -909,6 +912,7 @@ FXDEFMAP(CompMgmt) CompMgmtMap[] = {
 	FXMAPFUNC(SEL_DOUBLECLICKED, CompMgmt::ID_LIST, CompMgmt::onListDouble),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_REFRESH, CompMgmt::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_ABOUT, CompMgmt::onAbout),
+	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_SHADOW, CompMgmt::onShadow),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_NEWUSER, CompMgmt::onNewUser),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_NEWGROUP, CompMgmt::onNewGroup),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_USERPROPS, CompMgmt::onUserProperties),
@@ -1251,7 +1255,11 @@ void CompMgmt::treeMenu(FXMenuPane* menu) {
 	FXTreeItem* item = tree->getCurrentItem();
 	if (item == usersItem) new FXMenuCommand(menu, "&Neuer Benutzer...", NULL, this, ID_NEWUSER);
 	else if (item == groupsItem) new FXMenuCommand(menu, "Neue &Gruppe...", NULL, this, ID_NEWGROUP);
-	else if (item == sharesItem) new FXMenuCommand(menu, "Neue Datei&freigabe...", NULL, this, ID_NEWSHARE);
+	else if (item == sharesItem || item == sharedFoldersItem) {
+		if (item == sharesItem) new FXMenuCommand(menu, "Neue Datei&freigabe...", NULL, this, ID_NEWSHARE);
+		// Neu in Server 2003; dort unter "Alle Tasks"
+		if (ice2kedition::tools() >= ice2kedition::Srv03) new FXMenuCommand(menu, "&Schattenkopien konfigurieren...", NULL, this, ID_SHADOW);
+	}
 	else if (item == sessionsItem) new FXMenuCommand(menu, "A&lle Sitzungen trennen", NULL, this, ID_CLOSEALLSESSIONS);
 	else if (item == openFilesItem) new FXMenuCommand(menu, "&Alle geöffneten Dateien trennen", NULL, this, ID_CLOSEALLFILES);
 	else if (item && item == eventViewerItem) return;
@@ -1651,6 +1659,8 @@ long CompMgmt::onShareProperties(FXObject*, FXSelector, void*) {
 	}
 	FXString errorMsg;
 	if (modifyShare(s.name, dlg.getPath(), dlg.getComment(), dlg.getReadOnly(), errorMsg)) {
+		std::string e;
+		if (dlg.getPath() != s.path && !shadow::sharesChanged(e)) ice2kui::warning(this, MBOX_OK, "Schattenkopien", "Die Freigabe ist geändert, aber die Schattenkopien ließen sich nicht anpassen.\n\n%s", e.c_str());
 		showListFor(NK_SHARES);
 		statuslbl->setText("Eigenschaften von " + s.name + " aktualisiert.");
 	} else {
@@ -1767,6 +1777,8 @@ long NewShareDialog::onCreate(FXObject*, FXSelector, void*) {
 	}
 	FXString errorMsg;
 	if (createShare(name, path, comment, readOnlyCheck->getCheck(), errorMsg)) {
+		std::string e;
+		if (!shadow::sharesChanged(e)) ice2kui::warning(this, MBOX_OK, "Schattenkopien", "Die Freigabe ist angelegt, bekommt aber noch keine Schattenkopien.\n\n%s", e.c_str());
 		ice2kui::information(this, MBOX_OK, "Neue Freigabe",
 			"Die Freigabe \"%s\" wurde erfolgreich erstellt.", name.text());
 		resetFields();

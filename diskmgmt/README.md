@@ -258,6 +258,11 @@ ein Doppelklick in der Liste oder in der Grafik öffnet sie ebenso.
   - *Hardware*: die Platten, auf denen der Datenträger liegt -- bei
     dynamischen Datenträgern alle beteiligten.
 
+  - *Schattenkopien* (ab Server 2003, `tools=srv03`): siehe
+    [`common/shadow`](../common/shadow/README.md).
+
+![Schattenkopien](../docs/diskmgmt/schattenkopien.png)
+
 Der Explorer-Dialog stammt im Original aus `shell32.dll`, die nicht
 vorliegt; dessen Beschriftungen sind nach dem bekannten Aufbau gesetzt.
 Die Reiter Freigabe, Sicherheit und Kontingent gibt es nicht.

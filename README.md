@@ -27,7 +27,7 @@ Nachschlagen:
 | [`dcpromo/`](dcpromo/README.md) | Active Directory installieren | Samba als AD-Domänencontroller | neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden |
 | [`dfs/`](dfs/README.md) | Verteiltes Dateisystem (DFS) | Samba (`msdfs`) | Stämme, Verknüpfungen, Replikate |
 | [`dhcpmgr/`](dhcpmgr/README.md) | DHCP | Kea DHCP | Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen |
-| [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM | Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften |
+| [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM | Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien |
 | [`dnsmgr/`](dnsmgr/README.md) | DNS | BIND9, samba-tool dns | Datei- und Active Directory-integrierte Zonen, alle gängigen Datensatztypen |
 | [`domadmin/`](domadmin/README.md) | AD-Domänen und -Vertrauensstellungen | samba-tool domain trust/level/fsmo, ldb | Vertrauensstellungen, UPN-Suffixe, Betriebsmaster |
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt vollständigem Gruppenrichtlinienobjekt-Editor |
@@ -98,7 +98,7 @@ aber es fehlen noch Befehle -- welche, steht im
 | 3 | Active Directory-Domänen und -Vertrauensstellungen | [`domadmin/`](domadmin/README.md) | **teilweise**: Domäneneigenschaften, Vertrauensstellungen (anlegen, prüfen, aufheben), UPN-Suffixe (auch in dsadmin wählbar), Domänennamen-Betriebsmaster; Texte aus `domadmin.dll` und `dsprop.dll` |
 | 4 | Active Directory-Standorte und -Dienste | [`dssite/`](dssite/README.md) | **teilweise**: Standorte, Server, Subnetze, Standortverknüpfungen (Kosten, Intervall, beteiligte Standorte) und die Replikationstopologie unter "NTDS Settings" (Verbindungen anlegen/löschen, "Jetzt replizieren", "Topologie prüfen"). Offen: Verknüpfungsbrücken, Server verschieben, Zeitpläne |
 | 5 | Clusterverwaltung | -- | nicht geplant |
-| 6 | Computerverwaltung | [`compmgmt/`](compmgmt/README.md) | **teilweise**: *System* -- Ereignisanzeige (Anwendung, Sicherheit, System), Freigegebene Ordner (Freigaben, Sitzungen, geöffnete Dateien, auch trennen), Lokale Benutzer und Gruppen (auch umbenennen); *Datenspeicher* -- Datenträgerverwaltung (siehe `diskmgmt`); *Dienste und Anwendungen* -- DHCP, Dienste, DNS, Routing und RAS (die drei Serverdienste öffnen ihr Programm, sofern installiert). Symbole aus dem Original. Offen: Systeminformationen, Leistungsprotokolle und Warnungen, Logische Laufwerke, Wechselmedien; Geräte-Manager kommt aus ice2k, Defragmentierung entfällt |
+| 6 | Computerverwaltung | [`compmgmt/`](compmgmt/README.md) | **teilweise**: *System* -- Ereignisanzeige (Anwendung, Sicherheit, System), Freigegebene Ordner (Freigaben, Sitzungen, geöffnete Dateien, auch trennen), Lokale Benutzer und Gruppen (auch umbenennen), ab 2003 "Schattenkopien konfigurieren..."; *Datenspeicher* -- Datenträgerverwaltung (siehe `diskmgmt`); *Dienste und Anwendungen* -- DHCP, Dienste, DNS, Routing und RAS (die drei Serverdienste öffnen ihr Programm, sofern installiert). Symbole aus dem Original. Offen: Systeminformationen, Leistungsprotokolle und Warnungen, Logische Laufwerke, Wechselmedien; Geräte-Manager kommt aus ice2k, Defragmentierung entfällt |
 | 7 | Datenquellen (ODBC) | -- | nicht geplant |
 | 8 | DHCP | [`dhcpmgr/`](dhcpmgr/README.md) | **teilweise**: Bereiche (auch aktivieren/deaktivieren), Reservierungen mit eigenen Optionen, Ausschlussbereiche, Server- und Bereichsoptionen, Leases anzeigen und löschen, Statistik, Dienst starten/beenden (Kea DHCP). Offen: Bereichsgruppierungen, Multicast, Klassen |
 | 9 | Dienste | [`services/`](services/README.md) | **umgesetzt**: auflisten, starten/beenden/neu starten, Starttyp, Konto, Wiederherstellung, Abhängigkeiten (systemd) |
@@ -134,7 +134,7 @@ Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 | Programm | Hier | Stand |
 |---|---|---|
 | Active Directory installieren (`dcpromo`) | [`dcpromo/`](dcpromo/README.md) | **umgesetzt**: neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden; ab 2003 mit den Seiten des dortigen Assistenten |
-| Datenträgerverwaltung (`diskmgmt.msc`, sonst in der Computerverwaltung) | [`diskmgmt/`](diskmgmt/README.md) | **umgesetzt**: Basisdatenträger (Signatur, Partitionsassistent, löschen, formatieren mit allen Dateisystemen von gparted, Mountpunkt, aktiv, Partition erweitern/verkleinern), dynamische Datenträger über LVM (umwandeln, einfach/übergreifend/Stripeset/gespiegelt/RAID-5, erweitern, Spiegelungen, reparieren), Eigenschaften; Texte aus `dmdskres.dll`. Jede Änderung mit Befehlsvorschau. LVM-Volumes sind wegen fehlenden Device-Mappers in der Testumgebung nur bis zur Befehlsvorschau getestet |
+| Datenträgerverwaltung (`diskmgmt.msc`, sonst in der Computerverwaltung) | [`diskmgmt/`](diskmgmt/README.md) | **umgesetzt**: Basisdatenträger (Signatur, Partitionsassistent, löschen, formatieren mit allen Dateisystemen von gparted, Mountpunkt, aktiv, Partition erweitern/verkleinern), dynamische Datenträger über LVM (umwandeln, einfach/übergreifend/Stripeset/gespiegelt/RAID-5, erweitern, Spiegelungen, reparieren), Eigenschaften; Texte aus `dmdskres.dll`; ab 2003 Register "Schattenkopien" (btrfs, LVM-Thin-Pool). Jede Änderung mit Befehlsvorschau. LVM-Volumes sind wegen fehlenden Device-Mappers in der Testumgebung nur bis zur Befehlsvorschau getestet |
 | Windows-Anmeldung (`msgina.dll`, als LightDM-Greeter) | [`logon/`](logon/README.md) | **umgesetzt**: "Willkommen bei Windows" mit Strg+Alt+Entf, Anmeldedialog mit "Optionen", "Anmelden an:" (lokal/Domäne aus smb.conf, auf einem DC nur die Domäne), Sprachkennung, "Windows herunterfahren" (Herunterfahren, Neu starten, Standby, Ruhezustand), PAM-Meldungen und Folgeabfragen; Original-Banner per `extract-msgina.sh` aus `msgina.dll`, sonst eigener Platzhalter. Umschaltbar auf Windows Server 2003 (`windows=srv03`), dort noch mit Platzhalter-Banner. Offen: eigener "Kennwort ändern"-Dialog, vertraute Domänen automatisch |
 | Startbildschirm (`ntoskrnl.exe`, als Plymouth-Theme) | [`plymouth/`](plymouth/README.md) | **umgesetzt**: Original-Startbildschirm (Serverfamilie, wahlweise Professional/Windows Powered) bildschirmfüllend ohne schwarzen Rand, drehendes Farbband, Fortschrittsbalken "Startvorgang..." in der Kernel-Farbe, Kennwortabfrage (LUKS) als Dialogfeld; stiller Start (GRUB ohne Menü und Meldungen, Kernel ohne Textmodus); Bitmaps per `extract-ntoskrnl.sh` aus `ntoskrnl.exe`. Herunterfahren: schwarz wie im Original. Offen: "Welcome to GRUB!" (nur mit selbst gebautem GRUB) |
 | Druckserver (Ordner "Drucker" bzw. "Drucker und Faxgeräte", ab 2003 R2 "Druckverwaltung") | [`printmgr/`](printmgr/README.md) | **teilweise**: Druckerinstallations-Assistent, Warteschlangen, Eigenschaften (Freigabe über Samba, Anschlüsse, Treiber, Trennseiten, Berechtigungen, Geräteeinstellungen), Servereigenschaften, Zusatz IPP-Freigabe. Offen: Treiberverteilung an Clients, Verfügbarkeitszeiten, Druckerpool, Veröffentlichung in AD |
@@ -200,6 +200,32 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 ### 3. Windows Server 2003 und R2
 
+**Schattenkopien** mit "Vorherige Versionen" für die Clients sind da
+([`common/shadow/`](common/shadow/README.md)). Von den Neuerungen aus 2003 und
+R2 fehlen noch, in der geplanten Reihenfolge:
+
+| Neuerung | Möglicher Unterbau |
+|---|---|
+| Ressourcen-Manager für Dateiserver (R2): Kontingente, Dateiprüfung, Speicherberichte | btrfs-Quotas bzw. Projektquotas, Samba-VFS |
+| DFS (R2): domänenbasierte Stämme, Replikation der Inhalte | Samba `msdfs`, AD; Replikation offen |
+| Sicherung (`ntbackup`) mit Automatischer Systemwiederherstellung (ASR) | offen, z.B. restic oder borg; `samba-tool domain backup` |
+| Gesamtstruktur-Vertrauensstellungen anlegen (`domadmin` zeigt sie nur an) | `samba-tool domain trust` |
+| Active Directory-Schema: Klassen und Attribute, auch deaktivieren | LDAP |
+| Befehlszeilentools `dsquery`, `dsadd`, `dsmod`, `gpresult`, `schtasks` | vorhandene Kerne, systemd-Timer |
+| Active Directory-Verbunddienste (AD FS, R2) | offen, z.B. Keycloak |
+| Speicher-Manager für SANs (R2) | open-iscsi, multipath-tools |
+| ADAM (AD-Anwendungsmodus) | OpenLDAP |
+| Dienste für UNIX: NFS-Freigaben, UNIX-Attribute in AD | nfs-kernel-server, RFC 2307 |
+| Anwendungspools (IIS 6.0) | PHP-FPM-Pools |
+| Watchdog | systemd (`RuntimeWatchdogSec`) |
+
+Nicht geplant: Message Queuing (kaum Nutzen), .NET Framework, SharePoint.
+Virtual Server 2005 deckt der Hyper-V-Manager ab.
+
+Dazu kommt in vorhandenen Programmen:
+
+- Schattenkopien: ganzes Volume zurücksetzen ("Wiederherstellen..."), `[homes]`,
+  Freigaben aus dem Admin Center erst nach dem nächsten Speichern der Einstellungen
 - Gruppenrichtlinienverwaltung: Richtlinienergebnisse (Abfrage des Clients über WMI)
 - Original-Banner der 2003-Anmeldung
 - der ice2k-Desktop liest `/etc/ice2k/edition` mit, kennt aber nur das Aussehen von 2000, XP und 2003; eine Auswahl des Benutzers in `~/.foxrc/Desktop` geht vor
@@ -254,6 +280,7 @@ Rückmeldungen von echten Servern sind hier besonders nützlich.
 | Computerverwaltung | Gruppen umbenennen, "Alle Sitzungen trennen" |
 | Ereignisanzeige | Protokoll leeren mit vorherigem Speichern |
 | Datenträgerverwaltung | LVM-Volumes (nur Befehlsvorschau) |
+| Schattenkopien | LVM-Thin-Pool (nur mit nachgestellten LVM-Befehlen), Zeitplan unter laufendem systemd, Windows-Explorer (geprüft mit `smbclient`), Freigaben auf einem Domänencontroller |
 
 ## Gemeinsame Bausteine
 
@@ -266,6 +293,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/svc/`](common/svc/) | Dienstverwaltung: GUI-freier systemd-Kern (`svccore`) plus fertige Ansicht als FOX-Widget (`svcpanel`) | `services`, `compmgmt` |
 | [`common/evt/`](common/evt/) | Ereignisse: GUI-freier Kern (`evtcore`, Journal bzw. /var/log) plus Ereignisliste mit Eigenschaften und Filter (`evtpanel`) | `eventvwr`, `compmgmt` |
 | [`common/disk/`](common/disk/) | Datenträger: GUI-freier Kern (`diskcore`: lsblk, parted, blkid, LVM), geplante Änderungen mit Sicherheitsprüfungen (`diskops`), Unit-Test (`test_diskcore`) plus Volumeliste, grafische Ansicht, Assistenten und Eigenschaften (`diskpanel`) | `diskmgmt`, `compmgmt` |
+| [`common/shadow/`](common/shadow/README.md) | Schattenkopien: GUI-freier Kern (`shadowcore`), Serverskript (`shadowscript.h`), Register (`shadowpanel`), Tests (`test_shadowcore`, `test_shadow.sh`) | `diskmgmt`, `compmgmt` |
 | [`common/ui/`](common/ui/) | Meldungsfenster mit deutscher Beschriftung ("Ja", "Nein", "Abbrechen") samt eigenen Symbolen -- Ersatz für `FXMessageBox`, dessen Knöpfe fest englisch sind | alle |
 | [`common/ui/dlg.h`](common/ui/dlg.h), `wizard2k.h`, `certdlg.h`, `hours.h` | Dialoge mit Schaltflächen, Tastatur und Fehlermeldung, Assistent im Stil von Windows 2000, Zertifikatauswahl, Stundenraster | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard08.h`](common/ui/wizard08.h) | Assistent im Stil von Server 2008: Schritte links, "Fertig stellen" jederzeit | `hvmgr` |

@@ -392,6 +392,8 @@ long DiskPanel::onMapSelected(FXObject*, FXSelector, void*) {
 // =====================================================================
 #include "diskops.h"
 #include "../ui/msgbox.h"
+#include "../edition/edition.h"
+#include "../shadow/shadowpanel.h"
 #include "../remote/remote.h"
 
 // Bestätigung: Warntext des Originals, darunter die Befehle, die
@@ -1517,10 +1519,12 @@ private:
 	const disk::Snapshot* snap;
 	FXTextField* labelField = nullptr;
 	FXCheckButton* repairCheck = nullptr;
+	shadow::Panel* shadowPanel = nullptr;
+	int shadowTab = -1;
 protected:
 	VolumePropertiesDialog() {}
 public:
-	enum { ID_CHECK = FXDialogBox::ID_LAST, ID_OK };
+	enum { ID_CHECK = FXDialogBox::ID_LAST, ID_OK, ID_TABS };
 	bool changed = false;
 	VolumePropertiesDialog(FXWindow* owner, const disk::Snapshot& s, const disk::Disk& d, const disk::Segment& sg)
 		: FXDialogBox(owner, "", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,500,480, 6,6,6,6, 0,6),
@@ -1531,7 +1535,7 @@ public:
 		FXHorizontalFrame* btns = new FXHorizontalFrame(this, LAYOUT_SIDE_BOTTOM | LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,4,0, 6,0);
 		new FXButton(btns, "OK", NULL, this, ID_OK, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
 		new FXButton(btns, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
-		FXTabBook* tabs = new FXTabBook(this, NULL, 0, TABBOOK_NORMAL | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		FXTabBook* tabs = new FXTabBook(this, this, ID_TABS, TABBOOK_NORMAL | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 
 		// ---- Allgemein ----
 		new FXTabItem(tabs, "Allgemein", NULL);
@@ -1596,6 +1600,18 @@ public:
 					std::string name = (dd.vendor.empty() ? "" : dd.vendor + " ") + (dd.model.empty() ? dd.name : dd.model);
 					hl->appendItem(FXString(name.c_str()) + "\tLaufwerke (" + dd.path.c_str() + ")");
 				}
+
+		// ---- Schattenkopien ---- (neu in Server 2003)
+		if (ice2kedition::tools() >= ice2kedition::Srv03 && !sg.mountpoint.empty() && sg.mountpoint[0] == '/') {
+			shadowTab = tabs->numChildren() / 2;
+			new FXTabItem(tabs, "Schattenkopien", NULL);
+			shadowPanel = new shadow::Panel(new FXVerticalFrame(tabs, FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,10,10), sg.mountpoint);
+			setHeight(540);
+		}
+	}
+	long onTabs(FXObject*, FXSelector, void* ptr) {
+		if (shadowPanel && (FXint)(FXival)ptr == shadowTab) shadowPanel->loadOnce();
+		return 1;
 	}
 	long onCheck(FXObject*, FXSelector, void*) {
 		runAndShow(this, "Datenträger prüfen", disk::planCheckFilesystem(seg, repairCheck->getCheck()));
@@ -1614,6 +1630,7 @@ public:
 FXDEFMAP(VolumePropertiesDialog) VolumePropertiesDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, VolumePropertiesDialog::ID_CHECK, VolumePropertiesDialog::onCheck),
 	FXMAPFUNC(SEL_COMMAND, VolumePropertiesDialog::ID_OK, VolumePropertiesDialog::onOk),
+	FXMAPFUNC(SEL_COMMAND, VolumePropertiesDialog::ID_TABS, VolumePropertiesDialog::onTabs),
 };
 FXIMPLEMENT(VolumePropertiesDialog, FXDialogBox, VolumePropertiesDialogMap, ARRAYNUMBER(VolumePropertiesDialogMap))
 

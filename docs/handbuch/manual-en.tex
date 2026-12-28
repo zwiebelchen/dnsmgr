@@ -417,6 +417,20 @@ A local account is always created twice: as a Linux account and as a Samba accou
 \end{enumerate}
 \ui{Sitzungen} \en{Sessions} and \ui{Geöffnete Dateien} \en{Open Files} show who is connected. \ui{Sitzung schließen} \en{Close Session} disconnects a user.
 
+\subsection*{Shadow copies (2003 and later)}\label{sec:shadow}
+Shadow copies (\ui{Schattenkopien}) keep the contents of shared folders at fixed times. Users can then restore deleted or overwritten files themselves: in Explorer, right-click the file or folder, \emph{Properties}, tab \emph{Previous Versions}. Windows 2000 and XP need Microsoft's \emph{Shadow Copy Client} for this.
+\begin{enumerate}
+\item Set the version switch to \prog{tools=srv03} or higher (section~\ref{sec:edition}).
+\item Right-click \ui{Freigegebene Ordner} \en{Shared Folders}, \ui{Schattenkopien konfigurieren...} \en{Configure Shadow Copies}. The same tab is in \prog{diskmgmt} in the properties of a volume.
+\item Select the volume. Under \ui{Einstellungen...} \en{Settings} set the schedule, the maximum number and the minimum free space. Default: Monday to Friday at 7:00 and 12:00, at most 64 copies, 10\,\% free.
+\item Click \ui{Aktivieren} \en{Enable}. The first copy is created at once. Connected clients see it after reconnecting.
+\end{enumerate}
+\shot[0.6]{schattenkopien}{Shadow copies of a volume}
+The volume must use btrfs or be in an LVM thin pool. It does not work with ext4 or XFS directly on a partition; the program then tells you why.
+\begin{achtung}
+Shadow copies are not a backup (chapter~\ref{ch:backup}): they are on the same volume. \ui{Deaktivieren} \en{Disable} deletes all copies of the volume. LVM has not been tested on real hardware yet.
+\end{achtung}
+
 \section{Disk Management (diskmgmt)}
 Basic disks are disks with partitions; dynamic disks correspond to LVM. Right-click in the graphical view to see what is possible there: create, format, extend, shrink or delete partitions, and with LVM also mirror and repair. Instead of drive letters there is the folder where the volume is mounted; it is added to \file{/etc/fstab}.
 \begin{achtung}

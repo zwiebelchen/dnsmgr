@@ -85,6 +85,11 @@ direkt die Freigabe-Abschnitte der `/etc/samba/smb.conf` sowie
   zieht mit, das Home-Verzeichnis behält seinen Namen. Konten des Systems
   (Kennung unter 1000) lassen sich weder umbenennen noch löschen.
 
+Ab Server 2003 (`tools=srv03`) steht im Kontextmenü von "Freigegebene Ordner"
+und "Freigaben" der Befehl **Schattenkopien konfigurieren...**, siehe
+[`common/shadow`](../common/shadow/README.md). Eine neue Freigabe auf einem
+Volume mit Schattenkopien bekommt "Vorherige Versionen" gleich mit.
+
 ## Symbole
 
 Die Symbole der Knoten (Computerverwaltung, System, Ereignisanzeige,

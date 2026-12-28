@@ -417,6 +417,20 @@ Ein lokales Konto entsteht immer doppelt: als Linux-Konto und als Samba-Konto mi
 \end{enumerate}
 \ui{Sitzungen} und \ui{Geöffnete Dateien} zeigen, wer gerade zugreift. \ui{Sitzung schließen} trennt einen Benutzer.
 
+\subsection*{Schattenkopien (ab 2003)}\label{sec:schattenkopien}
+Schattenkopien halten den Inhalt freigegebener Ordner zu festen Zeiten fest. Benutzer holen gelöschte oder überschriebene Dateien damit selbst zurück: im Explorer Rechtsklick auf Datei oder Ordner, \ui{Eigenschaften}, Register \ui{Vorherige Versionen}. Windows 2000 und XP brauchen dafür den \emph{Shadow Copy Client} von Microsoft.
+\begin{enumerate}
+\item Versionsschalter auf \prog{tools=srv03} oder höher stellen (Abschnitt~\ref{sec:edition}).
+\item Rechtsklick auf \ui{Freigegebene Ordner}, \ui{Schattenkopien konfigurieren...}. Dasselbe Register steht in \prog{diskmgmt} in den Eigenschaften eines Volumes.
+\item Volume wählen, unter \ui{Einstellungen...} Zeitplan, Höchstzahl und freien Mindestplatz festlegen. Vorgabe: Montag bis Freitag um 7 und 12 Uhr, höchstens 64 Kopien, 10\,\% frei.
+\item \ui{Aktivieren}. Die erste Kopie entsteht sofort. Verbundene Clients sehen sie nach dem Neuverbinden.
+\end{enumerate}
+\shot[0.6]{schattenkopien}{Schattenkopien eines Volumes}
+Das Volume muss btrfs verwenden oder in einem LVM-Thin-Pool liegen. Bei ext4 oder XFS direkt auf einer Partition geht es nicht; das Programm nennt dann den Grund.
+\begin{achtung}
+Schattenkopien ersetzen keine Sicherung (Kapitel~\ref{ch:sicherung}): Sie liegen auf demselben Volume. \ui{Deaktivieren} löscht alle Kopien des Volumes. LVM ist noch nicht auf echter Hardware erprobt.
+\end{achtung}
+
 \section{Datenträgerverwaltung (diskmgmt)}
 Basisdatenträger sind Platten mit Partitionen, dynamische Datenträger entsprechen LVM. Rechtsklick in der grafischen Ansicht zeigt, was an der Stelle möglich ist: Partition erstellen, formatieren, erweitern, verkleinern oder löschen, bei LVM auch spiegeln und reparieren. An die Stelle von Laufwerkbuchstaben tritt der Ordner, unter dem das Laufwerk eingehängt wird; er kommt in \file{/etc/fstab}.
 \begin{achtung}
