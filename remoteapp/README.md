@@ -36,6 +36,9 @@ Server 2008 nicht vorlagen; die Symbole stammen aus `tsadmin.exe` und
   ein eigener Aussteller, oder Sie geben ein vorhandenes an. Ein eigener Name
   ist nötig, weil `weston-rail-web` feste Pfade ab `/` benutzt. Lehnt Apache
   die Konfiguration ab, wird der vorherige Stand wiederhergestellt.
+  Ist der Name im DNS unbekannt und der Server selbst DNS-Server, legt das
+  Programm den Eintrag auf Wunsch an: in der passenden Zone, sonst in einer
+  neuen Zone nur für diesen Namen (Kern aus `dnsmgr`).
 
 ## Programme
 
@@ -60,7 +63,7 @@ Befehl, Eigenschaften, Entfernen, RDP-Datei erstellen.
 
 Geprüft: Bau und Aktualisierung des Sitzungshosts über die Oberfläche (unter
 Ubuntu 24.04), Port, Programme, RDP-Datei, Veröffentlichen des Web Access mit
-Apache 2.4 (Startseite, WebSocket, Zurückrollen). Nicht geprüft: Installation des
+Apache 2.4 (Startseite, WebSocket, Zurückrollen), DNS-Eintrag im AD und in BIND. Nicht geprüft: Installation des
 Web Access, eine Programmsitzung im Browser, Debian 13, echtes systemd.
 
 `make test` prüft den Kern (`railcore`) ohne Oberfläche.

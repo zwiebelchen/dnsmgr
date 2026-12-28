@@ -131,6 +131,22 @@ mit dem Maschinenkonto, `-P`, ohne Kennwortabfrage):
 - Zoneneigenschaften zeigen "Active Directory-integriert" und die
   SOA-Werte aus der Datenbank.
 
+**Windows-2000-kompatibler Modus:** Dort liegen die Zonen wie bei Windows 2000
+in der Domäne selbst (`CN=MicrosoftDNS,CN=System`). `samba-tool dns` sucht nur
+in den Partitionen von Windows Server 2003 und meldet
+`WERR_DNS_ERROR_DS_UNAVAILABLE`. dnsmgr erkennt das und arbeitet dann mit
+`legacydns.h`: Das Skript liest und schreibt die Einträge mit Sambas eigenen
+Python-Modulen direkt in der Datenbank, in einer Transaktion und mit neuer
+Seriennummer. Sambas DNS-Server antwortet sofort mit dem neuen Stand.
+
+**Verdeckte Dateizonen:** Beantwortet Samba selbst Port 53, fragt es BIND nie
+nach Namen, für die es zuständig ist. Eine Dateizone mit dem Namen der Domäne
+oder darunter wäre wirkungslos; dnsmgr legt sie deshalb nicht an und bietet
+an, vorhandene zu löschen.
+
+**Fehler:** Übernimmt der laufende BIND eine Änderung nicht oder lassen sich
+die AD-Zonen nicht lesen, zeigt dnsmgr die Meldung des Dienstes.
+
 **Dienstprüfung passend zum Modus:** Im Windows-2000-kompatiblen Modus
 beantwortet Sambas eigener DNS-Server die AD-Zonen; geprüft wird dann
 `samba-ad-dc` (bzw. der laufende `samba`-Prozess), und ein gestopptes

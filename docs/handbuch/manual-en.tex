@@ -336,6 +336,10 @@ In the domain's properties, tab \ui{Vertrauensstellungen} \en{Trusts}, you creat
 \end{enumerate}
 To resolve addresses to names, create a reverse lookup zone. The wizard derives the zone name from the network ID.
 
+\begin{achtung}
+A host record always needs a zone. For names below your domain, such as \prog{apps.firma.example}, the zone already exists: create the host in the Active Directory-integrated zone \prog{firma.example}. In Windows 2000 compatible mode, a second, primary zone of the same name would have no effect, because Samba never asks for it. \prog{dnsmgr} does not create such a zone and offers to delete an existing one.
+\end{achtung}
+
 \subsection*{Forwarders}
 Right-click the server\then \ui{Eigenschaften\then Weiterleitungen} \en{Properties, Forwarders}. All queries that the server cannot answer itself go there. From 2003 on, you can set forwarders per domain (conditional forwarding).
 
@@ -607,8 +611,8 @@ The session host starts out with a self-signed certificate. The RDP files theref
 With Web Access, users start the programs in their browser, without any RDP client.
 \begin{enumerate}
 \item Select \ui{Web Access}, choose \ui{Installieren...} \en{Install} and start the service.
-\item In \prog{dnsmgr}, create a host record such as \prog{apps.firma.example} that points to this server.
 \item \ui{Web Access veröffentlichen...} \en{Publish Web Access}: enter the name, choose a certificate, \ui{OK}. Apache is installed if necessary.
+\item If DNS does not know the name yet and this server is your DNS server, the program offers to create the record. Check the address and choose \ui{OK}. If your DNS runs elsewhere, create a host record (A) there that points to this server.
 \end{enumerate}
 \shot[0.6]{webaccess}{Web Access gets its own website in Apache}
 RemoteApp Manager then shows the address, for example \prog{https://apps.firma.example/}. Users log on there with their user name and password.

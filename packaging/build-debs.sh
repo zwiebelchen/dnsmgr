@@ -195,8 +195,32 @@ write_control() {
 	} > "$stage/DEBIAN/control"
 }
 
+# Ein früheres "make install" liegt in /usr/local/bin und geht dem Paket vor:
+# Dann startet weiter der alte Stand. Das Paket löscht dort nichts, sagt es aber.
+warn_local() {
+	[ -d "$1/usr/bin" ] || return 0
+	names=$(ls "$1/usr/bin" | tr '\n' ' ')
+	post="$1/DEBIAN/postinst"
+	[ -e "$post" ] || printf '#!/bin/sh\nset -e\n' > "$post"
+	{
+		head -n 1 "$post"
+		cat <<X
+old=
+for i in $names; do [ ! -e "/usr/local/bin/\$i" ] || old="\$old /usr/local/bin/\$i"; done
+if [ "\$1" = configure ] && [ -n "\$old" ]; then
+	echo "Achtung: Ältere Kopien gehen dem Paket vor, es startet weiter der alte Stand." >&2
+	echo "Entfernen mit: sudo rm\$old" >&2
+fi
+X
+		tail -n +2 "$post"
+	} > "$post.new"
+	mv "$post.new" "$post"
+	chmod 755 "$post"
+}
+
 build_deb() {
 	stage=$1 pkg=$2 arch=${3:-$ARCH}
+	warn_local "$stage"
 	deb="$OUT/${pkg}_${VERSION}_${arch}.deb"
 	dpkg-deb --root-owner-group -Zxz --build "$stage" "$deb" >/dev/null
 	echo "  -> $(basename "$deb")"
@@ -339,7 +363,9 @@ if [ -z "$SELECTED" ] && [ -s "$WORK/built" ]; then
 	stage="$WORK/stage-meta"
 	mkdir -p "$stage/usr/share/doc/ice2k-server-tools"
 	cp "$ROOT/README.md" "$stage/usr/share/doc/ice2k-server-tools/README.md"
-	deps=$(sed "s/\$/ (= $VERSION)/" "$WORK/built" | paste -sd, - | sed 's/,/, /g')
+	# (>=, damit sich auch ein einzelnes Paket erneuern lässt, ohne dass apt das
+	# Metapaket entfernen will)
+	deps=$(sed "s/\$/ (>= $VERSION)/" "$WORK/built" | paste -sd, - | sed 's/,/, /g')
 	write_control "$stage" ice2k-server-tools "alle Windows-2000-Server-Werkzeuge" "$deps" "" all
 	sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
 	echo " Metapaket: installiert alle Verwaltungsprogramme aus zwiebelchen/dnsmgr" >> "$stage/DEBIAN/control"

@@ -151,6 +151,13 @@ public:
 	// Ersetzt alle bedingten Weiterleitungen auf einmal (wie "OK" im Dialog).
 	bool setConditionalForwarders(const std::vector<Zone>& list, std::string& err);
 
+	// Zone des Active Directory, die Sambas DNS-Server selbst beantwortet und
+	// die eine Dateizone dieses Namens verdeckt; leer: keine
+	std::string shadowedBy(const std::string& name);
+	// Gespeichert, aber vom laufenden Dienst nicht übernommen: warum. Die
+	// Oberfläche zeigt es an und leert es.
+	std::string notice;
+
 	std::string readFile(const std::string& path);
 	bool writeFile(const std::string& path, const std::string& content);
 
@@ -158,6 +165,8 @@ private:
 	Runner run;
 	Paths paths;
 	std::string adRealm;
+	int oldStore = -1;           // Domäne im Windows-2000-Modus: Zonen unter CN=System; -1 = unbekannt
+	void bind(const std::vector<std::string>& args);   // rndc; Fehler landen in notice
 
 	int exec(const std::vector<std::string>& args) { std::string o; return run(args, o); }
 	int samba(std::vector<std::string> args, std::string& out);

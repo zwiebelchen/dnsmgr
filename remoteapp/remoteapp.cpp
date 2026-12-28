@@ -11,6 +11,7 @@
 #include "res/foxres.h"
 #include "railcore.h"
 #include "../common/edition/edition.h"
+#include "../dnsmgr/dnscore.h"
 #include "../common/mmc/mmc.h"
 #include "../common/svcprobe/svcprobe.h"
 #include "../common/ui/msgbox.h"
@@ -285,6 +286,7 @@ class RemoteApp : public FXMainWindow {
 	bool setPort(int p);
 	bool startPart(int i);
 	void publishWeb();
+	bool offerDns(const std::string& name, std::string& said);
 	bool fail(const char* what, const std::string& out) { ice2kui::error(this, MBOX_OK, programTitle().text(), "%s\n\n%s", what, out.substr(out.size() > 900 ? out.size() - 900 : 0).c_str()); return false; }
 protected:
 	RemoteApp() {}
@@ -457,6 +459,52 @@ bool RemoteApp::startPart(int i) {
 	return rc == 0 || fail("Der Dienst konnte nicht gestartet werden:", out);
 }
 
+// Der Name ist noch unbekannt: Verwaltet dieser Server DNS, den Eintrag auf
+// Wunsch gleich anlegen. said: was danach zu sagen ist
+bool RemoteApp::offerDns(const std::string& name, std::string& said) {
+	using namespace ice2kui;
+	dns::Server s([](const std::vector<std::string>& a, std::string& o) { return run(a, o, true); });
+	std::string out, err;
+	run({ "hostname", "-I" }, out, false);
+	std::string ip = out.substr(0, out.find_first_of(" \n"));
+	getApp()->beginWaitCursor();
+	const bool dc = s.isDc();
+	std::vector<dns::Zone> zones = dc ? s.adZones(err) : std::vector<dns::Zone>();
+	if (!dc || s.usesDlz()) for (auto& z : s.fileZones()) if (z.editable()) zones.push_back(z);
+	const bool named = run({ "rndc", "status" }, out, true) == 0;
+	getApp()->endWaitCursor();
+	if (!dc && !named) { said = "Der Name " + name + " ist im DNS noch nicht bekannt. Legen Sie auf Ihrem DNS-Server\neinen Host-Eintrag (A) an, der auf diesen Server zeigt."; return false; }
+	if (dc && !err.empty()) { said = "Der Name " + name + " ist im DNS noch nicht bekannt, und die Zonen im Active Directory\nließen sich nicht lesen:\n" + err; return false; }
+	// Die genaueste vorhandene Zone; sonst eine nur für diesen Namen, damit der
+	// Rest der Domäne nicht verdeckt wird
+	const dns::Zone* best = NULL;
+	for (auto& z : zones) if (!z.isReverse && (name == z.name || (name.size() > z.name.size() && name.compare(name.size() - z.name.size() - 1, std::string::npos, "." + z.name) == 0)) && (!best || z.name.size() > best->name.size())) best = &z;
+	Dlg d(this, "DNS-Eintrag anlegen");
+	FXTextField* f;
+	d.okCancel([&] { ip = trimmed(f->getText()); return dns::validAddress(ip) || d.fail("Geben Sie eine gültige IP-Adresse ein."); });
+	text(&d, fx("Der Name " + name + " ist im DNS noch nicht bekannt. Soll er auf diesem Server\nangelegt werden?\n\n" + (best ? "Der Eintrag kommt in die vorhandene Zone \"" + best->name + "\"." : "Dafür wird eine Zone angelegt, die nur diesen einen Namen enthält.") + (dc ? "\n(Active Directory)" : "")));
+	FXHorizontalFrame* r = row(&d);
+	label(r, "&Adresse dieses Servers im Netz:");
+	f = field(r, ip, 24);
+	d.focus(f);
+	if (!d.execute(PLACEMENT_OWNER)) { said = "Der Name " + name + " ist im DNS noch nicht bekannt. Legen Sie in der DNS-Verwaltung\neinen Host-Eintrag (A) an, der auf diesen Server zeigt."; return false; }
+	getApp()->beginWaitCursor();
+	dns::Zone z = best ? *best : dns::Zone();
+	bool ok = true;
+	err.clear();
+	if (!best) {
+		ok = dc ? s.createAd(name, dns::Scope::Domain, err) : s.createPrimary(name, host, err);
+		std::string e;
+		if (ok) for (auto& x : dc ? s.adZones(e) : s.fileZones()) if (x.name == name) z = x;
+	}
+	const std::string rel = name == z.name ? "@" : name.substr(0, name.size() - z.name.size() - 1);
+	ok = ok && s.addRecord(z, "", rel + "\tIN\t" + (ip.find(':') == std::string::npos ? "A" : "AAAA") + "\t" + ip, err);
+	getApp()->endWaitCursor();
+	if (!ok || !s.notice.empty()) { said = "Der DNS-Eintrag konnte nicht angelegt werden:\n" + (err.empty() ? s.notice : err); return false; }
+	said = "Der DNS-Eintrag " + name + " (" + ip + ") ist angelegt.";
+	return true;
+}
+
 // Eigene Website in Apache, die auf den Webzugang weiterreicht
 void RemoteApp::publishWeb() {
 	using namespace ice2kui;
@@ -539,8 +587,10 @@ void RemoteApp::publishWeb() {
 	getApp()->endWaitCursor();
 	if (rc != 0 && rc != 2 && rc != 3) { fail("Web Access konnte nicht veröffentlicht werden:", out); return; }
 	if (rc == 2) { fail("Web Access ist noch nicht erreichbar:", out); return; }
+	std::string said;
+	if (rc == 3) offerDns(w.host, said);
 	ice2kui::information(this, MBOX_OK, T.text(), "Web Access ist veröffentlicht:\n\n    %s\n\nBenutzer melden sich dort mit ihrem Benutzernamen und Kennwort an.%s", w.url().c_str(),
-		rc == 3 ? ("\n\nDer Name " + w.host + " ist im DNS noch nicht bekannt. Legen Sie in der\nDNS-Verwaltung einen Host-Eintrag (A) an, der auf diesen Server zeigt.").c_str() : "");
+		said.empty() ? "" : ("\n\n" + said).c_str());
 }
 
 long RemoteApp::onCommand(FXObject*, FXSelector sel, void*) {

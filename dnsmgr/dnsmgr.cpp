@@ -1187,6 +1187,9 @@ private:
 	void addAdSubItems(FXTreeItem* parent, int zoneIdx);
 	void showAdPath(int zoneIdx, const std::string& path);
 	void reloadZoneView(int zoneIdx);
+	std::vector<dns::Zone> deadZones;       // Dateizonen, die eine AD-Zone verdeckt
+	std::set<std::string> askedDead;
+	std::string adError, lastNotice;
 	std::vector<dns::Zone> zones;
 	std::vector<std::vector<dns::Record> > zoneRecords;
 	bool demoData = false;    // nur Beispieldaten im Speicher
@@ -1206,7 +1209,7 @@ protected:
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT, ID_NEWZONE, ID_NEWHOST,
 	       ID_DELETEZONE, ID_DELETERECORD, ID_PROPERTIES, ID_NEWCNAME, ID_NEWMX, ID_ZONEPROPS, ID_NEWPTR,
-	       ID_NEWOTHER, ID_SERVICECHECK, ID_SERVERPROPS, ID_FLUSH, ID_TRANSFER,
+	       ID_NEWOTHER, ID_SERVICECHECK, ID_NOTICE, ID_SERVERPROPS, ID_FLUSH, ID_TRANSFER,
 	       ID_NEWDOMAIN, ID_NEWDELEGATION, ID_RELOADZONE, ID_WRITEZONE, ID_WRITEALL, ID_AGINGALL, ID_FILTER, ID_DELETEDOMAIN };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
@@ -1249,6 +1252,7 @@ public:
 	virtual void create();
 	bool checkService();
 	long onServiceCheck(FXObject*, FXSelector, void*);
+	long onNotice(FXObject*, FXSelector, void*);
 	bool serviceErrorShown = false;
 	virtual ~DnsManager() {}
 };
@@ -1260,6 +1264,8 @@ FXDEFMAP(DnsManager) DnsManagerMap[] = {
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, DnsManager::ID_LIST, DnsManager::onListRightClick),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_REFRESH, DnsManager::onRefresh),
 	FXMAPFUNC(SEL_TIMEOUT, DnsManager::ID_SERVICECHECK, DnsManager::onServiceCheck),
+	FXMAPFUNC(SEL_CHORE, DnsManager::ID_NOTICE, DnsManager::onNotice),
+	FXMAPFUNC(SEL_TIMEOUT, DnsManager::ID_NOTICE, DnsManager::onNotice),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_ABOUT, DnsManager::onAbout),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_NEWZONE, DnsManager::onNewZone),
 	FXMAPFUNC(SEL_COMMAND, DnsManager::ID_NEWHOST, DnsManager::onNewHost),
@@ -1396,11 +1402,16 @@ void DnsManager::loadZones() {
 
 	// AD-integrierte Zonen des Domänencontrollers
 	size_t fileCount = zones.size();
+	deadZones.clear();
+	adError.clear();
 	if (g_haveRoot && isDc) {
-		std::string err;
-		for (auto& z : server().adZones(err)) {
+		const bool dlz = server().usesDlz();
+		for (auto& z : server().adZones(adError)) {
 			bool dup = false;
-			for (auto& o : zones) if (o.name == z.name) dup = true;
+			for (size_t i = 0; i < zones.size() && !dup; i++) if (!zones[i].adIntegrated && comparecase(F(zones[i].name), F(z.name)) == 0) {
+				// Antwortet Samba selbst, gilt die Zone im Active Directory
+				if (dlz) dup = true; else { deadZones.push_back(zones[i]); zones.erase(zones.begin() + i--); fileCount--; }
+			}
 			if (!dup) zones.push_back(z);
 		}
 	}
@@ -1430,6 +1441,8 @@ void DnsManager::loadZones() {
 		// Beispieldaten deutlich kennzeichnen, damit sie niemand für echt hält.
 		zoneItems.push_back(tree->appendItem(parent, F(z.name) + (demoData ? " (Beispieldaten)" : ""), icoFolder, icoFolder));
 	}
+	if (!adError.empty()) statuslbl->setText("Die Active Directory-Zonen konnten nicht gelesen werden: " + F(adError));
+	getApp()->addChore(this, ID_NOTICE);
 	adPath.assign(zones.size(), std::string());
 	// Unterdomänen als Unterordner im Baum, wie im Original.
 	for (size_t i = 0; i < zones.size(); i++)
@@ -1830,7 +1843,28 @@ long DnsManager::onZoneProperties(FXObject*, FXSelector, void*) {
 // Hängt einen Datensatz an und zeigt die Zone neu an.
 // Nach einer Änderung: denselben Knoten neu anzeigen und seine Unterordner
 // im Baum nachziehen.
+// Meldungen nach dem Laden oder Ändern: erst, wenn das Fenster steht
+long DnsManager::onNotice(FXObject*, FXSelector, void*) {
+	if (!shown()) { getApp()->addTimeout(this, ID_NOTICE, 300); return 1; }
+	const std::string n = server().notice;
+	server().notice.clear();
+	if (!n.empty() && n != lastNotice) ice2kui::error(this, MBOX_OK, "DNS-Manager", "%s", n.c_str());
+	lastNotice = n;
+	const std::vector<dns::Zone> dead = deadZones;
+	deadZones.clear();
+	bool gone = false;
+	for (auto& z : dead) {
+		if (!askedDead.insert(z.name).second) continue;
+		if (ice2kui::question(this, MBOX_YES_NO, "DNS-Manager", "Die Dateizone \"%s\" ist wirkungslos: Samba beantwortet diesen Namen selbst, aus der Zone im\nActive Directory. Angezeigt wird deshalb nur noch die Zone im Active Directory.\n\nSoll die Dateizone gelöscht werden?", z.name.c_str()) != MBOX_CLICKED_YES) continue;
+		std::string err;
+		if (server().deleteZone(z, err)) gone = true; else ice2kui::error(this, MBOX_OK, "DNS-Manager", "Die Dateizone konnte nicht gelöscht werden.\n\n%s", err.c_str());
+	}
+	if (gone) loadZones();
+	return 1;
+}
+
 void DnsManager::reloadZoneView(int zoneIdx) {
+	getApp()->addChore(this, ID_NOTICE);
 	showAdPath(zoneIdx, adPath[zoneIdx]);
 	FXTreeItem* cur = tree->getCurrentItem();
 	if (!cur || currentZoneIdxFromTree() != zoneIdx) return;

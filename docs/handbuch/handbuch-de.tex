@@ -336,6 +336,10 @@ In den Eigenschaften der Domäne, Register \ui{Vertrauensstellungen}, legen Sie 
 \end{enumerate}
 Für die Auflösung von Adressen zu Namen legen Sie eine Reverse-Lookupzone an. Den Namen der Zone berechnet der Assistent aus der Netzwerkkennung.
 
+\begin{achtung}
+Ein Host-Eintrag braucht immer eine Zone. Für Namen unter Ihrer Domäne, etwa \prog{apps.firma.example}, gibt es sie schon: Legen Sie den Host in der Active Directory-integrierten Zone \prog{firma.example} an. Im Windows-2000-kompatiblen Modus wäre eine zweite, primäre Zone mit demselben Namen wirkungslos, weil Samba sie nie fragt. \prog{dnsmgr} legt so eine Zone nicht an und bietet an, eine vorhandene zu löschen.
+\end{achtung}
+
 \subsection*{Weiterleitungen}
 Rechtsklick auf den Server\then \ui{Eigenschaften\then Weiterleitungen}. Dorthin gehen alle Anfragen, die der Server nicht selbst beantworten kann. Ab 2003 lassen sich Weiterleitungen je Domäne festlegen (bedingte Weiterleitung).
 
@@ -607,8 +611,8 @@ Der Sitzungshost verwendet zunächst ein selbstsigniertes Zertifikat. Die RDP-Da
 Mit Web Access starten Benutzer die Programme im Browser, ganz ohne RDP-Client.
 \begin{enumerate}
 \item \ui{Web Access} markieren, \ui{Installieren...} wählen und den Dienst starten.
-\item In \prog{dnsmgr} einen Host-Eintrag anlegen, etwa \prog{apps.firma.example}, der auf diesen Server zeigt.
 \item \ui{Web Access veröffentlichen...}: Namen eintragen, Zertifikat wählen, \ui{OK}. Apache wird bei Bedarf installiert.
+\item Kennt das DNS den Namen noch nicht und ist dieser Server Ihr DNS-Server, bietet das Programm an, den Eintrag anzulegen. Prüfen Sie die Adresse und wählen Sie \ui{OK}. Läuft Ihr DNS woanders, legen Sie dort einen Host-Eintrag (A) an, der auf diesen Server zeigt.
 \end{enumerate}
 \shot[0.6]{webaccess}{Web Access bekommt eine eigene Website in Apache}
 Danach zeigt der RemoteApp-Manager die Adresse an, zum Beispiel \prog{https://apps.firma.example/}. Die Benutzer melden sich dort mit Benutzername und Kennwort an.

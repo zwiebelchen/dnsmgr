@@ -39,6 +39,10 @@ Integration nötig ist, noch nicht -- das kam erst mit Windows Server
 | Wer hat Port 53? | Samba (Pflicht für AD-Clients) | BIND9 |
 | `dnsmgr`s andere Zonen | über `dns forwarder` (BIND9 auf Port 5353) | BIND9 bleibt alleiniger Port-53-Server |
 
+Im Windows-2000-kompatiblen Modus beantwortet Samba alles unter dem Namen der
+Domäne selbst. Einträge dafür gehören in die AD-Zone, nicht in eine Dateizone
+gleichen Namens; `dnsmgr` achtet darauf.
+
 Beide Wege wurden Ende-zu-Ende getestet und funktionieren
 nebeneinander mit den von `dnsmgr` verwalteten Zonen.
 

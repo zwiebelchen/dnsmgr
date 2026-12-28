@@ -1,5 +1,6 @@
 // dnscore.cpp -- siehe dnscore.h
 #include "dnscore.h"
+#include "legacydns.h"
 #include "../common/remote/remote.h"
 
 #include <algorithm>
@@ -769,16 +770,39 @@ bool Server::isDc() {
 		if (k == "realm") r = v;
 	}
 	adRealm = dc ? r : "";
+	if (!dc) oldStore = -1;
 	return dc;
 }
 
 bool Server::usesDlz() { return readFile(paths.confLocal).find("bind-dns/named.conf") != std::string::npos; }
 
 int Server::samba(std::vector<std::string> args, std::string& out) {
-	std::vector<std::string> full = { "timeout", "30", "samba-tool", "dns" };
+	if (oldStore != 1) {
+		std::vector<std::string> full = { "timeout", "30", "samba-tool", "dns" };
+		full.insert(full.end(), args.begin(), args.end());
+		full.push_back("-P");
+		std::string o;
+		const int rc = run(full, o);
+		if (rc == 0) oldStore = 0;
+		if (rc == 0 || oldStore == 0 || o.find("DS_UNAVAILABLE") == std::string::npos) { out += o; return rc; }
+		oldStore = 1;
+	}
+	// Mit dem Python, für das Samba gebaut ist
+	std::vector<std::string> full = { "timeout", "60", "sh", "-c", "p=$(sed -n '1s/^#! *//p' \"$(command -v samba-tool)\"); exec ${p:-/usr/bin/python3} -c \"$@\"", "sh", LEGACY_DNS };
 	full.insert(full.end(), args.begin(), args.end());
-	full.push_back("-P");
 	return run(full, out);
+}
+
+void Server::bind(const std::vector<std::string>& args) {
+	std::string out;
+	if (run(args, out) != 0) notice = "Die Änderung ist gespeichert, der laufende DNS-Dienst (BIND) hat sie aber nicht übernommen:\n\n" + (lastLine(out).empty() ? std::string("rndc antwortet nicht.") : lastLine(out)) + "\n\nStarten Sie den Dienst neu: systemctl restart named";
+}
+
+std::string Server::shadowedBy(const std::string& name) {
+	if (!isDc() || usesDlz()) return "";
+	std::string e, n = lower(noDot(name)), hit;
+	for (auto& z : adZones(e)) { const std::string a = lower(noDot(z.name)); if ((n == a || endsWith(n, "." + a)) && a.size() > hit.size()) hit = a; }
+	return hit;
 }
 
 std::vector<Zone> Server::fileZones() { return parseZones(readFile(paths.confLocal), paths); }
@@ -862,7 +886,7 @@ bool Server::commitConf(const std::string& local, const std::string* options, st
 		err = "BIND lehnt die Konfiguration ab, der alte Stand wurde wiederhergestellt:\n\n" + trim(out);
 		return false;
 	}
-	exec({ "rndc", "reconfig" });
+	bind({ "rndc", "reconfig" });
 	return true;
 }
 
@@ -877,8 +901,18 @@ bool Server::nameFree(const std::string& name, std::string& err) {
 	return true;
 }
 
+// Dateizonen fragt auf einem Domänencontroller im Windows-2000-Modus Samba,
+// und nur, wenn es den Namen nicht selbst verwaltet
+static bool reachable(Server& s, const std::string& name, std::string& err) {
+	const std::string z = s.shadowedBy(name);
+	if (z.empty()) return true;
+	err = "Eine Dateizone \"" + name + "\" würde nie gefragt: Dieser Server ist Domänencontroller,\nund Samba beantwortet alles unter \"" + z + "\" selbst.\n\n"
+	      + (lower(noDot(name)) == z ? "Legen Sie die Einträge direkt in der Zone \"" + z + "\" an." : "Speichern Sie die neue Zone im Active Directory, oder legen Sie die Einträge\nin \"" + z + "\" an.");
+	return false;
+}
+
 bool Server::createPrimary(const std::string& name, const std::string& host, std::string& err) {
-	if (!nameFree(name, err)) return false;
+	if (!nameFree(name, err) || !reachable(*this, name, err)) return false;
 	Zone z;
 	z.name = name;
 	std::string fn = name;
@@ -908,7 +942,7 @@ static bool checkAddresses(const std::vector<std::string>& v, const char* what, 
 }
 
 bool Server::createCopy(ZoneType t, const std::string& name, const std::vector<std::string>& masters, std::string& err) {
-	if (!nameFree(name, err) || !checkAddresses(masters, "Masterserver", err)) return false;
+	if (!nameFree(name, err) || !checkAddresses(masters, "Masterserver", err) || !reachable(*this, name, err)) return false;
 	Zone z;
 	z.name = name; z.type = t; z.masters = masters;
 	std::string fn = name;
@@ -993,7 +1027,7 @@ bool Server::addRecord(const Zone& z, const std::string& path, const std::string
 	const std::string old = readFile(z.file);
 	if (old.empty()) { err = "Die Zonendatei " + z.file + " konnte nicht gelesen werden."; return false; }
 	if (!writeFile(z.file, addLine(old, z.name, lineInPath(line, path)))) { err = "Fehler beim Schreiben der Zonendatei."; return false; }
-	exec({ "rndc", "reload", z.name });
+	bind({ "rndc", "reload", z.name });
 	return true;
 }
 
@@ -1009,7 +1043,7 @@ bool Server::modifyRecord(const Zone& z, const Record& old, const std::string& l
 	std::string text = readFile(z.file);
 	if (!replaceRecord(text, z.name, old, line)) { err = "Konnte den Eintrag nicht in der Zonendatei finden."; return false; }
 	if (!writeFile(z.file, text)) { err = "Fehler beim Schreiben der Zonendatei."; return false; }
-	exec({ "rndc", "reload", z.name });
+	bind({ "rndc", "reload", z.name });
 	return true;
 }
 
@@ -1044,7 +1078,7 @@ bool Server::deleteDomain(const Zone& z, const std::string& path, std::string& e
 	}
 	if (!any) return true;   // leere Domäne
 	if (!writeFile(z.file, text)) { err = "Fehler beim Schreiben der Zonendatei."; return false; }
-	exec({ "rndc", "reload", z.name });
+	bind({ "rndc", "reload", z.name });
 	return true;
 }
 

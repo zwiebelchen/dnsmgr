@@ -13,7 +13,7 @@ gleich den Index für ein eigenes APT-Repository.
 | `ice2k-cli` | `ice2k-dns`, `ice2k-dhcp`, `ice2k-hv` ohne Oberfläche; gehört auf jeden Server, dessen DNS, DHCP oder virtuelle Computer das Admin Center verwalten soll |
 | `ice2k-owa` | Outlook Web Access 2000 (Python, `Architecture: all`) nach `/usr/share/ice2k-owa`; eingerichtet von `exsetup` |
 | `ice2k-plymouth` | Startbildschirm als Plymouth-Theme (`Architecture: all`); richtet bei der Erstinstallation den stillen Start ein (GRUB ohne Menü und Meldungen), setzt das Theme und baut das initramfs neu |
-| `ice2k-server-tools` | Metapaket, zieht alle anderen |
+| `ice2k-server-tools` | Metapaket, zieht alle anderen (mindestens in seiner Version; einzelne dürfen neuer sein) |
 
 - **Depends**: die Bibliotheken (ermittelt von `dpkg-shlibdeps`), bei
   `ice2k-logon` zusätzlich `lightdm` und `polkitd`.
