@@ -66,7 +66,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -137,6 +137,7 @@ tsadmin|Terminaldiensteverwaltung (Sitzungen von xrdp, RemoteApp, Konsole und SS
 logon|Windows-2000-Anmeldung als LightDM-Greeter|icoutils, imagemagick, python3
 plymouth|Windows-2000-Startbildschirm als Plymouth-Theme|plymouth-label
 owa|Outlook Web Access 2000 (Weboberfläche für Mail, Kalender und Kontakte)|sogo, apache2, python3-dateutil
+wac|Admin Center (Server im Browser verwalten, auf Cockpit)|openssh-client
 '
 
 wanted() {
@@ -238,6 +239,18 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		echo " Weboberfläche im Stil von Outlook Web Access aus Exchange 2000: Mail" >> "$stage/DEBIAN/control"
 		echo " über IMAP/SMTP, Kalender und Kontakte über CalDAV/CardDAV (SOGo)," >> "$stage/DEBIAN/control"
 		echo " globales Adressbuch aus dem Active Directory." >> "$stage/DEBIAN/control"
+	elif [ "$prog" = wac ]; then
+		pkg=ice2k-wac
+		debarch=all
+		# Cockpit-Paket; eingeschaltet wird es mit "ice2k-wac-setup on"
+		make -C "$ROOT/wac" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
+		install -D -m 644 "$ROOT/wac/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		write_control "$stage" "$pkg" "$desc" "cockpit-ws (>= 239), cockpit-bridge, cockpit-system" "$recommends" all
+		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+		echo " Oberfläche im Stil des Windows Admin Center für Cockpit. Nach der" >> "$stage/DEBIAN/control"
+		echo " Installation mit \"ice2k-wac-setup on\" einschalten." >> "$stage/DEBIAN/control"
+		cp "$ROOT/packaging/$pkg.prerm" "$stage/DEBIAN/prerm"
+		chmod 755 "$stage/DEBIAN/prerm"
 	elif [ "$prog" = plymouth ]; then
 		pkg=ice2k-plymouth
 		debarch=all

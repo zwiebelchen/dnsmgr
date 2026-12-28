@@ -1,0 +1,33 @@
+"use strict";
+const c = require("../ice2k-wac/core.js");
+let n = 0, bad = 0;
+const eq = (what, a, b) => { n++; if (JSON.stringify(a) !== JSON.stringify(b)) { bad++; console.log("FEHLER " + what + "\n  ist:  " + JSON.stringify(a) + "\n  soll: " + JSON.stringify(b)); } };
+eq("Größe", [c.size(0), c.size(1536), c.size(5 * 1024 ** 3), c.size(-1), c.size("x")], ["0 Bytes", "1,5 KB", "5 GB", "", ""]);
+eq("Dauer", c.duration(90061), "1:01:01:01");
+eq("Abschnitte", c.sections("@@a\n1\n2\n\n@@b\n@@c\nx"), { a: "1\n2", b: "", c: "x" });
+const s1 = c.sample({ stat: "cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1", meminfo: "MemTotal:       1000 kB\nMemAvailable:    250 kB", netdev: "  lo: 5 0 0 0 0 0 0 0 5\n eth0:100 0 0 0 0 0 0 0 200 0\nveth1: 9 0 0 0 0 0 0 0 9", diskstats: "8 0 sda 1 2 10 3 4 5 20 6 7 8 9\n8 1 sda1 1 2 10 3 4 5 20 6 7 8 9" });
+eq("Messwert", s1, { cpu: { idle: 800, total: 1000 }, mem: { total: 1024000, available: 256000 }, net: { rx: 100, tx: 200 }, disk: { read: 5120, write: 10240 } });
+eq("CPU", [c.cpuPercent({ idle: 800, total: 1000 }, { idle: 850, total: 1100 }), c.cpuPercent(null, s1.cpu)], [50, null]);
+const sv = c.services([{ unit: "ssh.service", load: "loaded", active: "active", sub: "running", description: "OpenSSH" }, { unit: "weg.service", load: "not-found", active: "inactive" }, { unit: "getty@tty1.service", load: "loaded", active: "active", sub: "running", description: "G" }],
+    [{ unit_file: "ssh.service", state: "enabled" }, { unit_file: "getty@.service", state: "enabled" }, { unit_file: "cups.service", state: "masked" }, { unit_file: "sshd.service", state: "alias" }]);
+eq("Dienste", sv.map(x => [x.name, x.status, x.start]), [["cups", "Beendet", "Deaktiviert"], ["getty@tty1", "Wird ausgeführt", "Automatisch"], ["ssh", "Wird ausgeführt", "Automatisch"]]);
+const ev = c.events('{"__CURSOR":"a","__REALTIME_TIMESTAMP":"1700000000000000","PRIORITY":"3","SYSLOG_IDENTIFIER":"sshd","MESSAGE":[195,164]}\nkaputt\n{"__CURSOR":"b","__REALTIME_TIMESTAMP":"1","MESSAGE":null}\n');
+eq("Ereignisse", ev.map(e => [e.level, e.message, e.time]), [["Fehler", "ä", 1700000000000], ["Informationen", "", 0.001]]);
+eq("Prozesse", c.processes("    1 root                              0.5  2048    1    3600 " + "tmux: server".padEnd(64) + " tmux new -s x\n"), [{ pid: 1, user: "root", cpu: 0.5, memory: 2097152, threads: 1, age: 3600, name: "tmux: server", command: "tmux new -s x" }]);
+eq("Dateien", c.files("f\t5\t1.5\t-rw\ta\tb\tz\ttab\nx\0d\t1\t2\tdrw\ta\tb\tordner\0").map(f => [f.type, f.name]), [["d", "ordner"], ["f", "z\ttab\nx"]]);
+eq("Pfad", [c.path("/a/b", "../c"), c.path("/a", "/x//y/."), c.path("/", "../.."), c.path("/", "a")], ["/a/c", "/x/y", "/", "/a"]);
+eq("Dateiname", [c.validFileName("a b"), c.validFileName(".."), c.validFileName("a/b"), c.validFileName("")], [true, false, false, false]);
+const ac = c.accounts("root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1::/:/x\nanna:x:1000:1000:Anna A,,,:/home/anna:/bin/bash", "root:x:0:\nanna:x:1000:\nsudo:x:27:anna,bernd", "root:*:1\nanna:!$6$x:1");
+eq("Konten", ac.users.map(u => [u.name, u.fullName, u.state, u.groups]), [["anna", "Anna A", "locked", ["anna", "sudo"]], ["root", "root", "none", ["root"]]]);
+eq("Kontoname", [c.validAccount("anna-b"), c.validAccount("-x"), c.validAccount("Ä"), c.validAccount("a b")], [true, false, false, false]);
+eq("Updates", c.updates("Inst libc6 [2.41-12] (2.41-12+deb13u1 Debian-Security:13/stable-security [amd64]) []\nInst neu (1.0 Debian:13.2/stable [all])\nConf neu (1.0 x)"),
+    [{ name: "libc6", from: "2.41-12", to: "2.41-12+deb13u1", source: "Debian-Security:13/stable-security", security: true }, { name: "neu", from: "(neu)", to: "1.0", source: "Debian:13.2/stable", security: false }]);
+eq("Entfernen", c.removals("Remv a [1]\nInst b\nPurg c [2]"), ["a", "c"]);
+const vo = c.volumes({ blockdevices: [{ name: "loop0", type: "loop" }, { name: "sda", path: "/dev/sda", type: "disk", size: 100, model: "QEMU ", rota: true, children: [{ name: "sda1", type: "part", fstype: "LVM2_member", children: [{ name: "vg-root", type: "lvm", fstype: "ext4", size: 90, fssize: 80, fsavail: "40", mountpoints: ["/"] }] }] }] });
+eq("Speicher", [vo.disks, vo.volumes], [[{ name: "sda", path: "/dev/sda", size: 100, model: "QEMU", media: "HDD" }], [{ name: "vg-root", label: "", disk: "sda", fstype: "ext4", size: 80, free: 40, mounts: ["/"] }]]);
+eq("Netz", c.networks([{ ifname: "lo", link_type: "loopback" }, { ifname: "eth0", address: "aa", operstate: "UP", mtu: 1500, addr_info: [{ family: "inet", local: "10.0.0.1", prefixlen: 24 }] }], [{ dst: "default", dev: "eth0", gateway: "10.0.0.254" }]), [{ name: "eth0", mac: "aa", up: true, mtu: 1500, gateway: "10.0.0.254", v4: ["10.0.0.1/24"], v6: [] }]);
+eq("Freigaben", c.shares("[global]\n\tworkgroup = X\n[daten]\n\tpath = /srv/d\n\tread only = No\n[print$]\n\tpath = /x"), [{ name: "daten", path: "/srv/d", comment: "", readonly: false }]);
+const ad = c.directory("# record 1\ndn: CN=Berg\\, Clara,OU=Vertrieb,OU=Firma,DC=x,DC=y\nobjectClass: top\nobjectClass: user\nname:: QmVyZywgQ2zDpHJh\nuserAccountControl: 514\nsAMAccountName: cb\n erg\n\n# returned 1 records\n");
+eq("Verzeichnis", ad.map(a => [a.type, a.name, a.account, a.enabled, a.folder]), [["Benutzer", "Berg, Clära", "cberg", false, "Firma/Vertrieb"]]);
+console.log((n - bad) + " von " + n + " Prüfungen bestanden");
+process.exit(bad ? 1 : 0);

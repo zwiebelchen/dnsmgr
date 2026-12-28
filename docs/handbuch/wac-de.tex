@@ -1,0 +1,63 @@
+% wac-de.tex -- Admin Center; wird von handbuch-de.tex eingebunden
+\chapter{Server im Browser verwalten (Admin Center)}\label{ch:wac}
+Das Admin Center zeigt Ihre Server in einer Weboberfläche, wie das Windows Admin Center von Microsoft. Sie brauchen dafür keinen ice2k-Desktop, ein Browser genügt. Darunter arbeitet Cockpit.
+
+\shot[0.95]{wac-uebersicht}{Admin Center: Übersicht eines Servers}
+
+\section{Schritt 1: Einrichten}
+Auf dem Server, den Sie im Browser aufrufen:
+\begin{lstlisting}
+apt install ice2k-wac
+ice2k-wac-setup on
+\end{lstlisting}
+Der zweite Befehl startet den Webserver und ersetzt Cockpits eigene Oberfläche. Mit \prog{ice2k-wac-setup off} holen Sie sie zurück.
+
+\begin{achtung}
+Geben Sie Port 9090 nur im Firmennetz frei, nicht zum Internet. Wer sich hier anmeldet, kann den Server vollständig verwalten. Von unterwegs verwenden Sie das VPN aus Kapitel~\ref{ch:vpn}.
+\end{achtung}
+
+\section{Schritt 2: Anmelden}
+\begin{enumerate}
+\item Rufen Sie \prog{https://srv1.firma.example:9090} auf. Beim ersten Mal warnt der Browser, weil der Server sein Zertifikat selbst ausgestellt hat (siehe unten).
+\item Melden Sie sich mit einem Linux-Konto des Servers an, das \prog{sudo} verwenden darf. \prog{root} ist unter Debian gesperrt.
+\item Klicken Sie auf den Namen des Servers.
+\item Erscheint der gelbe Hinweis, klicken Sie auf \ui{Administratorzugriff} und geben Ihr Kennwort noch einmal ein. Ohne diesen Schritt können Sie vieles nur ansehen.
+\end{enumerate}
+Ein eigenes Zertifikat legen Sie als \file{/etc/cockpit/ws-certs.d/srv1.cert} und \file{srv1.key} ab, zum Beispiel aus Ihrer Zertifizierungsstelle. Starten Sie danach \prog{cockpit} neu.
+
+\section{Schritt 3: Weitere Server hinzufügen}
+Der andere Server braucht SSH und das Paket \prog{cockpit-bridge}, sonst nichts.
+\begin{enumerate}
+\item \ui{Alle Verbindungen} \then{} \ui{Hinzufügen}, dann Name oder Adresse eingeben. Heißt Ihr Konto dort anders, schreiben Sie \prog{konto@srv2}.
+\item Klicken Sie auf den neuen Eintrag. Das Admin Center zeigt den Fingerabdruck des Servers. Vergleichen Sie ihn am Server selbst:
+\begin{lstlisting}
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+\end{lstlisting}
+\item Stimmt er überein, wählen Sie \ui{Vertrauen} und geben das Kennwort ein. Mit einem hinterlegten SSH-Schlüssel entfällt die Frage.
+\end{enumerate}
+
+\section{Was wo zu finden ist}
+\begin{longtab}{L{48mm}L{100mm}}{\textbf{Aufgabe} & \textbf{Weg}}
+Dienst neu starten & \ui{Dienste}, Dienst wählen, \ui{Neu starten}. Unten stehen seine letzten Meldungen. \\\addlinespace
+Fehler suchen & \ui{Ereignisse}, Ebene \ui{Ab Fehler} und Zeitraum wählen \\\addlinespace
+Updates einspielen & \ui{Updates} \then{} \ui{Nach Updates suchen}, dann \ui{Updates installieren}. Sie können den Browser währenddessen schließen. \\\addlinespace
+Benutzer der Domäne sperren & \ui{Active Directory}, Konto wählen, \ui{Deaktivieren} (nur auf dem Domänencontroller) \\\addlinespace
+Datei holen oder ablegen & \ui{Dateien und Dateifreigabe}, bis 64~MB je Datei \\\addlinespace
+Platz prüfen & \ui{Speicher}. Ab 90~\% wird der Balken rot. \\\addlinespace
+Alles andere & \ui{Terminal} \\
+\end{longtab}
+
+\shot[0.95]{wac-dienste}{Dienste mit den letzten Meldungen des ausgewählten Dienstes}
+
+\begin{hinweis}
+\ui{Löschen} unter \ui{Dateien und Dateifreigabe} ist endgültig, einen Papierkorb gibt es nicht. DNS, DHCP und Gruppenrichtlinien verwalten Sie weiterhin mit den Programmen aus den vorigen Kapiteln.
+\end{hinweis}
+
+\section{Wenn die Verbindung scheitert}
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Befund} & \textbf{Ursache}}
+Seite nicht erreichbar & \prog{systemctl status cockpit.socket}; Port 9090 in der Firewall \\\addlinespace
+Anmeldung abgelehnt & Sie verwenden \prog{root} oder ein Konto, das nur in der Domäne besteht und dem Server nicht bekannt ist. \\\addlinespace
+\ui{Cockpit ist nicht installiert} & Auf dem anderen Server fehlt \prog{cockpit-bridge}. \\\addlinespace
+Anderer Schlüssel als beim letzten Mal & Server neu installiert? Dann \prog{ssh-keygen -R srv2}. Sonst zuerst klären, wer antwortet. \\
+\end{longtab}
+

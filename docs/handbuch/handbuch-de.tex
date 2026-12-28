@@ -48,6 +48,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \prog{services} & Dienste & systemd \\
 \prog{eventvwr} & Ereignisanzeige & systemd-Journal \\
 \prog{gpmc} & Gruppenrichtlinienverwaltung & Samba, LDAP \\
+\prog{ice2k-wac} & Admin Center (im Browser) & Cockpit \\
 \prog{perfmon} & Systemmonitor & \file{/proc}, \file{/sys} \\
 \end{longtab}
 Dazu kommen der Anmeldebildschirm \prog{ice2k-logon}, der Startbildschirm \prog{ice2k-plymouth} und die Weboberfläche Outlook Web Access.
@@ -598,6 +599,7 @@ Verbinden Sie sich mit einem Proxmox-Knoten, zeigt die Liste alle virtuellen Com
 % =====================================================================
 \part{Betrieb}
 
+\input{wac-de}
 \chapter{Überwachung}
 
 \section{Dienste (services)}
@@ -742,6 +744,7 @@ IMAP4, POP3 & 143, 993 und 110, 995 TCP \\
 Chat (XMPP, MSN Messenger) & 5222, 5280 und 1863 TCP \\
 RADIUS & 1812, 1813 UDP, ältere Geräte 1645, 1646 \\
 Drucken über IPP & 631 TCP \\
+Admin Center (nur im Firmennetz) & 9090 TCP \\
 VPN & siehe Abschnitt Routing, VPN und Paketfilter \\
 \end{tab}
 \end{document}

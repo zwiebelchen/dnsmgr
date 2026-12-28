@@ -1,0 +1,5 @@
+{
+    "version": "1",
+    "requires": { "cockpit": "239" },
+    "menu": { "index": { "label": "Admin Center", "order": 1 } }
+}

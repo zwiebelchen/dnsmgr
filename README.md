@@ -36,6 +36,7 @@ Nachschlagen:
 | [`gpmc/`](gpmc/README.md) | Gruppenrichtlinienverwaltung (Zusatz zu 2003, ab 2008 fest) | wie `dsadmin` | Verknüpfungen, Vererbung, Sicherheitsfilterung, Berichte, Sichern, Wiederherstellen und Kopieren von GPOs |
 | [`exadmin/`](exadmin/README.md) | Exchange System-Manager, Exchange-Installation (`exsetup`) | Postfix, Dovecot, Prosody (XMPP), SOGo, Apache, Samba AD | Installations-Assistent mit ForestPrep/DomainPrep und Wahl der Weboberfläche; Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Verteilergruppen, Warteschlangen, ab Exchange 2003 Mailfilter; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
 | [`owa/`](owa/README.md) | Outlook Web Access 2000 und 2003 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
+| [`wac/`](wac/README.md) | Admin Center (ab 2018) | Cockpit | Server im Browser verwalten, mehrere Server: Übersicht, Dateien, Dienste, Ereignisse, Updates, Active Directory, Terminal |
 | [`inetmgr/`](inetmgr/README.md) | Internetdienste-Manager | Apache, ProFTPD | Websites und FTP-Sites, virtuelle Verzeichnisse, SSL, Zugriff, Sicherungskopien |
 | [`ias/`](ias/README.md) | Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS, winbind | Clients, RAS-Richtlinien, Profile, Protokollierung |
 | [`printmgr/`](printmgr/README.md) | Druckserver | CUPS, Samba | Ordner "Drucker" mit Assistent, Warteschlangen, Freigaben; ab 2003 R2 "Druckverwaltung" |
@@ -223,21 +224,14 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
     COM-Anschlüsse, automatische Stoppaktion
   - Livemigration, Replikat; Vollbild und SPICE im Verbindungsfenster
   - Texte und Symbole des Originals
-- **Windows Admin Center** (seit 2018, als Browseroberfläche): auf Cockpit
-  aufsetzen, Aussehen und Bedienung wie im Original
-  - Es baut **nicht** auf der MMC auf, sondern löst sie teilweise ab: eine
-    Webanwendung mit Gateway, die Server über PowerShell und WMI (WinRM)
-    verwaltet. Der FOX-Rahmen in `common/mmc` hilft hier also nicht.
-  - Cockpit hat denselben Aufbau: Webserver, eine Brücke auf dem Server,
-    Werkzeuge als einzelne Pakete aus HTML und JavaScript. Übernehmen lassen
-    sich Anmeldung, Rechte, Terminal, Dateizugriff und Prozessstart.
-  - Vorgesehen sind eigene Cockpit-Pakete im Aussehen des Originals statt
-    umgefärbter Cockpit-Seiten. Das mitgelieferte Branding ändert nur
-    Anmeldeseite und Navigation, nicht die Seiten selbst.
-  - Für Dienste dieses Projekts (DNS, DHCP, AD ...) die GUI-freien Kerne
-    (`*core.cpp`) über Kommandozeilenprogramme nutzen, nicht neu schreiben
-  - Vorher klären: Übersichtsseite mit mehreren Servern (Cockpit ist auf
-    einen Server je Anmeldung ausgelegt), Verhalten bei Cockpit-Updates
+- **Windows Admin Center** (seit 2018, als Browseroberfläche): begonnen, siehe
+  [`wac/`](wac/README.md). Es löst die MMC teilweise ab und baut nicht auf ihr
+  auf; hier setzt es auf Cockpit auf. Offen:
+  - Werkzeuge für DNS, DHCP, RemoteApp und virtuelle Computer, über die
+    GUI-freien Kerne (`*core.cpp`) statt neu geschrieben
+  - Active Directory: anlegen, Kennwort zurücksetzen, Mitgliedschaften
+  - Freigaben, Netzwerkadapter und Partitionen ändern; Firewall, Zertifikate
+  - Englisch, dunkle Darstellung, Texte und Symbole des Originals
 
 ### 5. Eingebaut, aber noch nicht am echten Dienst geprüft
 
@@ -283,6 +277,8 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/svcprobe/`](common/svcprobe/) | Prüfung, ob der verwaltete Dienst läuft, samt einheitlichem Meldungstext (`svcprobe`); Rückfrage "installieren?" bzw. "starten?", wenn er fehlt oder steht (`svcprompt`) | `dnsmgr`, `dhcpmgr`, `compmgmt`, `rras` |
 
 Alle Programme teilen sich denselben Grundaufbau:
+- Admin Center: Dienste, Ereignisse, geplante Aufgaben und Updates mit echtem
+  systemd; Verhalten nach Cockpit-Updates (geprüft mit Cockpit 314)
 - **FOX-Toolkit** für die GUI (Fenster/Menü/Toolbar/Baum-/Listenansicht
   im MMC-Look, Original-Icons aus `mmc/devmgmt`)
 - **Root-Rechte via `i2ksudo`** (GUI-Passwortabfrage im Win2k-Stil, wie

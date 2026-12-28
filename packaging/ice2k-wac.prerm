@@ -1,0 +1,6 @@
+#!/bin/sh
+# Beim Entfernen Cockpits eigene Oberfläche zurückholen, sonst zeigt Cockpit
+# nach der Anmeldung eine leere Seite.
+set -e
+if [ "$1" = remove ] && [ "$(ice2k-wac-setup status)" = an ]; then ice2k-wac-setup off || true; fi
+exit 0

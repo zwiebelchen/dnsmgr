@@ -48,6 +48,7 @@ Some features of Windows Server 2003 are available as well. The edition switch t
 \prog{services} & Services & systemd \\
 \prog{eventvwr} & Event Viewer & systemd journal \\
 \prog{gpmc} & Group Policy Management & Samba, LDAP \\
+\prog{ice2k-wac} & Admin Center (in the browser) & Cockpit \\
 \prog{perfmon} & Performance & \file{/proc}, \file{/sys} \\
 \end{longtab}
 In addition there are the logon screen \prog{ice2k-logon}, the boot screen \prog{ice2k-plymouth} and the Outlook Web Access web interface.
@@ -598,6 +599,7 @@ If you connect to a Proxmox node, the list shows all virtual machines of the clu
 % =====================================================================
 \part{Operation}
 
+\input{wac-en}
 \chapter{Monitoring}
 
 \section{Services (services)}
@@ -742,6 +744,7 @@ IMAP4, POP3 & 143, 993 and 110, 995 TCP \\
 Chat (XMPP, MSN Messenger) & 5222, 5280 and 1863 TCP \\
 RADIUS & 1812, 1813 UDP, older devices 1645, 1646 \\
 Printing over IPP & 631 TCP \\
+Admin Center (company network only) & 9090 TCP \\
 VPN & see the section on routing, VPN and packet filters \\
 \end{tab}
 \end{document}

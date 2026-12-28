@@ -1,0 +1,32 @@
+#!/bin/sh
+# ice2k-wac-setup -- schaltet Cockpit zwischen eigener Oberfläche und Admin
+# Center um. Geändert werden nur die Zeilen Shell und LoginTitle im Abschnitt
+# [WebService] von /etc/cockpit/cockpit.conf; alles andere bleibt stehen.
+set -eu
+CONF=${COCKPIT_CONF:-/etc/cockpit/cockpit.conf}
+SHELL_PAGE=/ice2k-wac/index.html
+
+rewrite() {	# $1 = neue Zeilen für [WebService] (leer: nur entfernen)
+	mkdir -p "$(dirname "$CONF")"
+	[ -e "$CONF" ] || : > "$CONF"
+	tmp=$(mktemp "$CONF.XXXXXX")
+	NEW="$1" awk '
+		/^[ \t]*\[/ { ws = ($0 ~ /^[ \t]*\[WebService\][ \t]*$/); print; if (ws && !done && ENVIRON["NEW"] != "") { print ENVIRON["NEW"]; done = 1 } next }
+		ws && /^[ \t]*(Shell|LoginTitle)[ \t]*=/ { next }
+		{ print }
+		END { if (!done && ENVIRON["NEW"] != "") print "[WebService]\n" ENVIRON["NEW"] }' "$CONF" > "$tmp"
+	chmod 644 "$tmp"
+	mv "$tmp" "$CONF"
+}
+
+case "${1:-}" in
+	on) rewrite "Shell=$SHELL_PAGE
+LoginTitle=Admin Center"
+		if command -v systemctl >/dev/null; then systemctl enable --now cockpit.socket; systemctl try-restart cockpit.service || true; fi
+		echo "Admin Center ist aktiv: https://$(hostname -f 2>/dev/null || hostname):9090" ;;
+	off) rewrite ""
+		if command -v systemctl >/dev/null; then systemctl try-restart cockpit.service || true; fi
+		echo "Cockpit zeigt wieder seine eigene Oberfläche." ;;
+	status) if grep -qsx "Shell=$SHELL_PAGE" "$CONF"; then echo an; else echo aus; fi ;;
+	*) echo "Aufruf: ice2k-wac-setup on|off|status" >&2; exit 2 ;;
+esac
