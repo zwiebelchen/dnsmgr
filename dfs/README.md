@@ -47,27 +47,70 @@ SP4; die DLL selbst liegt nicht im Repository):
   Beschriftungen (Dialoge 116, 194, 205)
 - Symbole unter `res/dfsgui`: Wurzel, DFS-Stamm, Verknüpfung, Replikat
 
+## Domänenbasierte Stämme
+
+![Replikation](../docs/dfs/replikation.png)
+
+Die Definition steht im Active Directory unter
+`CN=Dfs-Configuration,CN=System`, im Format "Version 2" nach MS-DFSNM (Klassen
+`msDFS-Namespacev2`, `msDFS-Linkv2`). Die Replikation des Verzeichnisses bringt
+sie auf jeden Domänencontroller. Dort macht `ice2k-dfs.timer` alle fünf Minuten
+daraus eine Freigabe mit `msdfs root = yes` und die Verweise unter
+`/var/lib/ice2k/dfs/<Name>`.
+
+Clients öffnen `\\firma.example\<Name>`. Der Domänenname führt auf irgendeinen
+Domänencontroller. Deshalb gilt:
+
+- Namespaceserver können nur Domänencontroller sein.
+- **Der Stamm gehört auf alle.** "Stammreplikate..." richtet ihn über SSH auf
+  den übrigen ein; die Statuszeile nennt Server, auf denen er fehlt.
+
+Samba selbst wertet die AD-Einträge nicht aus, es sieht nur die Freigabe. Ob die
+Windows-Konsole den Stamm lesen und ändern kann, ist nicht geprüft.
+
+## Replikation
+
+Eine Replikationsgruppe hält je einen Ordner auf zwei oder mehr Servern gleich,
+in alle Richtungen. Den Abgleich macht **Syncthing** in einer eigenen Instanz
+(`ice2k-dfsr.service`, `/var/lib/ice2k/dfsr`). Es überträgt nur geänderte Blöcke,
+wie die "Remotedifferenzialkomprimierung" der DFS-Replikation.
+
+- Verbindung direkt zwischen den Mitgliedern über TCP 22000, verschlüsselt und
+  gegenseitig ausgewiesen. Relays, Suche im Netz, automatische Updates und
+  Nutzungsberichte von Syncthing sind abgeschaltet; die Verwaltung lauscht nur
+  auf einem Unix-Socket.
+- Mit übertragen werden Besitzer, Rechte, POSIX- und NT-ACLs.
+- Konflikte: Die neuere Fassung gewinnt, die ältere bleibt als
+  `name.sync-conflict-….ext` liegen. Gelöschtes und Überschriebenes liegt 30 Tage
+  in `.stversions`.
+- Schattenkopien (`.shadowcopy`) und der Dateifilter (`~*`, `*.bak`, `*.tmp` wie im
+  Original) bleiben außen vor.
+- Eingerichtet wird jedes Mitglied über SSH; `/etc/ice2k/dfsr.conf` ist auf allen
+  gleich.
+
+**Grenzen:** Kennungen (UID, GID) müssen auf allen Mitgliedern dasselbe Konto
+bedeuten. Domänenmitglieder mit gleicher `idmap`-Einstellung (`rid`, `ad`) erfüllen
+das. Domänencontroller vergeben sie je für sich, dort sind einheitliche
+`uidNumber`/`gidNumber` nötig. Dateisperren gelten nur je Server: Zwei Benutzer
+können dieselbe Datei auf verschiedenen Servern gleichzeitig ändern, das ergibt
+einen Konflikt. `sysvol` gehört nicht in eine Replikationsgruppe. Zeitpläne und
+Topologien (Hub-and-Spoke) fehlen, jedes Mitglied verbindet sich mit jedem.
+
 ## Abweichungen vom Original
 
-- Windows kennt neben eigenständigen auch **domänenbasierte** DFS-Stämme
-  (im Verzeichnisdienst veröffentlicht, mehrere Stammserver). Hier gibt
-  es bisher nur eigenständige Stämme auf diesem Server.
-- **Replikation**: Windows hält die Replikate mit dem Dateireplikations-
-  dienst (FRS) gleich. Samba tut das nicht -- die Ziele einer
-  Verknüpfung sind Alternativen, deren Inhalte selbst gleichgehalten
-  werden müssen (z.B. mit rsync). Der Dialog sagt das ausdrücklich.
-- **Status** ist immer "Aktiviert"; es wird nicht geprüft, ob das Ziel
-  erreichbar ist.
-- Verknüpfungen haben keinen Kommentar und keinen Zwischenspeicher-Wert
-  (Timeout), weil ein Symlink dafür keinen Platz bietet.
-- Noch nicht umgesetzt: der Assistent als mehrseitiger Ablauf
-  (Domänen- oder eigenständiger Stamm, Hostserver, Freigabe wählen),
-  "Anzeige des DFS-Stamms entfernen" (Konsole merkt sich keine fremden
-  Stämme), "Replikationsrichtlinie...", "Status überprüfen" und
-  "Replikat offline/online schalten".
+- Status "Aktiviert"/"Offline" ist die Einstellung; ob ein Ziel erreichbar ist,
+  wird nicht geprüft. Offline schalten geht nur in Domänenstämmen.
+- Verknüpfungen eigenständiger Stämme haben keinen Kommentar und keinen
+  Zwischenspeicher-Wert (Timeout), weil ein Symlink dafür keinen Platz bietet.
+- "Anzeige des DFS-Stamms entfernen" und "Status überprüfen" fehlen.
+- Ab `tools=srv03r2` heißt das Programm "DFS-Verwaltung" mit den Knoten
+  "Namespaces" und "Replikation"; deren Dialoge sind nachempfunden.
 
 ## Bauen
 
 ```sh
 cd dfs && make && ./dfs
+make test
+sudo ./test_repl.sh                                  # zwei Instanzen auf einem Rechner
+sudo ./test_domain.sh administrator%KENNWORT daten   # nur Testdomäne
 ```

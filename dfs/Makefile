@@ -1,4 +1,4 @@
-.PHONY: clean install uninstall
+.PHONY: test clean install uninstall
 
 CC = g++
 
@@ -29,17 +29,22 @@ all: $(EXECUTABLE)
 # keine .d gibt) bauen alles neu.
 $(OBJECTS): res/foxres.h Makefile
 
+# Der Dienstteil steckt im Programm
+agent.h: ice2k-dfs.py Makefile
+	(printf 'static const char AGENT[] = R"PYTHON('; cat ice2k-dfs.py; printf ')PYTHON";\n') > $@
+dfs.o: agent.h
+
+test: agent.h
+	$(CC) -Wall -std=c++17 `fox-config --cflags` test_dfsdomain.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp -o test_dfsdomain `fox-config --libs` && ./test_dfsdomain
+
 res/foxres.h: $(ICONS)
 	reswrap -s -p resico_ -z -d -o res/foxres.h $(ICONS)
 
 $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
 
-test_svccore: ../common/svc/test_svccore.cpp ../common/svc/svccore.cpp
-	$(CC) -Wall -std=c++17 -o ../common/svc/test_svccore.cpp ../common/svc/svccore.cpp
-
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE)
+	rm -f agent.h test_dfsdomain res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE)
 
 install:
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)

@@ -25,7 +25,7 @@ Nachschlagen:
 | [`certsrv/`](certsrv/README.md) | Zertifizierungsstelle | openssl-CA unter `/etc/ice2k/ca` | einrichten, Zertifikate ausstellen und sperren, Sperrliste |
 | [`compmgmt/`](compmgmt/README.md) | Computerverwaltung | Linux-Benutzer/-Gruppen, Samba, systemd-Journal, Datenträger, systemd | Ereignisanzeige, Lokale Benutzer und Gruppen, Freigegebene Ordner, Datenträgerverwaltung, Dienste -- Ansichten aus `common/`; DHCP, DNS, Routing und RAS als Zweige, die die eigenen Programme öffnen; Symbole wie im Original |
 | [`dcpromo/`](dcpromo/README.md) | Active Directory installieren | Samba als AD-Domänencontroller | neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden |
-| [`dfs/`](dfs/README.md) | Verteiltes Dateisystem (DFS) | Samba (`msdfs`) | Stämme, Verknüpfungen, Replikate |
+| [`dfs/`](dfs/README.md) | Verteiltes Dateisystem (DFS) | Samba (`msdfs`), Active Directory, Syncthing | eigenständige und domänenbasierte Stämme, Verknüpfungen, Replikate, Replikation der Inhalte |
 | [`dhcpmgr/`](dhcpmgr/README.md) | DHCP | Kea DHCP | Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen |
 | [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM | Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien |
 | [`dnsmgr/`](dnsmgr/README.md) | DNS | BIND9, samba-tool dns | Datei- und Active Directory-integrierte Zonen, alle gängigen Datensatztypen |
@@ -118,7 +118,7 @@ aber es fehlen noch Befehle -- welche, steht im
 | 22 | Terminaldienstelizenzierung | -- | nicht geplant |
 | 23 | Terminaldiensteverwaltung | [`tsadmin/`](tsadmin/README.md) | **teilweise**: Benutzer, Sitzungen und Prozesse dieses Servers (RDP über xrdp, RemoteApp über weston-rail, Konsole, SSH); Trennen, Abmelden, Zurücksetzen, Nachricht senden, Status, Prozess beenden; Texte und Symbole aus `tsadmin.exe`. Offen: Remoteüberwachung, Verbinden, weitere Server |
 | 24 | Verbindungs-Manager-Verwaltungskit | -- | nicht geplant |
-| 25 | Verteiltes Dateisystem (DFS) | [`dfs/`](dfs/README.md) | **teilweise**: eigenständige DFS-Stämme, Verknüpfungen und Replikate über Samba `msdfs` (Freigabe mit `msdfs root = yes`, Symlinks `msdfs:server\freigabe`); Texte und Symbole aus `dfsgui.dll`. Offen: domänenbasierte Stämme, Replikation der Inhalte, Status überprüfen |
+| 25 | Verteiltes Dateisystem (DFS) | [`dfs/`](dfs/README.md) | **teilweise**: eigenständige und domänenbasierte DFS-Stämme (Definition im AD, mehrere Stammreplikate), Replikation der Inhalte mit Syncthing, Verknüpfungen und Replikate über Samba `msdfs` (Freigabe mit `msdfs root = yes`, Symlinks `msdfs:server\freigabe`); Texte und Symbole aus `dfsgui.dll`. Offen: Status überprüfen, Zeitpläne und Topologien der Replikation |
 | 26 | WINS | -- | nicht geplant (heute ohne Bedeutung) |
 | 27 | Zertifizierungsstelle | [`certsrv/`](certsrv/README.md) | **teilweise**: eigene openssl-CA einrichten, Zertifikate ausstellen (Server, Client, Benutzer), sperren mit Grund, Sperrliste erzeugen und exportieren; Texte und Symbole aus `certmmc.dll`. Offen: Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | 28 | Internetauthentifizierungsdienst | [`ias/`](ias/README.md) | **teilweise**: RADIUS über FreeRADIUS mit Clients, RAS-Richtlinien (Gruppen, Tageszeiten, Client- und Anschlussattribute), Profilen (Zeitgrenzen, VLAN, PEAP/MS-CHAP v2/PAP, eigene Attribute), Protokollierung, Zertifikat und Anzeige der letzten Anmeldungen. Offen: EAP-TLS, Einwählberechtigung im Benutzerkonto, RADIUS-Proxy |
@@ -171,7 +171,7 @@ nächsten Abschnitt.
 | AD-Installation | Domänencontroller wieder herabstufen |
 | Gruppenrichtlinien | Richtlinien öffentlicher Schlüssel, IP-Sicherheit; lokale Richtlinien werden gespeichert, aber nicht angewendet |
 | Zertifizierungsstelle | Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
-| DFS | domänenbasierte Stämme, Replikation der Inhalte |
+| DFS | Status überprüfen, Zeitpläne und Topologien der Replikation |
 | Routing und RAS | Adressumsetzung (NAT), Routingprotokolle, Einwahl, IPv6-Paketfilter, Sperrliste für OpenVPN |
 | Ereignisanzeige | Protokolleigenschaften, gespeicherte Protokolle öffnen |
 | Systemmonitor | Ablaufverfolgung, binäre Protokolle |
@@ -204,13 +204,14 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 **Schattenkopien** mit "Vorherige Versionen" für die Clients sind da
 ([`common/shadow/`](common/shadow/README.md)), ebenso der **Ressourcen-Manager für
-Dateiserver** ([`fsrm/`](fsrm/README.md)). Von den Neuerungen aus 2003 und R2 fehlen noch, in der geplanten Reihenfolge:
+Dateiserver** ([`fsrm/`](fsrm/README.md)) und **DFS** mit domänenbasierten Stämmen und
+Replikation ([`dfs/`](dfs/README.md)). Von den Neuerungen aus 2003 und R2 fehlen noch, in der geplanten Reihenfolge:
 
 | Neuerung | Möglicher Unterbau |
 |---|---|
-| DFS (R2): domänenbasierte Stämme, Replikation der Inhalte | Samba `msdfs`, AD; Replikation offen |
 | Sicherung (`ntbackup`) mit Automatischer Systemwiederherstellung (ASR) | offen, z.B. restic oder borg; `samba-tool domain backup` |
 | Gesamtstruktur-Vertrauensstellungen anlegen (`domadmin` zeigt sie nur an) | `samba-tool domain trust` |
+| Domäne umbenennen (`rendom`, `gpfixup`) und Domänencontroller umbenennen (`netdom computername`) | `samba-tool domain backup rename` erzeugt nur eine umbenannte Kopie für einen neuen Domänencontroller; Clients müssten neu beitreten |
 | Active Directory-Schema: Klassen und Attribute, auch deaktivieren | LDAP |
 | Befehlszeilentools `dsquery`, `dsadd`, `dsmod`, `gpresult`, `schtasks` | vorhandene Kerne, systemd-Timer |
 | Active Directory-Verbunddienste (AD FS, R2) | offen, z.B. Keycloak |
@@ -284,6 +285,7 @@ Rückmeldungen von echten Servern sind hier besonders nützlich.
 | Computerverwaltung | Gruppen umbenennen, "Alle Sitzungen trennen" |
 | Ereignisanzeige | Protokoll leeren mit vorherigem Speichern |
 | Datenträgerverwaltung | LVM-Volumes (nur Befehlsvorschau) |
+| DFS | Windows-Clients auf domänenbasierten Stämmen (geprüft mit `smbclient` und zwei Domänencontrollern), Syncthing als Dienst unter systemd und in der Fassung von Debian 13, große Bestände |
 | Schattenkopien | LVM-Thin-Pool (nur mit nachgestellten LVM-Befehlen), Zeitplan unter laufendem systemd, Windows-Explorer (geprüft mit `smbclient`), Freigaben auf einem Domänencontroller |
 
 ## Gemeinsame Bausteine
@@ -391,7 +393,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | rras | `iproute2`, `nftables`, `wireguard-tools` (optional `openvpn`, `strongswan`), `openssl` |
 | certsrv | `openssl` |
 | exadmin | `prosody`, `lua-ldap`, `postfix`, `dovecot-imapd`, `dovecot-pop3d`, `dovecot-lmtpd`, `dovecot-ldap`, `ldap-utils`, `ldb-tools`, `openssl` |
-| dfs | `samba` |
+| dfs | `samba`, für die Replikation `syncthing`, für mehrere Server `openssh-client` |
 | fsrm | `python3`, `samba`; für harte Grenzen `btrfs-progs` bzw. `quota` und `e2fsprogs` |
 | termsvc, tsadmin | `xrdp`, `iproute2` |
 | inetmgr | `apache2`, `openssl` (optional `libapache2-mod-authnz-external`, `pwauth`); für FTP `proftpd-core`, `proftpd-mod-crypto`, `proftpd-mod-vroot` |

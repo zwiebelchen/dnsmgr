@@ -464,8 +464,26 @@ Dateien, die beim Einschalten schon da sind, blendet Samba aus: Benutzer sehen u
 \subsection*{Benachrichtigungen}
 Meldungen stehen in der Ereignisanzeige (Quelle \prog{ice2k-fsrm}). Für E-Mail tragen Sie am obersten Knoten unter \ui{Optionen konfigurieren...} die Adresse ein. Gemessen wird alle zehn Minuten.
 
-\section{Verteiltes Dateisystem (dfs)}
-Ein DFS-Stamm fasst Freigaben mehrerer Server unter einem Namen zusammen. \ui{Neuen DFS-Stamm...} legt ihn an, \ui{Neue DFS-Verknüpfung...} ergänzt ein Ziel wie \prog{\textbackslash\textbackslash srv2\textbackslash daten}. \ui{Neues Replikat...} nennt ein zweites Ziel mit demselben Inhalt. Den Inhalt müssen Sie selbst abgleichen, etwa mit \prog{rsync}.
+\section{Verteiltes Dateisystem (dfs)}\label{sec:dfs}
+Ein DFS-Stamm fasst Freigaben mehrerer Server unter einem Namen zusammen. Zieht eine Freigabe um, ändern Sie nur das Ziel; die Benutzer merken nichts.
+\subsection*{Stamm und Verknüpfungen}
+\begin{enumerate}
+\item \ui{Neuen DFS-Stamm...} wählen. Auf einem Domänencontroller ist \ui{Domänen-DFS-Stamm} die richtige Wahl: Er ist unter dem Domänennamen erreichbar, etwa \prog{\textbackslash\textbackslash firma.example\textbackslash daten}. Ein \ui{Eigenständiger DFS-Stamm} hängt an einem Server.
+\item Gibt es mehrere Domänencontroller, den Stamm unter \ui{Stammreplikate...} auf \emph{allen} einrichten. Clients landen über den Domänennamen auf irgendeinem davon.
+\item \ui{Neue DFS-Verknüpfung...} ergänzt ein Ziel wie \prog{\textbackslash\textbackslash srv2\textbackslash daten}, \ui{Neues Replikat...} ein zweites mit demselben Inhalt.
+\end{enumerate}
+Änderungen kommen über das Active Directory auf den anderen Domänencontrollern an, meist nach wenigen Minuten. Für Wartungsarbeiten schaltet ein Rechtsklick ein Ziel offline.
+\subsection*{Inhalte replizieren}
+\shot[0.8]{dfsrepl}{Eine Replikationsgruppe mit zwei Mitgliedern}
+\begin{enumerate}
+\item Rechtsklick auf \ui{Replikation}, \ui{Neue Replikationsgruppe...}.
+\item Ordner auf diesem Server angeben und unter \ui{Hinzufügen...} die übrigen Server mit ihrem Ordner. Das Programm verbindet sich über SSH und installiert bei Bedarf \prog{syncthing}.
+\item In der Firewall TCP-Port 22000 zwischen den Mitgliedern öffnen.
+\end{enumerate}
+Der Abgleich läuft in alle Richtungen und nimmt Besitzer, Rechte und ACLs mit. Ändern zwei Benutzer dieselbe Datei auf verschiedenen Servern, gewinnt die neuere Fassung; die andere bleibt mit \prog{sync-conflict} im Namen liegen. Gelöschte und überschriebene Dateien liegen 30 Tage in \file{.stversions}.
+\begin{achtung}
+Benutzerkennungen müssen auf allen Mitgliedern gleich sein, sonst gehören Dateien drüben dem falschen Konto. Bei Domänenmitgliedern sorgt dafür dieselbe \prog{idmap}-Einstellung. Replikation ist keine Sicherung: Eine Löschung kommt überall an.
+\end{achtung}
 
 \section{Druckserver (printmgr)}\label{sec:printmgr}
 \shot{printmgr}{Der Ordner \ui{Drucker} mit den Eigenschaften eines Druckers}
@@ -752,6 +770,7 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \begin{tab}{L{78mm}L{72mm}}{\textbf{Datei oder Ordner} & \textbf{Inhalt}}
 \file{/etc/ice2k/edition} & Versionsschalter \\
 \file{/etc/ice2k/ca/} & Zertifizierungsstelle \\
+\file{/etc/ice2k/dfsr.conf} & Replikationsgruppen (DFS) \\
 \file{/etc/ice2k/fsrm.conf} & Kontingente, Dateiprüfungen, Berichtsaufträge \\
 \file{/etc/ice2k/shadowcopy/} & Schattenkopien \\
 \file{/etc/ice2k/ftp.conf} & FTP-Sites \\
@@ -777,6 +796,7 @@ DHCP & 67 UDP \\
 Kerberos & 88, 464 TCP/UDP \\
 LDAP, LDAPS, globaler Katalog & 389 TCP/UDP, 636, 3268, 3269 TCP \\
 Freigaben (SMB) & 445, 139 TCP \\
+DFS-Replikation & 22000 TCP, nur zwischen den Mitgliedern \\
 RPC & 135 und 49152--65535 TCP \\
 Zeitdienst & 123 UDP \\
 FTP & 21 TCP, dazu der Bereich für passive Verbindungen; SFTP (Zusatz) 2222 TCP \\

@@ -464,8 +464,26 @@ Samba hides matching files that already exist when you enable the screen: users 
 \subsection*{Notifications}
 Messages appear in the Event Viewer (source \prog{ice2k-fsrm}). For e-mail, enter the address at the top node under \ui{Optionen konfigurieren...} \en{Configure Options}. Usage is measured every ten minutes.
 
-\section{Distributed File System (dfs)}
-A DFS root combines shares of several servers under one name. \ui{Neuen DFS-Stamm...} \en{New DFS Root} creates it, \ui{Neue DFS-Verknüpfung...} \en{New DFS Link} adds a target such as \prog{\textbackslash\textbackslash srv2\textbackslash data}. \ui{Neues Replikat...} \en{New Replica} names a second target with the same content. You have to synchronise the content yourself, for example with \prog{rsync}.
+\section{Distributed File System (dfs)}\label{sec:dfs}
+A DFS root combines shares of several servers under one name. If a share moves, you only change the target; users notice nothing.
+\subsection*{Root and links}
+\begin{enumerate}
+\item Select \ui{Neuen DFS-Stamm...} \en{New DFS Root}. On a domain controller, choose \ui{Domänen-DFS-Stamm} \en{domain DFS root}: it is available under the domain name, for example \prog{\textbackslash\textbackslash firma.example\textbackslash data}. A \ui{Eigenständiger DFS-Stamm} \en{stand-alone root} depends on one server.
+\item If there are several domain controllers, set up the root on \emph{all} of them under \ui{Stammreplikate...} \en{Root Replicas}. The domain name leads clients to any one of them.
+\item \ui{Neue DFS-Verknüpfung...} \en{New DFS Link} adds a target such as \prog{\textbackslash\textbackslash srv2\textbackslash data}, \ui{Neues Replikat...} \en{New Replica} a second one with the same content.
+\end{enumerate}
+Changes reach the other domain controllers through Active Directory, usually within a few minutes. For maintenance, right-click a target to take it offline.
+\subsection*{Replicating content}
+\shot[0.8]{dfsrepl}{A replication group with two members}
+\begin{enumerate}
+\item Right-click \ui{Replikation} \en{Replication}, \ui{Neue Replikationsgruppe...} \en{New Replication Group}.
+\item Enter the folder on this server and, under \ui{Hinzufügen...} \en{Add}, the other servers with their folders. The program connects through SSH and installs \prog{syncthing} if needed.
+\item Open TCP port 22000 between the members in the firewall.
+\end{enumerate}
+Replication runs in all directions and includes owners, permissions and ACLs. If two users change the same file on different servers, the newer version wins; the other one stays with \prog{sync-conflict} in its name. Deleted and overwritten files are kept in \file{.stversions} for 30 days.
+\begin{achtung}
+User IDs must be the same on all members, or files belong to the wrong account on the other side. For domain members, the same \prog{idmap} setting takes care of this. Replication is not a backup: a deletion reaches every member.
+\end{achtung}
 
 \section{Print server (printmgr)}\label{sec:printmgr}
 \shot{printmgr}{The Printers folder with the properties of a printer}
@@ -752,6 +770,7 @@ The complete and current list is in the project's \file{README.md} under \emph{W
 \begin{tab}{L{78mm}L{72mm}}{\textbf{File or folder} & \textbf{Contents}}
 \file{/etc/ice2k/edition} & edition switch \\
 \file{/etc/ice2k/ca/} & certification authority \\
+\file{/etc/ice2k/dfsr.conf} & Replication groups (DFS) \\
 \file{/etc/ice2k/fsrm.conf} & Quotas, file screens, report tasks \\
 \file{/etc/ice2k/shadowcopy/} & Shadow copies \\
 \file{/etc/ice2k/ftp.conf} & FTP sites \\
@@ -777,6 +796,7 @@ DHCP & 67 UDP \\
 Kerberos & 88, 464 TCP/UDP \\
 LDAP, LDAPS, global catalog & 389 TCP/UDP, 636, 3268, 3269 TCP \\
 File shares (SMB) & 445, 139 TCP \\
+DFS replication & 22000 TCP, only between the members \\
 RPC & 135 and 49152--65535 TCP \\
 Time service & 123 UDP \\
 FTP & 21 TCP plus the range for passive connections; SFTP (extra) 2222 TCP \\

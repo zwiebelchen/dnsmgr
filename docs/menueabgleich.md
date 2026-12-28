@@ -45,7 +45,7 @@ Zurück/Vorwärts/Nach oben, Konsolenstruktur ein-/ausblenden.
 | `printmgr` | Original lag nicht vor (`printui.dll`, `pmcsnap.dll`); noch kein Abgleich. Bekannt: "Drucker offline verwenden", "Verknüpfung erstellen", eigene Filter |
 | `services` (`filemgmt.dll`) | Anhalten/Fortsetzen (142, 143) -- kennt systemd nicht |
 | `eventvwr` (`els.dll`) | Protokolldatei öffnen (326), Neue Protokollansicht (328), Protokolleigenschaften; gespeichert wird als Text oder CSV, nicht als EVT |
-| `dfs` (`dfsgui.dll`) | Vorhandenen DFS-Stamm anzeigen (261), Neues Stammreplikat (301), Anzeige entfernen (302), Replikationsrichtlinie (304, 353), Status überprüfen (305, 354, 402), Öffnen (306, 355, 403), Replikat offline/online (401) |
+| `dfs` (`dfsgui.dll`) | Vorhandenen DFS-Stamm anzeigen (261), Anzeige entfernen (302), Status überprüfen (305, 354, 402), Öffnen (306, 355, 403), Replikat offline/online (401) nur in Domänenstämmen |
 | `certsrv` (`certmmc.dll`) | Filter (652), eigene Spalten (655); Knoten "Ausstehende" und "Fehlgeschlagene Anforderungen", Vorlagen |
 | `rras` (`mprsnap.dll`, `ipsnap.dll`) | Server hinzufügen (57), Starten/Beenden/Neu starten (54, 55, 1033), Wählen bei Bedarf (1001, 1011), Schnittstelle aktivieren/deaktivieren (1008, 1009), Neuer IP-Tunnel (1030), Status und Trennen eines Clients (1019, 1020), Neue Schnittstelle/Neues Routingprotokoll (121, 122), IP-Routingtabelle und weitere Anzeigen (123, 128-132) |
 | `diskmgmt` (`dmdskres.dll`) | Das "Vorgang"-Menü kennt nur die allgemeinen Befehle; Datenträgerbefehle gibt es per Rechtsklick. Anzeige oben/unten (1800, 1801), Alle Laufwerkpfade (1803) |
