@@ -28,8 +28,9 @@
 # deshalb keine Paketabhängigkeit.
 #
 # Zum Bauen nötig: build-essential (bringt dpkg-dev), FOX (libfox-1.6-dev,
-# von ice2k), libboost-json-dev (dhcpmgr), liblightdm-gobject-dev und
-# pkgconf (ice2k-logon). Siehe packaging/README.md.
+# von ice2k), libboost-json-dev (dhcpmgr, hvmgr), libvncserver-dev (hvmgr),
+# libcups2-dev (printmgr), liblightdm-gobject-dev und pkgconf (ice2k-logon).
+# Fehlt etwas, sagt das Skript es vor dem Bauen. Siehe packaging/README.md.
 
 set -eu
 
@@ -71,8 +72,14 @@ fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
 fi
-if selected_has dhcpmgr || selected_has cli; then
+if selected_has dhcpmgr || selected_has hvmgr || selected_has cli; then
 	[ -e /usr/include/boost/json.hpp ] || need libboost-json-dev
+fi
+if selected_has hvmgr; then
+	[ -e /usr/include/rfb/rfbclient.h ] || need libvncserver-dev
+fi
+if selected_has printmgr; then
+	[ -e /usr/include/cups/ppd.h ] || need libcups2-dev
 fi
 if selected_has logon; then
 	command -v pkg-config >/dev/null || need pkgconf
