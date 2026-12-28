@@ -32,6 +32,8 @@ class SmtpPropsDialog : public FXDialogBox {
 	FXDECLARE(SmtpPropsDialog)
 private:
 	std::map<std::string, std::string> orig;
+	excore::FilterConfig* filter = nullptr;
+	bool filterTouched = false;
 	FXComboBox* ipBox = nullptr;
 	FXCheckButton *limitConn = nullptr, *sasl = nullptr, *tlsRequired = nullptr, *authOnlyTls = nullptr,
 	              *relaySasl = nullptr, *limitSize = nullptr;
@@ -51,7 +53,8 @@ private:
 protected:
 	SmtpPropsDialog() {}
 public:
-	enum { ID_OK = FXDialogBox::ID_LAST };
+	enum { ID_OK = FXDialogBox::ID_LAST, ID_ADVANCED };
+	bool filterChanged() const { return filterTouched; }
 	static std::vector<std::string> keys() {
 		return { "inet_interfaces", "smtpd_client_connection_count_limit", "smtpd_timeout", "smtpd_sasl_auth_enable",
 		         "smtpd_tls_security_level", "smtpd_tls_auth_only", "mynetworks", "smtpd_relay_restrictions",
@@ -59,9 +62,9 @@ public:
 		         "queue_directory", "minimal_backoff_time", "maximal_backoff_time", "delay_warning_time",
 		         "maximal_queue_lifetime", "hopcount_limit", "myhostname", "relayhost" };
 	}
-	SmtpPropsDialog(FXWindow* owner, FXIcon* icon, const std::map<std::string, std::string>& values)
+	SmtpPropsDialog(FXWindow* owner, FXIcon* icon, const std::map<std::string, std::string>& values, excore::FilterConfig* f = nullptr)
 		: FXDialogBox(owner, "Eigenschaften von Virtueller Standardserver für SMTP", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,480,0),
-		  orig(values) {
+		  orig(values), filter(f) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,8,8,8, 0,8);
 		FXTabBook* tabs = new FXTabBook(main, NULL, 0, LAYOUT_FILL_X | LAYOUT_FILL_Y);
 
@@ -81,6 +84,7 @@ public:
 		limitConn->setCheck(num("smtpd_client_connection_count_limit") > 0);
 		lbl(m, "Verbindungs&timeout (Minuten):");
 		timeoutMin = spin(m, 1, 120, std::max(1L, excore::timeValue(str("smtpd_timeout"), 'm')));
+		new FXButton(p, "E&rweitert...", NULL, this, ID_ADVANCED, EX_BTN | LAYOUT_RIGHT, 0,0,0,0, 12,12,3,3);
 		(new FXLabel(p, "Der Dienst dahinter ist Postfix; die Werte stehen in /etc/postfix/main.cf.", NULL, JUSTIFY_LEFT))
 			->setTextColor(FXRGB(96,96,96));
 
@@ -158,6 +162,7 @@ public:
 		}
 		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
 	}
+	long onAdvanced(FXObject*, FXSelector, void*);
 	// Nur geänderte Werte
 	std::map<std::string, std::string> changes() const {
 		std::map<std::string, std::string> w;
@@ -203,7 +208,13 @@ public:
 	}
 	virtual ~SmtpPropsDialog() {}
 };
-FXDEFMAP(SmtpPropsDialog) SmtpPropsDialogMap[] = { FXMAPFUNC(SEL_COMMAND, SmtpPropsDialog::ID_OK, SmtpPropsDialog::onOk) };
+static bool identificationDialog(FXWindow* owner, excore::FilterConfig& cfg);      // exfilter.h
+long SmtpPropsDialog::onAdvanced(FXObject*, FXSelector, void*) {
+	if (filter && identificationDialog(this, *filter)) filterTouched = true;
+	return 1;
+}
+FXDEFMAP(SmtpPropsDialog) SmtpPropsDialogMap[] = { FXMAPFUNC(SEL_COMMAND, SmtpPropsDialog::ID_ADVANCED, SmtpPropsDialog::onAdvanced),
+	FXMAPFUNC(SEL_COMMAND, SmtpPropsDialog::ID_OK, SmtpPropsDialog::onOk) };
 FXIMPLEMENT(SmtpPropsDialog, FXDialogBox, SmtpPropsDialogMap, ARRAYNUMBER(SmtpPropsDialogMap))
 
 // ---------------------------------------------------------------------

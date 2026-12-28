@@ -631,6 +631,16 @@ Liegt in `adops.h` und ändert das Verzeichnis als root direkt
   Freigaben und Drucker.
 - **Betriebsmaster** (RID, PDC, Infrastruktur) und **Filteroptionen**.
 
+## Verteilergruppen und Kontakte (Mail)
+
+- **Neue Gruppe**: Bereich, Typ (Sicherheit/Verteiler) und E-Mail-Adresse
+- **Abfragebasierte Verteilergruppe** (Menü Neu, nur mit `exchange=2003`):
+  Suchbasis, Empfängerarten, zusätzlicher LDAP-Filter, Vorschau der Empfänger;
+  Speicherung siehe [`exadmin`](../exadmin/README.md#verteilergruppen)
+- **Kontakt → Eigenschaften**: Name, Beschreibung, E-Mail-Adresse
+- Nach dem Speichern von Adressen und Gruppen läuft der
+  Empfängeraktualisierungsdienst sofort
+
 ## Eigenschaften einer Gruppe
 
 Doppelklick oder "Eigenschaften" öffnet wie im Original vier Reiter;

@@ -1,12 +1,16 @@
 // excore.cpp -- siehe excore.h
 #include "excore.h"
+#include "../common/exchange/dynlist.h"
 #include "imcore.h"
 
+#include <algorithm>
+#include <arpa/inet.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <functional>
 #include <random>
 #include <set>
 #include <sstream>
@@ -372,6 +376,57 @@ static bool ldbModify(const Runner& root, const std::string& ldif, std::string& 
 	return ok;
 }
 
+// Verteilergruppen mit E-Mail-Adresse: "adresse mitglied, mitglied ..." für
+// virtual_alias_maps. Verschachtelte Gruppen werden aufgelöst, abfrage-
+// basierte (dynlist.h) über ihren Filter.
+static std::string groupTable(const Runner& root, const exch::AdInfo& ad, const std::vector<std::string>& domains, int& count) {
+	struct Obj { std::string mail; bool group = false; std::vector<std::string> addrs, members; std::string filter, base; };
+	std::map<std::string, Obj> objs;                 // DN (klein) -> Empfänger
+	auto accepted = [&](const std::string& a) {
+		size_t at = a.rfind('@');
+		return exch::validSmtp(a) && std::find(domains.begin(), domains.end(), a.substr(at + 1)) != domains.end();
+	};
+	for (auto& r : exch::ldapiSearch(root, ad.baseDN,
+	         "(|(&(objectCategory=person)(|(mail=*)(proxyAddresses=SMTP:*)))(objectClass=group))",
+	         { "objectClass", "mail", "proxyAddresses", "member", dynlist::ATTR_FILTER, dynlist::ATTR_BASE })) {
+		Obj o;
+		std::vector<std::string> px = exch::all(r, "proxyAddresses");
+		o.mail = lower(exch::primarySmtp(px));
+		if (o.mail.empty()) o.mail = lower(trim(exch::first(r, "mail")));
+		for (auto& c : exch::all(r, "objectClass")) if (lower(c) == "group") o.group = true;
+		if (o.group) {
+			for (auto& s : px) { exch::Proxy p = exch::parseProxy(s); if (p.type == "SMTP" && accepted(lower(p.address))) o.addrs.push_back(lower(p.address)); }
+			if (accepted(o.mail) && std::find(o.addrs.begin(), o.addrs.end(), o.mail) == o.addrs.end()) o.addrs.push_back(o.mail);
+			for (auto& m : exch::all(r, "member")) o.members.push_back(lower(m));
+			o.filter = exch::first(r, dynlist::ATTR_FILTER);
+			o.base = exch::first(r, dynlist::ATTR_BASE);
+		}
+		objs[lower(exch::first(r, "dn"))] = o;
+	}
+	// Mitglieder einer Gruppe als Adressen; "seen" beendet Kreise
+	std::function<void(const std::string&, std::set<std::string>&, std::set<std::string>&)> expand =
+	[&](const std::string& dn, std::set<std::string>& seen, std::set<std::string>& out) {
+		if (!seen.insert(dn).second || !objs.count(dn)) return;
+		Obj& o = objs[dn];
+		if (!o.group) { if (exch::validSmtp(o.mail)) out.insert(o.mail); return; }
+		if (dynlist::validFilter(o.filter))
+			for (auto& r : exch::ldapiSearch(root, o.base.empty() ? ad.baseDN : o.base, o.filter, { "dn" })) expand(lower(exch::first(r, "dn")), seen, out);
+		else for (auto& m : o.members) expand(m, seen, out);
+	};
+	std::string text;
+	for (auto& kv : objs) {
+		if (kv.second.addrs.empty()) continue;
+		std::set<std::string> seen, out;
+		expand(kv.first, seen, out);
+		if (out.empty()) continue;
+		count++;
+		std::string list;
+		for (auto& a : out) list += (list.empty() ? "" : ", ") + a;
+		for (auto& a : kv.second.addrs) text += a + " " + list + "\n";
+	}
+	return text;
+}
+
 bool runRus(const Runner& root, const exch::AdInfo& ad, RusResult& result, std::string& error, const Paths& p) {
 	if (!ad.isDC) { error = "Dieser Server ist kein Domänencontroller. Exchange setzt Active Directory voraus."; return false; }
 	std::vector<exch::Policy> policies = loadPolicies(root);
@@ -421,13 +476,21 @@ bool runRus(const Runner& root, const exch::AdInfo& ad, RusResult& result, std::
 			dovecotUsers += a + "::" + uid + ":" + gid + "::" + home + "::\n";
 		}
 	}
+	std::string groups = groupTable(root, ad, domains, result.groups);
 	std::string head = "# Vom Empfängeraktualisierungsdienst (ice2k) erzeugt -- nicht von Hand ändern.\n";
-	bool c1 = false, c2 = false, c3 = false;
+	bool c1 = false, c2 = false, c3 = false, c4 = false;
 	if (!updateFile(root, p.postfixDir + "/ice2k-domains", head + domainList, c1, error)) return false;
 	if (!updateFile(root, p.postfixDir + "/ice2k-mailboxes", head + mailboxes, c2, error)) return false;
 	if (!updateFile(root, p.dovecotDir + "/ice2k-users", head + dovecotUsers, c3, error)) return false;
-	result.tablesChanged = c1 || c2 || c3;
-	if ((c1 || c2) && p.services) {
+	if (!updateFile(root, p.postfixDir + "/ice2k-groups", head + groups, c4, error)) return false;
+	// Installationen aus der Zeit vor den Verteilergruppen kennen die Tabelle noch nicht
+	if (c4 && p.services) {
+		std::string map = "texthash:" + p.postfixDir + "/ice2k-groups", now = postconfGet(root, { "virtual_alias_maps" })["virtual_alias_maps"], o;
+		if (now.find(map) == std::string::npos)
+			root({ "postconf", "-e", "virtual_alias_maps=" + (now.empty() || now == "$virtual_maps" ? map : now + " " + map) }, o);
+	}
+	result.tablesChanged = c1 || c2 || c3 || c4;
+	if ((c1 || c2 || c4) && p.services) {
 		std::string out;
 		root({ "systemctl", "reload", "postfix" }, out);
 	}
@@ -654,6 +717,212 @@ bool queueDelete(const Runner& root, const std::string& id, std::string& error) 
 	std::string out;
 	if (root({ "postsuper", "-d", id }, out) != 0) { error = trim(out); return false; }
 	return true;
+}
+
+bool queueFreeze(const Runner& root, const std::string& id, bool freeze, std::string& error) {
+	if (!validQueueId(id)) { error = "Ungültige Nachrichten-ID."; return false; }
+	std::string out;
+	if (root({ "postsuper", freeze ? "-h" : "-H", id }, out) != 0) { error = trim(out); return false; }
+	return true;
+}
+
+bool queueExpire(const Runner& root, const std::string& id, std::string& error) {
+	if (!validQueueId(id)) { error = "Ungültige Nachrichten-ID."; return false; }
+	std::string out;
+	if (root({ "postsuper", "-e", id }, out) != 0) { error = trim(out); return false; }
+	out.clear();
+	root({ "postqueue", "-i", id }, out);      // sofort bearbeiten: der Bericht geht gleich hinaus
+	return true;
+}
+
+std::vector<QueueGroup> groupQueue(const std::vector<QueueItem>& items, const std::vector<std::string>& localDomains) {
+	std::vector<QueueGroup> out;
+	// Namen der Exchange-Warteschlangen, die es auch bei Postfix gibt
+	auto add = [&](const std::string& name, const std::string& state, size_t i) {
+		for (auto& g : out) if (g.name == name && g.state == state) {
+			if (g.items.empty() || g.items.back() != i) {
+				g.items.push_back(i); g.count++; g.size += items[i].size;
+				if (items[i].arrival < g.oldest) g.oldest = items[i].arrival;
+			}
+			if (g.reason.empty()) g.reason = items[i].reason;
+			return;
+		}
+		QueueGroup g;
+		g.name = name; g.state = state; g.count = 1; g.size = items[i].size; g.oldest = items[i].arrival; g.reason = items[i].reason;
+		g.items.push_back(i);
+		out.push_back(g);
+	};
+	for (size_t i = 0; i < items.size(); i++) {
+		const QueueItem& q = items[i];
+		std::string state = q.queue == "hold" ? "Fixiert" : q.queue == "deferred" ? "Wiederholung" : "Aktiv";
+		if (q.queue == "incoming" || q.queue == "maildrop") { add("Nachrichten mit ausstehender Verzeichnissuche", state, i); continue; }
+		if (q.sender.empty() || lower(q.sender).compare(0, 13, "mailer-daemon") == 0) { add("DSN-Nachrichten mit ausstehender Übermittlung", state, i); continue; }
+		std::istringstream in(q.recipients);
+		std::string a;
+		while (std::getline(in, a, ';')) {
+			a = lower(trim(a));
+			size_t at = a.rfind('@');
+			std::string d = at == std::string::npos ? "" : a.substr(at + 1);
+			bool local = d.empty() || std::find(localDomains.begin(), localDomains.end(), d) != localDomains.end();
+			add(local ? "Lokale Übermittlung" : d, state, i);
+		}
+	}
+	std::sort(out.begin(), out.end(), [](const QueueGroup& a, const QueueGroup& b) { return a.name != b.name ? a.name < b.name : a.state < b.state; });
+	return out;
+}
+
+bool outboundDisabled(const Runner& root) {
+	std::string v = " " + postconfGet(root, { "defer_transports" })["defer_transports"] + " ";
+	for (char& c : v) if (c == ',') c = ' ';
+	return v.find(" smtp ") != std::string::npos;
+}
+
+bool setOutboundDisabled(const Runner& root, bool off, std::string& error) {
+	std::string v = postconfGet(root, { "defer_transports" })["defer_transports"], out, w;
+	for (char& c : v) if (c == ',') c = ' ';
+	std::istringstream in(v);
+	std::string keep;
+	while (in >> w) if (w != "smtp" && w != "relay") keep += (keep.empty() ? "" : " ") + w;
+	if (off) keep += (keep.empty() ? "" : " ") + std::string("smtp relay");
+	if (root({ "postconf", "-e", "defer_transports=" + keep }, out) != 0) { error = trim(out); return false; }
+	root({ "systemctl", "reload", "postfix" }, out);
+	if (!off) root({ "postqueue", "-f" }, out);   // Angestautes gleich senden
+	return true;
+}
+
+// ---------------------------------------------------------------------
+// Absender-, Empfänger- und Verbindungsfilter
+// ---------------------------------------------------------------------
+static const char* FILTER_CONF = "/etc/ice2k/exchange-filter.conf";
+
+FilterConfig parseFilter(const std::string& text) {
+	FilterConfig c;
+	for (auto& l : lines(text)) {
+		std::string t = trim(l);
+		size_t eq = t.find('=');
+		if (t.empty() || t[0] == '#' || eq == std::string::npos) continue;
+		std::string k = trim(t.substr(0, eq)), v = trim(t.substr(eq + 1));
+		bool on = v == "1";
+		if (k == "sender") c.senders.push_back(v);
+		else if (k == "recipient") c.recipients.push_back(v);
+		else if (k == "exception") c.exceptions.push_back(v);
+		else if (k == "accept") c.accept.push_back(v);
+		else if (k == "deny") c.deny.push_back(v);
+		else if (k == "blocklist") {
+			std::vector<std::string> p;
+			std::string x;
+			std::istringstream in(v);
+			while (std::getline(in, x, '|')) p.push_back(trim(x));
+			p.resize(3);
+			c.blocklists.push_back({ p[0], p[1], p[2] });
+		}
+		else if (k == "blank_sender") c.blankSender = on;
+		else if (k == "silent") c.silent = on;
+		else if (k == "drop_connection") c.dropConnection = on;
+		else if (k == "apply_sender") c.useSender = on;
+		else if (k == "apply_recipient") c.useRecipient = on;
+		else if (k == "apply_connection") c.useConnection = on;
+	}
+	return c;
+}
+
+std::string renderFilter(const FilterConfig& c) {
+	std::ostringstream o;
+	o << "# Nachrichtenfilter des Exchange System-Managers (ice2k)\n";
+	auto flag = [&](const char* k, bool v) { o << k << "=" << (v ? 1 : 0) << "\n"; };
+	auto list = [&](const char* k, const std::vector<std::string>& v) { for (auto& x : v) o << k << "=" << x << "\n"; };
+	list("sender", c.senders);
+	flag("blank_sender", c.blankSender); flag("silent", c.silent); flag("drop_connection", c.dropConnection);
+	list("recipient", c.recipients);
+	for (auto& b : c.blocklists) o << "blocklist=" << b.name << "|" << b.suffix << "|" << b.code << "\n";
+	list("exception", c.exceptions); list("accept", c.accept); list("deny", c.deny);
+	flag("apply_sender", c.useSender); flag("apply_recipient", c.useRecipient); flag("apply_connection", c.useConnection);
+	return o.str();
+}
+
+FilterConfig loadFilter(const Runner& root) { return parseFilter(readFile(root, FILTER_CONF)); }
+
+static std::string filterDomain(const std::string& s) {      // "@x.de" und "*@x.de" -> "x.de"
+	if (s.compare(0, 2, "*@") == 0) return lower(s.substr(2));
+	if (!s.empty() && s[0] == '@') return lower(s.substr(1));
+	return "";
+}
+
+bool validSenderEntry(const std::string& s) {
+	std::string d = filterDomain(s);
+	if (d.compare(0, 2, "*.") == 0) d = d.substr(2);
+	return exch::validSmtp(d.empty() ? s : "x@" + d);
+}
+
+bool validNetwork(const std::string& s) {
+	size_t sl = s.find('/');
+	std::string ip = s.substr(0, sl);
+	unsigned char buf[16];
+	int max = inet_pton(AF_INET, ip.c_str(), buf) == 1 ? 32 : inet_pton(AF_INET6, ip.c_str(), buf) == 1 ? 128 : 0;
+	if (!max) return false;
+	if (sl == std::string::npos) return true;
+	std::string b = s.substr(sl + 1);
+	if (b.empty() || b.size() > 3 || b.find_first_not_of("0123456789") != std::string::npos || atoi(b.c_str()) > max) return false;
+	// Postfix lehnt Netze mit gesetzten Hostbits ab (10.0.0.1/8)
+	int bits = atoi(b.c_str());
+	for (int i = bits; i < max; i++) if (buf[i / 8] & (0x80 >> (i % 8))) return false;
+	return true;
+}
+
+// Regulärer Ausdruck für die Tabellen "regexp:"; Groß-/Kleinschreibung zählt dort nicht
+static std::string addressPattern(const std::string& s) {
+	std::string d = filterDomain(s), head = "^";
+	std::string rest = d.empty() ? lower(s) : "@" + d;
+	if (d.compare(0, 2, "*.") == 0) { rest = d.substr(1); head = "@.+"; }
+	std::string out = head;
+	if (!d.empty() && head == "^") out = "";
+	for (char ch : rest) {
+		if (!isalnum((unsigned char)ch) && ch != '@' && ch != '-' && ch != '_') out += '\\';
+		out += ch;
+	}
+	return "/" + out + "$/";
+}
+
+FilterFiles renderFilterFiles(const FilterConfig& c, const Paths& p) {
+	FilterFiles f;
+	std::string head = "# Vom Exchange System-Manager (ice2k) erzeugt -- nicht von Hand ändern.\n";
+	// 421 beendet die Verbindung; DISCARD nimmt an und verwirft still
+	std::string act = c.silent ? "DISCARD Absenderfilter" : c.dropConnection ? "521 5.7.1 Absender gesperrt" : "REJECT Absender gesperrt";
+	f.sender = f.recipient = f.exceptions = f.network = head;
+	if (c.useSender) {
+		for (auto& s : c.senders) if (validSenderEntry(s)) f.sender += addressPattern(s) + " " + act + "\n";
+		if (c.blankSender) f.sender += "/^<>$/ " + act + "\n";
+	}
+	if (c.useRecipient) for (auto& s : c.recipients) if (validSenderEntry(s)) f.recipient += addressPattern(s) + " REJECT Adresse gesperrt\n";
+	if (c.useConnection) {
+		for (auto& s : c.exceptions) if (validSenderEntry(s)) f.exceptions += addressPattern(s) + " OK\n";
+		for (auto& s : c.accept) if (validNetwork(s)) f.network += s + " OK\n";
+		for (auto& s : c.deny) if (validNetwork(s)) f.network += s + " REJECT Verbindung nicht erlaubt\n";
+	}
+	// Wie im Original gelten die Filter nur für anonyme Verbindungen, und
+	// die Zulassungsliste umgeht alle weiteren Filter.
+	std::string r = "permit_mynetworks permit_sasl_authenticated";
+	if (c.useConnection) r += " check_client_access cidr:" + p.postfixDir + "/ice2k-filter-network";
+	if (c.useSender) r += " check_sender_access regexp:" + p.postfixDir + "/ice2k-filter-sender";
+	if (c.useRecipient) {
+		r += " check_recipient_access regexp:" + p.postfixDir + "/ice2k-filter-recipient";
+	}
+	if (c.useConnection && !c.blocklists.empty()) {
+		r += " check_recipient_access regexp:" + p.postfixDir + "/ice2k-filter-exceptions";
+		for (auto& b : c.blocklists) if (exch::validSmtp("x@" + b.suffix)) r += " reject_rbl_client " + b.suffix + (b.code.empty() ? "" : "=" + b.code);
+	}
+	f.restrictions = c.useSender || c.useRecipient || c.useConnection ? r : "";
+	return f;
+}
+
+bool saveFilter(const Runner& root, const FilterConfig& c, std::string& error, const Paths& p) {
+	FilterFiles f = renderFilterFiles(c, p);
+	if (!writeFile(root, FILTER_CONF, renderFilter(c), error)) return false;
+	std::pair<const char*, const std::string*> files[] = { { "sender", &f.sender }, { "recipient", &f.recipient },
+	                                                       { "exceptions", &f.exceptions }, { "network", &f.network } };
+	for (auto& x : files) if (!writeFile(root, p.postfixDir + "/ice2k-filter-" + x.first, *x.second, error)) return false;
+	if (!p.services) return true;
+	return postconfSet(root, { { "smtpd_recipient_restrictions", f.restrictions } }, error, p);
 }
 
 // ---------------------------------------------------------------------

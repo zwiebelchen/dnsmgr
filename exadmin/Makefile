@@ -39,10 +39,11 @@ test: test_imcore.cpp test_excore.cpp test_setupcore.cpp test_owacore.cpp imcore
 	$(CC) -Wall -std=c++17 -o test_imcore test_imcore.cpp imcore.cpp && ./test_imcore
 	$(CC) -Wall -std=c++17 -o test_excore test_excore.cpp excore.cpp imcore.cpp && ./test_excore
 	$(CC) -Wall -std=c++17 -o test_setupcore test_setupcore.cpp setupcore.cpp excore.cpp imcore.cpp owacore.cpp && ./test_setupcore
+	$(CC) -Wall -std=c++17 -o test_exfilter test_exfilter.cpp excore.cpp imcore.cpp && ./test_exfilter
 	$(CC) -Wall -std=c++17 -o test_owacore test_owacore.cpp owacore.cpp excore.cpp imcore.cpp && ./test_owacore
 
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(SETUP_OBJECTS) $(DEPS) $(EXECUTABLE) exsetup test_imcore test_excore test_setupcore test_owacore
+	rm -f res/foxres.h $(OBJECTS) $(SETUP_OBJECTS) $(DEPS) $(EXECUTABLE) exsetup test_imcore test_excore test_setupcore test_owacore test_exfilter
 
 install:
 	cp $(EXECUTABLE) exsetup $(PREFIX)/bin/

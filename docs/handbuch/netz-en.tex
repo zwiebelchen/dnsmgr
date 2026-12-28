@@ -191,9 +191,9 @@ These are suggestions. If contracts or your industry require other values, those
 
 \section{Joiners and leavers}
 \begin{longtab}{L{30mm}L{120mm}}{\textbf{Event} & \textbf{Steps}}
-New person & copy an account, check the groups, create the home folder (Section~\ref{sec:basisordner}), add a mailbox if needed \\\addlinespace
+New person & copy an account, check the groups, create the home folder (Section~\ref{sec:basisordner}), set up the mailbox (Section~\ref{sec:postfach}) \\\addlinespace
 Change & move to the new OU, remove old groups, add new ones \\\addlinespace
-Leaving, at once & \ui{Konto deaktivieren} \en{Disable Account}, reset the password, check VPN and wireless access, forward or block e-mail \\\addlinespace
+Leaving, at once & \ui{Konto deaktivieren} \en{Disable Account}, reset the password, check VPN and wireless access, settle e-mail (Chapter~\ref{ch:postfach}) \\\addlinespace
 Leaving, later & hand over data, delete the account after the agreed period. A deleted account cannot simply be created again: the new one has a different identity and no access to the old files. \\
 \end{longtab}
 
@@ -470,7 +470,7 @@ Wireless with personal accounts & \prog{certsrv}, then \prog{ias}, group \prog{W
 Access from outside & \prog{rras} as VPN server. Never expose shares or RDP directly to the internet. & Section~\ref{sec:rras} \\\addlinespace
 Intranet, website, FTP & \prog{inetmgr} & Section~\ref{sec:inetmgr} \\\addlinespace
 Your own certificates & \prog{certsrv}, distribute the CA certificate by startup script: \prog{certutil -addstore Root \textbackslash\textbackslash srv1\textbackslash Software\textbackslash ca.crt} & Section~\ref{sec:certsrv} \\\addlinespace
-E-mail and calendar & \prog{exsetup}, then addresses in \prog{dsadmin} & Chapter~\ref{ch:exchange} \\\addlinespace
+E-mail and calendar & \prog{exsetup}, then addresses in \prog{dsadmin} & Part~IV, from Chapter~\ref{ch:exchange} \\\addlinespace
 Working on the server & \prog{termsvc} for full desktops, \prog{remoteapp} for single programs & Chapter~\ref{ch:ts} \\\addlinespace
 Virtual machines & \prog{hvmgr} & Chapter~\ref{ch:hyperv} \\
 \end{longtab}

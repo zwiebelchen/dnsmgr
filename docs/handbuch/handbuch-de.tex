@@ -56,9 +56,10 @@ Dazu kommen der Anmeldebildschirm \prog{ice2k-logon}, der Startbildschirm \prog{
 I\quad Einstieg & Installation und Bedienung \\
 II\quad Ein Netz aufbauen & Schritt für Schritt vom ersten Domänencontroller bis zur Softwareverteilung \\
 III\quad Die Programme & zum Nachschlagen: was jedes Programm kann \\
-IV\quad Betrieb & überwachen, sichern, Fehler suchen \\
+IV\quad E-Mail und Kalender & Mailserver einrichten, Postfächer, Verteiler, Clients, Filter \\
+V\quad Betrieb & überwachen, sichern, Fehler suchen \\
 \end{tab}
-Richten Sie ein neues Netz ein, lesen Sie Teil~I und II der Reihe nach.
+Richten Sie ein neues Netz ein, lesen Sie Teil~I und II der Reihe nach, für Mail danach Teil~IV.
 
 \section{Schreibweisen}
 \begin{itemize}
@@ -164,6 +165,8 @@ windows=srv03
 tools=srv03r2
 \end{lstlisting}
 \prog{windows} bestimmt das Aussehen (etwa der Anmeldung), \prog{tools} den Funktionsumfang der Verwaltungsprogramme. Fehlt \prog{tools}, gilt der Wert von \prog{windows}. Gültig sind \prog{2k}, \prog{srv03}, \prog{srv03r2}, \prog{srv08}, \prog{srv08r2}, \prog{srv12}, \prog{srv12r2}, \prog{srv16}, \prog{srv19} und \prog{srv22}. Umgesetzt sind bisher 2000 und Teile von 2003.
+
+Für Mail gibt es einen eigenen Schalter: \prog{exchange=2003} schaltet Outlook Web Access und den System-Manager auf Exchange 2003 um.
 
 Zum Ausprobieren genügt eine Umgebungsvariable:
 \begin{lstlisting}
@@ -573,65 +576,7 @@ Ein Snapshot ist keine Sicherung: Er liegt in derselben Datei wie die Festplatte
 \subsection*{Proxmox}
 Verbinden Sie sich mit einem Proxmox-Knoten, zeigt die Liste alle virtuellen Computer des Clusters. Starten, Anhalten, Snapshots und Umbenennen gehen von hier aus. Einstellungen, neue Computer und der Bildschirm bleiben vorerst der Oberfläche von Proxmox überlassen. Dieser Teil ist noch nicht an einem echten Knoten geprüft.
 
-% =====================================================================
-\chapter{E-Mail und Zusammenarbeit}\label{ch:exchange}
-
-\section{Installation (exsetup)}
-Voraussetzung ist ein Domänencontroller. \prog{exsetup} führt durch die Einrichtung:
-\begin{tab}{L{55mm}L{95mm}}{\textbf{Komponente} & \textbf{Richtet ein}}
-Messaging and Collaboration & SMTP (Postfix), POP3 und IMAP4 (Dovecot) \\
-Outlook Web Access & Weboberfläche, Kalender, Kontakte, ActiveSync (SOGo) \\
-Instant Messaging & Chat (Prosody, XMPP) \\
-System Management Tools & Verwaltungsprogramme \\
-\end{tab}
-\prog{exsetup /forestprep} und \prog{exsetup /domainprep} bereiten auf Wunsch nur Gesamtstruktur oder Domäne vor. Die normale Installation holt beides selbst nach.
-
-\section{Postfächer}
-Ein Benutzer hat ein Postfach, sobald er eine SMTP-Adresse besitzt: \prog{dsadmin}, \ui{Eigenschaften\then E-Mail-Adressen\then Neu}. Weitere Adressen ergänzen die \ui{Empfängerrichtlinien} im System-Manager automatisch. Die Platzhalter \prog{\%g.\%s@firma.example} stehen für vorname.nachname. Die Aktualisierung läuft alle fünf Minuten oder sofort über \ui{Jetzt aktualisieren}.
-
-\section{System-Manager (exadmin)}
-\begin{tab}{L{60mm}L{90mm}}{\textbf{Ort im Baum} & \textbf{Aufgabe}}
-Protokolle\then SMTP & Größenlimits, Relay, Smarthost, Warteschlangen \\
-Protokolle\then POP3, IMAP4 & aktivieren, Verschlüsselung \\
-Protokolle\then HTTP & Weboberfläche wählen \\
-Protokolle\then Instant Messaging & virtuelle Chatserver und Konten \\
-Empfänger\then Empfängerrichtlinien & Regeln für E-Mail-Adressen \\
-Postfachspeicher\then Postfächer & Größe der Postfächer \\
-\end{tab}
-
-\section{Zugang für Benutzer}
-\shot{owa}{Outlook Web Access}
-\begin{tab}{L{40mm}L{110mm}}{\textbf{Zugang} & \textbf{Einstellung}}
-Browser & \prog{https://srv1.firma.example/exchange} \\
-IMAP & Port 993 (SSL) oder 143 (STARTTLS) \\
-POP3 & Port 995 oder 110 \\
-Versand & Port 587 mit Anmeldung und TLS \\
-Handy, Outlook & Exchange-Konto (ActiveSync), Server \prog{srv1.firma.example} \\
-Kalender, Kontakte & CalDAV und CardDAV, werden über die Serveradresse gefunden \\
-\end{tab}
-Benutzername ist überall der Windows-Benutzername.
-
-\section{Outlook Web Access 2003}
-\shot{owa2003}{Outlook Web Access 2003 mit Lesebereich}
-Mit der Zeile \prog{exchange=2003} in \file{/etc/ice2k/edition} zeigt die Weboberfläche Aussehen und Funktionen von Exchange 2003. Danach \prog{systemctl restart ice2k-owa} ausführen.
-
-\subsection*{Anmelden}
-Auf der Anmeldeseite geben Sie \prog{Domäne\textbackslash Benutzername} und Kennwort ein. \ui{Öffentlicher Computer} meldet nach 15 Minuten ohne Aktivität ab, \ui{Privater Computer} nach 24 Stunden. \ui{Basic} verzichtet für langsame Leitungen auf Lesebereich und HTML-Editor.
-
-\subsection*{Arbeiten}
-\begin{tab}{L{50mm}L{100mm}}{\textbf{Aufgabe} & \textbf{Weg}}
-Ansicht wechseln & auf den Text neben dem Ordnernamen klicken \\
-Lesebereich & Symbol in der Leiste: \ui{Rechts}, \ui{Unten}, \ui{Aus} \\
-Kennzeichnen & Klick in die letzte Spalte; andere Farben mit der rechten Maustaste \\
-Nachricht verschieben & \ui{Verschieben/Kopieren} in der Leiste oder im Kontextmenü \\
-Farbschema, Signatur & \ui{Optionen} \\
-\end{tab}
-
-\subsection*{Regeln, Abwesenheit, Junk-E-Mail}
-Unter \ui{Regeln\then Neu} legen Sie fest, was mit eingehenden Nachrichten geschieht: verschieben, kopieren, löschen oder weiterleiten. Den \ui{Abwesenheits-Assistenten} und die \ui{Junk-E-Mail-Listen} finden Sie unter \ui{Optionen}. Alles läuft auf dem Server, auch wenn niemand angemeldet ist.
-\begin{hinweis}
-Dafür braucht Dovecot die Pakete \prog{dovecot-sieve} und \prog{dovecot-managesieved}. Neue Installationen bringen sie mit. Bei älteren installieren Sie sie nach und bestätigen im System-Manager einmal die Eigenschaften von IMAP4 mit \ui{OK}.
-\end{hinweis}
+\input{mail-de}
 
 % =====================================================================
 \part{Betrieb}
@@ -671,7 +616,7 @@ DNS & \file{/etc/bind} \\
 DHCP & \file{/etc/kea}, \file{/var/lib/kea} \\
 Websites & \file{/etc/apache2} und die Ordner der Sites \\
 Zertifizierungsstelle & \file{/etc/ice2k/ca} (verschlüsselt aufbewahren) \\
-E-Mail & \file{/var/vmail}, \file{/etc/postfix}, \file{/etc/dovecot} \\
+E-Mail & \file{/var/vmail}, \file{/etc/postfix}, \file{/etc/dovecot} (Skript in Kapitel~\ref{ch:mailbetrieb}) \\
 Kalender, Kontakte & PostgreSQL-Datenbank \prog{sogo}, \file{/etc/sogo} \\
 Chat & \file{/etc/prosody}, \file{/var/lib/prosody} \\
 VPN & \file{/etc/wireguard}, \file{/etc/openvpn}, \file{/etc/swanctl} \\
@@ -709,7 +654,7 @@ Interne Namen hinter einer Weiterleitung lösen nicht auf & Weiterleitung mit \p
 DHCP vergibt nichts & Läuft \prog{kea-dhcp4-server}? Ist der Bereich aktiviert? Gibt es einen zweiten DHCP-Server? \\\addlinespace
 Website zeigt die falsche Seite & Hostheader und Anschluss prüfen. Ohne passenden Hostheader antwortet die erste Site des Anschlusses. \\\addlinespace
 RDP-Verbindung wird abgelehnt & Belegen xrdp und RemoteApp denselben Port? Einer von beiden braucht einen anderen. \\\addlinespace
-Mail kommt nicht an & \prog{exadmin}\then SMTP\then Warteschlangen zeigt den Grund. \\
+Mail kommt nicht an, Anmeldung an Mail scheitert & Abschnitt~\ref{sec:mailfehler} \\
 \end{longtab}
 
 \section{Nützliche Befehle}
@@ -754,6 +699,8 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \file{/etc/ice2k/perflogs/} & Leistungsprotokolle und Warnungen \\
 \file{/etc/ice2k/exchange.conf} & Name der Exchange-Organisation \\
 \file{/etc/ice2k/exchange-policies.conf} & Empfängerrichtlinien \\
+\file{/etc/ice2k/exchange-filter.conf} & Mailfilter \\
+\file{/etc/ice2k/owa.conf} & Outlook Web Access \\
 \file{/etc/lightdm/ice2k-logon.conf} & Anmeldebildschirm \\
 \file{/etc/weston-rail/apps.conf} & RemoteApp-Programme \\
 \file{/var/lib/ice2k/inetmgr/} & Sicherungen der Website- und FTP-Konfiguration \\

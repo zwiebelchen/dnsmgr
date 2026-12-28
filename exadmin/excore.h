@@ -79,6 +79,7 @@ bool savePolicies(const Runner& root, const std::vector<exch::Policy>& policies,
 struct RusResult {
 	int users = 0;          // Benutzer im AD
 	int mailboxes = 0;      // davon mit Postfach
+	int groups = 0;         // Verteilergruppen mit Adresse
 	int updated = 0;        // Benutzer, deren Adressen ergänzt wurden
 	bool tablesChanged = false;
 	std::vector<std::string> log;
@@ -103,6 +104,50 @@ std::vector<QueueItem> listQueue(const Runner& root);
 bool queueFlushAll(const Runner& root, std::string& error);
 bool queueRetry(const Runner& root, const std::string& id, std::string& error);
 bool queueDelete(const Runner& root, const std::string& id, std::string& error);
+
+// ---- ab Exchange 2003 ------------------------------------------------
+// Anzeige "Warteschlangen" am Server: eine Zeile je Ziel und Zustand
+struct QueueGroup {
+	std::string name;            // Zieldomäne bzw. interne Warteschlange
+	std::string state;           // Aktiv, Wiederholung, Fixiert
+	int count = 0;
+	long size = 0, oldest = 0;
+	std::string reason;          // letzter Fehler
+	std::vector<size_t> items;   // Stellen in der Nachrichtenliste
+};
+std::vector<QueueGroup> groupQueue(const std::vector<QueueItem>& items, const std::vector<std::string>& localDomains);
+bool queueFreeze(const Runner& root, const std::string& id, bool freeze, std::string& error);
+// Löschen mit Unzustellbarkeitsbericht (postsuper -e, ab Postfix 3.5)
+bool queueExpire(const Runner& root, const std::string& id, std::string& error);
+// "Ausgehende E-Mail deaktivieren": Zustellung nach außen anhalten
+bool outboundDisabled(const Runner& root);
+bool setOutboundDisabled(const Runner& root, bool off, std::string& error);
+
+// Filter (Globale Einstellungen -> Nachrichtenübermittlung), in
+// /etc/ice2k/exchange-filter.conf; wirken erst, wenn der virtuelle
+// SMTP-Server sie anwendet (wie im Original)
+struct Blocklist { std::string name, suffix, code; };
+struct FilterConfig {
+	std::vector<std::string> senders;            // jemand@x.de, @x.de, *@x.de
+	bool blankSender = false;                    // Nachrichten mit leerem Absender
+	bool silent = false;                         // annehmen, ohne den Absender zu benachrichtigen
+	bool dropConnection = true;                  // Verbindung trennen
+	std::vector<std::string> recipients;
+	// Empfänger, die nicht im Verzeichnis stehen, lehnt Postfix immer ab
+	std::vector<Blocklist> blocklists;
+	std::vector<std::string> exceptions;         // Empfänger, die nie über Sperrlisten geprüft werden
+	std::vector<std::string> accept, deny;       // Adressen oder Netze (10.0.0.0/8)
+	bool useSender = false, useRecipient = false, useConnection = false;
+};
+FilterConfig parseFilter(const std::string& text);
+std::string renderFilter(const FilterConfig& c);
+FilterConfig loadFilter(const Runner& root);
+bool validSenderEntry(const std::string& s);     // Adresse, @domäne oder *@domäne
+bool validNetwork(const std::string& s);
+// Tabellen und Regeln für Postfix, ohne Dienste
+struct FilterFiles { std::string sender, recipient, exceptions, network, restrictions; };
+FilterFiles renderFilterFiles(const FilterConfig& c, const Paths& p = Paths());
+bool saveFilter(const Runner& root, const FilterConfig& c, std::string& error, const Paths& p = Paths());
 
 // Dienstkonto im AD für Prosody (Suche nach Benutzern): legt es bei Bedarf an
 bool ensureServiceAccount(const Runner& root, const exch::AdInfo& ad, std::string& upn, std::string& password,

@@ -1,0 +1,455 @@
+% mail-en.tex -- part "E-mail and Calendar"; included by manual-en.tex
+\part{E-mail and Calendar}
+
+% =====================================================================
+\chapter{Mail at a glance}\label{ch:exchange}
+
+\section{Who gets a mailbox?}
+Every user of the domain can have a mailbox. There is only one rule:
+\begin{hinweis}
+\textbf{A user has a mailbox as soon as an SMTP address is assigned.} Membership in a group is \emph{not} required. Without an SMTP address there is no mailbox, not even for administrators.
+\end{hinweis}
+Groups have two other jobs in mail:
+\begin{tab}{L{50mm}L{100mm}}{\textbf{Group} & \textbf{Purpose}}
+Distribution group & an address such as \prog{sales@company.example} whose mail goes to all members (Chapter~\ref{ch:verteiler}) \\
+Group in a recipient policy & determines which additional addresses new mailboxes get (Section~\ref{sec:richtlinien}) \\
+\end{tab}
+
+\section{Which service does what?}
+\begin{tab}{L{44mm}L{46mm}L{60mm}}{\textbf{Job} & \textbf{Service} & \textbf{Managed in}}
+Accepting and sending & Postfix & \prog{exadmin}, SMTP \\
+Mailboxes, rules & Dovecot & \prog{exadmin}, IMAP4 and POP3 \\
+Accounts, addresses, groups & Samba (Active Directory) & \prog{dsadmin} \\
+Calendar, contacts, phones & SOGo & \prog{exadmin}, HTTP \\
+Web interface & \prog{ice2k-owa} behind Apache & \prog{exadmin}, HTTP \\
+\end{tab}
+All of them check logons against Active Directory. The name and password are therefore the same as in Windows everywhere.
+
+\section{The path of a message}
+\begin{enumerate}
+\item Another server looks up the mail server of your domain in DNS (MX record) and connects to port 25.
+\item Postfix applies the filters and checks that the recipient exists. Unknown recipients are rejected at once.
+\item Dovecot takes the message, runs the user's rules and stores it in the mailbox.
+\item The user reads it in the browser, in Outlook, in Thunderbird or on a phone.
+\end{enumerate}
+
+% =====================================================================
+\chapter{Setting up the mail server}\label{ch:mailsetup}
+
+\section{Before you start}
+\begin{itemize}
+\item The server is a domain controller (Chapter~\ref{ch:dc}) and has a fixed address.
+\item You have decided on the \textbf{mail domain}, the part after the @. It may differ from the Windows domain: Windows domain \prog{company.example}, mail to \prog{@company-ltd.example}.
+\item For mail from the Internet you need access to the public DNS of this domain and a line with a fixed address and port 25 open.
+\end{itemize}
+If the server is to work internally only at first, you can do the public part (Section~\ref{sec:maildns}) later.
+
+\section{Installing}
+\begin{enumerate}
+\item Start \prog{exsetup}.
+\item \ui{Komponentenauswahl} \en{Component Selection}: keep \ui{Typisch} \en{Typical}. This covers mail, Outlook Web Access and the administrative programs.
+\item \ui{Organisationsname} \en{Organization Name}: the company name, for example. It cannot be changed later and is only visible to administrators.
+\item \ui{E-Mail-Domäne} \en{Mail Domain}: the part after the @.
+\item \ui{Outlook Web Access}: choose the web interface.
+\item Check the summary and click \ui{Weiter} \en{Next}. The wizard downloads the packages and sets everything up.
+\end{enumerate}
+Then check that all services are running:
+\begin{lstlisting}
+systemctl status postfix dovecot sogo apache2 ice2k-owa
+\end{lstlisting}
+
+\section{Public DNS}\label{sec:maildns}
+Create these records where your domain is managed \emph{publicly}, usually at your provider. \prog{198.51.100.10} stands for your public address:
+\begin{tab}{L{44mm}L{18mm}L{88mm}}{\textbf{Name} & \textbf{Type} & \textbf{Value}}
+\prog{mail.company.example} & A & \prog{198.51.100.10} \\
+\prog{company.example} & MX & \prog{10 mail.company.example} \\
+\prog{company.example} & TXT & \prog{v=spf1 mx -all} \\
+\prog{198.51.100.10} (reverse) & PTR & \prog{mail.company.example}, set by the provider of your line \\
+\end{tab}
+The TXT record (SPF) tells other servers that only your mail server may send for the domain. If you send through a smart host, add its SPF entry, for example \prog{v=spf1 mx include:spf.provider.example -all}.
+
+The server must introduce itself with the name from the PTR record: \prog{exadmin}, \ui{Eigenschaften} \en{Properties} of the SMTP server, \ui{Übermittlung\then Vollqualifizierter Domänenname} \en{Delivery, Fully-qualified domain name}: \prog{mail.company.example}.
+
+Check from a computer outside your network:
+\begin{lstlisting}
+dig +short MX company.example
+dig +short mail.company.example
+dig +short -x 198.51.100.10
+\end{lstlisting}
+
+\subsection*{Internal DNS}
+Users in the office should reach the server under the same name. If \prog{dnsmgr} manages the zone \prog{company.example} itself, create the name \prog{mail} with the \emph{internal} address there using \ui{Neuer Host...} \en{New Host}, and the MX record using \ui{Neuer Mail-Exchanger...} \en{New Mail Exchanger}.
+
+\section{Firewall}
+\begin{tab}{L{36mm}L{34mm}L{80mm}}{\textbf{Port} & \textbf{From the Internet} & \textbf{Purpose}}
+25 & yes & mail from other servers \\
+443 & yes & web interface, phones, calendar \\
+587 & if needed & sending from outside with Outlook and Thunderbird \\
+993 & if needed & IMAP from outside \\
+80, 110, 143, 995 & no & fine inside, not needed from outside \\
+4190 & no & rules, on the server itself only \\
+\end{tab}
+
+\section{Outgoing mail: direct or through a smart host}
+Many recipients reject mail from small lines. Sending through your provider's mail server (smart host) is more reliable.
+\begin{enumerate}
+\item \prog{exadmin}, \ui{Server}, your server, \ui{Protokolle\then SMTP}, right-click the virtual server, \ui{Eigenschaften\then Übermittlung} \en{Properties, Delivery}.
+\item \ui{Smarthost}: \prog{[smtp.provider.example]:587}. The square brackets prevent an MX lookup.
+\item If the provider requires a logon, store the credentials on the server:
+\end{enumerate}
+\begin{lstlisting}
+sudo apt install libsasl2-modules
+sudo install -m 600 /dev/null /etc/postfix/sasl_passwd
+sudoedit /etc/postfix/sasl_passwd
+\end{lstlisting}
+The file needs one line, with the brackets exactly as above: \prog{[smtp.provider.example]:587 user:password}. Then:
+\begin{lstlisting}
+sudo postconf -e 'smtp_sasl_auth_enable = yes' \
+  'smtp_sasl_password_maps = texthash:/etc/postfix/sasl_passwd' \
+  'smtp_sasl_security_options = noanonymous' \
+  'smtp_tls_security_level = encrypt'
+sudo systemctl reload postfix
+\end{lstlisting}
+\begin{hinweis}
+ice2k does not set up signatures for outgoing mail (DKIM). Large providers increasingly require them. When you send through a smart host, the provider usually signs. For direct delivery, add a service such as OpenDKIM or Rspamd yourself.
+\end{hinweis}
+
+\section{Certificate}
+The wizard issues a certificate from your own certification authority. Only computers to which you have distributed its certificate trust it (Chapter~\ref{ch:weitere}). For phones and access from outside, get a public certificate for \prog{mail.company.example} and replace the two files:
+\begin{lstlisting}
+sudo install -m 644 fullchain.pem /etc/ice2k/exchange/mail.crt
+sudo install -m 600 privkey.pem  /etc/ice2k/exchange/mail.key
+sudo systemctl reload postfix dovecot apache2
+\end{lstlisting}
+The button \ui{Zertifikat neu ausstellen} \en{Reissue certificate} in System Manager overwrites them with your own again.
+
+% =====================================================================
+\chapter{Mailboxes}\label{ch:postfach}
+
+\section{Setting up a mailbox for a user}\label{sec:postfach}
+\shot[0.55]{mailadresse}{The first SMTP address creates the mailbox}
+\begin{enumerate}
+\item Open \ui{Active Directory-Benutzer und -Computer} (\prog{dsadmin}) and find the user. If the account does not exist yet, create it (Chapter~\ref{ch:benutzer}).
+\item Double-click it, tab \ui{E-Mail-Adressen} \en{E-mail Addresses}, \ui{Neu...} \en{New}.
+\item Choose \ui{SMTP-Adresse}, then \ui{OK}.
+\item Enter the address: \prog{cberg@company.example}, then \ui{OK}.
+\item Close with \ui{OK}. The mailbox is ready after a few seconds. Dovecot creates the folder on disk at the first logon or with the first message.
+\end{enumerate}
+
+\subsection*{Checking}
+\begin{enumerate}
+\item \prog{exadmin}, \ui{Erste Speichergruppe\then Postfachspeicher\then Postfächer} \en{First Storage Group, Mailbox Store, Mailboxes}: the user is in the list.
+\item Log on as this user at \prog{https://mail.company.example/exchange}.
+\item Send a message to the user's own address.
+\end{enumerate}
+
+\begin{achtung}
+As long as \ui{Benutzer muss Kennwort bei der nächsten Anmeldung ändern} \en{User must change password at next logon} is ticked, \emph{every} mail logon fails, even with the correct password. The user first logs on to a Windows computer and changes it there. If there is none, clear the box. The password can then be changed in Outlook Web Access under \ui{Optionen\then Kennwort ändern} \en{Options, Change Password}.
+\end{achtung}
+
+\subsection*{Requirements, if it does not work}
+\begin{itemize}
+\item The domain after the @ must appear in a recipient policy (Section~\ref{sec:richtlinien}). The server accepts no mail for other domains.
+\item The account is not disabled, locked or expired.
+\item The field \ui{E-Mail} on the \ui{Allgemein} \en{General} tab alone is not enough. It is only information for the address book.
+\end{itemize}
+
+\section{Many mailboxes at once}
+This script gives every user of an organizational unit an address of the form logon name@domain. Users who already have one are skipped:
+\begin{lstlisting}
+#!/bin/bash
+# as root: ./mailboxes.sh "OU=Users,OU=Company,DC=company,DC=example"
+domain=company.example
+db=/var/lib/samba/private/sam.ldb
+ldbsearch -H "$db" -b "$1" \
+  '(&(objectClass=user)(!(objectClass=computer))(!(proxyAddresses=SMTP:*)))' \
+  sAMAccountName | awk '/^sAMAccountName: /{print $2}' |
+while read -r name; do
+  dn=$(samba-tool user show "$name" --attributes=dn | sed -n 's/^dn: //p')
+  printf 'dn: %s\nchangetype: modify\nadd: proxyAddresses\nproxyAddresses: SMTP:%s@%s\n-\nreplace: mail\nmail: %s@%s\n' \
+    "$dn" "$name" "$domain" "$name" "$domain" | ldbmodify -H "$db"
+done
+systemctl start ice2k-exchange-rus.service
+\end{lstlisting}
+
+\section{Additional addresses}
+A mailbox can have any number of addresses. Add more on the same tab with \ui{Neu...} \en{New}. The one marked with \ui{Hauptadresse} \en{Set As Primary} appears as the sender and is shown with \prog{SMTP} in capitals. All others only receive.
+
+\section{Recipient policies}\label{sec:richtlinien}
+A policy assigns addresses automatically from a pattern: \prog{exadmin}, \ui{Empfänger\then Empfängerrichtlinien} \en{Recipients, Recipient Policies}.
+\begin{tab}{L{54mm}L{45mm}L{51mm}}{\textbf{Pattern} & \textbf{Result for Clara Berg} & \textbf{Meaning}}
+\prog{@company.example} & \prog{cberg@...} & logon name \\
+\prog{\%g.\%s@company.example} & \prog{clara.berg@...} & first name.last name \\
+\prog{\%1g\%s@company.example} & \prog{cberg@...} & first letter and last name \\
+\end{tab}
+Umlauts are transcribed (ü becomes ue).
+
+\subsection*{A second mail domain}
+\begin{enumerate}
+\item Double-click \ui{Default Policy}, tab \ui{E-Mail-Adressen}, \ui{Neu...}.
+\item Enter \prog{@company-ltd.example}. From now on the server accepts mail for this domain, and every mailbox gets another address there.
+\item Save and answer the question about applying the policy with \ui{Ja} \en{Yes}.
+\item Point the MX record of the second domain to your server.
+\end{enumerate}
+
+\subsection*{Different addresses for a department}
+\begin{enumerate}
+\item \ui{Vorgang\then Neu\then Empfängerrichtlinie...} \en{Action, New, Recipient Policy}, enter a name, choose \ui{Mitglieder der Gruppe} \en{Members of the group} and type the group name, for example \prog{Sales}.
+\item Define the pattern on \ui{E-Mail-Adressen}.
+\item The policy must be above the \ui{Default Policy}. For each mailbox only the \emph{first} match applies.
+\end{enumerate}
+Policies add addresses. They never remove existing ones.
+
+\section{When do changes take effect?}
+The Recipient Update Service (\ui{Empfängeraktualisierungsdienst}) transfers addresses and groups from Active Directory to Postfix and Dovecot: immediately after saving in \prog{dsadmin}, otherwise every five minutes. By hand: \prog{exadmin}, \ui{Empfänger\then Empfängeraktualisierungsdienste}, right-click, \ui{Jetzt aktualisieren} \en{Update Now}.
+
+\section{Shared mailbox (info@)}
+\begin{tab}{L{38mm}L{54mm}L{54mm}}{\textbf{Way} & \textbf{Suitable if} & \textbf{How}}
+Distribution group & everyone should get a copy & Chapter~\ref{ch:verteiler} \\\addlinespace
+Separate account & everyone should see who has answered what & create a user \prog{info} with a mailbox; colleagues add it to Outlook or Thunderbird as a second IMAP account \\
+\end{tab}
+With a separate account several people know the password. Change it when someone leaves the department.
+
+\needspace{60mm}
+\section{Absence, departure, change of name}
+\begin{longtab}{L{34mm}L{114mm}}{\textbf{Occasion} & \textbf{Steps}}
+Vacation & The user switches on the Out of Office Assistant in Outlook Web Access (version 2003 or later, \ui{Optionen}). \\\addlinespace
+New name & Add the new address and make it the primary one. The old one stays and keeps receiving. \\\addlinespace
+Departure, at once & Disable the account. Mail still arrives, but nobody can read it. \\\addlinespace
+Departure, successor & Remove the address from the old account and add it to the successor on the \ui{E-Mail-Adressen} tab. New mail then goes there. \\\addlinespace
+Departure, final & Remove the last SMTP address and delete the account after the agreed period. The folder \file{/var/vmail/<name>} remains. Back it up and delete it by hand. \\
+\end{longtab}
+\begin{hinweis}
+Are you allowed to open the mailbox of someone who has left? Clarify this beforehand with those responsible for data protection, especially if private mail was permitted.
+\end{hinweis}
+
+% =====================================================================
+\chapter{Distribution groups and contacts}\label{ch:verteiler}
+
+\section{Creating a distribution group}
+Goal: \prog{sales@company.example} reaches everyone in sales.
+\begin{enumerate}
+\item \prog{dsadmin}, organizational unit \prog{Groups}, \ui{Vorgang\then Neu\then Gruppe} \en{Action, New, Group}.
+\item Name \prog{Sales Mail}, scope \ui{Global}, type \ui{Verteiler} \en{Distribution}.
+\item \ui{E-Mail-Adresse}: \prog{sales@company.example}, then \ui{OK}.
+\item Double-click the group, tab \ui{Mitglieder} \en{Members}, \ui{Hinzufügen...} \en{Add}: choose people or other groups.
+\end{enumerate}
+\begin{tab}{L{40mm}L{110mm}}{\textbf{Group type} & \textbf{Difference}}
+Verteiler \en{Distribution} & for mail only; cannot be used for folder permissions \\
+Sicherheit \en{Security} & for permissions; with an e-mail address it \emph{also} works as a distribution list \\
+\end{tab}
+If the department already has a security group, simply enter an address for it: \ui{Eigenschaften\then Allgemein\then E-Mail} \en{Properties, General, E-mail}. Then you maintain the members only once.
+
+Anyone can write to a distribution group, from outside as well. If a group is to be reachable internally only, block its address with the recipient filter (Chapter~\ref{ch:mailfilter}). The filter does not apply to users who have logged on.
+
+\section{Query-based distribution group}
+\shot[0.5]{abfragegruppe}{A query determines who belongs to the group}
+Nobody has to maintain a group such as \emph{all employees}: a query-based group looks up its recipients in Active Directory. It belongs to Exchange 2003 and only appears if \file{/etc/ice2k/edition} contains the line \prog{exchange=2003}.
+\begin{enumerate}
+\item \ui{Vorgang\then Neu\then Abfragebasierte Verteilergruppe} \en{Query-based Distribution Group}.
+\item Enter name and alias (the part before the @).
+\item \ui{Suchen in} \en{Search in}: the whole domain or an organizational unit, for example\\ \prog{OU=Users,OU=Company,DC=company,DC=example}.
+\item Tick who belongs to it, usually only \ui{Benutzer mit Exchange-Postfach} \en{Users with Exchange mailbox}.
+\item Narrow it down if you like, for example to a department: \prog{(department=Sales)}, or a city: \prog{(l=London)}.
+\item \ui{Vorschau...} \en{Preview} shows the recipients. Click \ui{OK} only when they are right.
+\end{enumerate}
+New employees are included automatically after five minutes at the latest.
+
+\section{Contacts}
+A contact represents a person outside the company. It has no account and no mailbox, but appears in the address book and can be a member of distribution groups.
+\begin{enumerate}
+\item \ui{Vorgang\then Neu\then Kontakt} \en{Action, New, Contact}, enter the name, \ui{OK}.
+\item Right-click the contact, \ui{Eigenschaften} \en{Properties}, enter the external address under \ui{E-Mail}.
+\end{enumerate}
+
+% =====================================================================
+\chapter{Access for users}\label{ch:mailclients}
+
+\section{Settings at a glance}
+\begin{tab}{L{40mm}L{110mm}}{\textbf{Access} & \textbf{Setting}}
+Browser & \prog{https://mail.company.example/exchange} \\
+Incoming, IMAP & \prog{mail.company.example}, port 993, SSL/TLS (or 143 with STARTTLS) \\
+Incoming, POP3 & port 995, SSL/TLS (or 110) \\
+Outgoing, SMTP & \prog{mail.company.example}, port 587, STARTTLS, with authentication \\
+Phone, tablet & Exchange account (ActiveSync), server \prog{mail.company.example} \\
+Calendar, contacts & CalDAV and CardDAV, server address \prog{https://mail.company.example} \\
+User name & Windows logon name without the domain, for example \prog{cberg} \\
+\end{tab}
+IMAP is the right choice: all devices see the same state. POP3 downloads messages to a single device.
+
+\section{Outlook}
+\begin{enumerate}
+\item \emph{File, Add Account}, enter the e-mail address and choose manual setup under \emph{Advanced options}.
+\item Account type \emph{IMAP}. Incoming and outgoing server as in the table.
+\item As the user name, enter the Windows logon name, not the e-mail address.
+\end{enumerate}
+The account type \emph{Exchange} does not work in Outlook for Windows, because the server does not speak the protocol it needs (MAPI). Some older versions also offer \emph{Exchange ActiveSync}, which synchronizes calendar and contacts as well. In the others you need an add-in for CalDAV, or the web interface.
+
+\section{Thunderbird}
+\begin{enumerate}
+\item \emph{New Account, Email}, enter name, address and password.
+\item If Thunderbird does not find the servers, choose \emph{Configure manually} and enter the values from the table.
+\item Calendar: \emph{New Calendar, On the Network}, user name and\\ server \prog{https://mail.company.example}. Contacts likewise with \emph{Add CardDAV Address Book}.
+\end{enumerate}
+
+\section{iPhone, iPad and Android}
+\begin{enumerate}
+\item New account, type \emph{Microsoft Exchange} or \emph{Exchange ActiveSync}, configure manually.
+\item Server \prog{mail.company.example}, user name \prog{cberg}, leave the \emph{Domain} field empty.
+\item Choose what to synchronize: mail, contacts, calendar.
+\end{enumerate}
+With a certificate from your own certification authority many devices refuse to connect. Install its certificate on the device, or use a public one.
+
+\section{Mail for programs and devices}
+Scanners, copiers and scripts often send mail. There are two ways:
+\begin{itemize}
+\item \textbf{With authentication} (better): a separate account such as \prog{scanner}, port 587, TLS.
+\item \textbf{Without authentication}, if the device cannot do anything else: enter its address under \ui{SMTP\then Eigenschaften\then Zugriff\then Relaybeschränkungen} \en{Properties, Access, Relay Restrictions}, for example \prog{192.168.1.50/32}, then port 25.
+\end{itemize}
+\begin{achtung}
+Enter individual devices in the relay restrictions, never entire networks you do not control. Whoever is listed there can send any amount of mail in your name.
+\end{achtung}
+
+% =====================================================================
+\chapter{Outlook Web Access}\label{ch:owa}
+\shot{owa}{Outlook Web Access with the look of Exchange 2000}
+Under \prog{/exchange} you can run the version of either Exchange 2000 or 2003. One line in \file{/etc/ice2k/edition} switches:
+\begin{lstlisting}
+exchange=2003
+\end{lstlisting}
+Then run \prog{sudo systemctl restart ice2k-owa}.
+
+\section{Version 2003}
+\shot{owa2003}{Outlook Web Access 2003 with the reading pane}
+
+\subsection*{Logging on}
+Enter \prog{domain\textbackslash user name} and password on the logon page. \ui{Öffentlicher Computer} \en{Public computer} logs you off after 15 minutes without activity, \ui{Privater Computer} \en{Private computer} after 24 hours. For slow connections, \ui{Basic} leaves out the reading pane and the HTML editor.
+
+\subsection*{Working}
+\begin{tab}{L{50mm}L{100mm}}{\textbf{Task} & \textbf{How}}
+Change the view & click the text next to the folder name \\
+Reading pane & toolbar button: \ui{Rechts}, \ui{Unten}, \ui{Aus} \en{Right, Bottom, Off} \\
+Flag a message & click the last column; other colours with the right mouse button \\
+Move a message & \ui{Verschieben/Kopieren} \en{Move/Copy} in the toolbar or the context menu \\
+Colour scheme, signature & \ui{Optionen} \en{Options} \\
+\end{tab}
+
+\subsection*{Rules, out of office, junk e-mail}
+\ui{Regeln\then Neu} \en{Rules, New} defines what happens to incoming messages: move, copy, delete or forward. The \ui{Abwesenheits-Assistent} \en{Out of Office Assistant} and the \ui{Junk-E-Mail-Listen} \en{junk e-mail lists} are under \ui{Optionen} \en{Options}. All of this runs on the server, even when nobody is logged on.
+\begin{hinweis}
+Dovecot needs the packages \prog{dovecot-sieve} and \prog{dovecot-managesieved} for this. New installations include them. On older ones, install them and confirm the properties of IMAP4 in System Manager once with \ui{OK}.
+\end{hinweis}
+
+% =====================================================================
+\chapter{Filters and queues}\label{ch:mailfilter}
+
+\section{Setting up filters}
+\shot[0.55]{mailfilter}{Properties of message delivery}
+Filters only affect mail from \emph{other} servers. Users who have logged on and permitted devices are not affected.
+\begin{enumerate}
+\item \prog{exadmin}, \ui{Globale Einstellungen\then Nachrichtenübermittlung} \en{Global Settings, Message Delivery}, \ui{Eigenschaften}. Define the filters and save with \ui{OK}.
+\item \ui{Protokolle\then SMTP}, virtual server, \ui{Eigenschaften\then Allgemein\then Erweitert...} \en{Properties, General, Advanced}. Tick the filters to be applied there. \textbf{Without this second step they have no effect.}
+\end{enumerate}
+\begin{longtab}{L{50mm}L{98mm}}{\textbf{Tab} & \textbf{Effect}}
+\ui{Standardwerte} \en{Defaults} & maximum size of a message and maximum number of recipients \\\addlinespace
+\ui{Absenderfilterung} \en{Sender Filtering} & Blocks addresses (\prog{someone@example.com}) or domains (\prog{@example.com}). \prog{*@*.example.com} blocks subdomains. \\\addlinespace
+\ui{Verbindungsfilterung} \en{Connection Filtering} & Asks block lists in DNS about the address of the sending server. \ui{Ausnahmen} \en{Exceptions} names recipients who get everything regardless, for example \prog{postmaster@}. Accepted addresses bypass all filters, denied ones never get through. \\\addlinespace
+\ui{Empfängerfilterung} \en{Recipient Filtering} & Blocks your own addresses for mail from outside, for example internal distribution lists. The server always rejects recipients that do not exist. \\
+\end{longtab}
+\begin{achtung}
+Leave \ui{Nachrichten mit leerem Absender filtern} \en{Filter messages with blank sender} off. Non-delivery reports always have a blank sender. With this filter your users no longer learn that a message did not arrive.
+\end{achtung}
+Operators of block lists have terms of use. Some require registration or allow only a limited number of queries.
+
+The filters do not recognize spam by its content. For that you need a spam filter such as Rspamd in front of Dovecot. If it sets the header \prog{X-Spam-Flag: YES}, the users' junk e-mail filter sorts by it.
+
+\section{Queues}
+\shot[0.8]{warteschlangen}{One line for each destination and state}
+If the server cannot deliver a message right away, it waits in a queue. With \prog{exchange=2003} all of them are in one place: \prog{exadmin}, \ui{Server}, your server, \ui{Warteschlangen} \en{Queues}. In version 2000 they are under \ui{Protokolle\then SMTP}.
+\begin{tab}{L{46mm}L{104mm}}{\textbf{State} & \textbf{Meaning}}
+\ui{Aktiv} \en{Active} & being delivered right now \\
+\ui{Wiederholung} \en{Retry} & the last attempt failed; the server keeps trying, by default for five days. The reason is under \ui{Weitere Informationen} \en{Additional information}. \\
+\ui{Fixiert} \en{Frozen} & held by you \\
+\end{tab}
+A double-click shows the individual messages. There you can freeze, release or delete them, with or without a report to the sender.
+\begin{tab}{L{62mm}L{88mm}}{\textbf{In the Vorgang menu} \en{Action} & \textbf{When}}
+\ui{Verbindung erzwingen} \en{Force Connection} & to retry everything at once after a fault has been fixed \\
+\ui{Ausgehende E-Mail deaktivieren} \en{Disable Outbound Mail} & if you suspect a misused account: nothing leaves the building until you enable it again. Internal delivery continues. \\
+\end{tab}
+
+\section{An account is sending spam}
+\begin{enumerate}
+\item \ui{Ausgehende E-Mail deaktivieren} \en{Disable Outbound Mail}.
+\item In \ui{Nachrichten suchen} \en{Find Messages}, look for the sender with a conspicuous number of messages.
+\item Reset the password of this account and check the computer.
+\item Check whether unknown rules were created in Outlook Web Access, such as forwarding to the outside.
+\item Select its messages in the queue and click \ui{Löschen (ohne Bericht)} \en{Delete, no report}.
+\item Enable outbound mail again.
+\end{enumerate}
+
+% =====================================================================
+\chapter{Operating mail}\label{ch:mailbetrieb}
+
+\section{System Manager at a glance}
+\begin{tab}{L{74mm}L{76mm}}{\textbf{Location in the tree} & \textbf{Task}}
+Globale Einstellungen\then Nachrichtenübermittlung & limits and filters \\
+Empfänger\then Empfängerrichtlinien & rules for e-mail addresses \\
+Server\then Warteschlangen & waiting messages (2003 or later) \\
+Protokolle\then SMTP & relay, smart host, applying filters \\
+Protokolle\then POP3, IMAP4 & enable, encryption, certificate \\
+Protokolle\then HTTP & choose the web interface \\
+Protokolle\then Instant Messaging & virtual chat servers and accounts \\
+Postfachspeicher\then Postfächer & mailbox sizes \\
+\end{tab}
+
+\section{Backing up}
+Three things belong together: mailboxes, calendar database and configuration. The addresses themselves are in Active Directory, which you back up anyway (Chapter~\ref{ch:backup}).
+\begin{lstlisting}
+#!/bin/bash
+# as root, for example daily with a systemd timer
+set -e
+umask 077
+target=/var/backups/mail
+mkdir -p "$target/vmail"
+rsync -aAX --delete /var/vmail/ "$target/vmail/"
+runuser -u postgres -- pg_dump sogo | gzip > "$target/sogo.sql.gz"
+tar czf "$target/etc.tar.gz" /etc/postfix /etc/dovecot /etc/sogo /etc/ice2k
+\end{lstlisting}
+Then copy \file{/var/backups/mail} to another device.
+
+\subsection*{Restoring individual messages}
+Every message is a file. Restore the user's folder from the backup into a \emph{new} subfolder of the mailbox instead of overwriting the whole mailbox:
+\begin{lstlisting}
+cd /var/vmail/cberg/Maildir
+install -d -o vmail -g vmail -m 700 .Restored/{cur,new,tmp}
+cp /var/backups/mail/vmail/cberg/Maildir/cur/* .Restored/cur/
+chown -R vmail:vmail .Restored
+\end{lstlisting}
+After refreshing, the user sees the folder \emph{Restored} and picks out what is needed.
+
+\section{Troubleshooting}\label{sec:mailfehler}
+Follow the path of the message: Does it reach the server? Is it accepted? Is it delivered?
+\begin{lstlisting}
+sudo journalctl -f -t postfix/smtpd -t postfix/smtp -t postfix/lmtp -t dovecot
+sudo doveadm auth test cberg          # test a logon, asks for the password
+sudo doveadm mailbox status -u cberg messages INBOX
+postqueue -p                          # waiting messages
+grep -i cberg /etc/postfix/ice2k-mailboxes   # does Postfix know the address?
+grep -i sales /etc/postfix/ice2k-groups      # where does the group go?
+openssl s_client -connect mail.company.example:993   # view the certificate
+\end{lstlisting}
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Problem} & \textbf{Cause and remedy}}
+Logon fails although the password is right & Is the box for changing the password at the next logon ticked? Account locked? Try the user name without the domain. \\\addlinespace
+\emph{User unknown} when receiving & The address is missing, or its domain is in no recipient policy. Run \ui{Jetzt aktualisieren} \en{Update Now} and check the file \file{ice2k-mailboxes}. \\\addlinespace
+Nothing arrives from outside & Check the MX record. Is port 25 open in firewall and router? Some providers block it. \\\addlinespace
+Your mail ends up in the recipient's spam folder & Check PTR record, SPF and DKIM, or send through a smart host. \\\addlinespace
+\emph{Relay access denied} & The program does not authenticate when sending. Set port 587 and authentication. \\\addlinespace
+Message stuck in \ui{Wiederholung} \en{Retry} & Read \ui{Weitere Informationen}. \emph{Connection timed out}: port 25 is blocked outbound. \emph{Greylisting}: wait. \\\addlinespace
+Distribution group does not work & Does it have members with an e-mail address? Empty groups count as an unknown recipient. \\\addlinespace
+Calendar missing, mail works & \prog{systemctl status sogo postgresql memcached} \\\addlinespace
+Rules cannot be opened & Is \prog{dovecot-managesieved} installed? See the note in Chapter~\ref{ch:owa}. \\\addlinespace
+Phone does not connect, browser does & The device does not trust the certificate. \\
+\end{longtab}
+
+\section{What is still missing}
+Mailbox size limits, delegate access, public folders, DKIM, content-based spam detection and message tracking do not exist yet. Filters, distribution groups and the new queue display have so far only been tested without a real Postfix.

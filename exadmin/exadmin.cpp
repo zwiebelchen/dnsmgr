@@ -545,6 +545,8 @@ FXIMPLEMENT(AccountDialog, FXDialogBox, AccountDialogMap, ARRAYNUMBER(AccountDia
 
 #include "exdialogs.h"
 #include "../common/mmc/mmc.h"
+#include "../common/edition/edition.h"
+#include "exfilter.h"
 
 // ---------------------------------------------------------------------
 // Hauptfenster
@@ -555,7 +557,7 @@ enum NodeKind {
 	NK_SERVERS, NK_SERVER, NK_PROTOCOLS, NK_PROTO, NK_PROTOVS, NK_HTTPVS, NK_VDIR,
 	NK_IM, NK_IMVS, NK_X400, NK_QUEUES, NK_SG, NK_STORE,
 	NK_CONNECTORS, NK_TOOLS, NK_SRS, NK_MSGSTATUS, NK_MONITOR, NK_FOLDERS, NK_PUBFOLDERS,
-	NK_SMTPQUEUE, NK_MAILBOXES
+	NK_SMTPQUEUE, NK_MAILBOXES, NK_ALLQUEUES
 };
 
 struct NodeRef {
@@ -608,6 +610,8 @@ private:
 	std::vector<exch::Policy> policies;
 	std::vector<excore::QueueItem> shownQueue;
 	std::vector<excore::Mailbox> shownMailboxes;
+	std::vector<excore::QueueGroup> shownGroups;
+	const bool ex03 = ice2kedition::exchange() >= 2003;
 protected:
 	ExAdminWindow() {}
 public:
@@ -617,7 +621,7 @@ public:
 		ID_NEW_IMVS, ID_START, ID_STOP, ID_DELETE, ID_NEW_ACCOUNT, ID_SET_PASSWORD, ID_DEL_ACCOUNT, ID_SET_MSN_PASSWORD,
 		ID_MAIL_SETUP, ID_MAIL_START, ID_MAIL_STOP, ID_QUEUE_FLUSH, ID_QUEUE_RETRY, ID_QUEUE_DELETE,
 		ID_POLICY_NEW, ID_POLICY_APPLY, ID_POLICY_UP, ID_POLICY_DOWN, ID_POLICY_DELETE, ID_RUS_NOW,
-		ID_SETUP_POLL
+		ID_SETUP_POLL, ID_QUEUE_FIND, ID_OUTBOUND
 	};
 	ExAdminWindow(FXApp* a);
 	virtual void create();
@@ -665,6 +669,10 @@ public:
 	void policyProperties(int idx);
 	void mailProperties(const std::string& proto);
 	void httpProperties();
+	void deliveryProperties();
+	long onQueueFind(FXObject*, FXSelector, void*);
+	long onOutbound(FXObject*, FXSelector, void*);
+	std::vector<std::string> localDomains() const { return exch::acceptedDomains(policies); }
 	bool mailProtoRunning(const std::string& proto);
 	int selectedIndex() { return list->currentRow(); }
 	bool requireRoot();
@@ -700,6 +708,8 @@ FXDEFMAP(ExAdminWindow) ExAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_POLICY_DOWN, ExAdminWindow::onPolicyMove),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_POLICY_DELETE, ExAdminWindow::onPolicyDelete),
 	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_RUS_NOW, ExAdminWindow::onRusNow),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_QUEUE_FIND, ExAdminWindow::onQueueFind),
+	FXMAPFUNC(SEL_COMMAND, ExAdminWindow::ID_OUTBOUND, ExAdminWindow::onOutbound),
 	FXMAPFUNC(SEL_TIMEOUT, ExAdminWindow::ID_SETUP_POLL, ExAdminWindow::onSetupPoll),
 };
 FXIMPLEMENT(ExAdminWindow, FXMainWindow, ExAdminWindowMap, ARRAYNUMBER(ExAdminWindowMap))
@@ -834,13 +844,15 @@ void ExAdminWindow::buildTree() {
 
 	FXTreeItem* servers = add(root, "Server", "servers", NK_SERVERS);
 	FXTreeItem* srv = add(servers, server.c_str(), "server", NK_SERVER);
+	// Exchange 2003 zeigt alle Warteschlangen an einer Stelle, direkt am Server
+	if (ex03) add(srv, "Warteschlangen", "queues", NK_ALLQUEUES);
 	FXTreeItem* protos = add(srv, "Protokolle", "protocols", NK_PROTOCOLS);
 	for (auto& p : PROTOS) {
 		FXTreeItem* pf = add(protos, p.proto, "protofolder", NK_PROTO, p.proto);
 		std::string proto = p.proto;
 		const char* vi = proto == "HTTP" ? "httpvs" : proto == "IMAP4" ? "imap4" : proto == "NNTP" ? "nntp" : proto == "POP3" ? "pop3" : "smtp";
 		FXTreeItem* vs = add(pf, p.vsName, vi, proto == "HTTP" ? NK_HTTPVS : NK_PROTOVS, proto);
-		if (proto == "SMTP") add(vs, "Warteschlangen", "queues", NK_SMTPQUEUE, "SMTP");
+		if (proto == "SMTP" && !ex03) add(vs, "Warteschlangen", "queues", NK_SMTPQUEUE, "SMTP");
 		if (proto == "HTTP") {
 			add(vs, "Exadmin", "vdir", NK_VDIR, "Exadmin");
 			add(vs, "Exchange", "vdir", NK_VDIR, "Exchange");
@@ -1018,6 +1030,32 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 		                             : FXStringVal((FXint)shownQueue.size()) + " Nachricht(en) in den Warteschlangen");
 		return;
 	}
+	if (r.kind == NK_ALLQUEUES) {
+		list->appendHeader("Name", NULL, 280);
+		list->appendHeader("Protokoll", NULL, 70);
+		list->appendHeader("Status", NULL, 100);
+		list->appendHeader("Anzahl der Nachrichten", NULL, 140);
+		list->appendHeader("Gesamtgröße (KB)", NULL, 110);
+		list->appendHeader("Älteste Nachricht", NULL, 120);
+		list->appendHeader("Weitere Informationen", NULL, 320);
+		shownGroups.clear();
+		if (!mailReady) { setStatus("SMTP ist noch nicht eingerichtet."); return; }
+		getApp()->beginWaitCursor();
+		shownGroups = excore::groupQueue(excore::listQueue(rootRunner), localDomains());
+		const bool off = excore::outboundDisabled(rootRunner);
+		getApp()->endWaitCursor();
+		for (auto& g : shownGroups) {
+			char when[32] = "";
+			time_t t = (time_t)g.oldest;
+			struct tm lt; localtime_r(&t, &lt);
+			strftime(when, sizeof(when), "%d.%m.%Y %H:%M", &lt);
+			list->appendItem(FXString(g.name.c_str()) + "\tSMTP\t" + g.state.c_str() + "\t" + FXStringVal(g.count) + "\t" +
+			                 FXStringVal((FXint)((g.size + 1023) / 1024)) + "\t" + when + "\t" + g.reason.c_str(), ico("queues"), ico("queues"));
+		}
+		setStatus(FXString(off ? "Ausgehende E-Mail ist deaktiviert.  " : "") +
+		          (shownGroups.empty() ? FXString("Keine Nachrichten in den Warteschlangen.") : FXStringVal((FXint)shownGroups.size()) + " Warteschlange(n)"));
+		return;
+	}
 	if (r.kind == NK_RECIPPOLICY) {
 		list->appendHeader("Name", NULL, 260);
 		list->appendHeader("Priorität", NULL, 100);
@@ -1100,6 +1138,19 @@ void ExAdminWindow::showFor(FXTreeItem* item) {
 		}
 		return;
 	}
+	if (r.kind == NK_MSGDELIVERY) {
+		list->appendHeader("Filter", NULL, 200);
+		list->appendHeader("Einträge", NULL, 100);
+		list->appendHeader("Vom virtuellen SMTP-Server angewendet", NULL, 240);
+		if (!mailReady) { setStatus("SMTP ist noch nicht eingerichtet."); return; }
+		excore::FilterConfig c = excore::loadFilter(rootRunner);
+		auto add = [&](const char* n, size_t cnt, bool on) { list->appendItem(FXString(n) + "\t" + FXStringVal((FXint)cnt) + "\t" + (on ? "Ja" : "Nein"), ico("msgdelivery"), ico("msgdelivery")); };
+		add("Absenderfilterung", c.senders.size() + c.blankSender, c.useSender);
+		add("Verbindungsfilterung", c.blocklists.size() + c.accept.size() + c.deny.size(), c.useConnection);
+		add("Empfängerfilterung", c.recipients.size(), c.useRecipient);
+		setStatus("Bearbeiten: Rechtsklick -> Eigenschaften");
+		return;
+	}
 	// Container: Unterknoten als Liste, wie in der MMC.
 	list->appendHeader("Name", NULL, 360);
 	int n = 0;
@@ -1129,6 +1180,18 @@ void ExAdminWindow::fillActions(FXMenuPane* pane, const NodeRef& r, bool account
 		new FXMenuSeparator(pane);
 		FXMenuCommand* del = new FXMenuCommand(pane, "&Löschen", NULL, this, ID_POLICY_DELETE);
 		if (def) del->disable();
+		tail(true);
+		return;
+	}
+	if (r.kind == NK_ALLQUEUES) {
+		FXMenuCommand* a = new FXMenuCommand(pane, "Nachrichten &suchen...", NULL, this, ID_QUEUE_FIND);
+		FXMenuCommand* b = new FXMenuCommand(pane, "Verbindung er&zwingen", NULL, this, ID_QUEUE_FLUSH);
+		const bool off = setUpMail && excore::outboundDisabled(rootRunner);
+		FXMenuCommand* c = new FXMenuCommand(pane, off ? "Ausgehende E-Mail a&ktivieren" : "Ausgehende E-Mail &deaktivieren", NULL, this, ID_OUTBOUND);
+		if (!setUpMail) for (FXMenuCommand* m : { a, b, c }) m->disable();
+		return;
+	}
+	if (r.kind == NK_MSGDELIVERY) {
 		tail(true);
 		return;
 	}
@@ -1247,6 +1310,7 @@ long ExAdminWindow::onListDouble(FXObject*, FXSelector, void*) {
 	int idx = list->currentRow();
 	if (current().kind == NK_IMVS && idx >= 0 && idx < (int)shownAccounts.size()) return onSetPassword(NULL, 0, NULL);
 	if (current().kind == NK_RECIPPOLICY && idx >= 0 && idx < (int)policies.size()) { policyProperties(idx); return 1; }
+	if (current().kind == NK_ALLQUEUES && idx >= 0) return onQueueFind(NULL, 0, NULL);
 	if (idx >= 0 && idx < (int)listRefs.size()) select(listRefs[idx]);
 	return 1;
 }
@@ -1354,6 +1418,7 @@ long ExAdminWindow::onProperties(FXObject*, FXSelector, void*) {
 	}
 	if (r.kind == NK_PROTOVS && r.key != "NNTP") { mailProperties(r.key); return 1; }
 	if (r.kind == NK_HTTPVS) { httpProperties(); return 1; }
+	if (r.kind == NK_MSGDELIVERY) { deliveryProperties(); return 1; }
 	if (r.kind != NK_IMVS) {
 		if (current().kind == NK_IMVS && list->currentRow() >= 0 && list->currentRow() < (int)shownAccounts.size())
 			return onSetPassword(NULL, 0, NULL);
@@ -1510,7 +1575,7 @@ void ExAdminWindow::launchSetup() {
 	}
 	if (pid < 0) { ice2kui::error(this, MBOX_OK, CAPTION, "Der Installations-Assistent (exsetup) konnte nicht gestartet werden."); return; }
 	setupPid = pid;
-	setStatus("Der Microsoft Exchange 2000-Installations-Assistent läuft...");
+	setStatus(ex03 ? "Der Microsoft Exchange 2003-Installations-Assistent läuft..." : "Der Microsoft Exchange 2000-Installations-Assistent läuft...");
 	getApp()->addTimeout(this, ID_SETUP_POLL, 500);
 }
 
@@ -1540,8 +1605,8 @@ void ExAdminWindow::offerSetup() {
 	std::string line;
 	while (std::getline(in, line)) if (line.compare(0, 13, "organisation=") == 0) return;
 	if (ice2kui::question(this, MBOX_YES_NO, CAPTION,
-	        "Microsoft Exchange 2000 ist auf diesem Server noch nicht installiert.\n\n"
-	        "Möchten Sie den Installations-Assistenten jetzt starten?") == MBOX_CLICKED_YES)
+	        "Microsoft Exchange %d ist auf diesem Server noch nicht installiert.\n\n"
+	        "Möchten Sie den Installations-Assistenten jetzt starten?", ex03 ? 2003 : 2000) == MBOX_CLICKED_YES)
 		launchSetup();
 }
 
@@ -1583,6 +1648,45 @@ void ExAdminWindow::httpProperties() {
 	reload();
 }
 
+// Globale Einstellungen -> Nachrichtenübermittlung -> Eigenschaften
+void ExAdminWindow::deliveryProperties() {
+	if (!mailReady) { onMailSetup(NULL, 0, NULL); return; }
+	MsgDeliveryDialog dlg(this, excore::loadFilter(rootRunner), excore::postconfGet(rootRunner, { "message_size_limit", "smtpd_recipient_limit" }));
+	if (!dlg.execute(PLACEMENT_OWNER) || !requireRoot()) return;
+	std::string error;
+	getApp()->beginWaitCursor();
+	bool ok = excore::saveFilter(rootRunner, dlg.cfg, error, mailPaths) && excore::postconfSet(rootRunner, dlg.limits, error, mailPaths);
+	getApp()->endWaitCursor();
+	if (!ok) { ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str()); return; }
+	const excore::FilterConfig& c = dlg.cfg;
+	if ((!c.useSender && (!c.senders.empty() || c.blankSender)) || (!c.useRecipient && !c.recipients.empty()) ||
+	    (!c.useConnection && !(c.blocklists.empty() && c.deny.empty())))
+		ice2kui::information(this, MBOX_OK, CAPTION,
+			"Die Filter sind gespeichert, wirken aber erst, wenn der virtuelle SMTP-Server sie anwendet:\n\n"
+			"Protokolle, SMTP, Virtueller Standardserver für SMTP, Eigenschaften, Allgemein, \"Erweitert...\".");
+}
+
+long ExAdminWindow::onQueueFind(FXObject*, FXSelector, void*) {
+	if (!mailReady) return 1;
+	int i = selectedIndex();
+	QueueMessagesDialog dlg(this, i >= 0 && i < (int)shownGroups.size() ? shownGroups[i].name : "", localDomains());
+	dlg.execute(PLACEMENT_OWNER);
+	select(current());
+	return 1;
+}
+
+long ExAdminWindow::onOutbound(FXObject*, FXSelector, void*) {
+	if (!mailReady || !requireRoot()) return 1;
+	const bool off = excore::outboundDisabled(rootRunner);
+	if (!off && ice2kui::question(this, MBOX_YES_NO, CAPTION,
+	        "Möchten Sie die ausgehende E-Mail deaktivieren?\n\nNachrichten an andere Server bleiben in der Warteschlange, bis Sie sie wieder aktivieren.\n"
+	        "Zustellung an eigene Postfächer läuft weiter.") != MBOX_CLICKED_YES) return 1;
+	std::string error;
+	if (!excore::setOutboundDisabled(rootRunner, !off, error)) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
+	select(current());
+	return 1;
+}
+
 long ExAdminWindow::onMailStartStop(FXObject*, FXSelector sel, void*) {
 	NodeRef r = current();
 	if (r.kind != NK_PROTOVS || !mailReady || !requireRoot()) return 1;
@@ -1609,10 +1713,12 @@ void ExAdminWindow::mailProperties(const std::string& proto) {
 	std::string error;
 	if (proto == "SMTP") {
 		auto values = excore::postconfGet(rootRunner, SmtpPropsDialog::keys());
-		SmtpPropsDialog dlg(this, ico("smtp"), values);
+		excore::FilterConfig filter = excore::loadFilter(rootRunner);
+		SmtpPropsDialog dlg(this, ico("smtp"), values, &filter);
 		if (!dlg.execute(PLACEMENT_OWNER) || !requireRoot()) return;
 		getApp()->beginWaitCursor();
 		bool ok = excore::postconfSet(rootRunner, dlg.changes(), error, mailPaths);
+		if (ok && dlg.filterChanged()) ok = excore::saveFilter(rootRunner, filter, error, mailPaths);
 		getApp()->endWaitCursor();
 		if (!ok) ice2kui::error(this, MBOX_OK, CAPTION, "%s", error.c_str());
 	} else {

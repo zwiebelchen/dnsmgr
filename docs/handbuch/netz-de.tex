@@ -191,9 +191,9 @@ Das sind Vorschläge. Verlangen Verträge oder Ihre Branche andere Werte, gelten
 
 \section{Eintritt und Austritt}
 \begin{longtab}{L{30mm}L{120mm}}{\textbf{Anlass} & \textbf{Schritte}}
-Neue Person & Konto kopieren, Gruppen prüfen, Basisordner anlegen (Abschnitt~\ref{sec:basisordner}), bei Bedarf Postfach \\\addlinespace
+Neue Person & Konto kopieren, Gruppen prüfen, Basisordner anlegen (Abschnitt~\ref{sec:basisordner}), Postfach einrichten (Abschnitt~\ref{sec:postfach}) \\\addlinespace
 Wechsel & in die neue OU verschieben, alte Gruppen entfernen, neue hinzufügen \\\addlinespace
-Austritt, sofort & \ui{Konto deaktivieren}, Kennwort zurücksetzen, VPN- und WLAN-Zugang prüfen, E-Mail weiterleiten oder sperren \\\addlinespace
+Austritt, sofort & \ui{Konto deaktivieren}, Kennwort zurücksetzen, VPN- und WLAN-Zugang prüfen, E-Mail regeln (Kapitel~\ref{ch:postfach}) \\\addlinespace
 Austritt, später & Daten übergeben, Konto nach der vereinbarten Frist löschen. Ein gelöschtes Konto lässt sich nicht einfach neu anlegen: Das neue hat eine andere Kennung und keine Rechte an den alten Dateien. \\
 \end{longtab}
 
@@ -470,7 +470,7 @@ WLAN mit eigenem Konto & \prog{certsrv}, dann \prog{ias}, Gruppe \prog{WLAN-Benu
 Zugriff von außen & \prog{rras} als VPN-Server. Geben Sie nie Freigaben oder RDP direkt ins Internet frei. & Abschnitt~\ref{sec:rras} \\\addlinespace
 Intranet, Website, FTP & \prog{inetmgr} & Abschnitt~\ref{sec:inetmgr} \\\addlinespace
 Eigene Zertifikate & \prog{certsrv}, CA-Zertifikat per Startskript verteilen: \prog{certutil -addstore Root \textbackslash\textbackslash srv1\textbackslash Software\textbackslash ca.crt} & Abschnitt~\ref{sec:certsrv} \\\addlinespace
-E-Mail und Kalender & \prog{exsetup}, danach Adressen in \prog{dsadmin} & Kapitel~\ref{ch:exchange} \\\addlinespace
+E-Mail und Kalender & \prog{exsetup}, danach Adressen in \prog{dsadmin} & Teil~IV ab Kapitel~\ref{ch:exchange} \\\addlinespace
 Arbeiten auf dem Server & \prog{termsvc} für ganze Desktops, \prog{remoteapp} für einzelne Programme & Kapitel~\ref{ch:ts} \\\addlinespace
 Virtuelle Computer & \prog{hvmgr} & Kapitel~\ref{ch:hyperv} \\
 \end{longtab}

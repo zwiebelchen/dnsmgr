@@ -33,7 +33,7 @@ Nachschlagen:
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt vollständigem Gruppenrichtlinienobjekt-Editor |
 | [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie |
 | [`eventvwr/`](eventvwr/README.md) | Ereignisanzeige | systemd-Journal, ersatzweise `/var/log` | drei Protokolle, Eigenschaften, Filter |
-| [`exadmin/`](exadmin/README.md) | Exchange System-Manager, Exchange-Installation (`exsetup`) | Postfix, Dovecot, Prosody (XMPP), SOGo, Apache, Samba AD | Installations-Assistent mit ForestPrep/DomainPrep und Wahl der Weboberfläche; Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Warteschlangen; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
+| [`exadmin/`](exadmin/README.md) | Exchange System-Manager, Exchange-Installation (`exsetup`) | Postfix, Dovecot, Prosody (XMPP), SOGo, Apache, Samba AD | Installations-Assistent mit ForestPrep/DomainPrep und Wahl der Weboberfläche; Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Verteilergruppen, Warteschlangen, ab Exchange 2003 Mailfilter; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
 | [`owa/`](owa/README.md) | Outlook Web Access 2000 und 2003 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
 | [`inetmgr/`](inetmgr/README.md) | Internetdienste-Manager | Apache, ProFTPD | Websites und FTP-Sites, virtuelle Verzeichnisse, SSL, Zugriff, Sicherungskopien |
 | [`ias/`](ias/README.md) | Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS, winbind | Clients, RAS-Richtlinien, Profile, Protokollierung |
@@ -203,9 +203,13 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 - Original-Banner der 2003-Anmeldung
 - der ice2k-Desktop selbst liest `/etc/ice2k/edition` noch nicht
 
-- Exchange 2003 (Schalter `exchange=2003`): Outlook Web Access 2003 ist da,
-  Rest siehe [`owa/README.md`](owa/README.md); es fehlen Absender-/Empfänger-/Verbindungsfilter, abfragebasierte
-  Verteilergruppen, Warteschlangen an einer Stelle
+- Exchange 2003 (Schalter `exchange=2003`): Outlook Web Access 2003,
+  Absender-/Empfänger-/Verbindungsfilter, abfragebasierte Verteilergruppen und
+  Warteschlangen an einer Stelle sind da. Filter, Warteschlangen und Verteilertabellen
+  sind nur gegen eine Postfix-Attrappe geprüft, nicht gegen ein echtes Postfix. Es fehlen
+  Grenzwerte je Postfach, Stellvertreter, Filter am Inhalt (Spam), DKIM, der Titel
+  "Exchange Server 2003" in `exsetup` und "Formularbasierte Authentifizierung" als
+  Schalter unter HTTP; Rest siehe [`owa/README.md`](owa/README.md)
 
 ### 4. Ab Windows Server 2008
 

@@ -218,6 +218,40 @@ Eigenschaften des **SMTP**-Servers (Postfix-Parameter):
 Mailprogramme (Thunderbird, Outlook Express ...): Benutzername = Windows-
 Benutzername, IMAP 143/993 bzw. POP3 110/995, SMTP 587 mit Anmeldung.
 
+## Verteilergruppen
+
+Der Empfängeraktualisierungsdienst löst Gruppen mit E-Mail-Adresse
+(`mail`/`proxyAddresses`) in ihre Mitglieder auf, auch verschachtelt und mit
+Kontakten, und schreibt sie nach `/etc/postfix/ice2k-groups`
+(`virtual_alias_maps`). Leere Gruppen fehlen dort: Mail an sie wird abgelehnt.
+
+**Abfragebasierte Verteilergruppen** (Exchange 2003) legt
+[`dsadmin`](../dsadmin/README.md) an. Exchange hat dafür eine eigene
+Objektklasse; hier ist es ohne Schemaerweiterung eine universelle
+Verteilergruppe mit LDAP-Filter in `msDS-AzLDAPQuery` und Suchbasis in
+`msDS-AzGenericData` (`common/exchange/dynlist.h`).
+
+## Neuerungen von Exchange 2003
+
+Eingeschaltet mit `exchange=2003` in `/etc/ice2k/edition` (zum Ausprobieren
+`ICE2K_EXCHANGE=2003 exadmin`).
+
+| Original | hier |
+|---|---|
+| Globale Einstellungen → Nachrichtenübermittlung: Standardwerte, Absender-, Verbindungs-, Empfängerfilterung | `/etc/ice2k/exchange-filter.conf`; daraus `/etc/postfix/ice2k-filter-{sender,recipient,exceptions,network}` und `smtpd_recipient_restrictions` |
+| SMTP → Allgemein → Erweitert...: Filter je Server anwenden | welche Filter in `smtpd_recipient_restrictions` stehen |
+| Warteschlangen direkt am Server, je Ziel eine Zeile, Zustand und weitere Informationen | `postqueue -j` |
+| Nachrichten suchen; Fixieren, Freigeben, Löschen mit/ohne Bericht | `postsuper -h/-H`, `-e` (ab Postfix 3.5), `-d` |
+| Ausgehende E-Mail deaktivieren | `defer_transports = smtp relay` |
+
+Filter gelten nur für nicht angemeldete Verbindungen von außerhalb der
+Relaybeschränkungen. Zugelassene Adressen umgehen alle Filter. Unbekannte
+Empfänger lehnt Postfix immer ab, der Haken dafür ist deshalb fest gesetzt.
+
+**Noch nicht mit einem echten Postfix geprüft.** `test_exfilter` prüft die
+erzeugten Dateien und Muster, die Oberfläche lief gegen eine Attrappe von
+`postconf`/`postqueue`/`postsuper`.
+
 ## Outlook Web Access (HTTP)
 
 Wie bei Exchange 2000 gehören Webzugriff und Groupware zum Server. ice2k

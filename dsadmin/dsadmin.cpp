@@ -134,6 +134,20 @@ static PolicyState determinePolicyState(const AdmPolicy& pol, const std::string&
 #include "../common/mmc/mmc.h"
 #include "../common/mmc/ask.h"
 #include "../common/exchange/exchange.h"
+#include "../common/edition/edition.h"
+
+// Zwischendateien in einem eigenen Ordner, den nur der Benutzer (und root)
+// lesen kann; feste Namen in /tmp könnten andere Benutzer unterschieben.
+static FXString privateTmp(const char* name) {
+	static std::string dir;
+	if (dir.empty()) {
+		char t[] = "/tmp/ice2k-dsadmin-XXXXXX";
+		if (!mkdtemp(t)) { perror("mkdtemp"); exit(1); }
+		dir = t;
+		atexit([] { std::string c = "rm -rf " + dir; if (system(c.c_str())) {} });
+	}
+	return FXString((dir + "/" + name).c_str());
+}
 #include "../common/svcprobe/svcprompt.h"
 
 FXApp* app;
@@ -537,8 +551,11 @@ static bool deleteUser(const FXString& username, FXString& errorMsg) {
 	return true;
 }
 
-static bool createGroup(const FXString& groupname, const FXString& ouRelDN, FXString& errorMsg) {
-	std::vector<FXString> args = { FXString("samba-tool"), FXString("group"), FXString("add"), groupname };
+// scope: Domain, Global, Universal; type: Security, Distribution
+static bool createGroup(const FXString& groupname, const FXString& ouRelDN, const char* scope, const char* type, const FXString& mail, FXString& errorMsg) {
+	std::vector<FXString> args = { FXString("samba-tool"), FXString("group"), FXString("add"), groupname,
+	                               FXString("--group-scope=") + scope, FXString("--group-type=") + type };
+	if (!mail.empty()) args.push_back(FXString("--mail-address=") + mail);
 	if (!ouRelDN.empty()) args.push_back(FXString("--groupou=") + ouRelDN);
 	std::string out;
 	int rc = runAsRootCaptured(args, out);
@@ -744,7 +761,7 @@ static bool tryAutoDownloadMsi(const FXString& destPath, std::string& log) {
 static bool extractAdmFromMsi(const FXString& msiPath, std::string& log, FXString& errorMsg) {
 	log += "Entpacke ADM-Dateien aus " + std::string(msiPath.text()) + "...\n";
 	runAsRoot({ FXString("mkdir"), FXString("-p"), FXString(ADM_DIR) });
-	FXString tmpDir = "/tmp/ice2k-adm-extract";
+	FXString tmpDir = privateTmp("adm-extract");
 	runAsRoot({ FXString("rm"), FXString("-rf"), tmpDir });
 	runAsRoot({ FXString("mkdir"), FXString("-p"), tmpDir });
 
@@ -871,11 +888,15 @@ static bool runLdapChange(FXWindow* owner, const FXString& realm, const std::str
 	if (!ensureLdapTools(owner)) { errorMsg = "Ohne die LDAP-Werkzeuge (Paket \"ldap-utils\") ist diese Änderung nicht möglich."; return false; }
 	if (ensureAdminCreds(owner).empty()) { errorMsg = "Ohne Administrator-Anmeldedaten kann nichts in AD angelegt werden."; return false; }
 
-	FXString ldifPath = "/tmp/ice2k-ldapchange.ldif";
+	FXString ldifPath = privateTmp("ldapchange.ldif");
 	std::ofstream out(ldifPath.text());
 	out << ldif;
 	out.close();
-	runAsRoot({ FXString("chmod"), FXString("666"), ldifPath });
+	// Kennwort über eine Datei: auf der Befehlszeile stünde es für alle lesbar in der Prozessliste
+	FXString pwPath = privateTmp("ldapchange.pw");
+	std::ofstream pw(pwPath.text());
+	pw << g_adminPass.text();
+	pw.close();
 
 	std::string cmdOut;
 	int rc = runAsRootCaptured({
@@ -883,11 +904,12 @@ static bool runLdapChange(FXWindow* owner, const FXString& realm, const std::str
 		FXString(isAdd ? "ldapadd" : "ldapmodify"),
 		FXString("-H"), FXString("ldap://127.0.0.1"), FXString("-Z"), FXString("-x"),
 		FXString("-D"), g_adminUser + "@" + realm,
-		FXString("-w"), g_adminPass,
+		FXString("-y"), pwPath,
 		FXString("-f"), ldifPath
 	}, cmdOut);
 	log += cmdOut + "\n";
-	runAsRoot({ FXString("rm"), FXString("-f"), ldifPath });
+	unlink(pwPath.text());
+	unlink(ldifPath.text());
 	// "Already exists" ist fuer unsere idempotenten Create-Aufrufe kein
 	// Fehler -- der Aufrufer entscheidet selbst, ob das in Ordnung ist.
 	if (rc != 0 && cmdOut.find("Already exists") == std::string::npos) {
@@ -1274,7 +1296,7 @@ static bool writeScriptsIni(const std::string& path, const std::map<std::string,
 		}
 	}
 	std::string encoded = utf8ToUtf16leWithBom(utf8);
-	FXString tmpPath = "/tmp/ice2k-scripts-tmp.ini";
+	FXString tmpPath = privateTmp("scripts-tmp.ini");
 	std::ofstream out(tmpPath.text(), std::ios::binary);
 	out.write(encoded.data(), (std::streamsize)encoded.size());
 	out.close();
@@ -1498,7 +1520,7 @@ static bool addSoftwarePackage(FXWindow* owner, const DomainInfo& domain, const 
 	                              std::string(gpoGuid.text()) + "/" + (params.assignedPerMachine ? SYSVOL_MACHINE_DIR : SYSVOL_USER_DIR);
 	std::string appsDir = sysvolScopeDir + "/Applications";
 	runAsRoot({ FXString("mkdir"), FXString("-p"), FXString(appsDir.c_str()) });
-	std::string aasLocalTmp = "/tmp/ice2k-package.aas";
+	std::string aasLocalTmp = privateTmp("package.aas").text();
 	std::string aasErrorMsg;
 	if (!writeAasFile(aasLocalTmp, info, aasErrorMsg)) { errorMsg = aasErrorMsg.c_str(); return false; }
 	std::string aasDestPath = appsDir + "/" + packageGuid + ".aas";
@@ -1813,21 +1835,36 @@ static std::vector<AdmCategory> loadMergedAdmCategories(const std::string& wantC
 class NewGroupDialog : public FXDialogBox {
 	FXDECLARE(NewGroupDialog)
 private:
-	FXTextField* nameField;
+	FXTextField *nameField, *mailField;
+	FXint scope = 1, type = 0;
+	FXDataTarget scopeTarget, typeTarget;
 protected:
 	NewGroupDialog() {}
 public:
 	NewGroupDialog(FXWindow* owner)
-		: FXDialogBox(owner, "Neues Objekt - Gruppe", DECOR_TITLE | DECOR_BORDER, 0,0,360,0) {
-		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
-		new FXLabel(main, "Gruppenname:");
-		nameField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
-		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
-		new FXFrame(btnf, LAYOUT_FILL_X);
-		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
+		: FXDialogBox(owner, "Neues Objekt - Gruppe", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,400,0), scopeTarget(scope), typeTarget(type) {
+		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10, 0,6);
+		new FXLabel(main, "Gru&ppenname:");
+		nameField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		FXHorizontalFrame* boxes = new FXHorizontalFrame(main, LAYOUT_FILL_X | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 10,0);
+		FXGroupBox* s = new FXGroupBox(boxes, "Gruppenbereich", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_FILL_X, 0,0,0,0, 8,8,6,8);
+		new FXRadioButton(s, "&Lokale Domäne", &scopeTarget, FXDataTarget::ID_OPTION + 0);
+		new FXRadioButton(s, "&Global", &scopeTarget, FXDataTarget::ID_OPTION + 1);
+		new FXRadioButton(s, "&Universal", &scopeTarget, FXDataTarget::ID_OPTION + 2);
+		FXGroupBox* t = new FXGroupBox(boxes, "Gruppentyp", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 8,8,6,8);
+		new FXRadioButton(t, "&Sicherheit", &typeTarget, FXDataTarget::ID_OPTION + 0);
+		new FXRadioButton(t, "&Verteiler", &typeTarget, FXDataTarget::ID_OPTION + 1);
+		new FXLabel(main, "&E-Mail-Adresse (optional, Mail geht an alle Mitglieder):");
+		mailField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,6,0, 6,0);
+		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 		new FXButton(btnf, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	}
+	virtual void create() { FXDialogBox::create(); nameField->setFocus(); }
 	FXString getName() const { return nameField->getText(); }
+	FXString getMail() const { return mailField->getText(); }
+	const char* getScope() const { return scope == 0 ? "Domain" : scope == 1 ? "Global" : "Universal"; }
+	const char* getType() const { return type ? "Distribution" : "Security"; }
 	virtual ~NewGroupDialog() {}
 };
 FXIMPLEMENT(NewGroupDialog, FXDialogBox, NULL, 0)
@@ -2150,6 +2187,7 @@ static bool isContainerClass(const std::string& cls) {
 	return classes.count(lowerCopy(cls)) > 0;
 }
 
+static const long GROUP_DYNAMIC = 1L << 40;   // nur Anzeige: abfragebasierte Verteilergruppe
 struct LdapChildInfo {
 	std::string dn;          // volle DN
 	std::string description;
@@ -2171,7 +2209,8 @@ static std::vector<LdapChildInfo> ldapListChildren(const FXString& containerFull
 		FXString("ldapsearch"), FXString("-x"), FXString("-LLL"), FXString("-o"), FXString("ldif-wrap=no"),
 		FXString("-H"), FXString(SAMBA_LDAPI_URL), FXString("-b"), containerFullDN, FXString("-s"), FXString("one"),
 		FXString("(objectClass=*)"), FXString("description"), FXString("groupType"),
-		FXString("showInAdvancedViewOnly"), FXString("objectClass"), FXString("userAccountControl")
+		FXString("showInAdvancedViewOnly"), FXString("objectClass"), FXString("userAccountControl"),
+		FXString("msDS-AzLDAPQuery")
 	}, raw);
 	if (rc != 0) return out;
 	ok = true;
@@ -2185,6 +2224,7 @@ static std::vector<LdapChildInfo> ldapListChildren(const FXString& containerFull
 		if (ci.dn.empty()) return;
 		ci.description = ldifFirst(rec, "description");
 		try { ci.groupType = std::stol(ldifFirst(rec, "groupType")); } catch (...) {}
+		if (!ldifFirst(rec, "msDS-AzLDAPQuery").empty()) ci.groupType |= GROUP_DYNAMIC;
 		ci.advancedOnly = lowerCopy(ldifFirst(rec, "showInAdvancedViewOnly")) == "true";
 		ci.disabled = (strtoul(ldifFirst(rec, "userAccountControl").c_str(), NULL, 10) & 0x2) != 0;
 		// multimap haengt gleiche Schluessel in Einfuegereihenfolge an --
@@ -2228,6 +2268,7 @@ static void enrichFromLdap(std::vector<DirObject>& objects, const FXString& cont
 
 // Typbezeichnung wie im deutschen Windows 2000.
 static const char* groupTypeName(long groupType) {
+	if (groupType & GROUP_DYNAMIC) return "Abfragebasierte Verteilergruppe";
 	uint32_t gt = (uint32_t)groupType;
 	bool security = (gt & 0x80000000u) != 0;
 	if (gt & 0x1) return "Sicherheitsgruppe - Lokal (vordefiniert)";
@@ -4442,7 +4483,7 @@ FXIMPLEMENT(PolicyEditDialog, FXDialogBox, PolicyEditDialogMap, ARRAYNUMBER(Poli
 static void writeGptIniVersion(const std::string& gptIniPath, uint32_t newVersion) {
 	std::string newContent = "[General]\r\nVersion=" + std::to_string(newVersion) + "\r\n";
 
-	FXString tmpPath = "/tmp/ice2k-gptini-tmp";
+	FXString tmpPath = privateTmp("gptini-tmp");
 	std::ofstream out(tmpPath.text());
 	out << newContent;
 	out.close();
@@ -4568,7 +4609,7 @@ static void applyAdmPolicyEdit(std::vector<RegPolEntry>& finalEntries, const Reg
 static RegPolFile readRegPolAsRoot(const std::string& path) {
 	std::string raw;
 	if (runAsRootCaptured({ FXString("cat"), FXString(path.c_str()) }, raw) != 0) return RegPolFile();
-	const char* tmp = "/tmp/ice2k-regpol-read";
+	const FXString tmpPath = privateTmp("regpol-read"); const char* tmp = tmpPath.text();
 	{
 		std::ofstream out(tmp, std::ios::binary);
 		out.write(raw.data(), (std::streamsize)raw.size());
@@ -6042,7 +6083,7 @@ static bool saveGptTmpl(FXWindow* owner, const DomainInfo& domain, const std::st
 	if (path.empty()) path = secedit + "/GptTmpl.inf";
 
 	std::string encoded = serializeInf(inf);
-	FXString tmpPath = "/tmp/ice2k-gpttmpl.inf";
+	FXString tmpPath = privateTmp("gpttmpl.inf");
 	{
 		std::ofstream out(tmpPath.text(), std::ios::binary);
 		out.write(encoded.data(), (std::streamsize)encoded.size());
@@ -7020,7 +7061,7 @@ static bool saveRedirPolicies(FXWindow* owner, const DomainInfo& domain, const s
 	if (dir.empty()) return false;
 	std::string path = findEntryCaseInsensitive(dir, "fdeploy.ini");
 	if (path.empty()) path = dir + "/fdeploy.ini";
-	FXString tmp = "/tmp/ice2k-fdeploy.tmp";
+	FXString tmp = privateTmp("fdeploy.tmp");
 	{
 		std::ofstream o(tmp.text(), std::ios::binary);
 		o.write(encoded.data(), (std::streamsize)encoded.size());
@@ -7041,7 +7082,7 @@ static bool saveRedirPolicies(FXWindow* owner, const DomainInfo& domain, const s
 	}), pol.entries.end());
 	if (pol.entries.size() != before) {
 		std::string err;
-		FXString ptmp = "/tmp/ice2k-regpol-fr.tmp";
+		FXString ptmp = privateTmp("regpol-fr.tmp");
 		if (writeRegPolFile(ptmp.text(), pol.entries, err)) {
 			runAsRoot({ FXString("cp"), ptmp, FXString(polPath.c_str()) });
 			runAsRoot({ FXString("rm"), FXString("-f"), ptmp });
@@ -7352,7 +7393,7 @@ static std::string scriptsDir(const DomainInfo& domain, const std::string& guid,
 static std::map<std::string, std::vector<ScriptEntry>> loadScriptsIniAsRoot(const std::string& path) {
 	std::string raw;
 	if (runAsRootCaptured({ FXString("cat"), FXString(path.c_str()) }, raw) != 0) return {};
-	const char* tmp = "/tmp/ice2k-scripts-read.ini";
+	const FXString tmpPath = privateTmp("scripts-read.ini"); const char* tmp = tmpPath.text();
 	{ std::ofstream o(tmp, std::ios::binary); o.write(raw.data(), (std::streamsize)raw.size()); }
 	auto out = parseScriptsIni(tmp);
 	unlink(tmp);
@@ -7700,7 +7741,7 @@ static InfFile loadLocalSecurityTemplate() {
 
 static bool saveLocalSecurityTemplate(InfFile& inf, FXString& errorMsg) {
 	std::string encoded = serializeInf(inf);
-	FXString tmp = "/tmp/ice2k-localsec.inf";
+	FXString tmp = privateTmp("localsec.inf");
 	{
 		std::ofstream o(tmp.text(), std::ios::binary);
 		o.write(encoded.data(), (std::streamsize)encoded.size());
@@ -8206,7 +8247,7 @@ public:
 		applyAdmPolicyEdit(entries, h.lookup, pol, ed);
 
 		std::string err;
-		FXString tmpPath = "/tmp/ice2k-regpol-tmp";
+		FXString tmpPath = privateTmp("regpol-tmp");
 		if (!writeRegPolFile(tmpPath.text(), entries, err)) { ice2kui::error(this, MBOX_OK, "Fehler", "%s", err.c_str()); return -1; }
 		std::string branch = gpoBranchDir(domain, guid, hive == 0);
 		bool existed = runAsRoot({ FXString("test"), FXString("-f"), FXString(h.polPath.c_str()) }) == 0;
@@ -9530,6 +9571,7 @@ protected:
 	GroupPropertiesDialog() {}
 public:
 	enum { ID_OK = FXDialogBox::ID_LAST, ID_APPLY };
+	bool recipientsChanged = false;        // Verteiler: Mitglieder oder Adresse geändert
 
 	GroupPropertiesDialog(FXWindow* owner, const DomainInfo& domain_, const DirObject& obj)
 		: FXDialogBox(owner, "Eigenschaften von " + obj.name, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,480,520),
@@ -9661,6 +9703,7 @@ public:
 		// Mitgliedern -- ein Fehler soll erscheinen, bevor Mitglieder
 		// geaendert werden.
 		std::string ldif = generalLdif();
+		if (isDirty() && !(origMail.empty() && mailField->getText().empty())) recipientsChanged = true;
 		if (!ldif.empty() && !runChange("dn: " + groupDn + "\nchangetype: modify\n" + ldif)) return false;
 		origSam = trimStr(samField->getText().text());
 		origDesc = trimStr(descField->getText().text());
@@ -10410,6 +10453,9 @@ static void newObjectHeader(FXComposite* p, const unsigned char* icon, const FXS
 	new FXHorizontalSeparator(p, SEPARATOR_GROOVE | LAYOUT_FILL_X);
 }
 
+static std::string rdnEscape(const std::string& v);
+#include "exgroups.h"
+
 class NewContactDialog : public FXDialogBox {
 	FXDECLARE(NewContactDialog)
 private:
@@ -10543,7 +10589,7 @@ public:
 		ID_NEW_USER, ID_NEW_GROUP, ID_NEW_OU, ID_NEW_COMPUTER, ID_DELETE_OBJECT, ID_PROPERTIES, ID_GROUP_PROPS,
 		ID_USER_PROPS, ID_MOVE_OBJECT, ID_RENAME_OBJECT, ID_RESET_PASSWORD, ID_ADVANCED_VIEW,
 		ID_FIND,
-		ID_ADD_TO_GROUP, ID_NEW_CONTACT, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK,
+		ID_ADD_TO_GROUP, ID_NEW_CONTACT, ID_NEW_DYNGROUP, ID_CONTACT_PROPS, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK,
 		ID_ENABLE_ACCOUNT, ID_DISABLE_ACCOUNT, ID_RESET_COMPUTER, ID_COPY_USER, ID_OPSMASTER, ID_FILTER
 	};
 	long onTreeChanged(FXObject*, FXSelector, void*);
@@ -10575,6 +10621,8 @@ public:
 	long onUpdAddToGroup(FXObject*, FXSelector, void*);
 	long onUpdSelObject(FXObject*, FXSelector, void*);
 	long onNewContact(FXObject*, FXSelector, void*);
+	long onNewDynGroup(FXObject*, FXSelector, void*);
+	long onContactProps(FXObject*, FXSelector, void*);
 	long onNewSharedFolder(FXObject*, FXSelector, void*);
 	bool checkDirectory();
 	long onDirectoryCheck(FXObject*, FXSelector, void*);
@@ -10620,6 +10668,8 @@ FXDEFMAP(DsAdminWindow) DsAdminWindowMap[] = {
 	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_RENAME_OBJECT, DsAdminWindow::onUpdSelObject),
 	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_DELETE_OBJECT, DsAdminWindow::onUpdSelObject),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_NEW_CONTACT, DsAdminWindow::onNewContact),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_NEW_DYNGROUP, DsAdminWindow::onNewDynGroup),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_CONTACT_PROPS, DsAdminWindow::onContactProps),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_NEW_SHARED_FOLDER, DsAdminWindow::onNewSharedFolder),
 	FXMAPFUNC(SEL_TIMEOUT, DsAdminWindow::ID_DIRCHECK, DsAdminWindow::onDirectoryCheck),
 };
@@ -10952,6 +11002,7 @@ void DsAdminWindow::listMenu(FXMenuPane* menu) {
 	new FXMenuCommand(menu, "&Umbenennen", NULL, this, ID_RENAME_OBJECT);
 	if (obj.type == OBJ_USER) new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_USER_PROPS);
 	else if (obj.type == OBJ_GROUP) new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_GROUP_PROPS);
+	else if (kind == "contact") new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_CONTACT_PROPS);
 	else if (obj.type == OBJ_OU) {
 		propertiesFromList = true;
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_PROPERTIES);
@@ -11082,9 +11133,14 @@ long DsAdminWindow::onNewGroup(FXObject*, FXSelector, void*) {
 	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
 	if (dlg.getName().trim().empty()) return 1;
 	FXString errorMsg;
-	if (!createGroup(dlg.getName().trim(), currentContainerRelDN, errorMsg)) {
-		ice2kui::error(this, MBOX_OK, "Fehler", "%s", errorMsg.text());
+	const FXString mail = dlg.getMail().trim();
+	if (!mail.empty() && (!exch::validSmtp(mail.text()) || exgroups::addressInUse(domain, mail.text(), ""))) {
+		ice2kui::error(this, MBOX_OK, "Neues Objekt - Gruppe", "Die E-Mail-Adresse %s ist ungültig oder bereits vergeben.", mail.text());
+		return 1;
 	}
+	if (!createGroup(dlg.getName().trim(), currentContainerRelDN, dlg.getScope(), dlg.getType(), mail, errorMsg)) {
+		ice2kui::error(this, MBOX_OK, "Fehler", "%s", errorMsg.text());
+	} else if (!mail.empty()) exgroups::updateRecipients();
 	onRefresh(NULL, 0, NULL);
 	return 1;
 }
@@ -11305,9 +11361,16 @@ long DsAdminWindow::onGroupProperties(FXObject*, FXSelector, void*) {
 	DirObject obj = currentObjects[idx];
 	if (obj.type != OBJ_GROUP) return 1;
 	getApp()->beginWaitCursor();
+	if (exgroups::isDynamic(domain, obj)) {
+		getApp()->endWaitCursor();
+		exgroups::dynamicProperties(this, domain, obj);
+		onRefresh(NULL, 0, NULL);
+		return 1;
+	}
 	GroupPropertiesDialog dlg(this, domain, obj);
 	getApp()->endWaitCursor();
 	dlg.execute(PLACEMENT_OWNER);
+	if (dlg.recipientsChanged) exgroups::updateRecipients();
 	// Auch nach "Abbrechen" neu laden -- "Übernehmen" kann vorher schon
 	// geschrieben haben.
 	onRefresh(NULL, 0, NULL);
@@ -11343,6 +11406,8 @@ void DsAdminWindow::fillNewMenu(FXMenuPane* pane) {
 	new FXMenuCommand(pane, "&Computer", NULL, this, ID_NEW_COMPUTER);
 	new FXMenuCommand(pane, "&Kontakt", NULL, this, ID_NEW_CONTACT);
 	new FXMenuCommand(pane, "&Gruppe", NULL, this, ID_NEW_GROUP);
+	if (ice2kedition::exchange() >= 2003)
+		new FXMenuCommand(pane, "&Abfragebasierte Verteilergruppe", NULL, this, ID_NEW_DYNGROUP);
 	new FXMenuCommand(pane, "&Organisationseinheit", NULL, this, ID_NEW_OU);
 	new FXMenuCommand(pane, "&Benutzer", NULL, this, ID_NEW_USER);
 	new FXMenuCommand(pane, "&Freigegebener Ordner", NULL, this, ID_NEW_SHARED_FOLDER);
@@ -11416,6 +11481,26 @@ long DsAdminWindow::onNewContact(FXObject*, FXSelector, void*) {
 	FXString errorMsg;
 	if (!runLdapChange(this, domain.realm, ldif, false, log, errorMsg)) { ice2kui::error(this, MBOX_OK, "Fehler", "%s", errorMsg.text()); return 1; }
 	showContainer(currentContainerRelDN);
+	return 1;
+}
+
+long DsAdminWindow::onNewDynGroup(FXObject*, FXSelector, void*) {
+	if (!domain.isDC) return 1;
+	FXString container = currentContainerRelDN.empty() ? domain.baseDN : currentContainerRelDN + "," + domain.baseDN;
+	std::string ldif, log;
+	FXString errorMsg;
+	if (!exgroups::createDialog(this, domain, container.text(), dnToFolder(("CN=x," + container).text()), ldif)) return 1;
+	if (!runLdapChange(this, domain.realm, ldif, false, log, errorMsg)) { ice2kui::error(this, MBOX_OK, "Fehler", "%s", errorMsg.text()); return 1; }
+	exgroups::updateRecipients();
+	showContainer(currentContainerRelDN);
+	return 1;
+}
+
+long DsAdminWindow::onContactProps(FXObject*, FXSelector, void*) {
+	int idx = selectedListIndex();
+	if (idx < 0) return 1;
+	exgroups::contactProperties(this, domain, currentObjects[idx]);
+	onRefresh(NULL, 0, NULL);
 	return 1;
 }
 
