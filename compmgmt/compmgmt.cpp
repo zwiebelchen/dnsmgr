@@ -43,6 +43,7 @@
 #include "../common/disk/diskpanel.h"
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
+#include "../common/remote/connect.h"
 
 FXApp* app;
 static bool g_haveRoot = false;
@@ -58,7 +59,7 @@ static int runAsRoot(const std::vector<FXString>& args) {
 
 	pid_t pid = fork();
 	if (pid == 0) {
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		int status = 0;
@@ -87,7 +88,7 @@ static int runAsRootWithStdin(const std::vector<FXString>& args, const std::stri
 		dup2(pipefd[0], STDIN_FILENO);
 		close(pipefd[0]);
 		close(pipefd[1]);
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		close(pipefd[0]);
@@ -119,7 +120,7 @@ static int runAsRootCaptured(const std::vector<FXString>& args, std::string& out
 		dup2(pipefd[1], STDERR_FILENO);
 		close(pipefd[0]);
 		close(pipefd[1]);
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		close(pipefd[1]);
@@ -178,7 +179,7 @@ static std::vector<std::string> splitStr(const std::string& s, char sep) {
 // Provisionierung ohnehin verwaist -- smbd/nmbd laufen dann gar nicht
 // mehr, ihre Aufgabe uebernimmt der vereinheitlichte samba-ad-dc-Prozess).
 static bool isDomainController() {
-	std::ifstream in("/etc/samba/smb.conf");
+	remote::ifstream in("/etc/samba/smb.conf");
 	if (!in.is_open()) return false;
 	std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 	std::string line;
@@ -199,7 +200,7 @@ static bool isDomainController() {
 
 static std::vector<UserInfo> parseUsers() {
 	std::vector<UserInfo> out;
-	std::ifstream in("/etc/passwd");
+	remote::ifstream in("/etc/passwd");
 	std::string line;
 	while (std::getline(in, line)) {
 		auto f = splitStr(line, ':');
@@ -218,7 +219,7 @@ static std::vector<UserInfo> parseUsers() {
 		out.push_back(u);
 	}
 	// Gesperrte Konten aus /etc/shadow ermitteln (Passwortfeld beginnt mit "!").
-	std::ifstream sh("/etc/shadow");
+	remote::ifstream sh("/etc/shadow");
 	while (std::getline(sh, line)) {
 		auto f = splitStr(line, ':');
 		if (f.size() < 2) continue;
@@ -230,7 +231,7 @@ static std::vector<UserInfo> parseUsers() {
 
 static std::vector<GroupInfo> parseGroups() {
 	std::vector<GroupInfo> out;
-	std::ifstream in("/etc/group");
+	remote::ifstream in("/etc/group");
 	std::string line;
 	while (std::getline(in, line)) {
 		auto f = splitStr(line, ':');
@@ -263,7 +264,7 @@ static bool isHiddenShareName(const FXString& name) {
 
 static std::vector<ShareInfo> parseShares() {
 	std::vector<ShareInfo> out;
-	std::ifstream in("/etc/samba/smb.conf");
+	remote::ifstream in("/etc/samba/smb.conf");
 	std::string line;
 	ShareInfo cur;
 	bool haveShare = false;
@@ -310,7 +311,7 @@ static bool createShare(const FXString& name, const FXString& path, const FXStri
 // schutz) -- einfacher und robuster als gezieltes In-Place-Bearbeiten
 // der smb.conf-Zeilen.
 static bool modifyShare(const FXString& name, const FXString& newPath, const FXString& newComment, bool newReadOnly, FXString& errorMsg) {
-	std::ifstream in("/etc/samba/smb.conf");
+	remote::ifstream in("/etc/samba/smb.conf");
 	std::stringstream out;
 	std::string line;
 	bool inTarget = false, wrote = false;
@@ -342,7 +343,7 @@ static bool modifyShare(const FXString& name, const FXString& newPath, const FXS
 }
 
 static bool deleteShare(const FXString& name, FXString& errorMsg) {
-	std::ifstream in("/etc/samba/smb.conf");
+	remote::ifstream in("/etc/samba/smb.conf");
 	std::stringstream out;
 	std::string line;
 	bool inTarget = false, found = false;
@@ -782,7 +783,7 @@ static bool programInstalled(const char* name) {
 		size_t end = path.find(':', pos);
 		if (end == std::string::npos) end = path.size();
 		std::string dir = path.substr(pos, end - pos);
-		if (!dir.empty() && access((dir + "/" + name).c_str(), X_OK) == 0) return true;
+		if (!dir.empty() && remote::access((dir + "/" + name).c_str(), X_OK) == 0) return true;
 		pos = end + 1;
 	}
 	return false;
@@ -791,17 +792,8 @@ static bool programInstalled(const char* name) {
 // Erste IPv4-Adresse außer 127.x -- für "server [192.168.0.1]" wie im
 // DHCP-Snap-In.
 static FXString primaryAddress() {
-	struct ifaddrs* ifs = NULL;
-	FXString out = "127.0.0.1";
-	if (getifaddrs(&ifs) != 0) return out;
-	for (struct ifaddrs* i = ifs; i; i = i->ifa_next) {
-		if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
-		char buf[INET_ADDRSTRLEN];
-		inet_ntop(AF_INET, &((struct sockaddr_in*)i->ifa_addr)->sin_addr, buf, sizeof(buf));
-		if (strncmp(buf, "127.", 4) != 0) { out = buf; break; }
-	}
-	freeifaddrs(ifs);
-	return out;
+	for (auto& a : remote::addresses()) if (a.compare(0, 4, "127.") != 0) return a.c_str();
+	return "127.0.0.1";
 }
 
 enum NodeKind { NK_NONE, NK_USERS, NK_GROUPS, NK_SHARES, NK_SESSIONS, NK_OPENFILES, NK_SERVICES, NK_SNAPIN };
@@ -956,6 +948,7 @@ CompMgmt::CompMgmt(FXApp* a)
 	new FXMenuCommand(konsolemenu, "&Beenden", NULL, getApp(), FXApp::ID_QUIT);
 
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
 	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
 	console->deleteNames = { "Freigabe aufheben" };
@@ -1039,7 +1032,7 @@ CompMgmt::CompMgmt(FXApp* a)
 	// Baum wie in der deutschen Computerverwaltung von Windows 2000:
 	// "System", "Datenspeicher", "Dienste und Anwendungen" -- jeweils in der
 	// Reihenfolge des Originals, soweit es die Zweige hier gibt.
-	rootItem = tree->appendItem(0, "Computerverwaltung (Lokal)", icoRoot, icoRoot);
+	rootItem = tree->appendItem(0, remote::label("Computerverwaltung").c_str(), icoRoot, icoRoot);
 	sysToolsItem = tree->appendItem(rootItem, "System", icoSystem, icoSystem);
 	eventViewerItem = tree->appendItem(sysToolsItem, "Ereignisanzeige", icoEventVwr, icoEventVwr);
 	appLogItem = tree->appendItem(eventViewerItem, "Anwendung", icoEvtLog, icoEvtLog);
@@ -1059,7 +1052,7 @@ CompMgmt::CompMgmt(FXApp* a)
 	// Dienste, (Indexdienst), DNS, (Internet-Informationsdienste), Routing
 	// und RAS.
 	char host[256] = "localhost";
-	gethostname(host, sizeof(host) - 1);
+	snprintf(host, sizeof(host), "%s", remote::hostname().c_str());
 	FXString hostUpper = FXString(host).upper();
 	auto addSnapIn = [&](const char* program, const char* title, FXIcon* ico, FXIcon* listIcon, const FXString& line) {
 		if (!programInstalled(program)) return;
@@ -1074,7 +1067,7 @@ CompMgmt::CompMgmt(FXApp* a)
 	addSnapIn("dhcpmgr", "DHCP", icoDhcp, icoDhcp, FXString(host) + " [" + primaryAddress() + "]");
 	servicesItem = tree->appendItem(svcAppsItem, "Dienste", icoServices, icoServices);
 	addSnapIn("dnsmgr", "DNS", icoDns, icoDnsServer, hostUpper);
-	addSnapIn("rras", "Routing und RAS", icoRras, icoRras, hostUpper + " (lokal)");
+	addSnapIn("rras", "Routing und RAS", icoRras, icoRras, hostUpper + (remote::active() ? "" : " (lokal)"));
 	svcPanel = new SvcPanel(rightPane, icoKey);
 	svcPanel->setConsole(console);
 	// Dieselbe Ereignisansicht wie im eigenen Programm (common/evt).
@@ -1275,6 +1268,7 @@ long CompMgmt::onOpenSnapIn(FXObject*, FXSelector, void*) {
 		setsid();
 		// Doppelt forken, damit kein Zombie zurückbleibt.
 		if (fork() == 0) {
+			remote::exportEnv();     // dasselbe Ziel wie hier
 			execlp(currentSnapIn->program.text(), currentSnapIn->program.text(), (char*)NULL);
 			_exit(127);
 		}
@@ -1444,9 +1438,7 @@ long CompMgmt::onSetPassword(FXObject*, FXSelector, void*) {
 // root und die Konten der Dienste (Kennung unter 1000) braucht das System
 // unter genau diesem Namen.
 static bool systemAccount(FXWindow* owner, bool user, const FXString& name) {
-	long id = -1;
-	if (user) { if (struct passwd* p = getpwnam(name.text())) id = p->pw_uid; }
-	else if (struct group* g = getgrnam(name.text())) id = g->gr_gid;
+	const long id = remote::accountId(user, name.text());
 	if (id < 0 || (id >= 1000 && id != 65534)) return false;
 	ice2kui::error(owner, MBOX_OK, "Lokale Benutzer und Gruppen",
 		"\"%s\" ist ein vordefiniertes Konto des Systems und kann nicht umbenannt oder gelöscht werden.", name.text());
@@ -1783,6 +1775,7 @@ void CompMgmt::create() {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp application("CompMgmt", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

@@ -8,6 +8,7 @@
 #include "../common/sysrun/sysrun.h"
 #include "../common/ui/dlg.h"
 #include "../common/ui/wizard2k.h"
+#include "../common/remote/remote.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -45,16 +46,16 @@ std::string sambaConf() { std::string t; sysrun::readFile("/etc/samba/smb.conf",
 
 // smb.conf ersetzen; testparm entscheidet, ob sie gilt
 static bool writeSamba(FXWindow* w, const std::string& neu) {
-	char path[] = "/tmp/ice2k-smb.XXXXXX";
-	const int fd = mkstemp(path);
-	if (fd < 0) return false;
-	::close(fd);
-	std::ofstream(path) << neu;
-	const bool ok = change(w, { "bash", "-c",
-		"E=$(testparm -s \"$1\" 2>&1 >/dev/null) || { echo \"$E\"; exit 1; }\n"
-		"install -d -m 1777 /var/spool/samba && cat \"$1\" >/etc/samba/smb.conf && { smbcontrol all reload-config >/dev/null 2>&1; true; }", "bash", path }, "Die Freigabe konnte nicht eingerichtet werden.");
-	unlink(path);
-	return ok;
+	std::string out, err;
+	w->getApp()->beginWaitCursor();
+	const int rc = remote::run({ "i2ksudo", "bash", "-c",
+		"T=$(mktemp) && cat >\"$T\" || exit 1\n"
+		"if ! E=$(testparm -s \"$T\" 2>&1 >/dev/null); then rm -f \"$T\"; echo \"$E\" >&2; exit 1; fi\n"
+		"install -d -m 1777 /var/spool/samba && cat \"$T\" >/etc/samba/smb.conf; R=$?; rm -f \"$T\"\n"
+		"smbcontrol all reload-config >/dev/null 2>&1; exit $R" }, out, &err, false, &neu);
+	w->getApp()->endWaitCursor();
+	if (rc != 0) ice2kui::error(w, MBOX_OK, TITLE.text(), "Die Freigabe konnte nicht eingerichtet werden.\n\n%s", svcprompt::tail(err).c_str());
+	return rc == 0;
 }
 
 static bool applyShare(FXWindow* w, const std::string& printer, const std::string& share, const std::string& comment) {
@@ -433,7 +434,9 @@ bool printerProperties(FXWindow* w, Printer p, const std::vector<Printer>& all, 
 	std::unique_ptr<OptionList> devices;
 	static const char* const POL[][2] = { { "retry-job", "Auftrag später erneut versuchen" }, { "retry-current-job", "Auftrag sofort erneut versuchen" }, { "abort-job", "Auftrag verwerfen, mit dem nächsten fortfahren" }, { "stop-printer", "Drucker anhalten" } };
 	std::vector<std::string> banners = { "none" };
-	if (DIR* d = opendir("/usr/share/cups/banners")) { while (dirent* e = readdir(d)) if (e->d_name[0] != '.') banners.push_back(e->d_name); closedir(d); }
+	std::vector<remote::Entry> files;
+	remote::list("/usr/share/cups/banners", files);
+	for (auto& e : files) if (e.name[0] != '.') banners.push_back(e.name);
 	std::sort(banners.begin() + 1, banners.end());
 
 	dlg.okCancel([&] {
@@ -505,7 +508,7 @@ bool printerProperties(FXWindow* w, Printer p, const std::vector<Printer>& all, 
 	ipp = new FXCheckButton(f, "Zusatz: auch über &IPP freigeben (Linux, macOS, Windows 10 und neuer, AirPrint)");
 	ipp->setCheck(p.ipp);
 	char host[256] = "server";
-	gethostname(host, sizeof host - 1);
+	snprintf(host, sizeof(host), "%s", remote::hostname().c_str());
 	text(f, FXString("Adresse: http://") + host + ":631/printers/" + fx(p.name));
 
 	// Anschlüsse

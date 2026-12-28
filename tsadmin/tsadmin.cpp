@@ -18,6 +18,7 @@
 #include "../common/mmc/mmc.h"
 #include "../common/svcprobe/svcprobe.h"
 #include "../common/ui/msgbox.h"
+#include "../common/remote/connect.h"
 
 #include <cstring>
 #include <ctime>
@@ -43,7 +44,7 @@ static int run(ts::Args args, std::string& out, bool root = true) {
 		dup2(fd[1], STDERR_FILENO);
 		close(fd[0]);
 		close(fd[1]);
-		execvp(argv[0], argv.data());
+		remote::execvp(argv[0], argv.data());
 		_exit(127);
 	}
 	close(fd[1]);
@@ -216,7 +217,7 @@ static bool launch(FXWindow* owner, const char* program) {
 	pid_t pid = fork();
 	if (pid == 0) {
 		setsid();
-		if (fork() == 0) { execlp(program, program, (char*)NULL); _exit(127); }
+		if (fork() == 0) { remote::exportEnv(); execlp(program, program, (char*)NULL); _exit(127); }
 		_exit(0);
 	}
 	if (pid > 0) waitpid(pid, NULL, 0);
@@ -314,7 +315,7 @@ protected:
 	TsAdmin() : tab{} {}
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_LIST_LAST = ID_LIST + 8, ID_TABS, ID_REFRESH, ID_DISCONNECT, ID_MESSAGE, ID_RESET, ID_STATUS,
-	       ID_LOGOFF, ID_KILL, ID_EXPAND, ID_COLLAPSE, ID_SYSTEM, ID_OPTIONS, ID_ABOUT, ID_HOSTS, ID_FIRST, ID_TIMER_P, ID_TIMER_S };
+	       ID_LOGOFF, ID_KILL, ID_EXPAND, ID_COLLAPSE, ID_SYSTEM, ID_OPTIONS, ID_ABOUT, ID_HOSTS, ID_CONNECT, ID_FIRST, ID_TIMER_P, ID_TIMER_S };
 	TsAdmin(FXApp* a);
 	virtual void create();
 	virtual ~TsAdmin() { getApp()->removeChore(this, ID_FIRST); getApp()->removeTimeout(this, ID_TIMER_P); getApp()->removeTimeout(this, ID_TIMER_S); }
@@ -332,6 +333,7 @@ public:
 	long onUpdSystem(FXObject* o, FXSelector, void*) { o->handle(this, FXSEL(SEL_COMMAND, systemProcesses ? ID_CHECK : ID_UNCHECK), NULL); return 1; }
 	long onOptions(FXObject*, FXSelector, void*);
 	long onHosts(FXObject*, FXSelector, void*);
+	long onConnect(FXObject*, FXSelector, void*) { remote::switchComputer(this); return 1; }
 	long onTimer(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
 	virtual FXbool close(FXbool notify = FALSE) { if (options.save) options.write(getApp()->reg()); return FXMainWindow::close(notify); }
@@ -354,6 +356,7 @@ FXDEFMAP(TsAdmin) TsAdminMap[] = {
 	FXMAPFUNC(SEL_UPDATE, TsAdmin::ID_SYSTEM, TsAdmin::onUpdSystem),
 	FXMAPFUNC(SEL_COMMAND, TsAdmin::ID_OPTIONS, TsAdmin::onOptions),
 	FXMAPFUNC(SEL_COMMAND, TsAdmin::ID_HOSTS, TsAdmin::onHosts),
+	FXMAPFUNC(SEL_COMMAND, TsAdmin::ID_CONNECT, TsAdmin::onConnect),
 	FXMAPFUNC(SEL_CHORE, TsAdmin::ID_FIRST, TsAdmin::onHosts),
 	FXMAPFUNC(SEL_COMMAND, TsAdmin::ID_ABOUT, TsAdmin::onAbout),
 	FXMAPFUNCS(SEL_TIMEOUT, TsAdmin::ID_TIMER_P, TsAdmin::ID_TIMER_S, TsAdmin::onTimer),
@@ -365,13 +368,16 @@ TsAdmin::TsAdmin(FXApp* a) : FXMainWindow(a, programTitle(), NULL, NULL, DECOR_A
 	setIcon(new FXGIFIcon(a, resico_tsadmin_32));
 	options.read(a->reg());
 	char h[256] = "";
-	gethostname(h, sizeof(h) - 1);
+	snprintf(h, sizeof(h), "%s", remote::hostname().c_str());
 	host = h;
 	for (char& c : host) c = toupper(c);
+	if (remote::active()) setTitle(getTitle() + " auf " + remote::name().c_str());
 
 	FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
 	FXMenuPane* m = mmc::newMenuPane(this);
 	new FXMenuTitle(menubar, "&Funktionen", NULL, m);
+	new FXMenuCommand(m, "&Verbindung mit anderem Computer herstellen...", NULL, this, ID_CONNECT);
+	new FXMenuSeparator(m);
 	new FXMenuCommand(m, "&Trennen", icon("disconnect", resico_tb_disconnect), this, ID_DISCONNECT);
 	new FXMenuCommand(m, "Na&chricht senden...", icon("message", resico_tb_message), this, ID_MESSAGE);
 	new FXMenuCommand(m, "&Zurücksetzen", icon("reset", resico_tb_reset), this, ID_RESET);
@@ -683,7 +689,8 @@ long TsAdmin::onCommand(FXObject*, FXSelector sel, void*) {
 	case ID_MESSAGE: {
 		char user[64] = "", self[1024] = "";
 		if (struct passwd* p = getpwuid(getuid())) snprintf(user, sizeof(user), "%s", p->pw_name);
-		if (readlink("/proc/self/exe", self, sizeof(self) - 1) <= 0) break;
+		if (remote::active()) snprintf(self, sizeof(self), "tsadmin");   // das Programm dort
+		else if (readlink("/proc/self/exe", self, sizeof(self) - 1) <= 0) break;
 		MessageDialog dlg(this, FXString("Nachricht von ") + user + " - " + ts::dateText(time(NULL)).c_str());
 		if (!dlg.execute(PLACEMENT_OWNER) || dlg.getText().empty()) break;
 		if (perform(NULL, "Sitzung (Kennung %d): Nachricht fehlgeschlagen.", [&](int i) { return ts::messageCommand(snap, i, self, dlg.getTitle().text(), dlg.getText().text()); }))
@@ -796,6 +803,7 @@ long TsAdmin::onAbout(FXObject*, FXSelector, void*) {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp application("TsAdmin", "Ice2KProj");
 	if (argc == 4 && strcmp(argv[1], "--message") == 0) {
 		application.init(argc, argv);

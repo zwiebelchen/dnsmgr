@@ -1,4 +1,5 @@
 // diskpanel.cpp -- siehe diskpanel.h
+#include "../remote/remote.h"
 #include "diskpanel.h"
 
 #include <algorithm>
@@ -23,7 +24,7 @@ static int runAsRoot(const std::vector<std::string>& args, std::string& out) {
 		if (nul >= 0) { dup2(nul, STDERR_FILENO); close(nul); }
 		close(fd[0]);
 		close(fd[1]);
-		execvp(argv[0], argv.data());
+		remote::execvp(argv[0], argv.data());
 		_exit(127);
 	}
 	close(fd[1]);
@@ -52,7 +53,7 @@ static int runAsRootWithErrors(const std::vector<std::string>& args, std::string
 		dup2(fd[1], STDERR_FILENO);
 		close(fd[0]);
 		close(fd[1]);
-		execvp(argv[0], argv.data());
+		remote::execvp(argv[0], argv.data());
 		_exit(127);
 	}
 	close(fd[1]);
@@ -390,6 +391,7 @@ long DiskPanel::onMapSelected(FXObject*, FXSelector, void*) {
 // =====================================================================
 #include "diskops.h"
 #include "../ui/msgbox.h"
+#include "../remote/remote.h"
 
 // Bestätigung: Warntext des Originals, darunter die Befehle, die
 // tatsächlich ausgeführt werden.

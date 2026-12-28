@@ -33,6 +33,7 @@
 
 namespace json = boost::json;
 #include "dhcpcore.h"
+#include "../common/remote/connect.h"
 
 FXApp* app;
 static bool g_haveRoot = false;
@@ -49,7 +50,7 @@ static int runAsRoot(const std::vector<FXString>& args) {
 
 	pid_t pid = fork();
 	if (pid == 0) {
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		int status = 0;
@@ -76,7 +77,7 @@ static int runAsRootCaptured(const std::vector<FXString>& args, std::string& out
 		dup2(pipefd[1], STDERR_FILENO);
 		close(pipefd[0]);
 		close(pipefd[1]);
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		close(pipefd[1]);
@@ -104,6 +105,12 @@ static svcprobe::Runner rootRunner() {
 }
 
 static bool writeFileAsRoot(const FXString& path, const std::string& content) {
+	if (remote::active()) {
+		std::string err;
+		if (!remote::writeFile(path.text(), content, err)) return false;
+		runAsRoot({ FXString("chmod"), FXString("644"), path });
+		return true;
+	}
 	char tmpname[] = "/tmp/dhcpmgr_XXXXXX";
 	int fd = mkstemp(tmpname);
 	if (fd < 0) return false;
@@ -145,7 +152,7 @@ static std::string stripJsonComments(const std::string& in) {
 // Laedt die Kea-Konfiguration. Gibt bei Parse-Fehlern/leerer Config ein
 // leeres json::object zurueck (Aufrufer prueft ueber isValidConfig()).
 static json::value loadKeaConfig() {
-	std::ifstream in(KEA_CONF);
+	remote::ifstream in(KEA_CONF);
 	if (!in.is_open()) return json::object();
 	std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 	in.close();
@@ -171,7 +178,7 @@ static bool isValidConfig(const json::value& v) {
 // Datei startete der Dienst nicht mehr, und niemand bekäme eine Adresse.
 static bool saveKeaConfig(const json::value& v) {
 	const std::string content = json::serialize(v);
-	if (access("/usr/sbin/kea-dhcp4", X_OK) == 0) {
+	if (remote::access("/usr/sbin/kea-dhcp4", X_OK) == 0) {
 		const FXString probe = FXString(KEA_CONF) + ".ice2k-pruefung";
 		std::string out;
 		if (!writeFileAsRoot(probe, content)) return false;
@@ -422,7 +429,7 @@ static std::vector<dhcp::Lease> readLeases() {
 	std::vector<std::string> files;
 	for (const char* suffix : { ".2", ".1", "" }) {
 		const std::string path = std::string(LEASE_FILE) + suffix;
-		std::ifstream in(path);
+		remote::ifstream in(path);
 		if (in.is_open()) files.push_back(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
 		else {   // Debian: Verzeichnis nur für _kea lesbar
 			std::string out;
@@ -1084,6 +1091,7 @@ DhcpManager::DhcpManager(FXApp* a)
 	new FXMenuCommand(konsolemenu, "&Beenden", NULL, getApp(), FXApp::ID_QUIT);
 
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
 	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
 	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
@@ -1130,7 +1138,7 @@ DhcpManager::DhcpManager(FXApp* a)
 	icoComputer = new FXPNGIcon(getApp(), resico_computer, IMAGE_NEAREST); icoComputer->create();
 
 	char hostname[256];
-	gethostname(hostname, sizeof(hostname));
+	snprintf(hostname, sizeof(hostname), "%s", remote::hostname().c_str());
 
 	rootItem = tree->appendItem(0, "DHCP", icoRoot, icoRoot);
 	serverItem = tree->appendItem(rootItem, hostname, icoServer, icoServer);
@@ -2167,6 +2175,7 @@ void DhcpManager::create() {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp application("DhcpMgr", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

@@ -17,6 +17,7 @@
 #include <string>
 #include <unistd.h>
 #include "../common/ui/msgbox.h"
+#include "../common/remote/connect.h"
 
 static FXApp* app = NULL;
 
@@ -68,6 +69,7 @@ EventViewer::EventViewer(FXApp* a)
 
 	FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	// Beschriftungen aus els.dll (217, 222).
 	console->treeMenu = [this](FXMenuPane* m) {
 		if (tree->getCurrentItem() != rootItem) panel->fillTreeMenu(m);
@@ -99,8 +101,8 @@ EventViewer::EventViewer(FXApp* a)
 	console->part("&Statusleiste", statusbar);
 
 	char host[256] = { 0 };
-	gethostname(host, sizeof(host) - 1);
-	rootItem = tree->appendItem(0, FXString("Ereignisanzeige (Lokal: ") + host + ")", icoRoot, icoRoot);
+	snprintf(host, sizeof(host), "%s", remote::hostname().c_str());
+	rootItem = tree->appendItem(0, remote::active() ? FXString("Ereignisanzeige (") + remote::name().c_str() + ")" : FXString("Ereignisanzeige (Lokal: ") + host + ")", icoRoot, icoRoot);
 	logItems[evt::LOG_APPLICATION] = tree->appendItem(rootItem, "Anwendung", icoLog, icoLog);
 	logItems[evt::LOG_SECURITY] = tree->appendItem(rootItem, "Sicherheit", icoLog, icoLog);
 	logItems[evt::LOG_SYSTEM] = tree->appendItem(rootItem, "System", icoLog, icoLog);
@@ -146,6 +148,7 @@ long EventViewer::onAbout(FXObject*, FXSelector, void*) {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp application("EventVwr", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

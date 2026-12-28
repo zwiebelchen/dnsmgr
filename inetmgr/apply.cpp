@@ -1,5 +1,6 @@
 // apply.cpp -- siehe apply.h
 #include "apply.h"
+#include "../common/remote/remote.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -44,8 +45,8 @@ bool apply(const Change& c, std::string& error) {
 	for (auto& s : c.enable) steps << "a2ensite -q " << q(s) << "\n";
 	std::ofstream(t + "/steps") << steps.str();
 	std::string out;
-	const int rc = run({ "bash", "-c", SCRIPT, "bash", t }, out, true);
-	run({ "rm", "-rf", t }, false);
+	const int rc = remote::push(t, out) ? run({ "bash", "-c", SCRIPT, "bash", t }, out, true) : 3;
+	remote::drop(t);
 	while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
 	if (rc == 0) return true;
 	error = rc == 1 ? "Apache lehnt die Konfiguration ab:\n\n" : rc == 4 ? "Apache konnte die Konfiguration nicht laden:\n\n" : "Die Änderung ist fehlgeschlagen:\n\n";

@@ -15,6 +15,7 @@
 #include "../common/svcprobe/svcprompt.h"
 #include "../common/sysrun/sysrun.h"
 #include "../common/ui/dlg.h"
+#include "../common/remote/connect.h"
 
 #include <cstring>
 #include <unistd.h>
@@ -285,6 +286,7 @@ PrintWindow::PrintWindow(FXApp* a, bool f) : FXMainWindow(a, f ? folderTitle() :
 	setMiniIcon(small[0]);
 	setIcon(new FXGIFIcon(a, resico_prn_32));
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	console->treeMenu = [this](FXMenuPane* m) { menu(m, false); };
 	console->listMenu = [this](FXMenuPane* m) { menu(m, true); };
 	FXMenuBar* bar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
@@ -309,13 +311,13 @@ PrintWindow::PrintWindow(FXApp* a, bool f) : FXMainWindow(a, f ? folderTitle() :
 	node(ROOT, ROOT, getTitle(), small[0]);
 	if (folder) { tf->hide(); tools->hide(); return; }
 	char host[256] = "server";
-	gethostname(host, sizeof host - 1);
+	snprintf(host, sizeof(host), "%s", remote::hostname().c_str());
 	node(FILTERS, ROOT, "Benutzerdefinierte Druckerfilter", icoFolder);
 	node(F_ALL, FILTERS, "Alle Drucker", small[0]);
 	node(F_BAD, FILTERS, "Nicht bereite Drucker", small[0]);
 	node(F_BUSY, FILTERS, "Drucker mit Druckaufträgen", small[0]);
 	node(SERVERS, ROOT, "Druckserver", icoFolder);
-	node(SERVER, SERVERS, FXString(host) + " (lokal)", icoServer);
+	node(SERVER, SERVERS, FXString(host) + (remote::active() ? "" : " (lokal)"), icoServer);
 	node(DRIVERS, SERVER, "Treiber", icoFolder);
 	node(FORMS_, SERVER, "Formulare", icoFolder);
 	node(PORTS, SERVER, "Anschlüsse", icoFolder);
@@ -446,7 +448,9 @@ long PrintWindow::onCmd(FXObject*, FXSelector sel, void*) {
 		case ID_OPEN: {
 			char self[1024];
 			const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+			remote::exportEnv();
 			if (n > 0) sysrun::detach({ std::string(self, n), "--queue", p.name });
+			for (const char* e : { "ICE2K_COMPUTER", "ICE2K_COMPUTER_HOST", "ICE2K_COMPUTER_ROOT" }) unsetenv(e);
 			return 1;
 		}
 		case ID_DEFAULT: makeDefault(this, p); break;
@@ -466,6 +470,7 @@ long PrintWindow::onCmd(FXObject*, FXSelector sel, void*) {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	bool folder = ice2kedition::tools() < ice2kedition::Srv03R2;
 	std::string queue;
 	for (int i = 1; i < argc; i++) {

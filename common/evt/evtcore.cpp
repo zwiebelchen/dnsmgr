@@ -1,5 +1,6 @@
 // evtcore.cpp -- siehe evtcore.h
 #include "evtcore.h"
+#include "../remote/remote.h"
 #include <algorithm>
 #include <initializer_list>
 
@@ -48,7 +49,7 @@ int runCaptured(const std::vector<std::string>& args, std::string& output) {
 		if (devnull >= 0) { dup2(devnull, STDERR_FILENO); close(devnull); }
 		close(pipefd[0]);
 		close(pipefd[1]);
-		execvp(argv[0], argv.data());
+		remote::execvp(argv[0], argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		close(pipefd[1]);

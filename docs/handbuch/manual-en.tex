@@ -186,6 +186,23 @@ Click a column header to sort the list, click again to reverse the order. The \u
 \section{Root privileges}
 No program runs as root itself. At startup, \prog{i2ksudo} asks for your password once; after that, only individual commands run with root privileges. If you decline, you can still look around in most programs but not change anything. \prog{services} and \prog{perfmon} ask only when you make a change.
 
+\section{Managing other servers}\label{sec:remote}
+Most consoles can manage another server instead of the local machine. Right-click the top item in the tree and choose \ui{Verbindung mit anderem Computer herstellen...} \en{Connect to another computer}. In Disk Management the command is in the \ui{Extras} menu, in Terminal Services Manager in the \ui{Funktionen} \en{Actions} menu, and in \prog{termsvc} it is a button.
+\shot{remote}{Choosing the server the console should manage}
+
+The connection uses SSH. The other server only needs \prog{sshd} and \prog{sudo}; ice2k does not have to be installed there.
+\begin{enumerate}
+\item Enter the server: \prog{srv2}, \prog{admin@srv2}, or with a port \prog{admin@srv2:2222}. Without a user, your own name is used.
+\item On the first connection you see the fingerprint of the server. Compare it with the output of the command shown, run on the server itself, before you choose \ui{Ja} \en{Yes}.
+\item Log on. If you have set up an SSH key, you are not asked.
+\item Enter the password for \prog{sudo}. \ui{Abbrechen} \en{Cancel} opens the server for viewing only.
+\end{enumerate}
+The title and the tree then name the server, for example \ui{Dienste auf SRV2}. Each window manages one server; open two windows for two servers. You can also connect at startup: \prog{services -{}-computer=admin@srv2}.
+\begin{hinweis}
+You cannot browse for folders on the other server. Type the path instead.
+\end{hinweis}
+This does not work in the Active Directory consoles, Exchange System Manager, Performance, RemoteApp Manager, Local Security Policy, \prog{dcpromo} and Manage Your Server.
+
 \section{Missing or stopped services}
 If the service behind a program is missing, the program offers to install it. If it is stopped, the program offers to start it. The status bar tells you when a service is not running: you then see the state of the configuration files.
 
@@ -642,7 +659,7 @@ Report bugs at \url{https://github.com/zwiebelchen/dnsmgr/issues}. Please includ
 % =====================================================================
 \chapter{Known limitations}\label{ch:limits}
 \begin{itemize}
-\item \textbf{This server only:} no program can manage other servers.
+\item \textbf{Other servers:} each window manages one server, and not all programs can connect (Section~\ref{sec:remote}).
 \item \textbf{One domain controller:} \prog{dcpromo} creates new domains only, no additional domain controllers and no child domains.
 \item \textbf{German user interface only.}
 \item \textbf{Not available yet:} network address translation (NAT).

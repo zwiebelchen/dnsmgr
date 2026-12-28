@@ -26,6 +26,8 @@
 #include <sys/wait.h>
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
+#include "../common/remote/connect.h"
+#include "../common/svcprobe/svcprobe.h"
 
 static FXApp* app = NULL;
 static bool g_haveRoot = false;
@@ -79,7 +81,7 @@ static int runCaptured(const std::vector<std::string>& args, std::string& output
 		dup2(pipefd[1], STDERR_FILENO);
 		close(pipefd[0]);
 		close(pipefd[1]);
-		execvp(argv[0], argv.data());
+		remote::execvp(argv[0], argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		close(pipefd[1]);
@@ -108,20 +110,10 @@ static int runAsRoot(const std::vector<std::string>& args) {
 }
 
 static bool writeFileAsRoot(const std::string& path, const std::string& content, FXString& errorMsg) {
-	std::string tmp = "/tmp/ice2k-dfs.tmp";
-	{
-		std::ofstream out(tmp, std::ios::binary);
-		if (!out) { errorMsg = "Temporäre Datei konnte nicht geschrieben werden."; return false; }
-		out << content;
-	}
-	std::string out;
-	int rc = runAsRootCaptured({ "cp", tmp, path }, out);
-	runAsRoot({ "rm", "-f", tmp });
-	if (rc != 0) {
-		errorMsg = FXString("Die Datei konnte nicht geschrieben werden:\n") + path.c_str() + "\n\n" + trimStr(out).c_str();
-		return false;
-	}
-	return true;
+	std::string err;
+	if (remote::writeFile(path, content, err)) return true;
+	errorMsg = FXString("Die Datei konnte nicht geschrieben werden:\n") + path.c_str() + "\n\n" + svcprobe::trimmed(err).c_str();
+	return false;
 }
 
 // ---------------------------------------------------------------------
@@ -145,7 +137,7 @@ static std::string netbiosName() {
 	std::string n = trimStr(out);
 	if (n.empty()) {
 		char host[256] = { 0 };
-		gethostname(host, sizeof(host) - 1);
+		snprintf(host, sizeof(host), "%s", remote::hostname().c_str());
 		n = host;
 		size_t dot = n.find('.');
 		if (dot != std::string::npos) n = n.substr(0, dot);
@@ -474,6 +466,7 @@ DfsWindow::DfsWindow(FXApp* a)
 	for (FXIcon* i : { icoRoot, icoDfs, icoLink, icoTarget }) i->create();
 
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
 	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
 	console->deleteNames = { "DFS-Stamm löschen", "DFS-Verknüpfung entfernen", "Replikat entfernen" };
@@ -747,6 +740,7 @@ long DfsWindow::onAbout(FXObject*, FXSelector, void*) {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp application("Dfs", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

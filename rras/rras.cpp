@@ -30,6 +30,7 @@
 #include <sys/wait.h>
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
+#include "../common/remote/connect.h"
 
 static FXApp* app = NULL;
 static bool g_haveRoot = false;
@@ -48,7 +49,7 @@ static int runAsRoot(const std::vector<FXString>& args) {
 
 	pid_t pid = fork();
 	if (pid == 0) {
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		int status = 0;
@@ -73,7 +74,7 @@ static int runAsRootCaptured(const std::vector<FXString>& args, std::string& out
 		dup2(pipefd[1], STDERR_FILENO);
 		close(pipefd[0]);
 		close(pipefd[1]);
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		close(pipefd[1]);
@@ -102,26 +103,15 @@ static svcprobe::Runner rootRunner() {
 // Schreibt "content" als root nach "path" (erst in eine Temp-Datei, dann
 // kopieren -- so laeuft die GUI selbst nicht als root).
 static bool writeFileAsRoot(const std::string& path, const std::string& content, FXString& errorMsg) {
-	FXString tmp = "/tmp/ice2k-rras.tmp";
-	{
-		std::ofstream out(tmp.text(), std::ios::binary);
-		if (!out) { errorMsg = "Temporäre Datei konnte nicht geschrieben werden."; return false; }
-		out << content;
-	}
-	std::string slash = path.substr(0, path.find_last_of('/'));
-	runAsRoot({ FXString("mkdir"), FXString("-p"), FXString(slash.c_str()) });
-	std::string out;
-	int rc = runAsRootCaptured({ FXString("cp"), tmp, FXString(path.c_str()) }, out);
-	runAsRoot({ FXString("rm"), FXString("-f"), tmp });
-	if (rc != 0) {
-		errorMsg = FXString("Datei konnte nicht geschrieben werden:\n") + path.c_str() + "\n\n" + svcprobe::trimmed(out).c_str();
-		return false;
-	}
-	return true;
+	runAsRoot({ FXString("mkdir"), FXString("-p"), FXString(path.substr(0, path.find_last_of('/')).c_str()) });
+	std::string err;
+	if (remote::writeFile(path, content, err)) return true;
+	errorMsg = FXString("Die Datei konnte nicht geschrieben werden:\n") + path.c_str() + "\n\n" + svcprobe::trimmed(err).c_str();
+	return false;
 }
 
 static std::string readFileUnprivileged(const char* path) {
-	std::ifstream in(path);
+	remote::ifstream in(path);
 	if (!in) return "";
 	std::stringstream ss;
 	ss << in.rdbuf();
@@ -232,7 +222,7 @@ static FXString serverType() {
 
 static FXString hostName() {
 	char buf[256] = { 0 };
-	if (gethostname(buf, sizeof(buf) - 1) != 0) return "localhost";
+	if (snprintf(buf, sizeof(buf), "%s", remote::hostname().c_str()) <= 0) return "localhost";
 	FXString h = buf;
 	int dot = h.find('.');
 	if (dot > 0) h = h.left(dot);
@@ -1698,6 +1688,7 @@ RrasWindow::RrasWindow(FXApp* a)
 
 	menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
 	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
 	console->activeList = [this]() { return rightPane->getCurrent() == 1 ? statusList : rightPane->getCurrent() == 2 ? itemList : (mmc::List*)NULL; };
@@ -1750,7 +1741,7 @@ RrasWindow::RrasWindow(FXApp* a)
 
 	rootItem = tree->appendItem(0, "Routing und RAS", icoRoot, icoRoot);
 	statusItem = tree->appendItem(rootItem, "Serverstatus", icoStatus, icoStatus);
-	serverItem = tree->appendItem(rootItem, hostName() + " (lokal)", icoServerStopped, icoServerStopped);
+	serverItem = tree->appendItem(rootItem, hostName() + (remote::active() ? "" : " (lokal)"), icoServerStopped, icoServerStopped);
 	tree->expandTree(rootItem);
 	tree->setCurrentItem(rootItem);
 	tree->selectItem(rootItem);
@@ -2286,6 +2277,7 @@ long RrasWindow::onAbout(FXObject*, FXSelector, void*) {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp application("Rras", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

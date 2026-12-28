@@ -177,22 +177,21 @@ nächsten Abschnitt.
 
 #### Mehrere Server
 
-Ziel: Jede Konsole kann andere Server verwalten, wie im Original.
+Vorhanden: "Verbindung mit anderem Computer herstellen..." in Dienste,
+Ereignisanzeige, Computer- und Datenträgerverwaltung, DNS, DHCP, Routing und
+RAS, Druckverwaltung, Internetdienste, RADIUS, DFS, Zertifizierungsstelle und
+den beiden Terminaldienste-Programmen, beim Start auch mit
+`--computer=admin@srv2`. Die Verbindung läuft über SSH, auf dem anderen Server
+genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
-- Bedienung nach dem Original: "Verbindung mit anderem Computer herstellen..."
-  bei Diensten, Ereignisanzeige und Computerverwaltung; "Server hinzufügen"
-  bzw. "Mit Computer verbinden" mit mehreren Servern im Baum bei DNS, DHCP,
+- mehrere Server nebeneinander im Baum ("Server hinzufügen") bei DNS, DHCP,
   Routing und RAS, Internetdiensten, Terminaldiensteverwaltung und
-  Druckverwaltung
-- Übertragung per SSH statt RPC: ein gemeinsamer Baustein in `common/`, der
-  Befehle ausführt und Dateien liest und schreibt, lokal oder auf dem anderen
-  Server. Anmeldung mit Kerberos oder Schlüssel, eine Verbindung je Server
-- Voraussetzung: Alle Programme laufen über diesen Baustein. Bisher starten
-  mehrere ihre Befehle selbst und lesen Dateien direkt
+  Druckverwaltung; bisher zeigt jedes Fenster einen Server
 - Active Directory-Konsolen: Domänencontroller wählen, Zugriff über LDAP und
   RPC statt SSH, soweit `samba-tool` das kann
-- Neue Programme gleich so bauen; das gilt auch für den Hyper-V-Manager und
-  das Admin Center
+- Systemmonitor, Exchange-System-Manager, RemoteApp-Manager, Lokale
+  Sicherheitsrichtlinie, `dcpromo` und Serververwaltung
+- "Durchsuchen" für Ordner auf dem anderen Server; bisher tippt man den Pfad
 
 ### 3. Windows Server 2003 und R2
 
@@ -243,6 +242,7 @@ Rückmeldungen von echten Servern sind hier besonders nützlich.
 | Programm | Ungeprüft |
 |---|---|
 | alle | Dienste starten/beenden über ein laufendes systemd |
+| Andere Server | bisher nur ein Testserver ohne systemd (Ubuntu 24.04); Anmeldung mit Kerberos |
 | Terminaldiensteverwaltung | xrdp 0.10 (Debian 13), Konsolen- und SSH-Sitzungen über logind, Abmelden von RemoteApp-Sitzungen |
 | RemoteApp-Manager | Einrichtung unter Debian 13, Web Access |
 | Internetauthentifizierungsdienst | echte Zugangspunkte und Switches, Windows-Clients, Mitgliedsserver |
@@ -267,6 +267,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/disk/`](common/disk/) | Datenträger: GUI-freier Kern (`diskcore`: lsblk, parted, blkid, LVM), geplante Änderungen mit Sicherheitsprüfungen (`diskops`), Unit-Test (`test_diskcore`) plus Volumeliste, grafische Ansicht, Assistenten und Eigenschaften (`diskpanel`) | `diskmgmt`, `compmgmt` |
 | [`common/ui/`](common/ui/) | Meldungsfenster mit deutscher Beschriftung ("Ja", "Nein", "Abbrechen") samt eigenen Symbolen -- Ersatz für `FXMessageBox`, dessen Knöpfe fest englisch sind | alle |
 | [`common/ui/dlg.h`](common/ui/dlg.h), `wizard2k.h`, `certdlg.h`, `hours.h` | Dialoge mit Schaltflächen, Tastatur und Fehlermeldung, Assistent im Stil von Windows 2000, Zertifikatauswahl, Stundenraster | `inetmgr`, `ias`, `printmgr` |
+| [`common/remote/`](common/remote/) | Anderen Server verwalten: Befehle, Dateien und Root-Rechte über SSH (`remote.h`, GUI-frei), Computerauswahl und Kennwortfragen (`connect.h`), mit Test (`test_remote`) | alle Konsolen außer AD und Exchange |
 | [`common/sysrun/`](common/sysrun/) | Befehle als Benutzer oder root ausführen | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard03.h`](common/ui/wizard03.h) | Bausteine für Fenster und Assistenten im Stil von Server 2003: Kopfleiste, Verweise, Überschriften, laufender Balken | `srvcfg`, `dcpromo` |
 | [`common/exchange/`](common/exchange/) | Exchange-Daten im AD: Proxyadressen (`SMTP:`, `XMPP:`), Empfängerrichtlinien samt Adressvorlagen, virtuelle IM-Server -- GUI-frei, header-only | `exadmin`, `dsadmin` |

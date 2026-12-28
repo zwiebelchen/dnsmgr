@@ -32,6 +32,7 @@
 #include "../common/mmc/mmc.h"
 #include "../common/edition/edition.h"
 #include "dnscore.h"
+#include "../common/remote/connect.h"
 
 FXApp* app;
 
@@ -59,7 +60,7 @@ static int runAsRoot(const std::vector<FXString>& args) {
 
 	pid_t pid = fork();
 	if (pid == 0) {
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127); // i2ksudo nicht gefunden/ausfuehrbar
 	} else if (pid > 0) {
 		int status = 0;
@@ -86,7 +87,7 @@ static int runAsRootCaptured(const std::vector<FXString>& args, std::string& out
 		dup2(pipefd[1], STDERR_FILENO);
 		close(pipefd[0]);
 		close(pipefd[1]);
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		close(pipefd[1]);
@@ -125,7 +126,7 @@ static const char* NAMED_CONF_LOCAL = "/etc/bind/named.conf.local";
 
 static std::string hostName() {
 	char hn[256] = {0};
-	gethostname(hn, sizeof(hn) - 1);
+	snprintf(hn, sizeof(hn), "%s", remote::hostname().c_str());
 	return hn[0] ? hn : "win2k-server";
 }
 
@@ -144,7 +145,7 @@ static FXString zoneTypeText(const dns::Zone& z) {
 // damit hätte dnsmgr auf einem Domänencontroller die DLZ-Einbindung von
 // Samba überschreiben und die AD-Zone aus dem DNS nehmen können.
 static bool namedConfLocalIsMissing() {
-	return !server().isDc() && access(NAMED_CONF_LOCAL, F_OK) != 0;
+	return !server().isDc() && remote::access(NAMED_CONF_LOCAL, F_OK) != 0;
 }
 
 // Legt eine Demo-Zone (analog zum Original-Screenshot) an, wenn
@@ -1303,6 +1304,7 @@ DnsManager::DnsManager(FXApp* a)
 	new FXMenuCommand(konsolemenu, "&Beenden", NULL, getApp(), FXApp::ID_QUIT);
 
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
 	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
 	console->viewMenu = [this](FXMenuPane* m) { new FXMenuCommand(m, "&Filter...", NULL, this, ID_FILTER); };
@@ -2507,6 +2509,7 @@ void DnsManager::create() {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp application("DnsMgr", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

@@ -12,6 +12,7 @@
 #include "res/foxres.h"
 #include "../common/svc/svcpanel.h"
 #include "../common/ui/msgbox.h"
+#include "../common/remote/connect.h"
 
 class Services : public FXMainWindow {
 	FXDECLARE(Services)
@@ -69,6 +70,7 @@ Services::Services(FXApp* a)
 	menubar = new FXMenuBar(topdock, LAYOUT_DOCK_NEXT | LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED);
 
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	console->listMenu = [this](FXMenuPane* m) { panel->fillMenu(m); };
 	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
 	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
@@ -106,7 +108,7 @@ Services::Services(FXApp* a)
 	icoRoot = new FXPNGIcon(a, resico_network, IMAGE_NEAREST); icoRoot->create();
 	icoService = new FXPNGIcon(a, resico_key, IMAGE_NEAREST); icoService->create();
 
-	FXTreeItem* root = tree->appendItem(0, "Dienste (Lokal)", icoRoot, icoRoot);
+	FXTreeItem* root = tree->appendItem(0, remote::label("Dienste").c_str(), icoRoot, icoRoot);
 	tree->setCurrentItem(root);
 	tree->selectItem(root);
 	panel = new SvcPanel(panelframe, icoService);
@@ -142,6 +144,7 @@ long Services::onAbout(FXObject*, FXSelector, void*) {
 }
 
 int main(int argc, char** argv) {
+	remote::start(argc, argv);
 	FXApp application("Dienste", "ice2k");
 	application.init(argc, argv);
 	new Services(&application);

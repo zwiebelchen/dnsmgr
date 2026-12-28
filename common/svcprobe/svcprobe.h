@@ -12,6 +12,7 @@
 // (i2ksudo-Wrapper) mitgeben kann.
 // ---------------------------------------------------------------------
 #pragma once
+#include "../remote/remote.h"
 #include <string>
 #include <vector>
 #include <functional>
@@ -73,7 +74,7 @@ inline int runLocal(const std::vector<std::string>& args, std::string& out) {
 		dup2(fd[1], STDOUT_FILENO);
 		dup2(fd[1], STDERR_FILENO);
 		close(fd[0]); close(fd[1]);
-		execvp(argv[0], argv.data());
+		remote::execvp(argv[0], argv.data());
 		_exit(127);
 	}
 	close(fd[1]);

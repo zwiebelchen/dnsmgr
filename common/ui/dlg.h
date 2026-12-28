@@ -12,6 +12,7 @@
 #include <vector>
 #include "msgbox.h"
 #include "../mmc/mmc.h"
+#include "../remote/remote.h"
 
 namespace ice2kui {
 
@@ -72,7 +73,7 @@ protected:
 	std::function<void()> enter;
 public:
 	Dlg(FXWindow* owner, const FXString& title, FXint pad = 12) : FXDialogBox(owner, title, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,0,0, pad,pad,pad,pad, 0,8) {}
-	virtual void create() { FXDialogBox::create(); if (first) first->setFocus(); }
+	virtual void create() { FXDialogBox::create(); if (first) (dynamic_cast<FXComboBox*>(first) ? first->getFirst() : first)->setFocus(); }
 	virtual long handle(FXObject* s, FXSelector sel, void* p) {
 		if (sel == FXSEL(SEL_KEYPRESS, 0)) {
 			const FXEvent* e = (const FXEvent*)p;
@@ -107,7 +108,7 @@ public:
 		button(b, "Abbrechen", [this] { finish(false); });
 	}
 	void finish(bool ok) { handle(this, FXSEL(SEL_COMMAND, ok ? ID_ACCEPT : ID_CANCEL), NULL); }
-	bool fail(const std::string& text) { if (!text.empty()) ice2kui::error(this, MBOX_OK, dialogTitle().text(), "%s", text.c_str()); return text.empty(); }
+	bool fail(const std::string& text) { if (!text.empty()) ice2kui::error(this, MBOX_OK, dialogTitle().empty() ? getTitle().text() : dialogTitle().text(), "%s", text.c_str()); return text.empty(); }
 
 	// Eine Auswahl aus mehreren Optionsfeldern
 	void radios(std::vector<FXRadioButton*> r, std::function<void()> changed = nullptr) {
@@ -143,6 +144,10 @@ inline void setOn(FXWindow* w, bool on) {
 	for (FXWindow* c = w->getFirst(); c; c = c->getNext()) setOn(c, on);
 }
 inline bool browseDir(FXWindow* owner, FXTextField* f) {
+	if (remote::active()) {
+		information(owner, MBOX_OK, "Ordner suchen", "Die Ordner von %s lassen sich hier nicht durchsuchen.\n\nGeben Sie den Pfad direkt ein.", remote::name().c_str());
+		return false;
+	}
 	const FXString d = FXDirDialog::getOpenDirectory(owner, "Ordner suchen", f->getText().empty() ? FXString("/var/www") : f->getText());
 	if (!d.empty()) f->setText(d);
 	return !d.empty();

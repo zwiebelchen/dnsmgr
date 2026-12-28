@@ -10,11 +10,40 @@
 // CUPS 3 streicht die PPD-Funktionen; Debian 13 liefert CUPS 2.4.
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 
+#include "../common/remote/remote.h"
+
 namespace prn {
+
+// Anderer Server: dessen CUPS-Anschluss durch die SSH-Verbindung holen, so
+// arbeitet libcups wie auf dem Server selbst.
+static void route() {
+	static std::string sock;
+	if (!sock.empty() || !remote::active()) return;
+	remote::Target t;
+	std::string e, o;
+	remote::parse(remote::state().target, t, e);
+	sock = remote::socketDir() + "/cups-" + std::to_string(getpid());
+	unlink(sock.c_str());
+	remote::Args a = remote::sshArgs(t);
+	a.insert(a.end(), { "-O", "forward", "-L", sock + ":/run/cups/cups.sock", "--", t.host });
+	remote::run(a, o, NULL, true);
+	cupsSetServer(sock.c_str());
+	if (remote::run({ "id", "-un" }, o) == 0) cupsSetUser(o.substr(0, o.find('\n')).c_str());
+	atexit([] {
+		remote::Target t;
+		std::string e, o;
+		remote::parse(remote::state().target, t, e);
+		remote::Args a = remote::sshArgs(t);
+		a.insert(a.end(), { "-O", "cancel", "-L", sock + ":/run/cups/cups.sock", "--", t.host });
+		remote::run(a, o, NULL, true);
+		unlink(sock.c_str());
+	});
+}
 
 
 bool printers(std::vector<Printer>& out, std::string& error) {
 	out.clear();
+	route();
 	// Nicht cupsGetDests(): Das fragt auch Drucker anderer Rechner ab und
 	// liest die persönlichen Vorgaben.
 	http_t* h = httpConnect2(cupsServer(), ippPort(), NULL, AF_UNSPEC, cupsEncryption(), 1, 3000, NULL);
@@ -23,7 +52,9 @@ bool printers(std::vector<Printer>& out, std::string& error) {
 	ipp_t* q = ippNewRequest(IPP_OP_CUPS_GET_DEFAULT);
 	if (ipp_t* a = cupsDoRequest(h, q, "/")) { if (ipp_attribute_t* n = ippFindAttribute(a, "printer-name", IPP_TAG_NAME)) def = ippGetString(n, 0, NULL); ippDelete(a); }
 	q = ippNewRequest(IPP_OP_CUPS_GET_PRINTERS);
-	ippAddString(q, IPP_TAG_OPERATION, IPP_TAG_NAME, "requesting-user-name", NULL, cupsUser());
+	// CUPS verschweigt Drucker, die der Anfragende nicht benutzen darf. Hier
+	// wird verwaltet, also sollen alle erscheinen.
+	ippAddString(q, IPP_TAG_OPERATION, IPP_TAG_NAME, "requesting-user-name", NULL, "root");
 	ipp_t* a = cupsDoRequest(h, q, "/");
 	const bool ok = a && (ippGetStatusCode(a) <= IPP_STATUS_OK_CONFLICTING || ippGetStatusCode(a) == IPP_STATUS_ERROR_NOT_FOUND);
 	if (!ok) error = cupsLastErrorString();

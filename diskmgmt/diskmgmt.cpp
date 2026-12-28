@@ -14,6 +14,7 @@
 #include "../common/disk/diskpanel.h"
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
+#include "../common/remote/connect.h"
 
 class DiskMgmtWindow : public FXMainWindow {
 	FXDECLARE(DiskMgmtWindow)
@@ -23,11 +24,16 @@ private:
 protected:
 	DiskMgmtWindow() {}
 public:
-	enum { ID_REFRESH = FXMainWindow::ID_LAST, ID_ABOUT, ID_PANEL };
+	enum { ID_REFRESH = FXMainWindow::ID_LAST, ID_ABOUT, ID_PANEL, ID_CONNECT };
+	long onConnect(FXObject*, FXSelector, void*) { remote::switchComputer(this); return 1; }
 	DiskMgmtWindow(FXApp* a) : FXMainWindow(a, "Datenträgerverwaltung", NULL, NULL, DECOR_ALL, 0,0, 980,620) {
 		FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
+		FXMenuPane* extras = new FXMenuPane(this);
 		mmc::Console* console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
 		new FXMenuTitle(menubar, "&Vorgang", NULL, console->actionMenu());
+		new FXMenuTitle(menubar, "&Extras", NULL, extras);
+		new FXMenuCommand(extras, "&Verbindung mit anderem Computer herstellen...", NULL, this, ID_CONNECT);
+		if (remote::active()) setTitle(getTitle() + " auf " + remote::name().c_str());
 		FXMenuPane* hilfe = new FXMenuPane(this);
 		new FXMenuTitle(menubar, "&?", NULL, hilfe);
 		new FXMenuCommand(hilfe, "&Info", NULL, this, ID_ABOUT);
@@ -65,11 +71,13 @@ public:
 FXDEFMAP(DiskMgmtWindow) DiskMgmtWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DiskMgmtWindow::ID_REFRESH, DiskMgmtWindow::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, DiskMgmtWindow::ID_ABOUT, DiskMgmtWindow::onAbout),
+	FXMAPFUNC(SEL_COMMAND, DiskMgmtWindow::ID_CONNECT, DiskMgmtWindow::onConnect),
 	FXMAPFUNC(SEL_CHANGED, DiskMgmtWindow::ID_PANEL, DiskMgmtWindow::onPanelChanged),
 };
 FXIMPLEMENT(DiskMgmtWindow, FXMainWindow, DiskMgmtWindowMap, ARRAYNUMBER(DiskMgmtWindowMap))
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp application("DiskMgmt", "Ice2KProj");
 	application.init(argc, argv);
 	new DiskMgmtWindow(&application);

@@ -1,5 +1,6 @@
 // diskops.cpp -- siehe diskops.h
 #include "diskops.h"
+#include "../remote/remote.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -899,6 +900,12 @@ static bool editFstab(Runner run, const Step& s, std::string& log) {
 		}
 	}
 	// Über eine Temp-Datei als root zurückschreiben.
+	if (remote::active()) {
+		std::string err;
+		const bool ok = remote::writeFile("/etc/fstab", out, err);
+		log += std::string("# /etc/fstab angepasst") + (ok ? "\n" : " -- FEHLER\n");
+		return ok;
+	}
 	char tmpl[] = "/tmp/ice2k-fstab-XXXXXX";
 	int fd = mkstemp(tmpl);
 	if (fd < 0) { log += "Temporäre Datei konnte nicht angelegt werden.\n"; return false; }

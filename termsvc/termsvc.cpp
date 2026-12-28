@@ -24,6 +24,7 @@
 #include <sstream>
 #include <algorithm>
 #include "../common/ui/msgbox.h"
+#include "../common/remote/connect.h"
 
 FXApp* app;
 static bool g_haveRoot = false;
@@ -38,7 +39,7 @@ static int runAsRoot(const std::vector<FXString>& args) {
 	for (auto& a : args) argv.push_back((char*)a.text());
 	argv.push_back(NULL);
 	pid_t pid = fork();
-	if (pid == 0) { execvp("i2ksudo", argv.data()); _exit(127); }
+	if (pid == 0) { remote::execvp("i2ksudo", argv.data()); _exit(127); }
 	else if (pid > 0) {
 		int status = 0;
 		waitpid(pid, &status, 0);
@@ -60,7 +61,7 @@ static int runAsRootCaptured(const std::vector<FXString>& args, std::string& out
 		dup2(pipefd[1], STDOUT_FILENO);
 		dup2(pipefd[1], STDERR_FILENO);
 		close(pipefd[0]); close(pipefd[1]);
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		close(pipefd[1]);
@@ -76,6 +77,12 @@ static int runAsRootCaptured(const std::vector<FXString>& args, std::string& out
 }
 
 static bool writeFileAsRoot(const FXString& path, const std::string& content) {
+	if (remote::active()) {
+		std::string err;
+		if (!remote::writeFile(path.text(), content, err)) return false;
+		runAsRoot({ FXString("chmod"), FXString("644"), path });
+		return true;
+	}
 	char tmpname[] = "/tmp/termsvc_XXXXXX";
 	int fd = mkstemp(tmpname);
 	if (fd < 0) return false;
@@ -91,7 +98,7 @@ static bool writeFileAsRoot(const FXString& path, const std::string& content) {
 }
 
 static std::string readFileUnprivileged(const FXString& path) {
-	std::ifstream in(path.text());
+	remote::ifstream in(path.text());
 	if (!in.is_open()) return "";
 	return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
@@ -298,7 +305,8 @@ private:
 protected:
 	TermSvcWindow() {}
 public:
-	enum { ID_ACTIVATE = FXMainWindow::ID_LAST, ID_POLL, ID_REFRESH };
+	enum { ID_ACTIVATE = FXMainWindow::ID_LAST, ID_POLL, ID_REFRESH, ID_CONNECT };
+	long onConnect(FXObject*, FXSelector, void*) { if (!worker) remote::switchComputer(this); return 1; }
 	long onActivate(FXObject*, FXSelector, void*);
 	long onPoll(FXObject*, FXSelector, void*);
 	long onRefresh(FXObject*, FXSelector, void*);
@@ -328,6 +336,8 @@ public:
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,8,8);
 		activateBtn = new FXButton(btnf, "&Terminaldienste aktivieren", NULL, this, ID_ACTIVATE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
 		new FXButton(btnf, "&Aktualisieren", NULL, this, ID_REFRESH, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
+		new FXButton(btnf, "Anderer &Computer...", NULL, this, ID_CONNECT, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
+		if (remote::active()) setTitle(getTitle() + " auf " + remote::name().c_str());
 
 		new FXLabel(main, "Protokoll:");
 		logText = new FXText(main, NULL, 0, TEXT_READONLY | FRAME_SUNKEN | LAYOUT_FILL_X | LAYOUT_FILL_Y);
@@ -343,6 +353,7 @@ public:
 FXDEFMAP(TermSvcWindow) TermSvcWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, TermSvcWindow::ID_ACTIVATE, TermSvcWindow::onActivate),
 	FXMAPFUNC(SEL_COMMAND, TermSvcWindow::ID_REFRESH, TermSvcWindow::onRefresh),
+	FXMAPFUNC(SEL_COMMAND, TermSvcWindow::ID_CONNECT, TermSvcWindow::onConnect),
 	FXMAPFUNC(SEL_TIMEOUT, TermSvcWindow::ID_POLL, TermSvcWindow::onPoll),
 };
 FXIMPLEMENT(TermSvcWindow, FXMainWindow, TermSvcWindowMap, ARRAYNUMBER(TermSvcWindowMap))
@@ -386,6 +397,7 @@ long TermSvcWindow::onPoll(FXObject*, FXSelector, void*) {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp application("TermSvc", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

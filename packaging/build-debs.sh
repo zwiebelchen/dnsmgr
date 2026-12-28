@@ -166,6 +166,8 @@ write_control() {
 		echo "Maintainer: $MAINTAINER"
 		echo "Installed-Size: $size"
 		[ -n "$depends" ] && echo "Depends: $depends"
+		# Verbindung mit anderen Servern (common/remote)
+		grep -rqs ICE2K_ASKPASS "$stage" && recommends="${recommends:+$recommends, }openssh-client"
 		[ -n "$recommends" ] && echo "Recommends: $recommends"
 		echo "Section: admin"
 		echo "Priority: optional"

@@ -186,6 +186,23 @@ Ein Klick auf einen Spaltenkopf sortiert die Liste, ein zweiter kehrt die Reihen
 \section{Root-Rechte}
 Kein Programm läuft selbst als root. Beim Start fragt \prog{i2ksudo} einmal nach Ihrem Kennwort; danach werden nur einzelne Befehle mit Root-Rechten ausgeführt. Lehnen Sie ab, können Sie sich in den meisten Programmen trotzdem umsehen, aber nichts ändern. \prog{services} und \prog{perfmon} fragen erst, wenn Sie etwas ändern.
 
+\section{Andere Server verwalten}\label{sec:remote}
+Die meisten Konsolen können statt des eigenen Rechners einen anderen Server verwalten. Klicken Sie den obersten Eintrag im Baum mit der rechten Maustaste an und wählen Sie \ui{Verbindung mit anderem Computer herstellen...}. In der Datenträgerverwaltung steht der Befehl im Menü \ui{Extras}, in der Terminaldiensteverwaltung im Menü \ui{Funktionen}, in \prog{termsvc} auf einer Schaltfläche.
+\shot{remote}{Auswahl des Servers, den die Konsole verwalten soll}
+
+Die Verbindung läuft über SSH. Auf dem anderen Server müssen nur \prog{sshd} und \prog{sudo} laufen, ice2k braucht er nicht.
+\begin{enumerate}
+\item Geben Sie den Server ein: \prog{srv2}, \prog{admin@srv2} oder mit Anschluss \prog{admin@srv2:2222}. Ohne Benutzer gilt Ihr eigener Name.
+\item Bei der ersten Verbindung erscheint der Fingerabdruck des Servers. Vergleichen Sie ihn mit der Ausgabe des angezeigten Befehls auf dem Server selbst, bevor Sie \ui{Ja} wählen.
+\item Melden Sie sich an. Mit hinterlegtem SSH-Schlüssel entfällt die Frage.
+\item Geben Sie das Kennwort für \prog{sudo} ein. \ui{Abbrechen} zeigt den Server nur an.
+\end{enumerate}
+Titel und Baum nennen danach den Server, zum Beispiel \ui{Dienste auf SRV2}. Jedes Fenster verwaltet einen Server; für zwei Server öffnen Sie zwei Fenster. Beim Start geht es auch direkt: \prog{services -{}-computer=admin@srv2}.
+\begin{hinweis}
+\ui{Durchsuchen} für Ordner gibt es auf dem anderen Server nicht. Tippen Sie den Pfad ein.
+\end{hinweis}
+Nicht möglich ist das in den Active-Directory-Konsolen, Exchange-System-Manager, Systemmonitor, RemoteApp-Manager, Lokaler Sicherheitsrichtlinie, \prog{dcpromo} und Serververwaltung.
+
 \section{Fehlende oder beendete Dienste}
 Fehlt der Dienst zu einem Programm, bietet es an, ihn zu installieren. Ist er beendet, bietet es den Start an. Die Statuszeile sagt, wenn ein Dienst nicht läuft: Angezeigt wird dann der Stand der Konfigurationsdateien.
 
@@ -642,7 +659,7 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 % =====================================================================
 \chapter{Bekannte Grenzen}\label{ch:grenzen}
 \begin{itemize}
-\item \textbf{Nur dieser Server:} Kein Programm kann andere Server verwalten.
+\item \textbf{Andere Server:} Jedes Fenster verwaltet einen Server, und nicht alle Programme können sich verbinden (Abschnitt~\ref{sec:remote}).
 \item \textbf{Ein Domänencontroller:} \prog{dcpromo} legt nur neue Domänen an, keine zusätzlichen Domänencontroller und keine Unterdomänen.
 \item \textbf{Oberfläche nur auf Deutsch.}
 \item \textbf{Noch nicht vorhanden:} Adressumsetzung (NAT).

@@ -24,6 +24,7 @@
 #include "../common/ui/dlg.h"
 #include "../common/ui/wizard2k.h"
 #include "../common/ui/certdlg.h"
+#include "../common/remote/connect.h"
 
 #include <algorithm>
 #include <cstring>
@@ -48,21 +49,9 @@ static bool g_haveRoot = false;
 
 static FXString programTitle() { return ice2kedition::tools() >= ice2kedition::Srv03 ? "Internetinformationsdienste-Manager" : "Internet-Informationsdienste"; }
 
-static bool isDir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
+static bool isDir(const std::string& p) { return remote::isDir(p); }
 
-Strings localAddresses() {
-	Strings o;
-	struct ifaddrs* all = NULL;
-	if (getifaddrs(&all) != 0) return o;
-	for (struct ifaddrs* a = all; a; a = a->ifa_next) {
-		if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET) continue;
-		char b[64];
-		inet_ntop(AF_INET, &((struct sockaddr_in*)a->ifa_addr)->sin_addr, b, sizeof b);
-		if (std::find(o.begin(), o.end(), b) == o.end()) o.push_back(b);
-	}
-	freeifaddrs(all);
-	return o;
-}
+Strings localAddresses() { return remote::addresses(); }
 
 // ---------------------------------------------------------------------
 // Eigenschaften einer Site, eines virtuellen Verzeichnisses oder Ordners
@@ -743,7 +732,7 @@ FXIMPLEMENT(InetMgr, FXMainWindow, InetMgrMap, ARRAYNUMBER(InetMgrMap))
 
 InetMgr::InetMgr(FXApp* a) : FXMainWindow(a, programTitle(), NULL, NULL, DECOR_ALL, 0,0, 860,540) {
 	char h[256] = "";
-	gethostname(h, sizeof h - 1);
+	snprintf(h, sizeof(h), "%s", remote::hostname().c_str());
 	host = h;
 	host = host.substr(0, host.find('.'));
 	auto png = [&](const unsigned char* d) { FXIcon* i = new FXPNGIcon(a, d, 0, IMAGE_NEAREST); i->create(); return i; };
@@ -760,6 +749,7 @@ InetMgr::InetMgr(FXApp* a) : FXMainWindow(a, programTitle(), NULL, NULL, DECOR_A
 	setIcon(new FXGIFIcon(a, resico_inetmgr_32));
 
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	console->treeMenu = [this](FXMenuPane* m) { menu(m, treeNode()); };
 	console->listMenu = [this](FXMenuPane* m) { const int r = list->currentRow(); if (r >= 0 && r < (int)rows.size()) menu(m, rows[r]); };
 	console->expandNode = [this](FXTreeItem* i) { load(i); };
@@ -812,10 +802,9 @@ void InetMgr::checkService() {
 // ---------------------------------------------------------------------
 static Strings confFiles(const std::string& dir) {
 	Strings o;
-	if (DIR* d = opendir(dir.c_str())) {
-		while (dirent* e = readdir(d)) { const std::string n = e->d_name; if (n.size() > 5 && n.compare(n.size() - 5, 5, ".conf") == 0) o.push_back(n); }
-		closedir(d);
-	}
+	std::vector<remote::Entry> v;
+	remote::list(dir, v);
+	for (auto& e : v) if (e.name.size() > 5 && e.name.compare(e.name.size() - 5, 5, ".conf") == 0) o.push_back(e.name);
 	std::sort(o.begin(), o.end());
 	return o;
 }
@@ -864,12 +853,9 @@ FXIcon* InetMgr::icon(const Node& n) const {
 std::vector<InetMgr::Entry> InetMgr::entries(const std::string& path) {
 	std::vector<Entry> o;
 	if (path.empty()) return o;
-	if (DIR* d = opendir(path.c_str())) {
-		while (dirent* e = readdir(d)) {
-			const std::string n = e->d_name;
-			if (n != "." && n != "..") o.push_back({ n, isDir(path + "/" + n) });
-		}
-		closedir(d);
+	std::vector<remote::Entry> v;
+	if (remote::list(path, v)) {
+		for (auto& e : v) o.push_back({ e.name, e.dir });
 	} else if (g_haveRoot) {
 		std::string out;
 		if (sysrun::run({ "find", "-H", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%Y%f\\n" }, out, true) == 0) {
@@ -998,7 +984,7 @@ void InetMgr::showList() {
 		for (auto& c : { std::make_pair("Computer", 160), std::make_pair("Lokal", 80), std::make_pair("Verbindungstyp", 120), std::make_pair("Status", 200) }) list->appendHeader(c.first, NULL, c.second);
 		Node s = nodes[serverItem];
 		rows.push_back(s);
-		list->appendItem(FXString("* ") + host.c_str() + "\tJa\tLokal\t" + (running ? "" : "Der Webserver ist beendet"), icoComputer, icoComputer);
+		list->appendItem(FXString("* ") + host.c_str() + (remote::active() ? "\tNein\tSSH\t" : "\tJa\tLokal\t") + (running ? "" : "Der Webserver ist beendet"), icoComputer, icoComputer);
 	} else if (n.kind == Node::SERVER) {
 		for (auto& c : { std::make_pair("Beschreibung", 170), std::make_pair("Zustand", 100), std::make_pair("Hostheadername", 140), std::make_pair("IP-Adresse", 130), std::make_pair("Anschluss", 70), std::make_pair("Status", 160) }) list->appendHeader(c.first, NULL, c.second);
 		for (size_t i = 0; i < ftpConf.sites.size(); i++) {
@@ -1028,7 +1014,7 @@ void InetMgr::showList() {
 	}
 	FXString t = " ";
 	if (n.kind == Node::ROOT || n.kind == Node::SERVER) { const FXint c = (FXint)(sites.size() + ftpConf.sites.size()); t += FXStringVal(c) + (c == 1 ? " Site" : " Sites") + (running ? "" : ", der Webserver (Apache) ist beendet"); }
-	else if (!isDir(n.path) && access(n.path.c_str(), F_OK) != 0 && errno == ENOENT) t += "Der Ordner " + fx(n.path) + " ist nicht vorhanden.";
+	else if (!isDir(n.path) && remote::access(n.path.c_str(), F_OK) != 0 && errno == ENOENT) t += "Der Ordner " + fx(n.path) + " ist nicht vorhanden.";
 	else t += fx(address(n)) + "  --  " + fx(n.path);
 	status->setText(t);
 }
@@ -1133,7 +1119,7 @@ bool InetMgr::service(FXWindow* owner, const char* verb, bool all) {
 bool InetMgr::write(FXWindow* owner, const std::string& file, const std::string& text, sysrun::Change c) {
 	const std::string etc = ETC;
 	if (!text.empty()) c.files[paths.count(file) ? paths[file] : etc + "/sites-available/" + file] = text;
-	for (auto& m : iis::neededModules(text)) if (access((etc + "/mods-enabled/" + m + ".load").c_str(), F_OK) != 0) c.modules.push_back(m);
+	for (auto& m : iis::neededModules(text)) if (remote::access((etc + "/mods-enabled/" + m + ".load").c_str(), F_OK) != 0) c.modules.push_back(m);
 	// Welche Anschlüsse brauchen die Sites, die danach laufen?
 	const std::string base = file.substr(0, file.size() - 5);
 	bool on = false;
@@ -1172,7 +1158,7 @@ bool InetMgr::ensureDir(FXWindow* owner, const std::string& path, sysrun::Change
 }
 
 bool InetMgr::ensureAuth(FXWindow* owner) {
-	auto have = [] { return access("/usr/lib/apache2/modules/mod_authnz_external.so", F_OK) == 0 && access("/usr/sbin/pwauth", F_OK) == 0; };
+	auto have = [] { return remote::access("/usr/lib/apache2/modules/mod_authnz_external.so", F_OK) == 0 && remote::access("/usr/sbin/pwauth", F_OK) == 0; };
 	if (have()) return true;
 	if (ice2kui::question(owner, MBOX_YES_NO, programTitle().text(), "Für die Standardauthentifizierung fehlen Pakete:\n\n    libapache2-mod-authnz-external, pwauth\n\nMöchten Sie sie jetzt installieren?") != MBOX_CLICKED_YES) return false;
 	std::string out;
@@ -1352,7 +1338,7 @@ long InetMgr::onNewVdir(FXObject*, FXSelector, void*) {
 // FTP-Sites (ProFTPD)
 // ---------------------------------------------------------------------
 bool InetMgr::ensureFtp(FXWindow* owner) {
-	auto have = [] { return access("/usr/sbin/proftpd", X_OK) == 0; };
+	auto have = [] { return remote::access("/usr/sbin/proftpd", X_OK) == 0; };
 	std::string out;
 	auto run = [&](const std::vector<std::string>& a) { getApp()->beginWaitCursor(); const int rc = sysrun::run(a, out, true); getApp()->endWaitCursor(); return rc; };
 	if (!have()) {
@@ -1395,10 +1381,11 @@ bool InetMgr::writeFtp(FXWindow* owner, ftp::Config neu, const std::string& cert
 	put("proftpd", ftp::proftpd(neu, !v6.empty()));
 	for (auto& m : ftp::messages(neu)) put("msg/" + m.first, m.second);
 	getApp()->beginWaitCursor();
-	int rc = 0;
-	if (!cert.empty()) rc = sysrun::run({ "sh", "-c", "cat \"$1\" >\"$3/cert\" && cat \"${2:-$1}\" >\"$3/key\"", "sh", cert, key, t }, out, true);
+	int rc = remote::push(t, out) ? 0 : 3;
+	if (rc == 0 && !cert.empty()) rc = sysrun::run({ "sh", "-c", "cat \"$1\" >\"$3/cert\" && cat \"${2:-$1}\" >\"$3/key\"", "sh", cert, key, t }, out, true);
 	if (rc == 0) rc = sysrun::run({ "bash", "-c", ftp::APPLY, "bash", t }, out, true);
 	sysrun::run({ "rm", "-rf", t }, true);
+	remote::drop(t);
 	getApp()->endWaitCursor();
 	if (rc != 0) {
 		ice2kui::error(owner, MBOX_OK, programTitle().text(), "%s\n\n%s\n\nDer vorherige Stand wurde wiederhergestellt.", rc == 1 ? "ProFTPD lehnt die Konfiguration ab:" : rc == 4 ? "ProFTPD konnte nicht neu gestartet werden:" : "Die Änderung ist fehlgeschlagen:", svcprompt::tail(out).c_str());
@@ -1610,6 +1597,7 @@ long InetMgr::onAbout(FXObject*, FXSelector, void*) {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp app("InetMgr", "Ice2KProj");
 	app.init(argc, argv);
 	dialogTitle() = programTitle();

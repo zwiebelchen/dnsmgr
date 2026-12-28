@@ -16,6 +16,8 @@
 #include "res/foxres.h"
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
+#include "../common/remote/connect.h"
+#include "../common/svcprobe/svcprobe.h"
 
 #include <string>
 #include <vector>
@@ -73,7 +75,7 @@ static int runCaptured(const std::vector<std::string>& args, std::string& output
 		dup2(pipefd[1], STDERR_FILENO);
 		close(pipefd[0]);
 		close(pipefd[1]);
-		execvp(argv[0], argv.data());
+		remote::execvp(argv[0], argv.data());
 		_exit(127);
 	} else if (pid > 0) {
 		close(pipefd[1]);
@@ -112,20 +114,10 @@ static std::string readAsRoot(const std::string& path) {
 }
 
 static bool writeFileAsRoot(const std::string& path, const std::string& content, FXString& errorMsg) {
-	std::string tmp = "/tmp/ice2k-certsrv.tmp";
-	{
-		std::ofstream out(tmp, std::ios::binary);
-		if (!out) { errorMsg = "Temporäre Datei konnte nicht geschrieben werden."; return false; }
-		out << content;
-	}
-	std::string out;
-	int rc = runAsRootCaptured({ "cp", tmp, path }, out);
-	runAsRoot({ "rm", "-f", tmp });
-	if (rc != 0) {
-		errorMsg = FXString("Die Datei konnte nicht geschrieben werden:\n") + path.c_str() + "\n\n" + trimStr(out).c_str();
-		return false;
-	}
-	return true;
+	std::string err;
+	if (remote::writeFile(path, content, err)) return true;
+	errorMsg = FXString("Die Datei konnte nicht geschrieben werden:\n") + path.c_str() + "\n\n" + svcprobe::trimmed(err).c_str();
+	return false;
 }
 
 // ---------------------------------------------------------------------
@@ -278,7 +270,7 @@ static bool setupCa(const std::string& name, int years, int bits, FXString& erro
 // Stellt ein Zertifikat aus und liefert Schlüssel und Zertifikat zurück.
 static bool issueCertificate(const std::string& cn, const std::string& profile, int days,
                              std::string& keyPem, std::string& certPem, FXString& errorMsg) {
-	std::string tmpKey = "/tmp/ice2k-cert.key", tmpCsr = "/tmp/ice2k-cert.csr", tmpCrt = "/tmp/ice2k-cert.crt";
+	std::string tmpKey = std::string(CA_DIR) + "/private/neu.key", tmpCsr = std::string(CA_DIR) + "/private/neu.csr", tmpCrt = std::string(CA_DIR) + "/private/neu.crt";
 	std::string cmd =
 		std::string("set -e\numask 077\n") +
 		"openssl req -newkey rsa:2048 -nodes -keyout " + tmpKey + " -out " + tmpCsr + " -subj '/CN=" + cn + "'\n"
@@ -589,6 +581,7 @@ CertSrvWindow::CertSrvWindow(FXApp* a)
 	for (FXIcon* i : { icoRoot, icoCa, icoFolder, icoCert }) i->create();
 
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	console->treeMenu = [this](FXMenuPane* m) { treeMenu(m); };
 	console->listMenu = [this](FXMenuPane* m) { listMenu(m); };
 	FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
@@ -629,9 +622,9 @@ void CertSrvWindow::reload() {
 	tree->clearItems();
 	nodes.clear();
 	char host[256] = { 0 };
-	gethostname(host, sizeof(host) - 1);
+	snprintf(host, sizeof(host), "%s", remote::hostname().c_str());
 	// "Zertifizierungsstelle (%s)" mit "Lokal" -- Texte 11 und 12.
-	FXTreeItem* root = tree->appendItem(0, FXString("Zertifizierungsstelle (Lokal)"), icoRoot, icoRoot);
+	FXTreeItem* root = tree->appendItem(0, remote::label("Zertifizierungsstelle").c_str(), icoRoot, icoRoot);
 	nodes[root] = NK_ROOT;
 	FXTreeItem* select = root;
 	if (caExists()) {
@@ -762,7 +755,7 @@ long CertSrvWindow::onSetup(FXObject*, FXSelector, void*) {
 		return 1;
 	}
 	char host[256] = { 0 };
-	gethostname(host, sizeof(host) - 1);
+	snprintf(host, sizeof(host), "%s", remote::hostname().c_str());
 	SetupCaDialog dlg(this, std::string("ice2k CA auf ") + host);
 	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
 	getApp()->beginWaitCursor();
@@ -853,6 +846,7 @@ long CertSrvWindow::onAbout(FXObject*, FXSelector, void*) {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp application("CertSrv", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

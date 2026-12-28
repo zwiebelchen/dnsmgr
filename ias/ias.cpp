@@ -18,6 +18,7 @@
 #include "../common/ui/dlg.h"
 #include "../common/ui/hours.h"
 #include "../common/ui/wizard2k.h"
+#include "../common/remote/connect.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -482,6 +483,7 @@ IasWindow::IasWindow(FXApp* a) : FXMainWindow(a, TITLE, NULL, NULL, DECOR_ALL, 0
 	setMiniIcon(png(resico_ias_root));
 	setIcon(new FXGIFIcon(a, resico_ias_32));
 	console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
+	console->canConnect = true;
 	console->treeMenu = [this](FXMenuPane* m) { menu(m, false); };
 	console->listMenu = [this](FXMenuPane* m) { if (list->currentRow() >= 0) menu(m, true); };
 	FXMenuBar* bar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
@@ -502,7 +504,7 @@ IasWindow::IasWindow(FXApp* a) : FXMainWindow(a, TITLE, NULL, NULL, DECOR_ALL, 0
 	console->attach(tree, tf, list);
 	console->part("Standardsym&bolleiste", tools);
 	console->part("&Statusleiste", status);
-	items[ROOT] = tree->appendItem(0, TITLE + " (Lokal)", icoOff, icoOff);
+	items[ROOT] = tree->appendItem(0, fx(remote::label(TITLE.text())), icoOff, icoOff);
 	items[CLIENTS] = tree->appendItem(items[ROOT], srv03() ? "RADIUS-Clients" : "Clients", icoFolder, icoFolder);
 	items[LOGGING] = tree->appendItem(items[ROOT], "RAS-Protokollierung", icoFolder, icoFolder);
 	items[POLICIES] = tree->appendItem(items[ROOT], "RAS-Richtlinien", icoFolder, icoFolder);
@@ -648,7 +650,7 @@ bool IasWindow::save(FXWindow* owner, const ias::Config& neu) {
 	if (!allowed(owner)) return false;
 	const std::string bad = ias::checkAll(neu);
 	if (!bad.empty()) { ice2kui::error(owner, MBOX_OK, TITLE.text(), "%s", bad.c_str()); return false; }
-	if (access("/etc/freeradius/3.0/radiusd.conf", F_OK) != 0 && sysrun::run({ "test", "-f", "/etc/freeradius/3.0/radiusd.conf" }, true) != 0) {
+	if (remote::access("/etc/freeradius/3.0/radiusd.conf", F_OK) != 0 && sysrun::run({ "test", "-f", "/etc/freeradius/3.0/radiusd.conf" }, true) != 0) {
 		ice2kui::error(owner, MBOX_OK, TITLE.text(), "FreeRADIUS ist nicht installiert.\n\n\"Aktualisieren\" bietet die Installation erneut an.");
 		asked = false;
 		return false;
@@ -668,8 +670,8 @@ bool IasWindow::save(FXWindow* owner, const ias::Config& neu) {
 	put("policy", ias::policyFile(neu));
 	std::string out;
 	getApp()->beginWaitCursor();
-	const int rc = sysrun::run({ "bash", "-c", ias::APPLY, "bash", d, domain.empty() ? "0" : "1" }, out, true);
-	sysrun::run({ "rm", "-rf", d }, false);
+	const int rc = remote::push(d, out) ? sysrun::run({ "bash", "-c", ias::APPLY, "bash", d, domain.empty() ? "0" : "1" }, out, true) : 3;
+	remote::drop(d);
 	getApp()->endWaitCursor();
 	if (rc != 0) {
 		ice2kui::error(owner, MBOX_OK, TITLE.text(), "%s\n\n%s\n\nDer vorherige Stand wurde wiederhergestellt.", rc == 1 ? "FreeRADIUS lehnt die Konfiguration ab:" : "Die Änderung ist fehlgeschlagen:", svcprompt::tail(out).c_str());
@@ -780,7 +782,7 @@ void IasWindow::logProperties() {
 }
 
 void IasWindow::serverProperties() {
-	Dlg dlg(this, "Eigenschaften von " + TITLE + " (Lokal)", 8);
+	Dlg dlg(this, "Eigenschaften von " + fx(remote::label(TITLE.text())), 8);
 	FXTextField *desc, *auth, *acct;
 	std::string cert, key;
 	dlg.okCancel([&] {
@@ -842,6 +844,7 @@ long IasWindow::onAbout(FXObject*, FXSelector, void*) {
 }
 
 int main(int argc, char* argv[]) {
+	remote::start(argc, argv);
 	FXApp app("Ias", "Ice2KProj");
 	app.init(argc, argv);
 	dialogTitle() = TITLE;

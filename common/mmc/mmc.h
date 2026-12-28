@@ -124,7 +124,7 @@ public:
 	enum {
 		ID_BACK = 1, ID_FORWARD, ID_UP, ID_TREE, ID_DELETE, ID_RENAME, ID_PROPERTIES,
 		ID_REFRESH, ID_EXPORT, ID_ABOUT, ID_COLUMNS, ID_CUSTOMIZE, ID_NEWWINDOW,
-		ID_NEWWINDOW_HERE, ID_CONTEXTMENU,
+		ID_NEWWINDOW_HERE, ID_CONTEXTMENU, ID_CONNECT,
 		ID_VIEW_BIG, ID_VIEW_SMALL, ID_VIEW_LIST, ID_VIEW_DETAILS
 	};
 
@@ -149,6 +149,10 @@ public:
 	void toolbar(FXComposite* bar);
 	void attach(FXTreeList* tree, FXWindow* treeFrame, List* list);
 	void part(const char* name, FXWindow* w);             // für "Anpassen..."
+
+	// Am obersten Knoten "Verbindung mit anderem Computer herstellen..."
+	// anbieten (siehe ../remote/connect.h).
+	bool canConnect = false;
 
 	// Untermenü ("Neu", "Alle Aufgaben") aus treeMenu/listMenu heraus.
 	FXMenuPane* submenu(FXMenuPane* parent, const char* label);
@@ -209,6 +213,7 @@ private:
 	State readState();
 	void popupAt(FXint x, FXint y);
 	void newWindow(bool here);
+	void connectComputer();
 	void exportList();
 	void columnsDialog();
 	void customizeDialog();

@@ -1,5 +1,6 @@
 // dnscore.cpp -- siehe dnscore.h
 #include "dnscore.h"
+#include "../common/remote/remote.h"
 
 #include <algorithm>
 #include <cctype>
@@ -731,14 +732,20 @@ static std::string lastLine(const std::string& out) {
 // Server
 // ---------------------------------------------------------------------
 std::string Server::readFile(const std::string& path) {
-	std::ifstream in(path);
+	remote::ifstream in(path);
 	if (in.is_open()) return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-	if (access(path.c_str(), F_OK) != 0 && errno == ENOENT) return "";
+	if (remote::access(path.c_str(), F_OK) != 0 && errno == ENOENT) return "";
 	std::string out;   // vorhanden, aber nicht lesbar: als root
 	return run({ "cat", path }, out) == 0 ? out : "";
 }
 
 bool Server::writeFile(const std::string& path, const std::string& content) {
+	if (remote::active()) {
+		std::string err;
+		if (!remote::writeFile(path, content, err)) return false;
+		exec({ "chmod", "644", path });
+		return true;
+	}
 	char tmp[] = "/tmp/dnsmgr_XXXXXX";
 	int fd = mkstemp(tmp);
 	if (fd < 0) return false;

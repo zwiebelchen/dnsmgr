@@ -1,5 +1,6 @@
 // sysrun.cpp -- siehe sysrun.h
 #include "sysrun.h"
+#include "../remote/remote.h"
 
 #include <cstdlib>
 #include <fcntl.h>
@@ -23,7 +24,7 @@ int run(Args args, std::string& out, bool root) {
 		dup2(p[1], STDERR_FILENO);
 		close(p[0]);
 		close(p[1]);
-		execvp(argv[0], argv.data());
+		remote::execvp(argv[0], argv.data());
 		_exit(127);
 	}
 	close(p[1]);
@@ -53,14 +54,7 @@ void detach(const Args& args) {
 	if (pid > 0) waitpid(pid, NULL, 0);
 }
 
-bool readFile(const std::string& path, std::string& out) {
-	std::ifstream in(path, std::ios::binary);
-	if (!in) return false;
-	std::ostringstream s;
-	s << in.rdbuf();
-	out = s.str();
-	return true;
-}
+bool readFile(const std::string& path, std::string& out) { return remote::readFile(path, out); }
 
 std::string quote(const std::string& s) {
 	std::string o = "'";

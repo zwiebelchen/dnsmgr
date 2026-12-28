@@ -4,6 +4,7 @@
 #include "mmcicons.h"
 #include "sortkey.h"
 #include "../ui/msgbox.h"
+#include "../remote/connect.h"
 
 #include <FXGIFIcon.h>
 #include <fxkeys.h>
@@ -539,6 +540,10 @@ void Console::buildAction(FXMenuPane* pane, bool forList) {
 		if (!s.enabled) c->disable();
 	};
 	if (!forList) {
+		if (canConnect && tree && (!tree->getCurrentItem() || !tree->getCurrentItem()->getParent())) {
+			separator();
+			new FXMenuCommand(pane, "&Verbindung mit anderem Computer herstellen...", NULL, this, ID_CONNECT);
+		}
 		separator();
 		if (list()) fillView(submenu(pane, "Ansic&ht"));
 		new FXMenuCommand(pane, "N&eues Fenster", NULL, this, ID_NEWWINDOW_HERE);
@@ -655,6 +660,7 @@ void Console::sync() {
 	if (!tree) return;
 	if (!started && win->shown()) {
 		started = true;
+		if (remote::active()) win->setTitle(win->getTitle() + " auf " + remote::name().c_str());
 		// "Neues Fenster hier öffnen": beim selben Knoten beginnen, notfalls
 		// beim nächsthöheren.
 		if (const char* env = getenv(START_PATH)) {
@@ -747,7 +753,8 @@ void Console::newWindow(bool here) {
 	if (pid == 0) {
 		setsid();
 		if (fork() == 0) {
-			for (int fd = 3; fd < 256; fd++) close(fd);
+			for (int fd = 3; fd < 256; fd++) if (fd != remote::state().password) close(fd);
+			remote::exportEnv();
 			if (here) setenv(START_PATH, joined.c_str(), 1);
 			execv(self, argv.data());
 			_exit(127);
@@ -756,6 +763,8 @@ void Console::newWindow(bool here) {
 	}
 	if (pid > 0) waitpid(pid, NULL, 0);
 }
+
+void Console::connectComputer() { remote::switchComputer(win); }
 
 void Console::exportList() {
 	List* l = list();
@@ -979,6 +988,7 @@ long Console::handle(FXObject* sender, FXSelector sel, void* ptr) {
 	case ID_EXPORT: exportList(); return 1;
 	case ID_COLUMNS: columnsDialog(); return 1;
 	case ID_CUSTOMIZE: customizeDialog(); return 1;
+	case ID_CONNECT: connectComputer(); return 1;
 	case ID_NEWWINDOW: newWindow(false); return 1;
 	case ID_NEWWINDOW_HERE: newWindow(true); return 1;
 	case ID_CONTEXTMENU: {

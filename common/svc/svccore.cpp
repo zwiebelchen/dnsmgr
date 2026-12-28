@@ -1,6 +1,7 @@
 // svccore.cpp -- siehe svccore.h
 
 #include "svccore.h"
+#include "../remote/remote.h"
 #include <set>
 
 #include <cstdio>
@@ -31,7 +32,7 @@ static int runCaptured(const std::vector<std::string>& args, std::string& output
 		dup2(pipefd[1], STDOUT_FILENO);
 		dup2(pipefd[1], STDERR_FILENO);
 		close(pipefd[1]);
-		execvp(argv[0], argv.data());
+		remote::execvp(argv[0], argv.data());
 		_exit(127);
 	} else if (pid < 0) {
 		close(pipefd[0]);
@@ -79,7 +80,7 @@ static int writeAsRoot(const std::string& path, const std::string& content, std:
 		dup2(outfd[1], STDOUT_FILENO);
 		dup2(outfd[1], STDERR_FILENO);
 		close(outfd[0]); close(outfd[1]);
-		execvp("i2ksudo", argv.data());
+		remote::execvp("i2ksudo", argv.data());
 		_exit(127);
 	} else if (pid < 0) {
 		close(pipefd[0]); close(pipefd[1]);
