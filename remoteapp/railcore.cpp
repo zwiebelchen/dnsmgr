@@ -2,6 +2,8 @@
 #include "railcore.h"
 
 #include <cstdlib>
+#include <strings.h>
+#include <cctype>
 #include <cstring>
 #include <sstream>
 
@@ -50,20 +52,30 @@ AppsFile::AppsFile(const std::string& text) {
 void AppsFile::parse() {
 	apps.clear();
 	workspaceName.clear();
+	groups.clear(); webGroups.clear(); restrictWeb = requireAppGroups = false;
 	address.clear();
 	std::string section;
 	for (size_t i = 0; i < lines.size(); i++) {
 		const std::string l = trim(lines[i]);
-		if (l.empty() || l[0] == '#') continue;
+		if (l.empty() || l[0] == '#' || l[0] == ';') continue;
 		if (l[0] == '[') {
 			section = l;
 			if (section == "[app]") { App a; a.first = a.last = (int)i; apps.push_back(a); }
+			if (section == "[app-group]") groups.push_back({});
 			continue;
 		}
 		const size_t e = l.find('=');
 		if (e == std::string::npos) continue;
 		const std::string k = trim(l.substr(0, e)), v = trim(l.substr(e + 1));
 		if (section == "[workspace]") { if (k == "name") workspaceName = v; else if (k == "address") address = v; }
+		if (section == "[access]") {
+			if (k == "web-groups") { restrictWeb = true; webGroups = v; }
+			else if (k == "app-policy" && v == "required") requireAppGroups = true;
+		}
+		if (section == "[app-group]") {
+			if (k == "name") groups.back().name = v;
+			else if (k == "allowed-groups") groups.back().allowedGroups = v;
+		}
 		if (section != "[app]") continue;
 		App& a = apps.back();
 		a.last = (int)i;
@@ -71,18 +83,22 @@ void AppsFile::parse() {
 		else if (k == "title") a.title = v;
 		else if (k == "command") a.command = v;
 		else if (k == "icon") a.icon = v;
+		else if (k == "group") a.group = v;
+		else if (k == "allowed-groups") { a.restrictGroups = true; a.allowedGroups = v; }
 		else if (k == "client-arguments") a.clientArguments = v == "true" || v == "1" || v == "yes";
 	}
 }
 
 std::string AppsFile::text() const { std::string s; for (auto& l : lines) s += l + "\n"; return s; }
-bool AppsFile::has(const std::string& name) const { for (auto& a : apps) if (a.name == name) return true; return false; }
+bool AppsFile::has(const std::string& name) const { for (auto& a : apps) if (!strcasecmp(a.name.c_str(), name.c_str())) return true; return false; }
 
 static std::vector<std::string> section(const App& a) {
 	std::vector<std::string> v = { "[app]", "name=" + a.name };
 	if (!a.title.empty()) v.push_back("title=" + a.title);
 	v.push_back("command=" + a.command);
 	if (!a.icon.empty()) v.push_back("icon=" + a.icon);
+	if (!a.group.empty()) v.push_back("group=" + a.group);
+	if (a.restrictGroups) v.push_back("allowed-groups=" + a.allowedGroups);
 	v.push_back(std::string("client-arguments=") + (a.clientArguments ? "true" : "false"));
 	return v;
 }
@@ -99,7 +115,7 @@ void AppsFile::replace(size_t n, const App& a) {
 	// Was das Programm nicht kennt, bleibt stehen.
 	for (int i = apps[n].first + 1; i <= apps[n].last; i++) {
 		const std::string l = trim(lines[i]), k = trim(l.substr(0, l.find('=')));
-		if (l.empty() || (k != "name" && k != "title" && k != "command" && k != "icon" && k != "client-arguments")) neu.push_back(lines[i]);
+		if (l.empty() || (k != "name" && k != "title" && k != "command" && k != "icon" && k != "client-arguments" && k != "group" && k != "allowed-groups")) neu.push_back(lines[i]);
 	}
 	lines.erase(lines.begin() + apps[n].first, lines.begin() + apps[n].last + 1);
 	lines.insert(lines.begin() + apps[n].first, neu.begin(), neu.end());
@@ -128,11 +144,40 @@ void AppsFile::setWorkspace(const std::string& key, const std::string& value) {
 	parse();
 }
 
+bool AppsFile::policyConfigured() const {
+	if (restrictWeb || requireAppGroups || !groups.empty()) return true;
+	for (const auto& a : apps) if (!a.group.empty() || a.restrictGroups) return true;
+	return false;
+}
+
+void AppsFile::setAccess(bool restrict, const std::string& web, bool required, const std::vector<AppGroup>& newGroups) {
+	// Only the two policy section types are replaced; the app and workspace
+	// sections, and arbitrary other sections, stay byte-for-byte unchanged.
+	std::vector<std::string> kept;
+	bool skip = false;
+	for (const auto& line : lines) {
+		const auto l = trim(line);
+		if (!l.empty() && l[0] == '[') skip = l == "[access]" || l == "[app-group]";
+		if (!skip) kept.push_back(line);
+	}
+	lines.swap(kept);
+	if (restrict || required) {
+		lines.insert(lines.end(), {"", "[access]"});
+		if (restrict) lines.push_back("web-groups=" + web);
+		if (required) lines.push_back("app-policy=required");
+	}
+	for (const auto& g : newGroups) {
+		lines.insert(lines.end(), {"", "[app-group]", "name=" + g.name, "allowed-groups=" + g.allowedGroups});
+	}
+	parse();
+}
+
 std::string checkApp(const App& a) {
-	if (a.name.empty() || a.command.empty()) return "Geben Sie einen Namen und den Befehl des Programms an.";
+	if (a.name.empty() || a.name.size() >= 64 || a.command.empty()) return "Geben Sie einen Namen und den Befehl des Programms an.";
 	for (unsigned char c : a.name) if (!isalnum(c) && !strchr("-_.", c)) return "Der Aliasname darf nur aus Buchstaben (ohne Umlaute), Ziffern, Punkt,\nBindestrich und Unterstrich bestehen.";
 	if (a.command[0] != '/') return "Geben Sie den Befehl mit vollständigem Pfad an, z. B. /usr/bin/firefox.";
-	for (auto* s : { &a.title, &a.command, &a.icon }) if (s->find('\n') != std::string::npos) return "Zeilenumbrüche sind nicht erlaubt.";
+	for (auto* s : { &a.title, &a.command, &a.icon, &a.group, &a.allowedGroups }) if (s->find_first_of("\r\n") != std::string::npos) return "Zeilenumbrüche sind nicht erlaubt.";
+	for (unsigned char c : a.group) if (!isalnum(c) && !strchr("-_.", c)) return "Ungültiger Anwendungsgruppenname.";
 	return "";
 }
 

@@ -31,6 +31,23 @@ int main() {
 	n.command = "/x"; n.name = "a b"; CHECK(!checkApp(n).empty());
 	CHECK(makeName("Mein Büro (2)") == "mein-buero-2");
 
+	// Access rules round-trip, including explicit deny (empty value), and
+	// are not lost on app edits or workspace updates.
+	AppsFile acl(t);
+	acl.setAccess(true, "RemoteApp Users", true, {{"office", "Office Users"}, {"it", "*"}});
+	CHECK(acl.restrictWeb && acl.webGroups == "RemoteApp Users" && acl.requireAppGroups && acl.groups.size() == 2);
+	App restricted = acl.apps[0];
+	restricted.group = "office"; restricted.restrictGroups = true; restricted.allowedGroups = "";
+	acl.replace(0, restricted);
+	CHECK(acl.apps[0].group == "office" && acl.apps[0].restrictGroups && acl.apps[0].allowedGroups.empty());
+	CHECK(acl.text().find("allowed-groups=\n") != std::string::npos && acl.text().find("sonst=x") != std::string::npos);
+	acl.setWorkspace("address", "server:3390");
+	AppsFile loaded(acl.text());
+	CHECK(loaded.apps[0].group == "office" && loaded.apps[0].restrictGroups && loaded.groups[0].allowedGroups == "Office Users");
+	CHECK(loaded.policyConfigured() && loaded.has("FIREFOX"));
+	loaded.setAccess(false, "", true, loaded.groups);
+	CHECK(!loaded.restrictWeb && loaded.requireAppGroups && loaded.groups.size() == 2);
+
 	App d;
 	CHECK(parseDesktop("[Desktop Entry]\nType=Application\nName=Text Editor\nName[de]=Texteditor\nExec=gedit %U\n[Desktop Action x]\nExec=boese\n", d) && d.command == "gedit" && d.title == "Texteditor" && d.name == "text-editor");
 	CHECK(!parseDesktop("[Desktop Entry]\nType=Application\nName=X\nExec=x\nNoDisplay=true\n", d));

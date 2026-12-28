@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <strings.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <fstream>
@@ -67,7 +68,12 @@ static int run(const std::vector<std::string>& args, std::string& out, bool root
 	int in, o;
 	const pid_t pid = start(args, root, in, o);
 	if (pid < 0) return -1;
-	if (!input.empty() && write(in, input.data(), input.size()) < 0) out = strerror(errno);
+	for (size_t sent = 0; sent < input.size();) {
+		ssize_t n = write(in, input.data() + sent, input.size() - sent);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) { out = strerror(errno); break; }
+		sent += (size_t)n;
+	}
 	close(in);
 	char buf[4096];
 	ssize_t n;
@@ -159,13 +165,13 @@ public:
 // Programm bearbeiten
 // ---------------------------------------------------------------------
 class AppDialog : public FXDialogBox {
-	FXTextField *title, *name, *command, *icon;
-	FXCheckButton* arguments;
+	FXTextField *title, *name, *command, *icon, *group, *groups;
+	FXCheckButton *arguments, *restrictGroups;
 	enum { ID_BROWSE = FXDialogBox::ID_LAST, ID_TITLEFIELD };
 	bool fresh;
 public:
 	rail::App app;
-	AppDialog(FXWindow* owner, const rail::App& a) : FXDialogBox(owner, a.name.empty() ? "RemoteApp-Programm hinzufügen" : FXString("Eigenschaften von ") + a.name.c_str(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,0,0, 12,12,12,12, 0,8), fresh(a.name.empty()), app(a) {
+	AppDialog(FXWindow* owner, const rail::App& a, const rail::AppsFile& file) : FXDialogBox(owner, a.name.empty() ? "RemoteApp-Programm hinzufügen" : FXString("Eigenschaften von ") + a.name.c_str(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,0,0, 12,12,12,12, 0,8), fresh(a.name.empty()), app(a) {
 		FXHorizontalFrame* b = new FXHorizontalFrame(this, LAYOUT_SIDE_BOTTOM | LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,4,0, 6,0);
 		new FXButton(b, "OK", NULL, this, ID_ACCEPT, BUTTON | BUTTON_DEFAULT | BUTTON_INITIAL, 0,0,0,0, 14,14,3,3);
 		new FXButton(b, "Abbrechen", NULL, this, ID_CANCEL, BUTTON, 0,0,0,0, 14,14,3,3);
@@ -183,6 +189,16 @@ public:
 		command = field(NULL, a.command, h);
 		new FXButton(h, "&Durchsuchen...", NULL, this, ID_BROWSE, BUTTON, 0,0,0,0, 10,10,2,2);
 		icon = field("&Symbol (Name oder Datei):", a.icon, NULL);
+		group = field("Anwendungsgruppe (Alias):", a.group, NULL);
+		std::string available;
+		for (const auto& g : file.groups) available += (available.empty() ? "" : ", ") + g.name;
+		new FXLabel(m, "Vorhandene Gruppen:", NULL, JUSTIFY_LEFT);
+		new FXLabel(m, available.empty() ? "(keine)" : available.c_str(), NULL, JUSTIFY_LEFT);
+		restrictGroups = new FXCheckButton(m, "Zusätzliche Gruppenprüfung");
+		restrictGroups->setCheck(a.restrictGroups);
+		groups = field(NULL, a.allowedGroups, NULL);
+		new FXLabel(this, "Zusätzliche NSS-Gruppen: Komma-Liste, * = alle, leer = niemand.\n"
+			"Ohne zusätzliche Prüfung erbt die App die Rechte ihrer Anwendungsgruppe.", NULL, JUSTIFY_LEFT);
 		arguments = new FXCheckButton(this, "Befehlszeilen&argumente des Clients zulassen");
 		arguments->setCheck(a.clientArguments);
 		new FXLabel(this, "Der Client startet das Programm über den Alias (||alias). Ohne Symbol nimmt der\nArbeitsbereich das aus dem Startmenüeintrag.", NULL, JUSTIFY_LEFT);
@@ -200,10 +216,78 @@ public:
 			app.command = FXString(command->getText()).trim().text();
 			app.icon = FXString(icon->getText()).trim().text();
 			app.clientArguments = arguments->getCheck();
+			app.group = FXString(group->getText()).trim().text();
+			app.restrictGroups = restrictGroups->getCheck();
+			app.allowedGroups = app.restrictGroups ? FXString(groups->getText()).trim().text() : "";
 			const std::string e = rail::checkApp(app);
 			if (!e.empty()) { ice2kui::error(this, MBOX_OK, programTitle().text(), "%s", e.c_str()); return 1; }
 		}
 		return FXDialogBox::handle(s, sel, p);
+	}
+};
+
+// Verwaltung der logischen Anwendungsgruppen, nicht der AD-Mitglieder.
+class AccessDialog : public FXDialogBox {
+	FXCheckButton *webRestricted, *appRestricted;
+	FXTextField *webGroups;
+	FXText *groupList;
+public:
+	rail::AppsFile policy;
+	AccessDialog(FXWindow* owner, const rail::AppsFile& file)
+		: FXDialogBox(owner, "Web Access und Anwendungsgruppen", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE | DECOR_RESIZE,
+			0,0,580,420,12,12,12,12,0,8), policy(file) {
+		FXHorizontalFrame* b = new FXHorizontalFrame(this, LAYOUT_SIDE_BOTTOM | LAYOUT_RIGHT | PACK_UNIFORM_WIDTH);
+		new FXButton(b, "OK", NULL, this, ID_ACCEPT, BUTTON | BUTTON_DEFAULT | BUTTON_INITIAL);
+		new FXButton(b, "Abbrechen", NULL, this, ID_CANCEL, BUTTON);
+		webRestricted = new FXCheckButton(this, "Web Access auf folgende NSS-/AD-Gruppen beschränken");
+		webRestricted->setCheck(file.restrictWeb);
+		webGroups = new FXTextField(this, 50, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		webGroups->setText(file.webGroups.c_str());
+		appRestricted = new FXCheckButton(this, "Anwendungsrechte erzwingen (nicht zugewiesene Apps sperren)");
+		bool implicit = !file.groups.empty();
+		for (const auto& a : file.apps) implicit = implicit || !a.group.empty() || a.restrictGroups;
+		appRestricted->setCheck(file.requireAppGroups || implicit);
+		new FXLabel(this, "Anwendungsgruppen: eine Zeile je Gruppe, Format Alias=AD-Gruppe1, AD-Gruppe2", NULL, JUSTIFY_LEFT);
+		groupList = new FXText(this, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		std::string entries;
+		for (const auto& g : file.groups) entries += g.name + "=" + g.allowedGroups + "\n";
+		groupList->setText(entries.c_str());
+		new FXLabel(this, "* = alle authentifizierten Konten, leer = niemand.\n"
+			"AD-Gruppen müssen auf dem Server mit getent group NAME verfügbar sein.\n"
+			"Weisen Sie Programme in ihren Eigenschaften einer Anwendungsgruppe zu.", NULL, JUSTIFY_LEFT);
+	}
+	long handle(FXObject* sender, FXSelector sel, void* data) override {
+		if (sel == FXSEL(SEL_COMMAND, ID_ACCEPT)) {
+			std::vector<rail::AppGroup> groups;
+			std::istringstream input(groupList->getText().text());
+			for (std::string line; std::getline(input, line); ) {
+				FXString l(line.c_str()); l.trim();
+				if (l.empty()) continue;
+				const size_t eq = line.find('=');
+				if (eq == std::string::npos) {
+					ice2kui::error(this, MBOX_OK, programTitle().text(), "Jede Gruppenzeile braucht Alias=Benutzergruppen.");
+					return 1;
+				}
+				rail::AppGroup g{FXString(line.substr(0, eq).c_str()).trim().text(),
+					FXString(line.substr(eq + 1).c_str()).trim().text()};
+				if (g.name.empty() || g.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.") != std::string::npos) {
+					ice2kui::error(this, MBOX_OK, programTitle().text(), "Ungültiger Gruppenalias: %s", g.name.c_str());
+					return 1;
+				}
+				groups.push_back(g);
+			}
+			bool implicit = !groups.empty();
+			for (const auto& a : policy.apps) implicit = implicit || !a.group.empty() || a.restrictGroups;
+			const bool required = appRestricted->getCheck() || implicit;
+			if (!required && policy.requireAppGroups &&
+			    ice2kui::question(this, MBOX_YES_NO, programTitle().text(),
+				"Anwendungsrechte deaktivieren? Nicht zugewiesene Programme werden wieder für alle angemeldeten Benutzer freigegeben.") != MBOX_CLICKED_YES) return 1;
+			if (required && !policy.requireAppGroups &&
+			    ice2kui::question(this, MBOX_YES_NO, programTitle().text(),
+				"Programme ohne Anwendungsgruppe oder eigene Rechte werden gesperrt. Fortfahren?") != MBOX_CLICKED_YES) return 1;
+			policy.setAccess(webRestricted->getCheck(), FXString(webGroups->getText()).trim().text(), required, groups);
+		}
+		return FXDialogBox::handle(sender, sel, data);
 	}
 };
 
@@ -291,7 +375,7 @@ class RemoteApp : public FXMainWindow {
 protected:
 	RemoteApp() {}
 public:
-	enum { ID_PARTS = FXMainWindow::ID_LAST, ID_APPS, ID_INSTALL, ID_START, ID_STOP, ID_PORT, ID_ADD, ID_EDIT, ID_REMOVE, ID_RDP, ID_PUBLISH, ID_BROWSER, ID_TSADMIN, ID_REFRESH };
+	enum { ID_PARTS = FXMainWindow::ID_LAST, ID_APPS, ID_INSTALL, ID_START, ID_STOP, ID_PORT, ID_ADD, ID_EDIT, ID_REMOVE, ID_RDP, ID_PUBLISH, ID_BROWSER, ID_TSADMIN, ID_ACCESS, ID_REFRESH };
 	RemoteApp(FXApp* a);
 	virtual void create();
 	long onCommand(FXObject*, FXSelector, void*);
@@ -349,7 +433,8 @@ RemoteApp::RemoteApp(FXApp* a) : FXMainWindow(a, programTitle(), NULL, NULL, DEC
 	apps = new mmc::List(p, this, ID_APPS, LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	apps->appendHeader("Name", NULL, 150);
 	apps->appendHeader("Alias", NULL, 90);
-	apps->appendHeader("Befehl", NULL, 210);
+	apps->appendHeader("Befehl", NULL, 170);
+	apps->appendHeader("Gruppe", NULL, 100);
 	apps->appendHeader("Argumente", NULL, 90);
 	v = new FXVerticalFrame(h, PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 0,5);
 	button(v, "&Hinzufügen...", ID_ADD);
@@ -357,6 +442,7 @@ RemoteApp::RemoteApp(FXApp* a) : FXMainWindow(a, programTitle(), NULL, NULL, DEC
 	button(v, "Ent&fernen", ID_REMOVE);
 	button(v, "RDP-&Datei erstellen...", ID_RDP);
 	new FXFrame(v, LAYOUT_FIX_HEIGHT, 0,0,0,8);
+	button(v, "&Gruppen und Rechte...", ID_ACCESS);
 	button(v, "&Aktualisieren", ID_REFRESH);
 }
 
@@ -386,7 +472,7 @@ void RemoteApp::refresh() {
 	webNote->setText(!installed(WEB) ? FXString("Web Access ist nicht installiert.") : published ? FXString("Adresse: ") + web.url().c_str() + (state[WEB].running() ? "" : "  (Dienst beendet)") : FXString("Web Access ist noch nicht veröffentlicht und nur auf diesem Server erreichbar."));
 	file = rail::AppsFile(slurp(APPS));
 	apps->clearItems();
-	for (auto& x : file.apps) apps->appendItem(FXString(x.title.empty() ? x.name.c_str() : x.title.c_str()) + "\t" + x.name.c_str() + "\t" + x.command.c_str() + "\t" + (x.clientArguments ? "Zugelassen" : "Nicht zugelassen"), icoProg, icoProg);
+	for (auto& x : file.apps) apps->appendItem(FXString(x.title.empty() ? x.name.c_str() : x.title.c_str()) + "\t" + x.name.c_str() + "\t" + x.command.c_str() + "\t" + (x.group.empty() ? (x.restrictGroups ? "Einzelrechte" : "-") : x.group.c_str()) + "\t" + (x.clientArguments ? "Zugelassen" : "Nicht zugelassen"), icoProg, icoProg);
 	parts->selectRow(p < 0 ? 0 : p);
 	if (a >= 0) apps->selectRow(FXMIN(a, (int)file.apps.size() - 1));
 	status->setText(g_haveRoot ? " " : "  Ohne Root-Rechte: nur Anzeige");
@@ -403,7 +489,7 @@ long RemoteApp::onUpdate(FXObject* o, FXSelector sel, void*) {
 	case ID_START: on = on && p >= 0 && installed(p) && !state[p].running(); break;
 	case ID_STOP: on = on && p >= 0 && state[p].running(); break;
 	case ID_PORT: on = on && installed(BROKER); break;
-	case ID_ADD: on = on && installed(BROKER); break;
+	case ID_ACCESS: case ID_ADD: on = on && installed(BROKER); break;
 	case ID_EDIT: case ID_REMOVE: on = on && current() >= 0; break;
 	case ID_RDP: on = current() >= 0; break;
 	case ID_PUBLISH: on = on && installed(WEB); break;
@@ -416,7 +502,25 @@ long RemoteApp::onUpdate(FXObject* o, FXSelector sel, void*) {
 
 bool RemoteApp::saveApps() {
 	std::string out;
-	if (run({ "sh", "-c", "mkdir -p /etc/weston-rail && cat > \"$1.neu\" && chmod 644 \"$1.neu\" && mv \"$1.neu\" \"$1\"", "sh", APPS }, out, true, file.text()) == 0) return true;
+	// Publish only an atomically validated file. Legacy installations can
+	// still edit their unprotected list; never enable ACLs on old backends.
+	const char* script =
+		"set -e; mkdir -p /etc/weston-rail; "
+		"tmp=$(mktemp /etc/weston-rail/apps.conf.XXXXXX); trap 'rm -f \"$tmp\"' EXIT; "
+		"cat > \"$tmp\"; "
+		"if [ \"$2\" = 1 ]; then "
+		"  command -v weston-rail-access >/dev/null || { echo 'Bitte Sitzungshost und Web Access aktualisieren.'; exit 1; }; "
+		"  weston-rail-access --ready; "
+		"  if systemctl is-active --quiet weston-rail-web; then "
+		"    python3 -c 'import json,sys,urllib.request; assert json.load(urllib.request.urlopen(\"http://127.0.0.1:\"+sys.argv[1]+\"/api/policy-version\", timeout=5))[\"version\"] == 1' \"$3\" || { echo 'Bitte Web Access aktualisieren und neu starten.'; exit 1; }; "
+		"  fi; "
+		"fi; "
+		"if command -v weston-rail-access >/dev/null; then weston-rail-access --validate \"$tmp\"; fi; "
+		"chmod 644 \"$tmp\"; mv \"$tmp\" \"$1\"";
+	const std::string policy = file.policyConfigured() ? "1" : "0";
+	std::string exec;
+	run({"systemctl", "show", "-p", "ExecStart", "weston-rail-web"}, exec, false);
+	if (run({"sh", "-c", script, "sh", APPS, policy, std::to_string(rail::backendPort(exec))}, out, true, file.text()) == 0) return true;
 	return fail("Die Liste der RemoteApp-Programme konnte nicht gespeichert werden:", out);
 }
 
@@ -631,14 +735,27 @@ long RemoteApp::onCommand(FXObject*, FXSelector sel, void*) {
 		setPort(n);
 		break;
 	}
+	case ID_ACCESS: {
+		if (!g_haveRoot) return 1;
+		AccessDialog d(this, file);
+		if (!d.execute(PLACEMENT_OWNER)) return 1;
+		file = d.policy;
+		saveApps();
+		break;
+	}
 	case ID_ADD: {
 		PickDialog pick(this, icoProg, file);
 		if (!pick.execute(PLACEMENT_OWNER)) return 1;
 		if (pick.other) {
-			AppDialog d(this, rail::App());
+			AppDialog d(this, rail::App(), file);
 			if (!d.execute(PLACEMENT_OWNER)) return 1;
 			if (file.has(d.app.name)) { ice2kui::error(this, MBOX_OK, programTitle().text(), "Der Alias \"%s\" ist bereits vorhanden.", d.app.name.c_str()); return 1; }
+			if ((!d.app.group.empty() || d.app.restrictGroups) && !file.requireAppGroups &&
+			    ice2kui::question(this, MBOX_YES_NO, programTitle().text(),
+				"Anwendungsrechte werden aktiv. Programme ohne Gruppe oder Einzelrechte werden gesperrt. Fortfahren?") != MBOX_CLICKED_YES) return 1;
 			file.add(d.app);
+			if ((!d.app.group.empty() || d.app.restrictGroups) && !file.requireAppGroups)
+				file.setAccess(file.restrictWeb, file.webGroups, true, file.groups);
 		} else {
 			if (pick.chosen().empty()) return 1;
 			for (auto& x : pick.chosen()) if (!file.has(x.name)) file.add(x);
@@ -648,10 +765,16 @@ long RemoteApp::onCommand(FXObject*, FXSelector sel, void*) {
 	}
 	case ID_EDIT: {
 		if (a < 0 || !g_haveRoot) return 1;
-		AppDialog d(this, file.apps[a]);
+		AppDialog d(this, file.apps[a], file);
 		if (!d.execute(PLACEMENT_OWNER)) return 1;
-		if (d.app.name != file.apps[a].name && file.has(d.app.name)) { ice2kui::error(this, MBOX_OK, programTitle().text(), "Der Alias \"%s\" ist bereits vorhanden.", d.app.name.c_str()); return 1; }
+		if (strcasecmp(d.app.name.c_str(), file.apps[a].name.c_str()) != 0 && file.has(d.app.name)) { ice2kui::error(this, MBOX_OK, programTitle().text(), "Der Alias \"%s\" ist bereits vorhanden.", d.app.name.c_str()); return 1; }
+		const bool activate = !d.app.group.empty() || d.app.restrictGroups;
+		if (activate && !file.requireAppGroups &&
+		    ice2kui::question(this, MBOX_YES_NO, programTitle().text(),
+				"Anwendungsrechte werden aktiv. Programme ohne Gruppe oder Einzelrechte werden gesperrt. Fortfahren?") != MBOX_CLICKED_YES) return 1;
 		file.replace(a, d.app);
+		if (activate && !file.requireAppGroups)
+			file.setAccess(file.restrictWeb, file.webGroups, true, file.groups);
 		saveApps();
 		break;
 	}

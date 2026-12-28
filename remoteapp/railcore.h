@@ -10,10 +10,13 @@ namespace rail {
 
 struct App {
 	std::string name;        // so fordert der Client es an: ||name
-	std::string title, command, icon;
+	std::string title, command, icon, group, allowedGroups;
+	bool restrictGroups = false;
 	bool clientArguments = false;
 	int first = 0, last = 0; // Zeilen des Abschnitts in der Datei
 };
+
+struct AppGroup { std::string name, allowedGroups; };
 
 // Behält Kommentare und unbekannte Einträge: Geändert werden nur die
 // Zeilen des betroffenen Abschnitts.
@@ -22,7 +25,11 @@ class AppsFile {
 	void parse();
 public:
 	std::vector<App> apps;
-	std::string workspaceName, address;
+	std::string workspaceName, address, webGroups;
+	std::vector<AppGroup> groups;
+	bool restrictWeb = false, requireAppGroups = false;
+	bool policyConfigured() const;
+	void setAccess(bool restrictWeb, const std::string& webGroups, bool requireAppGroups, const std::vector<AppGroup>& groups);
 	explicit AppsFile(const std::string& text = "");
 	std::string text() const;
 	bool has(const std::string& name) const;
