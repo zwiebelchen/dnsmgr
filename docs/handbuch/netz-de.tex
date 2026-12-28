@@ -408,6 +408,36 @@ Eine Richtlinie lässt sich auf eine Gruppe beschränken, ohne eine eigene OU an
 \end{enumerate}
 Die Benutzer oder Computer müssen trotzdem in der OU liegen, mit der die Richtlinie verknüpft ist. Computer übernehmen eine neue Gruppenmitgliedschaft erst nach einem Neustart.
 
+\subsection*{Vorher ausrechnen}
+Bevor Sie jemanden verschieben oder wenn eine Richtlinie nicht ankommt: Rechtsklick auf \ui{Gruppenrichtlinienmodellierung}\then \ui{Gruppenrichtlinienmodellierungs-Assistent...}, dann Benutzer und Computer angeben.
+\begin{itemize}
+\item Register \ui{Gruppenrichtlinienobjekte}: was gilt, was abgelehnt wird und warum, etwa \ui{Sicherheitsfilterung} oder \ui{Leer}.
+\item Register \ui{Einstellungen}: jede Einstellung mit dem Objekt, das sich durchgesetzt hat.
+\end{itemize}
+Das ist eine Berechnung aus dem Verzeichnis. Was auf dem Computer wirklich ankam, zeigt nur \prog{gpresult} dort.
+
+\subsection*{Nur für bestimmte Computer: WMI-Filter}
+Ein WMI-Filter fragt den Computer selbst, zum Beispiel ob er ein Arbeitsplatz und kein Server ist.
+\begin{enumerate}
+\item Rechtsklick auf \ui{WMI-Filter}\then \ui{Neu...}. Name eingeben, Abfrage eintragen, \ui{Hinzufügen}:
+\begin{lstlisting}
+SELECT * FROM Win32_OperatingSystem WHERE ProductType = "1"
+\end{lstlisting}
+\item Richtlinie wählen, Register \ui{Bereich}, unten bei \ui{WMI-Filterung} den Filter auswählen.
+\end{enumerate}
+\begin{tab}{L{44mm}L{106mm}}{\textbf{Zweck} & \textbf{Abfrage}}
+Nur Notebooks & \prog{SELECT * FROM Win32\_Battery} \\
+Nur Windows 11 & \prog{SELECT * FROM Win32\_OperatingSystem WHERE BuildNumber >= 22000 AND ProductType = "1"} \\
+\end{tab}
+Jeder Filter kostet beim Start etwas Zeit. Reicht eine Gruppe oder OU, nehmen Sie die. Linux-Computer beachten WMI-Filter nicht.
+
+\subsection*{Aufgaben abgeben}
+\begin{tab}{L{56mm}L{94mm}}{\textbf{Jemand soll ...} & \textbf{Weg}}
+eine Richtlinie bearbeiten & Richtlinie wählen, Register \ui{Delegierung}, \ui{Hinzufügen...}, \ui{Einstellungen bearbeiten} \\
+Richtlinien an einer OU verknüpfen & OU wählen, Register \ui{Delegierung}, \ui{Hinzufügen...} \\
+\end{tab}
+Vergeben Sie die Rechte an eine Gruppe, nicht an einzelne Personen. Wer eine Richtlinie bearbeiten darf, kann auf allen Computern Programme ausführen lassen, für die sie gilt.
+
 \subsection*{Sichern und zurückholen}
 Unter \ui{Gruppenrichtlinienobjekte} sichert \ui{Alle sichern...} jede Richtlinie einzeln. Tun Sie das vor jeder größeren Änderung. \ui{Von Sicherung wiederherstellen...} holt eine einzelne zurück, eine gelöschte finden Sie unter \ui{Sicherungen verwalten...}. Verknüpfungen gehören nicht zur Sicherung und müssen nach dem Löschen neu angelegt werden.
 

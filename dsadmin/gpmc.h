@@ -5,6 +5,7 @@
 #pragma once
 #include "../common/ui/dlg.h"
 #include "../common/ad/gpobackup.h"
+#include "../common/ad/wmifilter.h"
 
 namespace gpmc {
 
@@ -348,10 +349,27 @@ static std::string reportHtml(const GpoSummary& g, const std::string& domain, co
 	return o + "</body></html>\n";
 }
 
+#include "gpmcmodel.h"
+
+static std::string modelHtml(const Model& m, std::function<std::string(const std::string&)> name) {
+	std::string o = "<!DOCTYPE html>\n<html lang=\"de\"><head><meta charset=\"utf-8\"><title>Gruppenrichtlinienmodellierung</title><style>\n"
+		"body{font:13px Tahoma,Verdana,sans-serif;margin:16px}h1{font-size:18px}h2{background:#0a246a;color:#fff;font-size:14px;padding:4px 8px}"
+		"table{border-collapse:collapse;width:100%}td,th{border:1px solid #d4d0c8;padding:3px 8px;text-align:left;vertical-align:top}\n</style></head><body>\n<h1>Gruppenrichtlinienmodellierung</h1>\n<p>Benutzer: " +
+		html(m.user.name.empty() ? "(keiner)" : m.user.name) + "<br>Computer: " + html(m.computer.name.empty() ? "(keiner)" : m.computer.name) + "<br>Standort: " + html(m.site.empty() ? "(keiner)" : m.site) + "</p>\n";
+	for (const char* part : { "Computer", "Benutzer" }) {
+		o += std::string("<h2>") + part + "konfiguration</h2>\n<table><tr><th>Gruppenrichtlinienobjekt</th><th>Speicherort</th><th>Ergebnis</th></tr>\n";
+		for (auto& g : m.gpos) if (g.part == part) o += "<tr><td>" + html(name(g.guid)) + "</td><td>" + html(g.place) + "</td><td>" + html(g.applied ? "Angewendet" : "Abgelehnt: " + g.reason) + "</td></tr>\n";
+		o += "</table>\n<table><tr><th>Richtlinie</th><th>Einstellung</th><th>Ausschlaggebendes Gruppenrichtlinienobjekt</th></tr>\n";
+		for (auto& w : m.settings) if (w.s.part == part) o += "<tr><td>" + html(w.s.section + "/" + w.s.name) + "</td><td>" + html(w.s.value) + "</td><td>" + html(name(w.guid)) + "</td></tr>\n";
+		o += "</table>\n";
+	}
+	return o + "</body></html>\n";
+}
+
 // ---------------------------------------------------------------------
 // Hauptfenster
 // ---------------------------------------------------------------------
-enum Kind { ROOT, FOREST, DOMAINS, DOMAIN_, OU, LINK, GPOS, GPO, SITES, SITE };
+enum Kind { ROOT, FOREST, DOMAINS, DOMAIN_, OU, LINK, GPOS, GPO, SITES, SITE, WMIS, WMI, MODEL };
 
 class Window : public FXMainWindow {
 	FXDECLARE(Window)
@@ -374,6 +392,13 @@ class Window : public FXMainWindow {
 	std::vector<Node> rowNodes;        // Zeilen der Liste "plain"
 	std::vector<GroupEntry> principals;
 	Security security;
+	std::vector<WmiFilter> wmi;
+	std::map<std::string, std::string> wmiOf;      // GPO -> Filter
+	FXListBox* wmiBox = nullptr;
+	mmc::List *delegates = nullptr, *linkDelegates = nullptr;
+	std::vector<Trustee> trusteeRows;
+	std::vector<Linker> linkerRows;
+	Security linkSecurity;             // Rechte des gewählten Containers
 	std::vector<Setting> shownSettings;
 	std::string settingsFor;           // Bericht erst laden, wenn das Register offen ist
 	std::map<std::string, std::unique_ptr<ice2kui::Act> > acts;
@@ -407,6 +432,8 @@ class Window : public FXMainWindow {
 	// ---- Lesen -------------------------------------------------------
 	void load() {
 		gpos = listGposLdapi(domain.baseDN);
+		wmi = listWmiFilters(domain);
+		wmiOf = wmiLinks(domain);
 		containers.clear();
 		auto add = [&](const std::string& base, const char* scope, const char* filter, Kind kind) {
 			for (auto& r : ldapiSearch(base, scope, filter, { "gPLink", "gPOptions" })) {
@@ -461,9 +488,11 @@ class Window : public FXMainWindow {
 		if (dom) {
 			FXTreeItem* g = add(dom, "Gruppenrichtlinienobjekte", icoFolder, GPOS);
 			for (auto& x : gpos) add(g, x.displayName, x.flags == 3 ? icoGpoOff : icoGpo, GPO, "", x.guid);
+			add(dom, "WMI-Filter", icoFolder, WMIS);
 		}
 		FXTreeItem* st = add(f, "Standorte", icoFolder, SITES);
 		for (auto& c : containers) if (c.kind == SITE) addLinks(add(st, c.name, icoSite, SITE, c.dn), c);
+		add(f, "Gruppenrichtlinienmodellierung", icoFolder, MODEL);
 		for (FXTreeItem* i : { r, f, ds, dom }) if (i) tree->expandTree(i);
 	}
 	void reload() {
@@ -508,6 +537,21 @@ class Window : public FXMainWindow {
 				Node r; r.kind = GPO; r.guid = g.guid;
 				rowNodes.push_back(r);
 			}
+		} else if (n.kind == WMIS) {
+			columns({ { "Name", 200 }, { "Beschreibung", 200 }, { "Abfrage", 420 }, { "Verwendet von", 200 } });
+			for (auto& f : wmi) {
+				std::vector<std::string> q, by;
+				for (auto& x : f.queries) q.push_back(x.text);
+				for (auto& g : gpos) { auto it = wmiOf.find(lowerCopy(g.guid)); if (it != wmiOf.end() && lowerCopy(it->second) == lowerCopy(f.id)) by.push_back(g.displayName); }
+				plain->appendItem((f.name + "\t" + f.comment + "\t" + (f.readable ? ice2kui::joined(q, "; ") : "(nicht lesbar)") + "\t" + ice2kui::joined(by, ", ")).c_str(), icoGpo, icoGpo);
+				Node r; r.kind = WMI; r.dn = f.dn;
+				rowNodes.push_back(r);
+			}
+		} else if (n.kind == MODEL) {
+			columns({ { "Gruppenrichtlinienmodellierung", 620 } });
+			for (auto t : { "Berechnet, welche Richtlinien für einen Benutzer an einem Computer gelten würden.", "Aktion > Gruppenrichtlinienmodellierungs-Assistent" }) { plain->appendItem(t); rowNodes.push_back(Node()); }
+			status->setText(" ");
+			return;
 		} else {
 			columns({ { "Name", 320 } });
 			for (FXTreeItem* i = tree->getCurrentItem() ? tree->getCurrentItem()->getFirst() : NULL; i; i = i->getNext()) { plain->appendItem(i->getText(), i->getClosedIcon(), i->getClosedIcon()); rowNodes.push_back(nodes[i]); }
@@ -517,7 +561,7 @@ class Window : public FXMainWindow {
 
 	struct Effective { std::string guid, place; bool enforced; };
 	// Reihenfolge, in der die GPOs eines Containers gelten; 1 gewinnt.
-	std::vector<Effective> effective(const std::string& dn) {
+	std::vector<Effective> effective(const std::string& dn, const std::string& siteDn = "") {
 		std::vector<Container*> chain;                  // vom Container aufwärts
 		for (std::string x = dn; !x.empty();) {
 			if (Container* c = container(x)) chain.push_back(c);
@@ -530,8 +574,12 @@ class Window : public FXMainWindow {
 			for (auto l = c->links.rbegin(); l != c->links.rend(); ++l)
 				if (!(l->options & GPLINK_OPT_DISABLE) && !!(l->options & GPLINK_OPT_ENFORCE) == enforced && gpo(l->guid)) out.push_back({ l->guid, placeName(*c), enforced });
 		};
+		Container* site = siteDn.empty() ? NULL : container(siteDn);
+		if (site) take(site, true);
 		for (auto c = chain.rbegin(); c != chain.rend(); ++c) take(*c, true);   // Erzwungen: oben gewinnt
-		for (auto* c : chain) { take(c, false); if (c->blocked) break; }         // sonst: am nächsten gewinnt
+		bool stop = false;
+		for (auto* c : chain) { take(c, false); if (c->blocked) { stop = true; break; } }   // sonst: am nächsten gewinnt
+		if (site && !stop) take(site, false);
 		return out;
 	}
 	void showContainer(const Node& n) {
@@ -553,8 +601,20 @@ class Window : public FXMainWindow {
 			const GpoSummary* g = gpo(e.guid);
 			inherit->appendItem((std::to_string(row++) + (e.enforced ? " (Erzwungen)" : "") + "\t" + gpoName(e.guid) + "\t" + e.place + "\t" + statusText(g->flags)).c_str(), icoGpo, icoGpo);
 		}
+		showLinkers(*c);
 		inheritNote->setText(n.kind == SITE ? "Für einen Standort gibt es keine Vererbung." : c->blocked ? "Die Vererbung ist hier deaktiviert. Nur erzwungene Richtlinien kommen von oben.\nRichtlinien von Standorten sind nicht enthalten."
 		                                                             : "Rang 1 setzt sich bei Widersprüchen durch. Richtlinien von Standorten sind nicht enthalten.");
+	}
+	void showLinkers(const Container& c) {
+		linkDelegates->clearItems();
+		auto recs = readTree(c.dn, "base");
+		linkSecurity = Security();
+		linkSecurity.dn = c.dn;
+		if (!recs.empty()) linkSecurity.sd = parseSddl(gb::first(recs[0], "nTSecurityDescriptor"), domainSid(domain));
+		if (principals.empty()) principals = listSecurityPrincipals(false);
+		linkerRows = linkers(linkSecurity.sd);
+		FXIcon* us = sharedPngIcon(resico_users);
+		for (auto& l : linkerRows) linkDelegates->appendItem(accountTokenDisplay("*" + l.sid, principals) + "\t" + (l.removable ? "Hier zugewiesen" : "Allgemeine oder geerbte Berechtigung"), us, us);
 	}
 	void showGpo(const Node& n) {
 		const GpoSummary* g = gpo(n.guid);
@@ -573,6 +633,17 @@ class Window : public FXMainWindow {
 		filterList->clearItems();
 		FXIcon* us = sharedPngIcon(resico_users);
 		for (auto& s : security.applies) filterList->appendItem(accountTokenDisplay("*" + s, principals), us, us);
+		delegates->clearItems();
+		trusteeRows = trustees(security.sd);
+		for (auto& t : trusteeRows) delegates->appendItem(accountTokenDisplay("*" + t.sid, principals) + "\t" + LEVELS[t.level] + "\t" + (t.inherited ? "Ja" : "Nein"), us, us);
+		wmiBox->clearItems();
+		wmiBox->appendItem("<kein>");
+		int cur = 0;
+		const auto own = wmiOf.find(lowerCopy(g->guid));
+		for (size_t i = 0; i < wmi.size(); i++) { wmiBox->appendItem(wmi[i].name.c_str()); if (own != wmiOf.end() && lowerCopy(own->second) == lowerCopy(wmi[i].id)) cur = (int)i + 1; }
+		if (own != wmiOf.end() && !cur) { wmiBox->appendItem("(Filter nicht gefunden)"); cur = (int)wmi.size() + 1; }
+		wmiBox->setNumVisible(std::min(10, wmiBox->getNumItems()));
+		wmiBox->setCurrentItem(cur);
 		const FXString v[7] = { lowerCopy(domain.realm.text()).c_str(), accountTokenDisplay("*" + security.owner, principals), formatGeneralizedTimeLocal(g->whenCreated), formatGeneralizedTimeLocal(g->whenChanged),
 		                        FXStringVal((FXint)(g->version >> 16)), FXStringVal((FXint)(g->version & 0xFFFF)), g->guid.c_str() };
 		for (int i = 0; i < 7; i++) detail[i]->setText(v[i]);
@@ -823,6 +894,284 @@ class Window : public FXMainWindow {
 		reload();
 	}
 
+	// ---- WMI-Filter ----------------------------------------------------
+	const WmiFilter* wmiAt(const std::string& dn) const { for (auto& f : wmi) if (lowerCopy(f.dn) == lowerCopy(dn)) return &f; return nullptr; }
+	void editWmi(WmiFilter f) {
+		if (!root()) return;
+		if (!f.readable) { fail("Die Abfragen dieses Filters haben einen unbekannten Aufbau.\nBearbeiten Sie ihn mit der Gruppenrichtlinienverwaltung von Windows."); return; }
+		Dlg d(this, f.dn.empty() ? "Neuer WMI-Filter" : "WMI-Filter bearbeiten");
+		FXTextField *name = nullptr, *note = nullptr, *space = nullptr, *query = nullptr;
+		mmc::List* l = nullptr;
+		auto fill = [&] { l->clearItems(); for (auto& q : f.queries) l->appendItem((q.space + "\t" + q.text).c_str()); };
+		auto take = [&](wmifilter::Query& q) { q.space = trimmed(space->getText()); q.text = trimmed(query->getText()); return d.fail(wmifilter::problem(q)); };
+		d.okCancel([&] {
+			f.name = trimmed(name->getText()); f.comment = trimmed(note->getText());
+			if (f.name.empty()) return d.fail("Geben Sie einen Namen ein.");
+			for (auto& x : wmi) if (lowerCopy(x.name) == lowerCopy(f.name) && x.dn != f.dn) return d.fail("Es gibt bereits einen WMI-Filter mit diesem Namen.");
+			if (f.queries.empty()) return d.fail("Fügen Sie mindestens eine Abfrage hinzu.");
+			FXString e;
+			return d.fail(saveWmiFilter(this, domain, f, e) ? "" : e.text());
+		});
+		new FXFrame(&d, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,600,1);
+		ice2kui::text(&d, "&Name:"); name = ice2kui::field(&d, f.name);
+		ice2kui::text(&d, "&Beschreibung:"); note = ice2kui::field(&d, f.comment);
+		FXVerticalFrame* g = ice2kui::group(&d, "Abfragen (alle müssen zutreffen)");
+		l = ice2kui::listBox(g, 110, { { "Namespace", 110 }, { "Abfrage", 440 } });
+		ice2kui::text(g, "Name&space:"); space = ice2kui::field(g, "root\\CIMv2");
+		ice2kui::text(g, "Ab&frage:"); query = ice2kui::field(g, "");
+		FXHorizontalFrame* r = ice2kui::row(g);
+		d.button(r, "&Hinzufügen", [&] { wmifilter::Query q; if (take(q)) { f.queries.push_back(q); fill(); query->setText(""); } });
+		d.button(r, "&Ändern", [&] { const int i = l->currentRow(); wmifilter::Query q; if (i < 0) { d.fail("Wählen Sie in der Liste eine Abfrage aus."); return; } if (take(q)) { f.queries[i] = q; fill(); } });
+		d.button(r, "&Entfernen", [&] { const int i = l->currentRow(); if (i >= 0) { f.queries.erase(f.queries.begin() + i); fill(); } });
+		l->setTarget(d.on([&] { const int i = l->currentRow(); if (i >= 0 && i < (int)f.queries.size()) { space->setText(f.queries[i].space.c_str()); query->setText(f.queries[i].text.c_str()); } }, SEL_CHANGED));
+		fill();
+		d.focus(name);
+		if (d.execute(PLACEMENT_OWNER)) reload();
+	}
+	void deleteWmi() {
+		const WmiFilter* p = wmiAt(subject().dn);
+		if (!p || !root()) return;
+		const WmiFilter f = *p;
+		std::vector<GpoSummary> by;
+		std::string names;
+		for (auto& g : gpos) { auto it = wmiOf.find(lowerCopy(g.guid)); if (it != wmiOf.end() && lowerCopy(it->second) == lowerCopy(f.id)) { by.push_back(g); names += "\n    " + g.displayName; } }
+		if (ice2kui::question(this, MBOX_YES_NO, TITLE, "Möchten Sie den WMI-Filter \"%s\" löschen?%s%s", f.name.c_str(), by.empty() ? "" : "\n\nDiese Gruppenrichtlinienobjekte gelten danach ohne Filter, also für mehr Computer als bisher:", names.c_str()) != MBOX_CLICKED_YES) return;
+		FXString e;
+		for (auto& g : by) if (!setWmi(g.guid, "", e)) { fail(e); reload(); return; }
+		if (!adops::deleteDn(this, f.dn, e)) fail(e);
+		reload();
+	}
+	bool setWmi(const std::string& guid, const std::string& id, FXString& e) {
+		return adops::ldbChange(this, adops::dnLine(gpoDn(domain, guid)) + "changetype: modify\nreplace: gPCWQLFilter\n" + (id.empty() ? "" : ldifAttrLine("gPCWQLFilter", wmifilter::link(lowerCopy(domain.realm.text()), id))) + "-\n\n", e);
+	}
+	void chooseWmi() {
+		const GpoSummary* g = gpo(treeNode().guid);
+		const int i = wmiBox->getCurrentItem();
+		if (!g || i > (int)wmi.size()) return;
+		FXString e;
+		if (root() && ice2kui::question(this, MBOX_YES_NO, TITLE, i ? "Soll \"%s\" nur noch gelten, wo der WMI-Filter \"%s\" zutrifft?\n\nLinux-Clients mit samba-gpupdate werten WMI-Filter nicht aus." : "Soll \"%s\" ohne WMI-Filter gelten?%s",
+		        g->displayName.c_str(), i ? wmi[i - 1].name.c_str() : "") == MBOX_CLICKED_YES && !setWmi(g->guid, i ? wmi[i - 1].id : "", e)) fail(e);
+		reload();
+	}
+
+	// ---- Delegierung ---------------------------------------------------
+	bool protectedSid(const std::string& sid) {
+		const std::string d = domainSid(domain);
+		return sid == "S-1-5-18" || sid == d + "-512" || sid == d + "-519";
+	}
+	bool askLevel(const FXString& who, Level& level) {
+		Dlg d(this, "Gruppe oder Benutzer hinzufügen");
+		FXListBox* b = nullptr;
+		d.okCancel([&] { level = (Level)b->getCurrentItem(); return true; });
+		new FXFrame(&d, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,400,1);
+		ice2kui::text(&d, who);
+		ice2kui::text(&d, "&Berechtigungen:");
+		b = new FXListBox(&d, NULL, 0, ice2kui::FIELD | LISTBOX_NORMAL | LAYOUT_FILL_X);
+		for (int i = 0; i < 3; i++) b->appendItem(LEVELS[i]);
+		b->setNumVisible(3);
+		b->setCurrentItem(std::min((int)level, 2));
+		return d.execute(PLACEMENT_OWNER);
+	}
+	std::vector<GroupEntry> pickPrincipals(const std::function<bool(const std::string&)>& skip) {
+		std::vector<GroupEntry> v, out;
+		for (auto& p : principals) if (!p.sid.empty() && !skip(p.sid)) v.push_back(p);
+		GroupPickerDialog dlg(this, domain.realm, v, "Benutzer, Computer oder Gruppen auswählen", resico_users);
+		if (dlg.execute(PLACEMENT_OWNER)) for (int i : dlg.getResult()) out.push_back(v[i]);
+		return out;
+	}
+	void addDelegate() {
+		if (!root() || !gpo(treeNode().guid)) return;
+		auto who = pickPrincipals([&](const std::string& s) { for (auto& t : trusteeRows) if (t.sid == s) return true; return false; });
+		Level level = LEVEL_READ;
+		if (who.empty() || !askLevel(who.size() == 1 ? who[0].cn : FXStringVal((FXint)who.size()) + " Konten", level)) return;
+		for (auto& w : who) setLevel(security.sd, w.sid, level);
+		saveFilter();
+	}
+	void changeDelegate() {
+		const int r = delegates->currentRow();
+		if (r < 0 || !root()) return;
+		const Trustee t = trusteeRows[r];
+		if (protectedSid(t.sid)) { fail("Diese Berechtigung gehört zum Betrieb der Domäne und kann nicht geändert werden."); return; }
+		Level level = t.level > LEVEL_FULL ? LEVEL_READ : t.level;
+		if (!askLevel(accountTokenDisplay("*" + t.sid, principals), level)) return;
+		setLevel(security.sd, t.sid, level);
+		saveFilter();
+	}
+	void removeDelegate() {
+		const int r = delegates->currentRow();
+		if (r < 0 || !root()) return;
+		const Trustee t = trusteeRows[r];
+		if (protectedSid(t.sid)) { fail("Diese Berechtigung gehört zum Betrieb der Domäne und kann nicht entfernt werden."); return; }
+		if (t.inherited) { fail("Diese Berechtigung ist geerbt und lässt sich hier nicht entfernen."); return; }
+		const bool everyone = t.sid == "S-1-5-11" || t.sid == domainSid(domain) + "-515";
+		if (ice2kui::question(this, MBOX_YES_NO, TITLE, "Möchten Sie alle Berechtigungen von \"%s\" an diesem Gruppenrichtlinienobjekt entfernen?%s", accountTokenDisplay("*" + t.sid, principals).text(),
+		        everyone ? "\n\nAchtung: Computer brauchen das Leserecht, um auch Richtlinien für Benutzer zu laden. Ohne es gilt dieses Objekt möglicherweise bei niemandem mehr." : "") != MBOX_CLICKED_YES) return;
+		dropTrustee(security.sd, t.sid, true);
+		saveFilter();
+	}
+	void saveLinkers() {
+		FXString e;
+		if (!linkSecurity.sd.hasDacl) e = "Die Berechtigungen des Containers konnten nicht gelesen werden.";
+		else adops::ldbChange(this, adops::modify(linkSecurity.dn, "nTSecurityDescriptor", formatSddl(linkSecurity.sd, domainSid(domain))), e);
+		if (!e.empty()) fail(e);
+		reload();
+	}
+	void addLinker() {
+		if (!root()) return;
+		auto who = pickPrincipals([&](const std::string& s) { for (auto& l : linkerRows) if (l.sid == s) return true; return false; });
+		for (auto& w : who) for (auto g : LINK_GUIDS) {
+			SddlAce a;
+			a.type = "OA"; a.flags = "CI"; a.mask = 0x30; a.objGuid = g; a.sid = w.sid;
+			insertAce(linkSecurity.sd, a);
+		}
+		if (!who.empty()) saveLinkers();
+	}
+	void removeLinker() {
+		const int r = linkDelegates->currentRow();
+		if (r < 0 || !root()) return;
+		const Linker l = linkerRows[r];
+		if (!l.removable) { fail("Diese Berechtigung ist geerbt oder Teil allgemeiner Rechte.\nÄndern Sie sie in \"Active Directory-Benutzer und -Computer\", Register \"Sicherheit\"."); return; }
+		if (ice2kui::question(this, MBOX_YES_NO, TITLE, "Soll \"%s\" hier keine Gruppenrichtlinienobjekte mehr verknüpfen dürfen?", accountTokenDisplay("*" + l.sid, principals).text()) != MBOX_CLICKED_YES) return;
+		auto& v = linkSecurity.sd.aces;
+		v.erase(std::remove_if(v.begin(), v.end(), [&](const SddlAce& a) { const std::string g = lowerCopy(a.objGuid); return a.sid == l.sid && a.type == "OA" && !has(a, "ID") && (g == LINK_GUIDS[0] || g == LINK_GUIDS[1]); }), v.end());
+		saveLinkers();
+	}
+
+	// ---- Modellierung ----------------------------------------------------
+	static std::string parentDn(const std::string& dn) { auto p = splitDnEscaped(dn); return p.empty() || dn.size() <= p[0].size() ? "" : dn.substr(p[0].size() + 1); }
+	void evaluate(Model& m, const char* part, const std::vector<Effective>& list, const Subject& who) {
+		const bool machine = !strcmp(part, "Computer");
+		std::set<std::string> seen;
+		for (auto& e : list) {
+			const GpoSummary* g = gpo(e.guid);
+			if (!g || !seen.insert(lowerCopy(e.guid)).second) continue;
+			Outcome o;
+			o.part = part; o.guid = e.guid; o.place = e.place + (e.enforced ? " (Erzwungen)" : "");
+			const Security sec = readSecurity(domain, e.guid);
+			if (g->flags & (machine ? 2 : 1)) o.reason = machine ? "Computerkonfiguration deaktiviert" : "Benutzerkonfiguration deaktiviert";
+			else if (!(machine ? g->version & 0xFFFF : g->version >> 16)) o.reason = "Leer";
+			else if (!granted(sec.sd, who.sids, 0x100, APPLY_GUID) || !granted(sec.sd, who.sids, 0x10, NULL)) o.reason = "Sicherheitsfilterung";
+			else if (!machine && !m.computer.sids.empty() && !granted(sec.sd, m.computer.sids, 0x10, NULL)) o.reason = "Der Computer darf das Objekt nicht lesen";
+			else o.applied = true;
+			m.gpos.push_back(o);
+		}
+	}
+	Model calculate(const std::string& userDn, const std::string& userName, const std::string& computerDn, const std::string& computerName, const std::string& siteDn) {
+		Model m;
+		if (!userDn.empty()) m.user = readSubject(userDn, userName);
+		if (!computerDn.empty()) m.computer = readSubject(computerDn, computerName);
+		if (Container* s = container(siteDn)) m.site = s->name;
+		std::vector<Effective> forComputer;
+		if (!computerDn.empty()) {
+			forComputer = effective(parentDn(computerDn), siteDn);
+			evaluate(m, "Computer", forComputer, m.computer);
+			for (auto& o : m.gpos) if (o.applied && (m.loopback = loopbackMode(domain, o.guid))) break;
+		}
+		if (!userDn.empty()) {
+			std::vector<Effective> v = m.loopback == 2 ? std::vector<Effective>() : effective(parentDn(userDn), siteDn);
+			if (m.loopback) v.insert(v.begin(), forComputer.begin(), forComputer.end());      // die des Computers gewinnen
+			evaluate(m, "Benutzer", v, m.user);
+		}
+		std::map<std::string, std::vector<Setting> > cache;
+		std::set<std::string> done;
+		for (auto& o : m.gpos) if (o.applied) {
+			auto it = cache.find(o.guid);
+			if (it == cache.end()) it = cache.insert({ o.guid, report(this, domain, o.guid) }).first;
+			for (auto& s : it->second) {
+				if (s.part != o.part) continue;
+				// Kontorichtlinien gelten nur von der Domänenebene
+				if (!s.section.compare(0, 42, "Sicherheitseinstellungen/Kontorichtlinien/") && o.place.compare(0, containers[0].name.size(), containers[0].name)) continue;
+				if (!s.section.compare(0, 42, "Sicherheitseinstellungen/Kontorichtlinien/") && o.place.find('/') != std::string::npos) continue;
+				if (cumulative(s) || done.insert(s.part + "|" + s.section + "|" + s.name).second) m.settings.push_back({ s, o.guid });
+			}
+		}
+		return m;
+	}
+	void showModel(const Model& m) {
+		Dlg d(this, "Gruppenrichtlinienmodellierung");
+		FXHorizontalFrame* b = d.buttons();
+		d.button(b, "&Bericht speichern...", [&] {
+			const FXString f = FXFileDialog::getSaveFilename(&d, "Bericht speichern", "Modellierung.html", "HTML-Datei (*.html)\nAlle Dateien (*)");
+			if (f.empty() || (FXStat::exists(f) && ice2kui::question(&d, MBOX_YES_NO, TITLE, "Die Datei %s ist bereits vorhanden.\nMöchten Sie sie ersetzen?", f.text()) != MBOX_CLICKED_YES)) return;
+			std::ofstream o(f.text());
+			o << modelHtml(m, [&](const std::string& g) { return gpoName(g); });
+			o.close();
+			if (!o.good()) fail("Die Datei konnte nicht geschrieben werden.");
+		});
+		d.button(b, "Schließen", [&] { d.finish(true); }, BUTTON_DEFAULT | BUTTON_INITIAL);
+		ice2kui::text(&d, ("Benutzer: " + (m.user.name.empty() ? "(keiner)" : m.user.name) + "     Computer: " + (m.computer.name.empty() ? "(keiner)" : m.computer.name) + "     Standort: " + (m.site.empty() ? "(keiner)" : m.site) +
+			(m.loopback ? std::string("\nLoopbackverarbeitung: ") + (m.loopback == 2 ? "Ersetzen" : "Zusammenführen") : "")).c_str());
+		ice2kui::text(&d, "WMI-Filter kann nur der Computer selbst auswerten. Hier gelten sie als erfüllt.");
+		FXTabBook* t = new FXTabBook(&d, NULL, 0, TABBOOK_NORMAL | LAYOUT_FILL_X);
+		auto page = [&](const char* title) { new FXTabItem(t, title, NULL); return new FXVerticalFrame(t, FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X, 0,0,0,0, 10,10,10,10, 0,6); };
+		FXVerticalFrame* p = page("Gruppenrichtlinienobjekte");
+		new FXFrame(p, LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,820,1);
+		mmc::List* l = ice2kui::listBox(p, 340, { { "Teil", 75 }, { "Gruppenrichtlinienobjekt", 210 }, { "Ergebnis", 230 }, { "Speicherort", 180 }, { "WMI-Filter", 110 } });
+		for (auto& o : m.gpos) {
+			std::string f;
+			auto it = wmiOf.find(lowerCopy(o.guid));
+			if (it != wmiOf.end()) for (auto& w : wmi) if (lowerCopy(w.id) == lowerCopy(it->second)) f = w.name;
+			FXIcon* ic = o.applied ? icoGpo : icoGpoOff;
+			l->appendItem((o.part + "\t" + gpoName(o.guid) + "\t" + (o.applied ? "Angewendet" : "Abgelehnt: " + o.reason) + "\t" + o.place + "\t" + f).c_str(), ic, ic);
+		}
+		p = page("Einstellungen");
+		l = ice2kui::listBox(p, 340, { { "Teil", 75 }, { "Richtlinie", 230 }, { "Einstellung", 170 }, { "Ausschlaggebendes Objekt", 170 }, { "Zweig", 260 } });
+		for (auto& w : m.settings) l->appendItem((w.s.part + "\t" + w.s.name + "\t" + w.s.value + "\t" + gpoName(w.guid) + "\t" + w.s.section).c_str());
+		if (m.settings.empty()) l->appendItem("\tKeine Einstellungen.");
+		d.execute(PLACEMENT_OWNER);
+	}
+	void model() {
+		std::vector<GroupEntry> people, machines;
+		for (int k = 0; k < 2; k++) for (auto& r : ldapiSearch(domain.baseDN.text(), "sub", k ? "(objectClass=computer)" : "(&(objectCategory=person)(objectClass=user)(!(objectClass=computer)))", { "cn", "sAMAccountName" })) {
+			GroupEntry e;
+			e.dn = ldifFirst(r, "dn"); e.cn = ldifFirst(r, "cn").c_str(); e.sam = ldifFirst(r, "sAMAccountName").c_str(); e.folder = dnToFolder(e.dn); e.icon = k ? resico_server : resico_user;
+			(k ? machines : people).push_back(e);
+		}
+		Dlg d(this, "Gruppenrichtlinienmodellierungs-Assistent");
+		FXTextField *user = nullptr, *computer = nullptr;
+		FXListBox* site = nullptr;
+		std::vector<std::string> sites = { "" };
+		GroupEntry u, c;
+		auto find = [&](FXTextField* f, const std::vector<GroupEntry>& v, GroupEntry& out) {
+			const std::string t = lowerCopy(trimmed(f->getText()));
+			out = GroupEntry();
+			if (t.empty()) return true;
+			for (auto& e : v) if (t == lowerCopy(e.sam.text()) || t + "$" == lowerCopy(e.sam.text()) || t == lowerCopy(e.cn.text())) { out = e; return true; }
+			return false;
+		};
+		int siteNo = 0;
+		d.okCancel([&] {
+			if (!find(user, people, u)) return d.fail("Diesen Benutzer gibt es nicht.");
+			if (!find(computer, machines, c)) return d.fail("Diesen Computer gibt es nicht.");
+			if (u.dn.empty() && c.dn.empty()) return d.fail("Geben Sie einen Benutzer, einen Computer oder beides an.");
+			siteNo = site->getCurrentItem();
+			return true;
+		});
+		ice2kui::text(&d, "Für wen sollen die Richtlinien berechnet werden? Es zählt, wo das Konto jetzt liegt und\nin welchen Gruppen es ist. Am Verzeichnis wird nichts geändert.");
+		auto line = [&](const char* text, FXTextField*& f, const std::vector<GroupEntry>& v, const char* title) {
+			ice2kui::text(&d, text);
+			FXHorizontalFrame* r = ice2kui::row(&d);
+			f = ice2kui::field(r, "");
+			FXTextField* to = f;
+			d.button(r, "Durchsuchen...", [this, &d, &v, to, title] { GroupPickerDialog p(&d, domain.realm, v, title, resico_user); if (p.execute(PLACEMENT_OWNER) && !p.getResult().empty()) to->setText(v[p.getResult()[0]].sam); });
+		};
+		line("&Benutzer:", user, people, "Benutzer auswählen");
+		line("&Computer:", computer, machines, "Computer auswählen");
+		ice2kui::text(&d, "&Standort:");
+		site = new FXListBox(&d, NULL, 0, ice2kui::FIELD | LISTBOX_NORMAL | LAYOUT_FILL_X);
+		site->appendItem("(keiner)");
+		for (auto& x : containers) if (x.kind == SITE) { site->appendItem(x.name.c_str()); sites.push_back(x.dn); }
+		site->setNumVisible(std::min(8, site->getNumItems()));
+		if (sites.size() == 2) site->setCurrentItem(1);
+		d.focus(user);
+		if (!d.execute(PLACEMENT_OWNER)) return;
+		getApp()->beginWaitCursor();
+		const Model m = calculate(u.dn, u.cn.text(), c.dn, c.cn.text(), sites[siteNo]);
+		getApp()->endWaitCursor();
+		if ((!u.dn.empty() && m.user.sids.empty()) || (!c.dn.empty() && m.computer.sids.empty())) { fail("Die Gruppen des Kontos konnten nicht gelesen werden."); return; }
+		showModel(m);
+	}
+
 	void menu(FXMenuPane* m, const Node& n, bool fromTree) {
 		if (n.kind == DOMAIN_ || n.kind == OU || n.kind == SITE) {
 			if (!fromTree) return;
@@ -834,6 +1183,13 @@ class Window : public FXMainWindow {
 			item(m, "&Neu...", "new");
 			item(m, "&Alle sichern...", "backupall");
 			item(m, "&Sicherungen verwalten...", "manage");
+		} else if (n.kind == WMIS) {
+			if (fromTree) item(m, "&Neu...", "newwmi");
+		} else if (n.kind == WMI) {
+			item(m, "&Bearbeiten...", "editwmi");
+			item(m, "&Löschen", "deletewmi");
+		} else if (n.kind == MODEL) {
+			if (fromTree) item(m, "Gruppenrichtlinien&modellierungs-Assistent...", "model");
 		} else if (n.kind == LINK) {
 			int o = 0;
 			if (Container* c = container(n.dn)) for (auto& l : c->links) if (lowerCopy(l.guid) == lowerCopy(n.guid)) o = l.options;
@@ -907,6 +1263,16 @@ public:
 		cmd("report", [this] { saveReport(); });
 		cmd("addfilter", [this] { addFilter(); });
 		cmd("removefilter", [this] { removeFilter(); });
+		cmd("newwmi", [this] { editWmi(WmiFilter()); });
+		cmd("editwmi", [this] { if (const WmiFilter* f = wmiAt(subject().dn)) editWmi(*f); });
+		cmd("deletewmi", [this] { deleteWmi(); });
+		cmd("wmibox", [this] { chooseWmi(); });
+		cmd("model", [this] { model(); });
+		cmd("adddelegate", [this] { addDelegate(); });
+		cmd("changedelegate", [this] { changeDelegate(); });
+		cmd("removedelegate", [this] { removeDelegate(); });
+		cmd("addlinker", [this] { addLinker(); });
+		cmd("removelinker", [this] { removeLinker(); });
 
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0);
 		FXMenuBar* bar = new FXMenuBar(main, LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED);
@@ -916,13 +1282,13 @@ public:
 		console = new mmc::Console(this, ID_REFRESH, ID_ABOUT);
 		console->treeMenu = [this](FXMenuPane* m) { menu(m, treeNode(), true); };
 		console->listMenu = [this](FXMenuPane* m) {
-			if (pages->getCurrent() == 0) { const int r = plain->currentRow(); if (r >= 0 && r < (int)rowNodes.size() && rowNodes[r].kind == GPO) menu(m, rowNodes[r], false); }
+			if (pages->getCurrent() == 0) { const int r = plain->currentRow(); if (r >= 0 && r < (int)rowNodes.size() && (rowNodes[r].kind == GPO || rowNodes[r].kind == WMI)) menu(m, rowNodes[r], false); }
 			else if (pages->getCurrent() == 1 && linkList->currentRow() >= 0) menu(m, subject(), false);
 		};
 		console->activeList = [this]() -> mmc::List* {
 			if (pages->getCurrent() == 0) return plain;
-			if (pages->getCurrent() == 1) return containerTabs->getCurrent() == 0 ? linkList : inherit;
-			return gpoTabs->getCurrent() == 2 ? settings : gpoTabs->getCurrent() == 0 ? places : NULL;
+			if (pages->getCurrent() == 1) return containerTabs->getCurrent() == 0 ? linkList : containerTabs->getCurrent() == 1 ? inherit : linkDelegates;
+			return gpoTabs->getCurrent() == 2 ? settings : gpoTabs->getCurrent() == 0 ? places : gpoTabs->getCurrent() == 3 ? delegates : NULL;
 		};
 		new FXMenuTitle(bar, "&Aktion", NULL, console->actionMenu());
 		new FXMenuTitle(bar, "A&nsicht", NULL, console->viewPane());
@@ -960,6 +1326,11 @@ public:
 		t = page(containerTabs, "Gruppenrichtlinienvererbung");
 		inheritNote = new FXLabel(t, " ", NULL, JUSTIFY_LEFT);
 		inherit = listIn(t, { { "Rang", 100 }, { "Gruppenrichtlinienobjekt", 190 }, { "Speicherort", 200 }, { "Objektstatus", 220 } }, 0, ID_OTHERLIST);
+		t = page(containerTabs, "Delegierung");
+		new FXLabel(t, "Diese Gruppen und Benutzer dürfen hier Gruppenrichtlinienobjekte verknüpfen:", NULL, JUSTIFY_LEFT);
+		linkDelegates = listIn(t, { { "Name", 300 }, { "Herkunft", 260 } }, 0, ID_OTHERLIST);
+		row = ice2kui::row(t);
+		button(row, "&Hinzufügen...", "addlinker"); button(row, "&Entfernen", "removelinker");
 
 		FXVerticalFrame* p2 = new FXVerticalFrame(pages, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 6,6,6,6, 0,4);
 		gpoTitle = head(p2);
@@ -972,6 +1343,8 @@ public:
 		filterList = listIn(t, { { "Name", 400 } }, 0, ID_OTHERLIST);
 		row = ice2kui::row(t);
 		button(row, "&Hinzufügen...", "addfilter"); button(row, "&Entfernen", "removefilter");
+		new FXLabel(t, "WMI-Filterung: Dieses Objekt gilt nur, wo der Filter zutrifft", NULL, JUSTIFY_LEFT);
+		wmiBox = new FXListBox(t, acts["wmibox"].get(), 0, ice2kui::FIELD | LISTBOX_NORMAL | LAYOUT_FIX_WIDTH, 0,0,320,0);
 		t = page(gpoTabs, "Details");
 		FXMatrix* m = new FXMatrix(t, 2, MATRIX_BY_COLUMNS, 0,0,0,0, 0,0,0,0, 16,8);
 		static const char* const names[] = { "Domäne:", "Besitzer:", "Erstellt:", "Geändert:", "Benutzerversion:", "Computerversion:", "Eindeutige ID:" };
@@ -984,6 +1357,11 @@ public:
 		row = ice2kui::row(t);
 		button(row, "&Bearbeiten...", "edit"); button(row, "Be&richt speichern...", "report");
 		settings = listIn(t, { { "Teil", 65 }, { "Richtlinie", 250 }, { "Einstellung", 200 }, { "Zweig", 260 } }, 0, ID_OTHERLIST);
+		t = page(gpoTabs, "Delegierung");
+		new FXLabel(t, "Diese Gruppen und Benutzer haben Berechtigungen an diesem Gruppenrichtlinienobjekt:", NULL, JUSTIFY_LEFT);
+		delegates = listIn(t, { { "Name", 260 }, { "Zugelassene Berechtigungen", 330 }, { "Geerbt", 60 } }, 0, ID_OTHERLIST);
+		row = ice2kui::row(t);
+		button(row, "&Hinzufügen...", "adddelegate"); button(row, "Ä&ndern...", "changedelegate"); button(row, "&Entfernen", "removedelegate");
 
 		status = new FXLabel(main, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
 		console->attach(tree, tf, plain);

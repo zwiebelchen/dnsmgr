@@ -199,7 +199,7 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 ### 3. Windows Server 2003 und R2
 
-- Gruppenrichtlinienverwaltung: Richtlinienergebnisse und -modellierung, Delegierung, WMI-Filter
+- Gruppenrichtlinienverwaltung: Richtlinienergebnisse (Abfrage des Clients über WMI)
 - Original-Banner der 2003-Anmeldung
 - der ice2k-Desktop liest `/etc/ice2k/edition` mit, kennt aber nur das Aussehen von 2000, XP und 2003; eine Auswahl des Benutzers in `~/.foxrc/Desktop` geht vor
 

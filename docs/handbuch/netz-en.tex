@@ -408,6 +408,36 @@ You can limit a policy to a group without creating a separate OU:
 \end{enumerate}
 The users or computers still have to be in the OU the policy is linked to. Computers pick up a new group membership only after a restart.
 
+\subsection*{Working it out beforehand}
+Before you move someone, or when a policy does not arrive: right-click \ui{Gruppenrichtlinienmodellierung} \en{Group Policy Modeling}\then \ui{Gruppenrichtlinienmodellierungs-Assistent...}, then enter the user and the computer.
+\begin{itemize}
+\item Tab \ui{Gruppenrichtlinienobjekte} \en{Group Policy Objects}: what applies, what is denied and why, such as \ui{Sicherheitsfilterung} \en{Security Filtering} or \ui{Leer} \en{Empty}.
+\item Tab \ui{Einstellungen} \en{Settings}: every setting with the object that won.
+\end{itemize}
+This is calculated from the directory. Only \prog{gpresult} on the computer shows what really arrived there.
+
+\subsection*{For certain computers only: WMI filters}
+A WMI filter asks the computer itself, for example whether it is a workstation and not a server.
+\begin{enumerate}
+\item Right-click \ui{WMI-Filter} \en{WMI Filters}\then \ui{Neu...} \en{New}. Enter a name and the query, then choose \ui{Hinzufügen} \en{Add}:
+\begin{lstlisting}
+SELECT * FROM Win32_OperatingSystem WHERE ProductType = "1"
+\end{lstlisting}
+\item Select the policy, tab \ui{Bereich} \en{Scope}, and choose the filter at the bottom under \ui{WMI-Filterung} \en{WMI Filtering}.
+\end{enumerate}
+\begin{tab}{L{44mm}L{106mm}}{\textbf{Purpose} & \textbf{Query}}
+Laptops only & \prog{SELECT * FROM Win32\_Battery} \\
+Windows 11 only & \prog{SELECT * FROM Win32\_OperatingSystem WHERE BuildNumber >= 22000 AND ProductType = "1"} \\
+\end{tab}
+Every filter costs a little time at startup. If a group or an OU will do, use that. Linux computers ignore WMI filters.
+
+\subsection*{Handing over tasks}
+\begin{tab}{L{56mm}L{94mm}}{\textbf{Someone should ...} & \textbf{How}}
+edit a policy & select the policy, tab \ui{Delegierung} \en{Delegation}, \ui{Hinzufügen...} \en{Add}, \ui{Einstellungen bearbeiten} \en{Edit settings} \\
+link policies to an OU & select the OU, tab \ui{Delegierung}, \ui{Hinzufügen...} \\
+\end{tab}
+Give the rights to a group, not to individuals. Anyone who may edit a policy can run programs on every computer it applies to.
+
 \subsection*{Backing up and restoring}
 Under \ui{Gruppenrichtlinienobjekte} \en{Group Policy Objects}, \ui{Alle sichern...} \en{Back Up All} saves every policy separately. Do this before any major change. \ui{Von Sicherung wiederherstellen...} \en{Restore from Backup} brings back a single one; deleted policies are under \ui{Sicherungen verwalten...} \en{Manage Backups}. Links are not part of the backup and must be created again after a deletion.
 
