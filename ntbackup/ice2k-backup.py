@@ -742,7 +742,7 @@ def asr_media(p, job, m):
           "OUTPUT=ISO\nOUTPUT_URL=null\nISO_DIR=%s\nISO_PREFIX=%s\nISO_VOLID=ICE2K-ASR\nBACKUP=EXTERNAL\nEXTERNAL_BACKUP=true\nEXTERNAL_CHECK=true\nEXTERNAL_IGNORE_ERRORS=()\n"
           "EXTERNAL_RESTORE=%s\nCOPY_AS_IS+=( %s )\nREQUIRED_PROGS+=( %s )\nEXCLUDE_MOUNTPOINTS+=( %s )\nSSH_UNPROTECTED_PRIVATE_KEYS=yes\nSSH_FILES=no\n"
           # Diese ergänzte local.conf weicht absichtlich von der gesicherten ab
-          "CHECK_CONFIG_FILES=( $( printf '%s\\n' \"${CHECK_CONFIG_FILES[@]}\" | grep -v '^/etc/rear' ) )\n"
+          "CHECK_CONFIG_FILES=( $( printf '%%s\\n' \"${CHECK_CONFIG_FILES[@]}\" | grep -v '^/etc/rear' ) )\n"
           "BACKUP_PROG_EXCLUDE+=( %s )\n" % (out, shq(host + "-asr"), shq(RESCUE), " ".join(map(shq, copy)), " ".join(progs), " ".join(map(shq, exclude)), shq(CACHE + "/*")))
     run("mount", "--bind", conf, "/etc/rear")
     global CHILD
@@ -936,8 +936,8 @@ def guarded(conf, p, work, job=None):
         result = "warn" if p.d["errors"] else "ok"
     except Stopped:
         result = "stop"
-    except (Problem, OSError, ValueError, KeyError) as e:
-        result, err = "fail", str(e) or type(e).__name__
+    except Exception as e:                               # auch Unerwartetes gehört in den Bericht
+        result, err = "fail", str(e) if isinstance(e, (Problem, OSError)) else "%s: %s" % (type(e).__name__, e)
         p.log("FEHLER: " + err)
         p.d["current"] = ""
     p.end(result)
