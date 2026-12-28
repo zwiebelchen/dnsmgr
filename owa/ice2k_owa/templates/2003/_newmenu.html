@@ -1,0 +1,10 @@
+<span class="split">
+<a class="tb" href="#" onclick="return {{ newaction }}">{{ newicon|safe }}Neu</a><a class="tb arrow" href="#" onclick="return toggleMenu('newmenu', event)"><img src="{{ img('tool-downarrow.gif') }}"></a>
+<div class="menu" id="newmenu">
+  <a href="#" onclick="return openCompose('{{ url_for('owa.compose') }}')"><img src="{{ img('tool-newmail.gif') }}"> Nachricht</a>
+  <a href="#" onclick="return openAppt('{{ url_for('owa.appointment') }}')"><img src="{{ img('tool-newappt.gif') }}"> Termin</a>
+  <a href="#" onclick="return openContact('{{ url_for('owa.contact') }}')"><img src="{{ img('tool-newcntc.gif') }}"> Kontakt</a>
+  <a href="#" onclick="return openTask('{{ url_for('owa.task') }}')"><img src="{{ img('tool-newtask.gif') }}"> Aufgabe</a>
+  <a href="#" onclick="return owaOpen('{{ url_for('owa.new_folder') }}', 'nf', 340, 460)"><img src="{{ img('tool-newfolder.gif') }}"> Ordner</a>
+</div>
+</span>

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="utf-8"><title>{{ title }}</title>
+<link rel="icon" href="{{ img('inbox.gif') }}">
+<link rel="stylesheet" href="{{ static('2003/owa.css') }}">
+<script>var OWA_PREFIX = "{{ prefix }}", OWA_NOTIFY = {{ 'true' if prefs.notify else 'false' }}, OWA_SOUND = {{ 'true' if prefs.sound else 'false' }};</script>
+<style>:root { --ninbg: url({{ theme_img('nin-bg.gif') }}); }</style>
+</head>
+<body class="t{{ theme }} frame">
+<iframe name="navbar" id="navbar" src="{{ url_for('owa.nav') }}"></iframe>
+<div id="split" title=""></div>
+<iframe name="viewer" id="viewer" src="{{ main }}"></iframe>
+<div id="shield"></div>
+<div id="nin"><a href="#" id="ninclose" title="Schließen">&#215;</a>
+  <a href="#" id="nintext"><img src="{{ img('newemail-lg.gif') }}"><br><br><span></span></a></div>
+<script src="{{ static('2003/main.js') }}"></script>
+</body>
+</html>

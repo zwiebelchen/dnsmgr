@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Junk-E-Mail-Listen verwalten{% endblock %}
+{% block bodyclass %}dlg{% endblock %}
+{% block body %}
+<form method="post" class="col grow" style="padding:10px">
+<div>Liste anzeigen oder ändern: <select id="which" onchange="showList()">{% for k, l in lists %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+<p id="desc"></p>
+<div class="grow" style="display:flex"><select id="entries" size="10" style="flex:1;height:auto"></select>
+<div style="width:100px;padding-left:8px"><input type="button" class="btn w" value="Hinzufügen..." onclick="edit(-1)"><br><br><input type="button" class="btn w" value="Bearbeiten..." onclick="edit(1)"><br><br><input type="button" class="btn w" value="Entfernen" onclick="del()"></div></div>
+<p><label><input type="checkbox" name="trust" value="1"{{ ' checked' if j.trust_contacts }}> Nachrichten von meinen Kontakten sind vertrauenswürdig</label></p>
+{% for k, l in lists %}<textarea name="{{ k }}" id="l_{{ k }}" class="hid">{{ j[k]|join('\n') }}</textarea>{% endfor %}
+<div class="dlgbtns"><input type="submit" class="btn" value="OK"> <input type="button" class="btn" value="Abbrechen" onclick="window.close()"></div></form>
+<script>
+var DESC = { safe: "Nachrichten von diesen E-Mail-Adressen oder Domänen werden nie als Junk-E-Mail behandelt.",
+  recipients: "Nachrichten, die an diese E-Mail-Adressen oder Domänen gesendet werden, werden nie als Junk-E-Mail behandelt.",
+  blocked: "Nachrichten von diesen E-Mail-Adressen oder Domänen werden immer als Junk-E-Mail behandelt." };
+function el(i) { return document.getElementById(i); }
+function area() { return el("l_" + el("which").value); }
+function showList() {
+  var s = el("entries"); s.innerHTML = ""; el("desc").textContent = DESC[el("which").value];
+  area().value.split("\n").forEach(function (x) { if (x) s.add(new Option(x)); });
+}
+function store() { area().value = Array.from(el("entries").options).map(function (o) { return o.text; }).join("\n"); showList(); }
+function edit(m) {
+  var s = el("entries"), i = m < 0 ? -1 : s.selectedIndex;
+  if (m > 0 && i < 0) return;
+  var v = prompt("E-Mail-Adresse oder Domäne (z.B. jemand@example.com oder example.com):", i < 0 ? "" : s.options[i].text);
+  if (!v) return;
+  if (/[\s<>;,"]/.test(v.trim())) { alert("Geben Sie eine gültige E-Mail-Adresse oder Domäne ein."); return; }
+  v = v.trim().toLowerCase(); if (v.indexOf("@") < 0) v = "@" + v;
+  if (i < 0) s.add(new Option(v)); else s.options[i].text = v;
+  store();
+}
+function del() { var s = el("entries"); if (s.selectedIndex >= 0) { s.remove(s.selectedIndex); store(); } }
+showList();
+</script>
+{% endblock %}

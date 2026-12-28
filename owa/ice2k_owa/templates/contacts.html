@@ -12,9 +12,9 @@
 Ansicht <select onchange="location.href='{{ url_for('owa.contacts_view') }}?view=' + this.value">
 {% for k, l in views %}<option value="{{ k }}"{% if k == view %} selected{% endif %}>{{ l }}</option>{% endfor %}
 </select>
-<a class="tbhelp" href="#"><img src="{{ img('tool-help.gif') }}"></a>
+{% include "_tbright.html" %}
 </div>
-<div class="titlebar"><img src="{{ img('icon-folder-contacts.gif') }}"> {{ user }} : Kontakte</div>
+<div class="titlebar"><img src="{{ img('icon-folder-contacts.gif') }}"> <span class="who">{{ user }} : </span>Kontakte</div>
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
 {% macro card(c, details) %}
 <div class="card" data-id="{{ c.href|e }}" data-mail="{{ c.get('email1')|e }}" onclick="pick(this)" ondblclick="openContact('{{ url_for('owa.contact', href=c.href) }}')">

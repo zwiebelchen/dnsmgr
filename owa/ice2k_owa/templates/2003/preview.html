@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block bodyclass %}preview{% endblock %}
+{% block body %}
+{% if not uid %}<div class="none">Gegenwärtig sind keine Elemente ausgewählt.</div>
+{% else %}
+{% import "_msghead.html" as mh with context %}{% include "_msghead.html" %}
+<div class="pvhead"><div class="subj">{% if importance == 'high' %}<img src="{{ img('icon-highimportance.gif') }}"> {% endif %}{{ subject or '(Kein Betreff)' }}</div>
+<table><tr><td class="lbl">Von:</td><td>{{ mh.who(sender) }}</td><td class="r">Gesendet: {{ sent }}</td></tr>
+<tr><td class="lbl">An:</td><td colspan="2">{{ mh.who(to) }}</td></tr>
+{% if cc %}<tr><td class="lbl">Cc:</td><td colspan="2">{{ mh.who(cc) }}</td></tr>{% endif %}
+{% if attachments %}<tr><td class="lbl">Anlagen:</td><td colspan="2">{{ mh.atts(attachments, f, uid) }}</td></tr>{% endif %}</table></div>
+{{ mh.bars(blocked, receipt, f, uid, answered, forwarded) }}
+{% if has_html %}<iframe id="htmlbody" class="grow" src="{{ url_for('owa.read_msg_html', f=f, uid=uid) }}"></iframe>
+{% else %}<div class="grow text">{{ body|urlize(target='_blank', rel='noopener noreferrer') }}</div>{% endif %}
+{% endif %}
+{% endblock %}

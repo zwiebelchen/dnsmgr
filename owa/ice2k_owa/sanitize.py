@@ -24,11 +24,11 @@ def esc(s):
     return html.escape(s or "", quote=True)
 
 
-def _safe_url(v, img=False):
+def _safe_url(v, img=False, external=False):
     v = (v or "").strip()
     low = re.sub(r"[\s\x00-\x1f]", "", v.lower())
     if img:
-        return v if low.startswith("data:image/") or low.startswith("cid:") else ""
+        return v if low.startswith(("data:image/", "cid:")) or external and low.startswith(("http:", "https:")) else ""
     if low.startswith(("http:", "https:", "mailto:")) or low.startswith("#"):
         return v
     return ""
@@ -42,11 +42,14 @@ def _safe_style(v):
 
 
 class _Cleaner(HTMLParser):
-    def __init__(self):
+    def __init__(self, external=False, cids=None):
         super().__init__(convert_charrefs=True)
         self.out = []
         self.drop = 0
         self.open = []
+        self.external = external             # Bilder aus dem Internet zulassen
+        self.cids = cids or {}               # Content-ID -> data:-Adresse
+        self.blocked = 0
 
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
@@ -63,7 +66,11 @@ class _Cleaner(HTMLParser):
             if k == "href":
                 v = _safe_url(v)
             elif k == "src":
-                v = _safe_url(v, img=True)
+                if v.lower().startswith("cid:"):
+                    v = self.cids.get(v[4:], v)
+                elif not self.external and re.match(r"\s*(https?:)?//", v, re.I):
+                    self.blocked += 1
+                v = _safe_url(v, img=True, external=self.external)
             elif k == "style":
                 v = _safe_style(v)
             if v:
@@ -94,12 +101,17 @@ class _Cleaner(HTMLParser):
 
 
 def clean_html(text):
-    c = _Cleaner()
+    return clean_message(text)[0]
+
+
+def clean_message(text, external=False, cids=None):
+    """(HTML, Anzahl der blockierten externen Inhalte)"""
+    c = _Cleaner(external, cids)
     c.feed(text or "")
     c.close()
     while c.open:
         c.out.append("</%s>" % c.open.pop())
-    return "".join(c.out)
+    return "".join(c.out), c.blocked
 
 
 class _Text(HTMLParser):

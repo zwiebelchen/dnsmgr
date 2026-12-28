@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Element verschieben/kopieren{% endblock %}
+{% block bodyclass %}dlg{% endblock %}
+{% block body %}
+<div style="padding:8px 8px 4px">Wählen Sie den Zielordner aus:</div>
+<div class="dlgtree grow">
+  <div class="row"><img src="{{ img('tree-mailbox.gif') }}"> {{ user }}</div>
+  {% for f in folders %}<div class="row" style="padding-left:{{ 18 + f.depth * 16 }}px"><img src="{{ img(f.icon03) }}"> <a href="#" onclick="return pickFolder(this, '{{ f.raw|e }}')">{{ f.display }}</a></div>{% endfor %}
+</div>
+<div class="dlgbtns"><input type="button" class="btn" value="Neu..." onclick="owaOpen('{{ url_for('owa.new_folder') }}', 'nf', 340, 460)">
+  <input type="button" class="btn" value="Kopieren" onclick="go('copy')"> <input type="button" class="btn" value="Verschieben" onclick="go('move')"> <input type="button" class="btn" value="Schließen" onclick="window.close()"></div>
+<script>
+function go(op) {
+  if (OWA_CHOSEN === null) { alert("Wählen Sie einen Ordner aus."); return; }
+  window.opener.mailAction(op, OWA_CHOSEN); window.close();
+}
+</script>
+{% endblock %}

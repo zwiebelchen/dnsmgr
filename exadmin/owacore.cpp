@@ -1,5 +1,6 @@
 // owacore.cpp -- siehe owacore.h
 #include "owacore.h"
+#include "../common/edition/edition.h"
 #include "excore.h"
 #include "../common/svcprobe/svcprobe.h"
 #include <unistd.h>
@@ -289,7 +290,9 @@ std::string renderApacheSites(const Settings& s, bool ssl) {
 		     "<VirtualHost *:80>\n"
 		     "    ServerName " << s.host << "\n"
 		     "    DocumentRoot /var/www/html\n"
-		     "    Include /etc/apache2/ice2k-exchange.inc\n"
+		  // Die Anmeldeseite von Exchange 2003 verlangt SSL, sonst ginge das Kennwort lesbar durchs Netz
+		  << (ice2kedition::exchange() >= 2003 ? "    RedirectMatch ^(/exchange(/.*)?)$ https://" + s.host + "$1\n" : std::string())
+		  << "    Include /etc/apache2/ice2k-exchange.inc\n"
 		     "    ErrorLog ${APACHE_LOG_DIR}/ice2k-exchange-error.log\n"
 		     "    CustomLog ${APACHE_LOG_DIR}/ice2k-exchange-access.log combined\n"
 		     "</VirtualHost>\n";

@@ -508,6 +508,85 @@ def apply_event(cal, form, tzname):
     return cal
 
 
+# ---------------------------------------------------------------------
+# Aufgaben (VTODO), ab Exchange 2003
+# ---------------------------------------------------------------------
+TASK_STATUS = [("NEEDS-ACTION", "Nicht begonnen"), ("IN-PROCESS", "In Bearbeitung"), ("COMPLETED", "Erledigt"),
+               ("WAITING", "Wartet auf jemand anderen"), ("DEFERRED", "Zurückgestellt")]
+
+
+class Task:
+    def __init__(self):
+        self.href = self.etag = self.summary = self.description = self.importance = ""
+        self.start = self.due = None         # Datum
+        self.status = "NEEDS-ACTION"
+        self.percent = 0
+
+    @property
+    def done(self):
+        return self.status == "COMPLETED"
+
+    @property
+    def status_text(self):
+        return dict(TASK_STATUS).get(self.status, "")
+
+
+def tasks_from(text, tz, href="", etag=""):
+    out = []
+    cal = parse(text)
+    for vt in cal.walk("VTODO") if cal else []:
+        t = Task()
+        t.href, t.etag = href, etag
+        t.summary, t.description = unescape(vt.value("SUMMARY")), unescape(vt.value("DESCRIPTION"))
+        for key, attr in (("DTSTART", "start"), ("DUE", "due")):
+            p = vt.get(key)
+            if p:
+                setattr(t, attr, parse_time(p, tz)[0].date())
+        # Outlooks "Wartet" und "Zurückgestellt" kennt iCalendar nicht
+        s = vt.value("X-ICE2K-TASK-STATUS").upper() or vt.value("STATUS").upper()
+        if vt.value("STATUS").upper() == "COMPLETED" or vt.get("COMPLETED"):
+            s = "COMPLETED"
+        t.status = s if s in dict(TASK_STATUS) else "NEEDS-ACTION"
+        pc = vt.value("PERCENT-COMPLETE")
+        t.percent = 100 if t.done else min(100, int(pc)) if pc.isdigit() else 0
+        prio = vt.value("PRIORITY")
+        if prio.isdigit() and int(prio):
+            t.importance = "high" if int(prio) < 5 else "low" if int(prio) > 5 else ""
+        out.append(t)
+    return out
+
+
+def new_todo():
+    cal = Component("VCALENDAR")
+    cal.add("VERSION", "2.0")
+    cal.add("PRODID", "-//ice2k//Outlook Web Access//DE")
+    vt = Component("VTODO")
+    vt.add("UID", str(uuid.uuid4()))
+    cal.children.append(vt)
+    return cal
+
+
+def apply_task(cal, t):
+    vt = cal.first("VTODO")
+    now = fmt_utc(dt.datetime.now(dt.timezone.utc))
+    vt.set("DTSTAMP", now)
+    vt.set("LAST-MODIFIED", now)
+    vt.set("SUMMARY", escape(t.summary))
+    vt.set("DESCRIPTION", escape(t.description))
+    vt.remove("DURATION")
+    for key, d in (("DTSTART", t.start), ("DUE", t.due)):
+        vt.set(key, d.strftime("%Y%m%d") if d else "", {"VALUE": "DATE"})
+    vt.set("PRIORITY", {"high": "1", "low": "9"}.get(t.importance, ""))
+    vt.set("STATUS", "NEEDS-ACTION" if t.status in ("WAITING", "DEFERRED") else t.status)
+    vt.set("X-ICE2K-TASK-STATUS", t.status if t.status in ("WAITING", "DEFERRED") else "")
+    vt.set("PERCENT-COMPLETE", str(100 if t.done else t.percent))
+    if t.done and not vt.get("COMPLETED"):
+        vt.set("COMPLETED", now)
+    elif not t.done:
+        vt.remove("COMPLETED")
+    return cal
+
+
 RRULES = [
     ("", "Keine"),
     ("FREQ=DAILY", "Täglich"),

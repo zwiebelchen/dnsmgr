@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Suchen: {{ folder.display }}{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+<script>var OWA_FOLDER = "";</script>
+<form method="post" name="srch">
+<div class="toolbar"><a class="tb" href="#" onclick="document.forms.srch.submit();return false"><img src="{{ img('tool-search.gif') }}">Suche starten</a>
+<a class="tb" href="{{ url_for('owa.search', f=folder.raw) }}">Neue Suche</a><span class="tbsep"></span><a class="tb" href="#" onclick="window.close();return false">Schließen</a></div>
+<table class="hdr"><colgroup><col style="width:230px"><col></colgroup>
+<tr><td class="lbl">Suchen in:</td><td><img src="{{ img(folder.icon03) }}"> <b>{{ folder.display }}</b> &nbsp; <label><input type="checkbox" name="sub" value="1"{{ ' checked' if sub }}> Unterordner durchsuchen</label></td></tr>
+<tr><td class="lbl">Von:</td><td><input type="text" class="field" name="sender" value="{{ crit.sender }}"></td></tr>
+<tr><td class="lbl">An:</td><td><input type="text" class="field" name="to" value="{{ crit.to }}"></td></tr>
+<tr><td class="lbl">Im Betreff zu suchende Wörter:</td><td><input type="text" class="field" name="subject" value="{{ crit.subject }}"></td></tr>
+<tr><td></td><td><label><input type="checkbox" name="body" value="1"{{ ' checked' if crit.body }}> Auch im Nachrichtentext suchen</label><input type="submit" class="hid"></td></tr></table>
+</form>
+<div class="grow box" style="padding:0">
+{% if rows %}<table class="list"><colgroup><col style="width:22px"><col style="width:24%"><col><col style="width:130px"><col style="width:120px"></colgroup>
+<thead><tr><th></th><th>Von</th><th>Betreff</th><th>Erhalten</th><th>In Ordner</th></tr></thead><tbody>
+{% for f, m in rows %}<tr class="{{ '' if m.seen else 'unread' }}" ondblclick="openMsg('{{ url_for('owa.read_msg', f=f.raw, uid=m.uid) }}')"><td class="ic"><img src="{{ img('icon-msg-read.gif' if m.seen else 'icon-msg-unread.gif') }}"></td><td>{{ m.sender }}</td><td><a href="#" onclick="return openMsg('{{ url_for('owa.read_msg', f=f.raw, uid=m.uid) }}')">{{ m.subject or '(Kein Betreff)' }}</a></td><td>{{ m.date|listdate }}</td><td>{{ f.display }}</td></tr>{% endfor %}
+</tbody></table>
+{% elif done %}<div class="empty">Es wurden keine Elemente gefunden.</div>{% endif %}</div>
+{% endblock %}

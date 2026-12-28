@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block bodyclass %}view opts{% endblock %}
+{% block body %}
+<div class="titlebar"><img src="{{ img('options.gif') }}"> <b>Optionen</b></div>
+<div class="toolbar"><a class="tb" href="#" onclick="document.forms.opts.submit();return false"><img src="{{ img('tool-save.gif') }}">Speichern und schließen</a>
+<a class="tb" href="{{ url_for('owa.folder_view') }}">Schließen</a><span class="tbsep"></span>{% include "_tbright.html" %}</div>
+{% if msg %}<div class="bar"><img src="{{ img('status-info.gif') }}"> {{ msg }}</div>{% endif %}
+{% macro cb(name, on, label, dis=False) %}<label><input type="checkbox" name="{{ name }}" value="1"{{ ' checked' if on }}{{ ' disabled' if dis }}> {{ label }}</label>{% endmacro %}
+{% macro rb(name, v, cur, label, dis=False) %}<label><input type="radio" name="{{ name }}" value="{{ v }}"{{ ' checked' if v == cur }}{{ ' disabled' if dis }}> {{ label }}</label>{% endmacro %}
+{% macro opts(list, cur) %}{% for k, l in list %}<option value="{{ k }}"{% if k == cur %} selected{% endif %}>{{ l }}</option>{% endfor %}{% endmacro %}
+{% macro sec(title, icon) %}<h3>{{ title }}</h3><div class="sec"><img class="ico" src="{{ img(icon) }}"><div>{{ caller() }}</div></div>{% endmacro %}
+<form method="post" name="opts" class="grow optbody">
+{% call sec('Abwesenheits-Assistent', 'options-OOF.gif') %}
+{% if rule_err %}<div class="red">{{ rule_err }}</div>{% endif %}
+{{ rb('oof', '0', '1' if oof.on else '0', 'Ich bin zurzeit im Hause', rule_err) }}{{ rb('oof', '1', '1' if oof.on else '0', 'Ich bin zurzeit nicht im Hause', rule_err) }}
+<div>Jedem Absender nur einmal mit folgendem Text automatisch antworten:</div><textarea name="oof_text" rows="5" class="field"{{ ' disabled' if rule_err }}>{{ oof.text }}</textarea>{% endcall %}
+{% call sec('E-Mail-Optionen', 'email-lg.gif') %}
+<table class="frm"><tr><td>Anzahl Elemente pro Seite:</td><td><select name="page_size">{{ opts([(5, 5), (10, 10), (15, 15), (20, 20), (25, 25), (50, 50), (100, 100)], p.page_size) }}</select></td></tr>
+<tr><td>Nach dem Verschieben oder Löschen eines Elements:</td><td><select name="after_delete">{{ opts([('next', 'Nächstes Element öffnen'), ('prev', 'Vorheriges Element öffnen'), ('list', 'Zur Ansicht zurückkehren')], p.after_delete) }}</select></td></tr></table>
+{{ cb('notify', p.notify, 'Bei Ankunft neuer Nachrichten einen Benachrichtigungstext anzeigen') }}{{ cb('sound', p.sound, 'Bei Ankunft neuer Nachrichten einen Sound wiedergeben') }}
+{{ cb('auto_signature', p.auto_signature, 'Signatur ausgehenden Nachrichten automatisch hinzufügen') }}
+<div><input type="button" class="btn" value="Signatur bearbeiten..." onclick="owaOpen('{{ url_for('owa.signature') }}', 'sig', 640, 420)"></div>
+<div>Schriftart: <select name="font">{% for x in FONTS %}<option{% if x == p.font %} selected{% endif %}>{{ x }}</option>{% endfor %}</select> <select name="font_size">{{ opts(FONT_SIZES, p.font_size) }}</select> Pt</div>{% endcall %}
+{% call sec('Lesebereichsoptionen', 'preview-lg.gif') %}
+<label><input type="radio" name="read_mode" value="delay"{{ ' checked' if p.read_mode == 'delay' }}> Im Lesebereich angezeigtes Element als gelesen markieren</label>
+<div style="padding-left:20px"><input type="text" name="read_delay" size="3" value="{{ p.read_delay }}"> Sekunden warten, bis Element als gelesen markiert wird</div>
+{{ rb('read_mode', 'select', p.read_mode, 'Element als gelesen markieren, wenn neue Auswahl erfolgt') }}{{ rb('read_mode', 'never', p.read_mode, 'Elemente nicht automatisch als gelesen markieren') }}{% endcall %}
+{% call sec('Junk-E-Mail- und Datenschutz', 'junkemail-lg.gif') %}
+{{ cb('junk', junk.on, 'Junk-E-Mail filtern', rule_err) }}
+<div><input type="button" class="btn" value="Junk-E-Mail-Listen verwalten..."{{ ' disabled' if rule_err }} onclick="owaOpen('{{ url_for('owa.junk') }}', 'junk', 520, 420)"></div>
+{{ cb('block_external', p.block_external, 'Externen Inhalt in HTML-Nachrichten blockieren') }}
+<div>Antworten auf angeforderte Lesebestätigungen:</div>{{ rb('receipts', 'always', p.receipts, 'Immer antworten') }}{{ rb('receipts', 'never', p.receipts, 'Nicht automatisch antworten') }}{% endcall %}
+{% call sec('Darstellung', 'options-appearance.gif') %}Farbschema: <select name="theme">{{ opts(themes, p.theme) }}</select>{% endcall %}
+{% call sec('Datums- und Uhrzeitformate', 'options-DateTime.gif') %}Aktuelle Zeitzone: <select name="timezone">{{ opts(timezones, cur_tz) }}</select>{% endcall %}
+{% call sec('Kalenderoptionen', 'calendar-lg.gif') %}<table class="frm"><tr><td>Woche beginnt am:</td><td><select name="week_start">{{ opts(weekday_opts, p.week_start) }}</select></td></tr>
+<tr><td>Geschäftstag beginnt um:</td><td><select name="day_start">{% for h in range(24) %}<option value="{{ h }}"{% if h == p.day_start %} selected{% endif %}>{{ "%02d:00"|format(h) }}</option>{% endfor %}</select></td></tr>
+<tr><td>Geschäftstag endet um:</td><td><select name="day_end">{% for h in range(1, 25) %}<option value="{{ h }}"{% if h == p.day_end %} selected{% endif %}>{{ "%02d:00"|format(h % 24) }}</option>{% endfor %}</select></td></tr></table>{% endcall %}
+{% call sec('Kontaktoptionen', 'contacts-lg.gif') %}Namen zuerst vergleichen mit:{{ rb('compare_first', 'gal', 'contacts' if p.compare_first == 'contacts' else 'gal', 'Globales Adressbuch') }}{{ rb('compare_first', 'contacts', p.compare_first, 'Kontakte') }}{% endcall %}
+{% call sec('Kennwort', 'options-Password.gif') %}<input type="button" class="btn" value="Kennwort ändern..." onclick="owaOpen('{{ url_for('owa.password') }}', 'pw', 420, 280)">{% endcall %}
+</form>
+{% if saved %}<script>if (top.document.body.className.indexOf("t{{ theme }} ") != 0) top.location.href = "{{ url_for('owa.frameset', cmd='options') }}";</script>{% endif %}
+{% endblock %}

@@ -12,9 +12,9 @@
 <a class="tb{% if view == 'day' %} on{% endif %}" title="Tag" href="{{ url_for('owa.calendar_view', view='day', d=d.isoformat()) }}"><img src="{{ img('tool-dayview.gif') }}" style="margin:0"></a>
 <a class="tb{% if view == 'week' %} on{% endif %}" title="Woche" href="{{ url_for('owa.calendar_view', view='week', d=d.isoformat()) }}"><img src="{{ img('tool-weekview.gif') }}" style="margin:0"></a>
 <a class="tb{% if view == 'month' %} on{% endif %}" title="Monat" href="{{ url_for('owa.calendar_view', view='month', d=d.isoformat()) }}"><img src="{{ img('tool-monthview.gif') }}" style="margin:0"></a>
-<a class="tbhelp" href="#"><img src="{{ img('tool-help.gif') }}"></a>
+{% include "_tbright.html" %}
 </div>
-<div class="titlebar"><img src="{{ img('icon-folder-calendar.gif') }}"> {{ user }} : Kalender</div>
+<div class="titlebar"><img src="{{ img('icon-folder-calendar.gif') }}"> <span class="who">{{ user }} : </span>Kalender</div>
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
 {% macro appt_link(ev, text) %}<a href="#" data-href="{{ ev.href|e }}" onclick="return pickAppt(this, event)" ondblclick="return openAppt('{{ url_for('owa.appointment', href=ev.href) }}')" title="{{ ev.label() }}">{% if ev.recurring %}<img src="{{ img('view-recur.gif') }}"> {% endif %}{{ text }}</a>{% endmacro %}
 <div class="calwrap">

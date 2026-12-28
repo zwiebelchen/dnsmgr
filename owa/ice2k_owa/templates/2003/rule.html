@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Regel bearbeiten{% endblock %}
+{% block bodyclass %}dlg{% endblock %}
+{% block body %}
+<form method="post" name="compose" style="padding:10px"><input type="hidden" name="i" value="{{ i }}">
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<table class="hdr"><colgroup><col style="width:190px"><col><col style="width:90px"></colgroup>
+<tr><td>Regelname:</td><td colspan="2"><input type="text" class="field" name="name" value="{{ r.name }}"></td></tr></table>
+<fieldset><legend>Bei Ankunft einer Nachricht, für die gilt:</legend><table class="hdr"><colgroup><col style="width:180px"><col><col style="width:90px"></colgroup>
+{% macro ab(t) %}<input type="button" class="btn" value="Adressbuch" onclick="owaOpen('{{ url_for('owa.find_names', target=t) }}', 'names', 980, 600)">{% endmacro %}
+<tr><td>Absenderfeld enthält</td><td><input type="text" class="field" name="from" value="{{ r.from }}"></td><td>{{ ab('from') }}</td></tr>
+<tr><td>Betreff enthält</td><td colspan="2"><input type="text" class="field" name="subject" value="{{ r.subject }}"></td></tr>
+<tr><td>Wichtigkeit</td><td colspan="2"><select name="importance">{% for k, l in [('', 'Beliebig'), ('high', 'Hoch'), ('normal', 'Normal'), ('low', 'Niedrig')] %}<option value="{{ k }}"{% if k == r.importance %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></td></tr>
+<tr><td colspan="3" style="padding-top:8px">Gesendet an</td></tr>
+<tr><td>folgende Personen/Verteilerliste</td><td><input type="text" class="field" name="to" value="{{ r.to }}"></td><td>{{ ab('to') }}</td></tr>
+<tr><td></td><td colspan="2"><label><input type="checkbox" name="only_me" value="1"{{ ' checked' if r.only_me }}> nur an mich</label></td></tr></table></fieldset>
+<fieldset><legend>Folgendes ausführen:</legend><table class="hdr"><colgroup><col style="width:180px"><col><col style="width:90px"></colgroup>
+{% macro act(k, l) %}<label><input type="radio" name="action" value="{{ k }}"{{ ' checked' if r.action == k }} onclick="sync()"> {{ l }}</label>{% endmacro %}
+<tr><td>{{ act('move', 'In den Ordner verschieben:') }}<br><br>{{ act('copy', 'In den Ordner kopieren:') }}</td><td colspan="2"><select name="folder" id="folder" style="width:100%"><option value=""></option>{% for f in folders %}<option value="{{ names[f.raw] }}"{% if names[f.raw] == r.folder %} selected{% endif %}>{{ '  ' * f.depth }}{{ f.label }}</option>{% endfor %}</select></td></tr>
+<tr><td colspan="3">{{ act('delete', 'Löschen') }}</td></tr>
+<tr><td>{{ act('forward', 'Weiterleiten an') }}</td><td><input type="text" class="field" name="forward" value="{{ r.forward }}"></td><td>{{ ab('forward') }}</td></tr>
+<tr><td></td><td colspan="2"><label><input type="checkbox" name="keep" value="1"{{ ' checked' if r.keep }}> Kopie im Posteingang beibehalten</label></td></tr></table></fieldset>
+<div class="dlgbtns"><input type="submit" class="btn" value="Speichern und schließen"> <input type="button" class="btn" value="Abbrechen" onclick="window.close()"></div></form>
+<script>
+function sync() {
+  var f = document.forms.compose, a = f.querySelector("[name=action]:checked").value;
+  f.folder.disabled = a != "move" && a != "copy"; f.forward.disabled = f.keep.disabled = a != "forward";
+}
+sync();
+</script>
+{% endblock %}

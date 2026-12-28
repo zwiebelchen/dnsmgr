@@ -1,0 +1,8 @@
+{% macro who(list) %}{% for n, a in list %}<a class="rcp" href="#" title="{{ a }}" data-addr="{{ a }}" oncontextmenu="return rcpMenu(this, event)" onclick="return owaOpen('{{ url_for('owa.compose', to=a) }}', '', 780, 620)">{{ n }}</a>{% if not loop.last %}; {% endif %}{% endfor %}{% endmacro %}
+{% macro atts(l, f, uid) %}{% for a in l %}<img src="{{ img('icon-doc.gif') }}"> <a href="{{ url_for('owa.attachment', f=f, uid=uid, idx=a.idx) }}">{{ a.name }}</a> ({{ a.size|size }}){% if not loop.last %}; {% endif %}{% endfor %}{% endmacro %}
+{% macro bars(blocked, receipt, f, uid, answered, forwarded) %}
+{% if answered or forwarded %}<div class="bar"><img src="{{ img('status-info.gif') }}"> {{ 'Sie haben diese Nachricht beantwortet.' if answered }} {{ 'Sie haben diese Nachricht weitergeleitet.' if forwarded }}</div>{% endif %}
+{% if blocked %}<div class="bar" id="extbar"><img src="{{ img('status-info.gif') }}"> Zum Schutz Ihrer Privatsphäre wurden Verknüpfungen zu Bildern, Sounds oder anderem externen Inhalt in dieser Nachricht blockiert. <a href="#" onclick="return showExternal()">Klicken Sie hier, um den Inhalt anzuzeigen.</a></div>{% endif %}
+{% if receipt %}<div class="bar" id="recbar"><img src="{{ img('status-info.gif') }}"> Der Absender hat eine Lesebestätigung angefordert. <a href="#" onclick="return sendReceipt('{{ f|e }}', {{ uid }})">Klicken Sie hier, um sie zu senden.</a></div>{% endif %}
+{% endmacro %}
+<div class="menu" id="rcpmenu"><a href="#" onclick="return rcpJunk('safe')">Absender zur Liste sicherer Absender hinzufügen</a><a href="#" onclick="return rcpJunk('blocked')">Absender zur Liste blockierter Absender hinzufügen</a><a href="#" onclick="return rcpJunk('recipients')">Zur Liste sicherer Empfänger hinzufügen</a></div>

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Hilfe zu Outlook Web Access{% endblock %}
+{% block body %}
+<div class="titlebar"><img src="{{ img('help.gif') }}"> <b>Hilfe</b></div>
+<div class="grow white help">
+<h3>Lesebereich und Ansichten</h3><p>Über das Symbol für den Lesebereich legen Sie fest, ob der Text einer Nachricht rechts, unten oder gar nicht neben der Liste erscheint. Andere Ansichten wählen Sie in der Titelzeile neben dem Ordnernamen; jeder Ordner merkt sich seine Ansicht.</p>
+<h3>Kennzeichnungen</h3><p>Ein Klick auf die Kennzeichnungsspalte setzt die rote Kennzeichnung, ein weiterer erledigt sie. Mit der rechten Maustaste wählen Sie eine andere Farbe.</p>
+<h3>Regeln, Abwesenheits-Assistent und Junk-E-Mail</h3><p>Alle drei arbeiten auf dem Server, auch wenn Sie nicht angemeldet sind.</p>
+<h3>Tastenkombinationen</h3><table class="frm">
+{% for k, t in [('Eingabetaste', 'Element öffnen'), ('Entf', 'Löschen'), ('Umschalt+Entf', 'Endgültig löschen'), ('Strg+R', 'Antworten'), ('Strg+Umschalt+R', 'Allen antworten'), ('Strg+Umschalt+F', 'Weiterleiten'), ('Strg+Q', 'Als gelesen markieren'), ('Strg+U', 'Als ungelesen markieren'), ('Pfeil nach oben/unten', 'Vorheriges/nächstes Element')] %}<tr><td><b>{{ k }}</b></td><td>{{ t }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

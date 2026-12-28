@@ -34,7 +34,7 @@ Nachschlagen:
 | [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie |
 | [`eventvwr/`](eventvwr/README.md) | Ereignisanzeige | systemd-Journal, ersatzweise `/var/log` | drei Protokolle, Eigenschaften, Filter |
 | [`exadmin/`](exadmin/README.md) | Exchange System-Manager, Exchange-Installation (`exsetup`) | Postfix, Dovecot, Prosody (XMPP), SOGo, Apache, Samba AD | Installations-Assistent mit ForestPrep/DomainPrep und Wahl der Weboberfläche; Baum wie in Exchange 2000; SMTP, POP3, IMAP4, Postfächer, Empfängerrichtlinien, Empfängeraktualisierungsdienst, Warteschlangen; virtuelle Instant Messaging-Server mit eigenen oder AD-Konten |
-| [`owa/`](owa/README.md) | Outlook Web Access 2000 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
+| [`owa/`](owa/README.md) | Outlook Web Access 2000 und 2003 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
 | [`inetmgr/`](inetmgr/README.md) | Internetdienste-Manager | Apache, ProFTPD | Websites und FTP-Sites, virtuelle Verzeichnisse, SSL, Zugriff, Sicherungskopien |
 | [`ias/`](ias/README.md) | Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS, winbind | Clients, RAS-Richtlinien, Profile, Protokollierung |
 | [`printmgr/`](printmgr/README.md) | Druckserver | CUPS, Samba | Ordner "Drucker" mit Assistent, Warteschlangen, Freigaben; ab 2003 R2 "Druckverwaltung" |
@@ -203,8 +203,8 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 - Original-Banner der 2003-Anmeldung
 - der ice2k-Desktop selbst liest `/etc/ice2k/edition` noch nicht
 
-- Exchange 2003 (Schalter `exchange=2003`): Outlook Web Access 2003 mit
-  Anmeldeseite, Absender-/Empfänger-/Verbindungsfilter, abfragebasierte
+- Exchange 2003 (Schalter `exchange=2003`): Outlook Web Access 2003 ist da,
+  Rest siehe [`owa/README.md`](owa/README.md); es fehlen Absender-/Empfänger-/Verbindungsfilter, abfragebasierte
   Verteilergruppen, Warteschlangen an einer Stelle
 
 ### 4. Ab Windows Server 2008
@@ -247,6 +247,7 @@ Rückmeldungen von echten Servern sind hier besonders nützlich.
 | Andere Server | bisher nur ein Testserver ohne systemd (Ubuntu 24.04); Anmeldung mit Kerberos |
 | Terminaldiensteverwaltung | xrdp 0.10 (Debian 13), Konsolen- und SSH-Sitzungen über logind, Abmelden von RemoteApp-Sitzungen |
 | RemoteApp-Manager | Einrichtung unter Debian 13, Web Access |
+| Outlook Web Access 2003 | Regeln mit Dovecot 2.4 (Debian 13), Aufgaben mit SOGo, Umleitung auf HTTPS durch Apache |
 | Internetauthentifizierungsdienst | echte Zugangspunkte und Switches, Windows-Clients, Mitgliedsserver |
 | Hyper-V-Manager | mit KVM (bisher nur Emulation), Windows als Gast, echte Bridges, echter Proxmox-Knoten |
 | Druckserver | echte Drucker, Windows-Clients, Netzwerksuche |

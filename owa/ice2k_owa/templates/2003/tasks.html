@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="titlebar"><img src="{{ img('icon-folder-tasks.gif') }}"> <b>Aufgaben</b>
+  <span class="split"><a href="#" class="viewsel" onclick="return toggleMenu('viewmenu', event)">( {{ dict(views)[view] }} <img src="{{ img('tool-downarrow-white.gif') }}"> )</a>
+  <div class="menu" id="viewmenu">{% for k, l in views %}<a href="{{ url_for('owa.tasks_view', view=k) }}"{% if k == view %} class="on"{% endif %}>{{ l }}</a>{% endfor %}</div></span></div>
+<div class="toolbar">
+{% set newaction = "openTask('" ~ url_for('owa.task') ~ "')" %}{% set newicon = '<img src="' ~ img('tool-newtask.gif') ~ '">' %}
+{% include "_newmenu.html" %}<span class="tbsep"></span>
+<a class="tb" href="#" title="Als erledigt markieren" onclick="return taskAction('toggle')"><img src="{{ img('tool-completetask.gif') }}"></a>
+<a class="tb" href="#" title="Löschen" onclick="return taskAction('delete')"><img src="{{ img('tool-delete.gif') }}"></a>
+<a class="tb" href="#" title="Aktualisieren" onclick="location.reload();return false"><img src="{{ img('tool-refresh.gif') }}"></a><span class="tbsep"></span>
+{% include "_tbright.html" %}</div>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<div class="grow white"><table class="list"><colgroup><col style="width:20px"><col style="width:22px"><col style="width:20px"><col><col style="width:150px"><col style="width:110px"><col style="width:80px"></colgroup>
+<thead><tr><th class="ic"><img src="{{ img('icon-task.gif') }}"></th><th class="ic"><img src="{{ img('view-markcomplete.gif') }}"></th><th class="ic"><img src="{{ img('view-importance.gif') }}"></th><th>Betreff</th><th>Status</th><th>Fällig am</th><th>% erledigt</th></tr></thead>
+<tbody id="items">{% for t in tasks %}<tr class="{{ 'done' if t.done else 'late' if t.due and t.due < today }}" data-id="{{ t.href }}" onclick="rowClick(this, event)" ondblclick="openTask('{{ url_for('owa.task', href=t.href) }}')">
+<td class="ic"><img src="{{ img('icon-task.gif') }}"></td><td class="ic"><img src="{{ img('view-check.gif' if t.done else 'view-uncheck.gif') }}" onclick="rowClick(this.parentNode.parentNode, event); taskAction('toggle')"></td>
+<td class="ic">{% if t.importance == 'high' %}<img src="{{ img('icon-highimportance.gif') }}">{% elif t.importance == 'low' %}<img src="{{ img('icon-lowimportance.gif') }}">{% endif %}</td>
+<td>{{ t.summary or '(Kein Betreff)' }}</td><td>{{ t.status_text }}</td><td>{{ t.due.strftime('%d.%m.%Y') if t.due else 'Kein' }}</td><td>{{ t.percent }}%</td></tr>{% endfor %}</tbody></table>
+{% if not tasks and not error %}<div class="empty">Es gibt keine Elemente, die in dieser Ansicht angezeigt werden.</div>{% endif %}</div>
+{% endblock %}

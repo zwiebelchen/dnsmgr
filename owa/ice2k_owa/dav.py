@@ -143,6 +143,45 @@ class Dav:
         return href
 
     # -----------------------------------------------------------------
+    # Aufgaben (im selben Kalender wie die Termine)
+    # -----------------------------------------------------------------
+    def tasks(self, tz):
+        body = ('<?xml version="1.0" encoding="utf-8"?>'
+                '<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
+                '<d:prop><d:getetag/><c:calendar-data/></d:prop>'
+                '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"/></c:comp-filter></c:filter>'
+                '</c:calendar-query>')
+        status, _h, data = self.request("REPORT", self.cal_url, body,
+                                        {"Depth": "1", "Content-Type": "application/xml; charset=utf-8"})
+        if status == 404:
+            return []
+        if status != 207:
+            raise DavError("Die Aufgaben konnten nicht gelesen werden (HTTP %d)." % status)
+        out = []
+        for href, props in self._multistatus(data):
+            cd = props.get("{urn:ietf:params:xml:ns:caldav}calendar-data")
+            if cd is not None and cd.text:
+                etag = props.get("{DAV:}getetag")
+                out += ical.tasks_from(cd.text, tz, href, etag.text if etag is not None else "")
+        return out
+
+    def task(self, href, tz):
+        text, etag = self.get(href)
+        ts = ical.tasks_from(text, tz, href, etag)
+        if not ts:
+            raise DavError("Das Element ist keine Aufgabe.")
+        return ts[0]
+
+    def save_task(self, href, task):
+        if href:
+            text, etag = self.get(href)
+            cal = ical.parse(text)
+        else:
+            href, etag, cal = self.new_event_href(), None, ical.new_todo()
+        self.put(href, ical.serialize(ical.apply_task(cal, task)), "text/calendar", etag)
+        return href
+
+    # -----------------------------------------------------------------
     # Kontakte
     # -----------------------------------------------------------------
     def contacts(self):

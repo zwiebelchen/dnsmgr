@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Microsoft Outlook Web Access</title>
+<link rel="icon" href="{{ img('inbox.gif') }}">
+<style>
+html, body { height: 100%; margin: 0; }
+body { background: #3D5FA3; color: #000; font: 11px Tahoma, Arial, Helvetica, sans-serif; overflow: auto; }
+input, label, table { font: 11px Tahoma, Arial, Helvetica, sans-serif; }
+a { color: #3D5FA3; text-decoration: none; } a:hover { text-decoration: underline; }
+table { border-collapse: collapse; } td { padding: 0; }
+#wrap { width: 550px; margin: 0 auto; padding-top: 20px; }
+#main { background: #fff; border: 1px solid #243760; display: flex; }
+#side { width: 77px; margin: 0 5px 0 10px; background: url({{ img('logon_ie_bot.gif') }}) repeat-y; }
+#side img { display: block; }
+#right { flex: 1; }
+#ms { height: 105px; padding-top: 15px; text-align: right; } #ms img { margin: 0 10px; }
+#logo { border-bottom: 1px solid #ecbe3e; padding-bottom: 5px; } #logo img { display: block; }
+#cont { padding: 8px 18px 24px 0; }
+#cont p { margin: 0 0 14px; }
+.red { color: red; }
+.f { width: 100%; box-sizing: border-box; border: 1px solid #7f9db9; padding: 2px 3px; height: 21px; }
+#cred td { padding-bottom: 6px; } #cred td:first-child { white-space: nowrap; padding-right: 8px; }
+#SubmitCreds { margin-left: 8px; min-width: 75px; height: 23px; }
+.opt { margin: 8px 0 0 130px; } .opt b { display: inline-block; margin-bottom: 3px; }
+.opt label { display: block; margin: 2px 0; } .opt input { vertical-align: middle; margin: 0 4px 0 2px; }
+.d { display: none; margin: 0 0 3px 21px; }
+#hint { color: #fff; margin: 14px 0; }
+</style>
+<script>
+if (top != self) top.location.href = self.location.href;     // abgelaufene Sitzung im Rahmen
+function show(cls, a) {
+  var on = a.innerHTML == "Beschreibung", es = document.getElementsByClassName(cls);
+  for (var i = 0; i < es.length; i++) es[i].style.display = on ? "block" : "none";
+  a.innerHTML = on ? "Beschreibung ausblenden" : "Beschreibung";
+  warn(); return false;
+}
+function warn() {
+  document.getElementById("wrn").style.display =
+    document.getElementById("rdoTrusted").checked || document.getElementById("lt").innerHTML != "Beschreibung" ? "block" : "none";
+}
+</script>
+</head>
+<body onload="var f = document.forms[0]; (f.username.value ? f.password : f.username).focus()">
+<div id="wrap">
+<form method="post" action="{{ url_for('owa.logon') }}" autocomplete="off">
+<input type="hidden" name="url" value="{{ url }}">
+<div id="main">
+  <div id="side"><img src="{{ img('logon_ie_top.gif') }}" width="77" height="215" alt=""></div>
+  <div id="right">
+    <div id="ms"><img src="{{ img('logon_microsoft.gif') }}" width="59" height="12" alt=""></div>
+    <div id="logo"><img src="{{ img('logon_logo.gif') }}" width="331" height="62" alt="Microsoft Office Outlook Web Access bereitgestellt von Microsoft Exchange Server 2003" title="Microsoft Office Outlook Web Access bereitgestellt von Microsoft Exchange Server 2003"></div>
+    <div id="cont">
+    {% if reason == '1' %}<p class="red">Sie haben sich von Outlook Web Access abgemeldet. Um sich erneut anzumelden, geben Sie Ihre Domäne, Ihren Benutzernamen und Ihr Kennwort ein, und klicken Sie anschließend auf <b>Anmelden</b>.</p>
+    {% elif reason == '2' %}<p class="red">Die Anmeldung bei Outlook Web Access ist fehlgeschlagen. Überprüfen Sie Ihre Domäne, Ihren Benutzernamen und Ihr Kennwort, und versuchen Sie es dann erneut.{% if wait %} Nach mehreren Fehlversuchen ist die Anmeldung noch {{ wait }} Sekunden gesperrt.{% endif %}</p>
+    {% elif reason == '3' %}<p class="red">Ihre Sitzung ist abgelaufen. Um weiter zu arbeiten, geben Sie Ihre Domäne und Ihren Alias bzw. Ihre E-Mail-Adresse und Ihr Kennwort erneut ein, und klicken Sie dann auf <b>Anmelden</b>.</p>{% endif %}
+    <table id="cred" style="width:100%">
+    <tr><td><label for="username">Domäne\Benutzername:</label></td><td style="width:98%"><input class="f" type="text" id="username" name="username" maxlength="256" value="{{ username }}"></td><td></td></tr>
+    <tr><td><label for="password">Kennwort:</label></td><td><input class="f" type="password" id="password" name="password" maxlength="256" autocomplete="off"></td>
+    <td><input type="submit" value="Anmelden" id="SubmitCreds"></td></tr>
+    </table>
+    <div class="opt"><b>Client</b> (<a href="#" onclick="return show('dc', this)">Beschreibung</a>)
+      <label><input type="radio" name="forcedownlevel" value="0" checked>Premium</label>
+      <div class="d dc">Der Premium-Client stellt Ihnen alle Features von Outlook Web Access zur Verfügung.</div>
+      <label><input type="radio" name="forcedownlevel" value="1">Basic</label>
+      <div class="d dc">Der Basic-Client stellt Ihnen weniger Features zur Verfügung als der Premium-Client, bietet jedoch eine schnellere Ausführung. Verwenden Sie für langsame Verbindungen den Basic-Client.</div></div>
+    <div class="opt"><b>Sicherheit</b> (<a href="#" id="lt" onclick="return show('dt', this)">Beschreibung</a>)
+      <label><input type="radio" id="rdoPublic" name="trusted" value="0" checked onclick="warn()">Öffentlicher oder gemeinsam genutzter Computer</label>
+      <div class="d dt">Wählen Sie diese Option, falls dieser Computer von mehreren Personen verwendet wird.</div>
+      <label><input type="radio" id="rdoTrusted" name="trusted" value="4" onclick="warn()">Privater Computer</label>
+      <div class="d dt">Wählen Sie diese Option, falls dieser Computer nur von Ihnen verwendet wird. Ihr Exchange Server erlaubt bei Auswahl dieser Option einen längeren Zeitraum der Inaktivität, bevor Sie automatisch abgemeldet werden.</div>
+      <div class="d red" id="wrn"><b>Achtung:</b> Mit der Auswahl dieser Option bestätigen Sie, dass dieser Computer die Sicherheitsrichtlinien Ihrer Organisation erfüllt.</div></div>
+    </div>
+  </div>
+</div>
+</form>
+<div id="hint">Um Ihr Konto vor unberechtigtem Zugriff zu schützen, wird die Verbindung mit Ihrem Postfach nach einem kurzen Zeitraum der Inaktivität automatisch getrennt. Aktualisieren Sie den Browser und melden Sie sich erneut an, wenn Ihre Sitzung beendet wird.</div>
+</div>
+</body>
+</html>

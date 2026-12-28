@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block bodyclass %}nav{% endblock %}
+{% block body %}
+<div class="logo"><img src="{{ theme_img('logo2.gif') }}" alt="Outlook Web Access"></div>
+<div class="fldbar"><a href="#" class="fl" onclick="return toggleTree()"><img src="{{ img('folder-lg.gif') }}" alt=""><span>Ordner</span></a>
+  <a href="{{ url_for('owa.nav') }}" class="ico" title="Ordner aktualisieren"><img src="{{ img('refresh.gif') }}"></a>
+  <a href="#" class="ico" title="Ordnerliste ein-/ausblenden" onclick="return toggleTree()"><img id="treeico" src="{{ img('collapse.gif') }}"></a></div>
+<div class="tree" id="tree">
+  <div class="row"><img src="{{ img('tree-sminus.gif') }}"> <img src="{{ img('tree-mailbox.gif') }}"> {{ user }}</div>
+  {% for r in rows %}
+  <div class="row" style="padding-left:{{ 38 + r.depth * 16 }}px"><img src="{{ img(r.icon) }}"><a href="{{ r.url }}" target="viewer" data-raw="{{ r.raw }}"{% if r.unseen %} class="un"{% endif %}><span class="n">{{ r.label }}</span></a>
+    <span class="cnt{{ ' green' if r.role in ('drafts', 'junk') }}">{% if r.unseen %}({{ r.unseen }}){% endif %}</span></div>
+  {% endfor %}
+</div>
+<div class="qltgl" id="qltgl" onclick="toggleLinks()"><img id="qlimg" src="{{ theme_img('nb-hide-ql.gif') }}" data-hide="{{ theme_img('nb-hide-ql.gif') }}" data-show="{{ theme_img('nb-show-ql.gif') }}"></div>
+<div class="links" id="links">
+{% for label, icon, ep, target in [('Posteingang', 'nb-inbox24.gif', 'owa.folder_view', 'viewer'), ('Kalender', 'nb-calendar24.gif', 'owa.calendar_view', 'viewer'), ('Kontakte', 'nb-contacts24.gif', 'owa.contacts_view', 'viewer'), ('Aufgaben', 'nb-tasks24.gif', 'owa.tasks_view', 'viewer'), ('Öffentliche Ordner', 'nb-public20.gif', 'owa.public_folders', '_blank'), ('Regeln', 'nb-rules.gif', 'owa.rules', 'viewer'), ('Optionen', 'nb-options20.gif', 'owa.options', 'viewer')] %}
+<a class="nb" href="{{ url_for(ep) }}" target="{{ target }}" title="{{ label }}"><img src="{{ img(icon) }}"><span>{{ label }}</span></a>
+{% endfor %}
+</div>
+<script>initNav("{{ img('collapse.gif') }}", "{{ img('expand.gif') }}");</script>
+{% endblock %}

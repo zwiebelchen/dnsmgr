@@ -38,6 +38,7 @@ struct MailConfig {
 	bool pop3 = true;
 	bool imap = true;
 	bool cleartextOnlyTls = true; // Klartextanmeldung nur über TLS
+	bool sieve = false;           // Regeln/Abwesenheitsnotiz: ermittelt, nicht gespeichert
 	int idleMinutes = 30;         // Leerlauftimeout POP3/IMAP4 (0 = nie)
 };
 

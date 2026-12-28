@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ t.summary or 'Neue Aufgabe' }}{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+<form name="task" method="post" class="col"><input type="hidden" name="href" value="{{ href }}"><input type="hidden" name="action" value="save">
+<div class="toolbar"><a class="tb" href="#" onclick="document.forms.task.submit();return false"><img src="{{ img('tool-save.gif') }}">Speichern und schließen</a><span class="tbsep"></span>
+<a class="tb" href="#" title="Drucken" onclick="window.print();return false"><img src="{{ img('tool-print.gif') }}"></a>
+{% if href %}<a class="tb" href="#" title="Löschen" onclick="if (confirm('Diese Aufgabe löschen?')) { document.forms.task.action.value='delete'; document.forms.task.submit(); } return false"><img src="{{ img('tool-delete.gif') }}"></a>{% endif %}</div>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<div class="tabs"><span class="tab on">Aufgabe</span></div>
+<div class="tabpage col grow">
+<table class="hdr"><colgroup><col style="width:90px"><col></colgroup><tr><td>Betreff:</td><td><input type="text" class="field" name="summary" value="{{ t.summary }}"></td></tr></table><div class="sep"></div>
+<table class="frm"><tr><td rowspan="2"><img src="{{ img('form-taskdate36.gif') }}"></td><td>Fällig am:</td><td><input type="text" name="due" size="12" value="{{ t.due.strftime('%d.%m.%Y') if t.due }}"></td>
+<td>Status:</td><td><select name="status">{% for k, l in status %}<option value="{{ k }}"{% if k == t.status %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></td></tr>
+<tr><td>Beginnt am:</td><td><input type="text" name="start" size="12" value="{{ t.start.strftime('%d.%m.%Y') if t.start }}"></td>
+<td>Priorität:</td><td><select name="importance">{% for k, l in [('low', 'Niedrig'), ('', 'Normal'), ('high', 'Hoch')] %}<option value="{{ k }}"{% if k == t.importance %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+&nbsp; % erledigt: <input type="text" name="percent" size="4" value="{{ t.percent }}"></td></tr></table><div class="sep"></div>
+<textarea name="description" class="grow box">{{ t.description }}</textarea></div></form>
+{% endblock %}

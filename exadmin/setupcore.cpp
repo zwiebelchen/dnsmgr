@@ -163,7 +163,7 @@ const char* componentName(Component c) {
 
 std::vector<std::string> componentPackages(Component c) {
 	switch (c) {
-	case C_MAIL: return { "postfix", "dovecot-imapd", "dovecot-pop3d", "dovecot-lmtpd", "dovecot-ldap", "ldap-utils", "ldb-tools" };
+	case C_MAIL: return { "postfix", "dovecot-imapd", "dovecot-pop3d", "dovecot-lmtpd", "dovecot-ldap", "dovecot-sieve", "dovecot-managesieved", "ldap-utils", "ldb-tools" };
 	case C_TOOLS: return { "ice2k-exadmin", "ice2k-dsadmin" };
 	case C_IM: return { "prosody", "lua-ldap", "ldap-utils" };
 	case C_OWA: return owacore::packages(nullptr, owacore::FE_OWA, "");

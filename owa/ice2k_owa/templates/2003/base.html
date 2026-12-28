@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>{% block title %}Microsoft Outlook Web Access{% endblock %}</title>
+<link rel="icon" href="{{ img('inbox.gif') }}">
+<link rel="stylesheet" href="{{ static('2003/owa.css') }}">
+<style>
+:root { --toolbkgd: url({{ theme_img('tool-bkgd.gif') }}); --nbbkgd: url({{ theme_img('nb-bkgd.gif') }});
+  --nbsel: url({{ theme_img('nb-sel-bkgd.gif') }}); --qltgl: url({{ theme_img('nb-ql-tgl.gif') }}); --ninbg: url({{ theme_img('nin-bg.gif') }}); }
+</style>
+<script>var OWA_PREFIX = "{{ prefix }}";</script>
+<script src="{{ static('owa.js') }}"></script>
+<script src="{{ static('2003/owa.js') }}"></script>
+{% block head %}{% endblock %}
+</head>
+<body class="t{{ theme }} {% block bodyclass %}view{% endblock %}"{% block bodyattr %}{% endblock %}>
+{% block body %}{% endblock %}
+</body>
+</html>

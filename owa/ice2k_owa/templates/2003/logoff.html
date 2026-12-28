@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="utf-8"><title>Microsoft Outlook Web Access - Abmeldung</title>
+<style>body { font: 13px Tahoma, Arial, sans-serif; margin: 40px; } input { font: 11px Tahoma, Arial, sans-serif; padding: 2px 12px; }
+a { color: #3D5FA3; }</style></head>
+<body>
+<img src="{{ img('logout-image.gif') }}" alt="Microsoft Office Outlook Web Access bereitgestellt von Microsoft Exchange Server 2003">
+<p>Sie sind abgemeldet worden.</p>
+<p><input type="button" value="Schließen" title="Klicken Sie hier, um das Fenster zu schließen." onclick="window.close()"></p>
+<p><a href="{{ url_for('owa.logon', reason='1') }}">Erneut anmelden</a></p>
+</body></html>

@@ -145,7 +145,7 @@ std::string renderDovecotLdap23(const exch::AdInfo& ad) {
 std::string renderDovecot(const MailConfig& cfg, const exch::AdInfo& ad, int version, const std::string& vmailUid,
                           const Paths& p) {
 	std::ostringstream o;
-	std::string protocols = std::string(cfg.imap ? "imap " : "") + (cfg.pop3 ? "pop3 " : "") + "lmtp";
+	std::string protocols = std::string(cfg.imap ? "imap " : "") + (cfg.pop3 ? "pop3 " : "") + "lmtp" + (cfg.sieve ? " sieve" : "");
 	o << "# Exchange System-Manager (ice2k): POP3, IMAP4 und Zustellung (LMTP)\n"
 	     "# Diese Datei wird beim Speichern neu geschrieben.\n"
 	     "protocols = " << protocols << "\n";
@@ -183,7 +183,8 @@ std::string renderDovecot(const MailConfig& cfg, const exch::AdInfo& ad, int ver
 		     "protocol lmtp {\n"
 		     "  # Zustellung an jede Adresse des Postfachs\n"
 		     "  auth_username_format = %{user|lower}\n"
-		     "}\n"
+		  << (cfg.sieve ? "  mail_plugins {\n    sieve = yes\n  }\n" : "")
+		  << "}\n"
 		     "# Sambas LDAP-Zertifikat ist selbstsigniert (Verbindung nur an 127.0.0.1)\n"
 		     "import_environment {\n"
 		     "  LDAPTLS_REQCERT = never\n"
@@ -211,10 +212,31 @@ std::string renderDovecot(const MailConfig& cfg, const exch::AdInfo& ad, int ver
 		     "protocol lmtp {\n"
 		     "  # Zustellung an jede Adresse des Postfachs\n"
 		     "  auth_username_format = %Lu\n"
-		     "}\n"
+		  << (cfg.sieve ? "  mail_plugins = $mail_plugins sieve\n" : "")
+		  << "}\n"
 		     "# Sambas LDAP-Zertifikat ist selbstsigniert (Verbindung nur an 127.0.0.1);\n"
 		     "# tls_require_cert allein reicht libldap mit GnuTLS nicht.\n"
 		     "import_environment = $import_environment LDAPTLS_REQCERT=never\n";
+	}
+	if (cfg.sieve) {
+		// Regeln, Abwesenheits-Assistent und Junk-E-Mail-Listen aus Outlook Web Access.
+		// ManageSieve lauscht nur lokal; die Weboberfläche läuft auf demselben Server.
+		if (version >= 24)
+			o << "sieve_script personal {\n"
+			     "  driver = file\n"
+			     "  path = ~/sieve\n"
+			     "  active_path = ~/.dovecot.sieve\n"
+			     "}\n";
+		else
+			o << "plugin {\n"
+			     "  sieve = file:~/sieve;active=~/.dovecot.sieve\n"
+			     "}\n";
+		o << "service managesieve-login {\n"
+		     "  inet_listener sieve {\n"
+		     "    " << (version >= 24 ? "listen" : "address") << " = 127.0.0.1\n"
+		     "    port = 4190\n"
+		     "  }\n"
+		     "}\n";
 	}
 	o << "service lmtp {\n"
 	     "  unix_listener /var/spool/postfix/private/dovecot-lmtp {\n"
@@ -243,7 +265,9 @@ static bool writeDovecot(const Runner& root, const MailConfig& cfg, const exch::
 	         q(p.dovecotDir + "/conf.d/10-auth.conf"), out);
 	if (ver < 24 && !writeFile(root, p.dovecotDir + "/ice2k-ad.conf.ext", renderDovecotLdap23(ad), error, "600")) return false;
 	std::string conf = p.dovecotDir + "/conf.d/99-ice2k-exchange.conf", old = readFile(root, conf);
-	if (!writeFile(root, conf, renderDovecot(cfg, ad, ver, uid, p), error)) return false;
+	MailConfig c = cfg;
+	c.sieve = sh(root, "test -x /usr/lib/dovecot/managesieve && test -e /usr/lib/dovecot/modules/lib90_sieve_plugin.so", out);
+	if (!writeFile(root, conf, renderDovecot(c, ad, ver, uid, p), error)) return false;
 	std::string users = p.dovecotDir + "/ice2k-users";
 	if (root({ "test", "-f", users }, out) != 0) writeFile(root, users, "", error, "644");
 	out.clear();

@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block head %}<script>var OWA_FOLDER = "{{ folder.raw|e }}", OWA_READ = "{{ p.read_mode }}", OWA_DELAY = {{ p.read_delay }}, OWA_PREVIEW = "{{ p.preview }}";</script>{% endblock %}
+{% block body %}
+<div class="titlebar"><img src="{{ img(folder.icon03) }}"> <b>{{ folder.display }}</b>
+  <span class="split"><a href="#" class="viewsel" onclick="return toggleMenu('viewmenu', event)">( {{ view_name }} <img src="{{ img('tool-downarrow-white.gif') }}"> )</a>
+  <div class="menu" id="viewmenu">{% for k, l in views %}<a href="{{ url_for('owa.folder_view', f=folder.raw, view=k) }}"{% if k == view %} class="on"{% endif %}>{{ l }}</a>{% endfor %}</div></span>
+  <span class="pager">
+  {% if total %}Elemente {{ first }} bis {{ last }} von {{ total }}{% endif %}
+  {% if pages > 1 %}
+  {% macro pg(n, icon, tip, on) %}{% if on %}<a href="{{ url_for('owa.folder_view', f=folder.raw, page=n, sort=sort, dir='desc' if desc else 'asc') }}" title="{{ tip }}"><img src="{{ img(icon) }}"></a>{% else %}<img src="{{ img(icon) }}" class="dis">{% endif %}{% endmacro %}
+  {{ pg(1, 'view-firstpage.gif', 'Erste Seite', page > 1) }}{{ pg(page - 1, 'view-prevpage.gif', 'Vorherige Seite', page > 1) }}
+  {{ pg(page + 1, 'view-nextpage.gif', 'Nächste Seite', page < pages) }}{{ pg(pages, 'view-lastpage.gif', 'Letzte Seite', page < pages) }}
+  {% endif %}</span>
+</div>
+<div class="toolbar">
+{% set newaction = "openCompose('" ~ url_for('owa.compose') ~ "')" %}
+{% set newicon = '<img src="' ~ img("newitem.gif") ~ '">' %}
+{% include "_newmenu.html" %}
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Verschieben/Kopieren" onclick="return chooseFolder('move')"><img src="{{ img('tool-move.gif') }}"></a>
+<a class="tb" href="#" title="Löschen (mit Umschalttaste endgültig)" onclick="return delMsgs(event)"><img src="{{ img('tool-delete.gif') }}"></a>
+{% if folder.role in ('trash', 'junk') %}<a class="tb" href="#" title="Ordner leeren" onclick="return mailAction('empty')"><img src="{{ img('tool-empty.gif') }}"></a>{% endif %}
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Antworten" onclick="return replyTo('reply')"><img src="{{ img('tool-reply.gif') }}"></a>
+<a class="tb" href="#" title="Allen antworten" onclick="return replyTo('replyall')"><img src="{{ img('tool-reply_all.gif') }}"></a>
+<a class="tb" href="#" title="Weiterleiten" onclick="return replyTo('forward')"><img src="{{ img('tool-forward.gif') }}"></a>
+{% if not basic_client %}
+<span class="tbsep"></span>
+<span class="split"><a class="tb" href="#" title="Lesebereich ein-/ausblenden" onclick="return toggleMenu('pvmenu', event)"><img src="{{ img('tool-preview.gif') }}"></a><a class="tb arrow" href="#" onclick="return toggleMenu('pvmenu', event)"><img src="{{ img('tool-downarrow.gif') }}"></a>
+<div class="menu" id="pvmenu">{% for k, l, i in [('right', 'Rechts', 'prev-right.gif'), ('bottom', 'Unten', 'prev-bott.gif'), ('off', 'Aus', 'prev-off.gif')] %}<a href="{{ url_for('owa.folder_view', f=folder.raw, preview=k) }}"{% if p.preview == k %} class="on"{% endif %}><img src="{{ img(i) }}"> {{ l }}</a>{% endfor %}</div></span>
+{% endif %}
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Auf neue Nachrichten prüfen" onclick="location.reload();return false"><img src="{{ img('tool-refresh.gif') }}"></a>
+<a class="tb" href="#" title="Suchen" onclick="return owaOpen('{{ url_for('owa.search', f=folder.raw) }}', 'search', 760, 560)"><img src="{{ img('tool-search.gif') }}"></a>
+<a class="tb" href="#" title="Adressbuch" onclick="return owaOpen('{{ url_for('owa.find_names') }}', 'names', 980, 600)"><img src="{{ img('tool-addressbook.gif') }}"></a>
+<span class="tbsep"></span>
+{% include "_tbright.html" %}
+</div>
+{% macro icon(m) %}<img src="{{ img('icon-msg-unsubmitted.gif' if m.draft else 'icon-msg-reply.gif' if m.answered else 'icon-msg-forward.gif' if m.forwarded else 'icon-msg-read.gif' if m.seen else 'icon-msg-unread.gif') }}" class="mi">{% endmacro %}
+{% macro flag(m) %}<td class="flag f-{{ m.color or 'none' }}" onclick="return flagClick(this, event)"><img src="{{ img('vw-flag-' ~ (m.color or 'empty') ~ '.gif') }}"></td>{% endmacro %}
+{% macro attrs(m) %}class="{{ '' if m.seen else 'unread' }}" data-id="{{ m.uid }}" onclick="pick(this, event)" ondblclick="openMsg('{{ url_for('owa.read_msg', f=folder.raw, uid=m.uid) }}')"{% endmacro %}
+{% macro sortlink(key, label) %}<a href="{{ url_for('owa.folder_view', f=folder.raw, sort=key, dir='asc' if (sort == key and desc) else 'desc') }}">{{ label }}{% if sort == key %} <img src="{{ img('view-sortdown.gif' if desc else 'view-sortup.gif') }}">{% endif %}</a>{% endmacro %}
+{% macro line(m) %}
+<tr {{ attrs(m) }}>
+  <td class="ic">{% if m.importance == 'high' %}<img src="{{ img('icon-highimportance.gif') }}">{% elif m.importance == 'low' %}<img src="{{ img('icon-lowimportance.gif') }}">{% endif %}</td>
+  <td class="ic">{{ icon(m) }}</td>
+  <td class="ic">{% if m.attachment %}<img src="{{ img('icon-paperclip.gif') }}">{% endif %}</td>
+  <td>{{ m.to if show_to or view == 'sentto' else m.sender }}</td><td>{{ m.subject or '(Kein Betreff)' }}</td>
+  <td>{{ m.date|listdate }}</td><td class="size">{{ m.size|size }}</td>{{ flag(m) }}
+</tr>
+{% endmacro %}
+<div class="split-{{ p.preview }}" id="panes">
+<div class="listpane" id="listpane" tabindex="0">
+{% if not total %}<div class="empty">Es gibt keine Elemente, die in dieser Ansicht angezeigt werden.</div>
+{% elif view == 'twoline' %}
+<table class="list two" cellspacing="0">
+<colgroup><col style="width:22px"><col><col style="width:78px"><col style="width:22px"></colgroup>
+<thead><tr><th colspan="3">Anordnen nach: {{ sortlink('date', 'Datum') }} | {{ sortlink('from', 'An' if show_to else 'Von') }} | {{ sortlink('subject', 'Betreff') }}</th>
+<th class="ic"><a href="{{ url_for('owa.folder_view', f=folder.raw, sort='flag') }}" title="Nach Kennzeichnung sortieren"><img src="{{ img('view-flag.gif') }}"></a></th></tr></thead>
+<tbody id="items">
+{% for m in items %}
+<tr {{ attrs(m) }}>
+  <td class="ic top">{{ icon(m) }}</td>
+  <td><div class="l1">{{ (m.to if show_to else m.sender) or '(Kein Absender)' }}</div><div class="l2">{{ m.subject or '(Kein Betreff)' }}</div></td>
+  <td class="dt"><div class="l1">{{ m.date|shortdate }}</div><div class="l2">{% if m.importance == 'high' %}<img src="{{ img('icon-highimportance.gif') }}">{% elif m.importance == 'low' %}<img src="{{ img('icon-lowimportance.gif') }}">{% endif %}{% if m.attachment %}<img src="{{ img('icon-paperclip.gif') }}">{% endif %}&nbsp;</div></td>
+  {{ flag(m) }}
+</tr>
+{% endfor %}
+</tbody></table>
+{% else %}
+<table class="list" cellspacing="0">
+<colgroup><col style="width:18px"><col style="width:20px"><col style="width:18px"><col style="width:26%"><col><col class="cd"><col class="cs"><col style="width:22px"></colgroup>
+<thead><tr><th class="ic"><img src="{{ img('view-importance.gif') }}"></th><th class="ic"><img src="{{ img('view-document.gif') }}"></th><th class="ic"><img src="{{ img('view-paperclip.gif') }}"></th>
+{% if groups %}<th>{{ 'An' if show_to or view == 'sentto' else 'Von' }}</th><th>Betreff</th><th>{{ 'Gesendet' if show_to else 'Erhalten' }}</th><th class="size">Größe</th><th class="ic"><img src="{{ img('view-flag.gif') }}"></th>
+{% else %}<th>{{ sortlink('from', 'An' if show_to else 'Von') }}</th><th>{{ sortlink('subject', 'Betreff') }}</th><th>{{ sortlink('date', 'Gesendet' if show_to else 'Erhalten') }}</th><th class="size">{{ sortlink('size', 'Größe') }}</th>
+<th class="ic"><a href="{{ url_for('owa.folder_view', f=folder.raw, sort='flag') }}"><img src="{{ img('view-flag.gif') }}"></a></th>{% endif %}</tr></thead>
+{% if groups %}
+{% for name, ms, unread in groups %}
+<tbody class="grp"><tr><td colspan="8" onclick="toggleGroup(this)"><img src="{{ img('view-plus.gif') }}" data-minus="{{ img('view-minus.gif') }}" data-plus="{{ img('view-plus.gif') }}">
+ {{ {'bysender': 'Von', 'sentto': 'An', 'bysubject': 'Betreff'}.get(view, 'Unterhaltung') }}: {{ name }} ({{ ms|length }} Element{{ 'e' if ms|length != 1 }}{% if unread %}, {{ unread }} ungelesen{% endif %})</td></tr></tbody>
+<tbody class="gi" style="display:none">{% for m in ms %}{{ line(m) }}{% endfor %}</tbody>
+{% endfor %}
+{% else %}<tbody>{% for m in items %}{{ line(m) }}{% endfor %}</tbody>{% endif %}
+</table>
+{% endif %}
+</div>
+{% if p.preview != 'off' %}<div id="pvsplit"></div><iframe class="pv" id="pv" name="pv" src="{{ url_for('owa.preview', f=folder.raw) }}"></iframe>{% endif %}
+</div>
+<div class="menu" id="ctx">
+  <a href="#" onclick="return openSelected()">Öffnen</a>
+  <a href="#" onclick="return replyTo('reply')"><img src="{{ img('tool-reply.gif') }}"> Antworten</a>
+  <a href="#" onclick="return replyTo('replyall')"><img src="{{ img('tool-reply_all.gif') }}"> Allen antworten</a>
+  <a href="#" onclick="return replyTo('forward')"><img src="{{ img('tool-forward.gif') }}"> Weiterleiten</a>
+  <hr><a href="#" onclick="return markSel('read')">Als gelesen markieren</a><a href="#" onclick="return markSel('unread')">Als ungelesen markieren</a>
+  <hr><a href="#" onclick="return junkSel('safe')">Absender zur Liste sicherer Absender hinzufügen</a><a href="#" onclick="return junkSel('blocked')">Absender zur Liste blockierter Absender hinzufügen</a>
+  <hr><a href="#" onclick="return chooseFolder('move')"><img src="{{ img('tool-move.gif') }}"> Verschieben/Kopieren</a><a href="#" onclick="return mailAction('delete')"><img src="{{ img('tool-delete.gif') }}"> Löschen</a>
+</div>
+<div class="menu" id="flagmenu">
+  {% for c, l in flags %}<a href="#" onclick="return setFlag('{{ c }}')"><img src="{{ img('vw-flag-' ~ c ~ '.gif') }}" class="f-{{ c }}"> {{ l }}</a>{% endfor %}
+  <hr><a href="#" onclick="return setFlag('complete')"><img src="{{ img('vw-flag-complete.gif') }}"> Als erledigt kennzeichnen</a>
+  <a href="#" onclick="return setFlag('')"><img src="{{ img('vw-flag-empty.gif') }}"> Kennzeichnung löschen</a>
+</div>
+<form id="actform" method="post" action="{{ url_for('owa.mail_action') }}" style="display:none">
+  <input type="hidden" name="f" value="{{ folder.raw }}"><input type="hidden" name="act"><input type="hidden" name="uids">
+  <input type="hidden" name="target"><input type="hidden" name="hard"><input type="hidden" name="back" value="{{ request.full_path }}">
+</form>
+<script>initList("{{ img('vw-flag-empty.gif') }}");</script>
+{% endblock %}

@@ -1,0 +1,2 @@
+<a class="tb" href="#" title="Hilfe" onclick="return owaOpen('{{ url_for('owa.help_page') }}', 'help', 640, 560)"><img src="{{ img('tool-help.gif') }}">Hilfe</a>
+{% if forms_logon %}<a class="tb tbright" href="{{ url_for('owa.logoff') }}" target="_top"><img src="{{ img('tool-logoff.gif') }}">Abmelden</a>{% endif %}

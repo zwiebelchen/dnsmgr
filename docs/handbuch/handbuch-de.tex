@@ -611,6 +611,28 @@ Kalender, Kontakte & CalDAV und CardDAV, werden über die Serveradresse gefunden
 \end{tab}
 Benutzername ist überall der Windows-Benutzername.
 
+\section{Outlook Web Access 2003}
+\shot{owa2003}{Outlook Web Access 2003 mit Lesebereich}
+Mit der Zeile \prog{exchange=2003} in \file{/etc/ice2k/edition} zeigt die Weboberfläche Aussehen und Funktionen von Exchange 2003. Danach \prog{systemctl restart ice2k-owa} ausführen.
+
+\subsection*{Anmelden}
+Auf der Anmeldeseite geben Sie \prog{Domäne\textbackslash Benutzername} und Kennwort ein. \ui{Öffentlicher Computer} meldet nach 15 Minuten ohne Aktivität ab, \ui{Privater Computer} nach 24 Stunden. \ui{Basic} verzichtet für langsame Leitungen auf Lesebereich und HTML-Editor.
+
+\subsection*{Arbeiten}
+\begin{tab}{L{50mm}L{100mm}}{\textbf{Aufgabe} & \textbf{Weg}}
+Ansicht wechseln & auf den Text neben dem Ordnernamen klicken \\
+Lesebereich & Symbol in der Leiste: \ui{Rechts}, \ui{Unten}, \ui{Aus} \\
+Kennzeichnen & Klick in die letzte Spalte; andere Farben mit der rechten Maustaste \\
+Nachricht verschieben & \ui{Verschieben/Kopieren} in der Leiste oder im Kontextmenü \\
+Farbschema, Signatur & \ui{Optionen} \\
+\end{tab}
+
+\subsection*{Regeln, Abwesenheit, Junk-E-Mail}
+Unter \ui{Regeln\then Neu} legen Sie fest, was mit eingehenden Nachrichten geschieht: verschieben, kopieren, löschen oder weiterleiten. Den \ui{Abwesenheits-Assistenten} und die \ui{Junk-E-Mail-Listen} finden Sie unter \ui{Optionen}. Alles läuft auf dem Server, auch wenn niemand angemeldet ist.
+\begin{hinweis}
+Dafür braucht Dovecot die Pakete \prog{dovecot-sieve} und \prog{dovecot-managesieved}. Neue Installationen bringen sie mit. Bei älteren installieren Sie sie nach und bestätigen im System-Manager einmal die Eigenschaften von IMAP4 mit \ui{OK}.
+\end{hinweis}
+
 % =====================================================================
 \part{Betrieb}
 

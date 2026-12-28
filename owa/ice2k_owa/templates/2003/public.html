@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Öffentliche Ordner{% endblock %}
+{% block body %}
+<div class="titlebar"><img src="{{ img('public-fld.gif') }}"> <b>Öffentliche Ordner</b></div>
+<div class="grow white">{% for f in folders %}<div style="padding:4px 8px"><img src="{{ img('icon-folder.gif') }}"> <a href="{{ url_for('owa.folder_view', f=f.raw) }}">{{ f.name }}</a></div>{% endfor %}
+{% if not folders %}<div class="empty">Auf diesem Server sind keine öffentlichen Ordner eingerichtet.</div>{% endif %}</div>
+{% endblock %}

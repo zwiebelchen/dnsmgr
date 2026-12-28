@@ -1,0 +1,8 @@
+<div class="fmtbar" id="fmtbar">
+<select title="Schriftart" onchange="fmt('fontName', this.value)">{% for x in FONTS %}<option{% if x == prefs.font %} selected{% endif %}>{{ x }}</option>{% endfor %}</select>
+<select title="Schriftgröße" onchange="fmt('fontSize', this.value)">{% for k, l in FONT_SIZES %}<option value="{{ k }}"{% if k == prefs.font_size %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+{% for cmd, t, l in [('bold', 'Fett', '<b>F</b>'), ('italic', 'Kursiv', '<i>K</i>'), ('underline', 'Unterstrichen', '<u>U</u>')] %}<a class="tb fb" href="#" title="{{ t }}" onmousedown="return fmt('{{ cmd }}')" onclick="return false">{{ l|safe }}</a>{% endfor %}
+<span class="tb fb" title="Schriftfarbe"><label><img src="{{ img('form-fgcolor.gif') }}"><input type="color" id="fgcolor" onchange="fmt('foreColor', this.value)"></label></span>
+<span class="tbsep"></span>
+{% for cmd, t, i in [('justifyLeft', 'Linksbündig', 'form-justify_left.gif'), ('justifyCenter', 'Zentriert', 'form-justify_center.gif'), ('justifyRight', 'Rechtsbündig', 'form-justify_right.gif'), ('insertUnorderedList', 'Aufzählung', 'form-bullist.gif'), ('insertOrderedList', 'Nummerierung', 'form-numlist.gif'), ('outdent', 'Einzug verkleinern', 'form-deindent.gif'), ('indent', 'Einzug vergrößern', 'form-inindent.gif')] %}<a class="tb fb" href="#" title="{{ t }}" onmousedown="return fmt('{{ cmd }}')" onclick="return false"><img src="{{ img(i) }}"></a>{% endfor %}
+</div>

@@ -611,6 +611,28 @@ Calendar, contacts & CalDAV and CardDAV, discovered through the server address \
 \end{tab}
 The user name is always the Windows user name.
 
+\section{Outlook Web Access 2003}
+\shot{owa2003}{Outlook Web Access 2003 with the reading pane}
+With the line \prog{exchange=2003} in \file{/etc/ice2k/edition} the web interface takes on the look and the features of Exchange 2003. Then run \prog{systemctl restart ice2k-owa}.
+
+\subsection*{Logging on}
+Enter \prog{domain\textbackslash user name} and password on the logon page. \ui{Öffentlicher Computer} \en{Public computer} logs you off after 15 minutes without activity, \ui{Privater Computer} \en{Private computer} after 24 hours. For slow connections, \ui{Basic} leaves out the reading pane and the HTML editor.
+
+\subsection*{Working}
+\begin{tab}{L{50mm}L{100mm}}{\textbf{Task} & \textbf{How}}
+Change the view & click the text next to the folder name \\
+Reading pane & toolbar button: \ui{Rechts}, \ui{Unten}, \ui{Aus} \en{Right, Bottom, Off} \\
+Flag a message & click the last column; other colours with the right mouse button \\
+Move a message & \ui{Verschieben/Kopieren} \en{Move/Copy} in the toolbar or the context menu \\
+Colour scheme, signature & \ui{Optionen} \en{Options} \\
+\end{tab}
+
+\subsection*{Rules, out of office, junk e-mail}
+\ui{Regeln\then Neu} \en{Rules, New} defines what happens to incoming messages: move, copy, delete or forward. The \ui{Abwesenheits-Assistent} \en{Out of Office Assistant} and the \ui{Junk-E-Mail-Listen} \en{junk e-mail lists} are under \ui{Optionen} \en{Options}. All of this runs on the server, even when nobody is logged on.
+\begin{hinweis}
+Dovecot needs the packages \prog{dovecot-sieve} and \prog{dovecot-managesieved} for this. New installations include them. On older ones, install them and confirm the properties of IMAP4 in System Manager once with \ui{OK}.
+\end{hinweis}
+
 % =====================================================================
 \part{Operation}
 

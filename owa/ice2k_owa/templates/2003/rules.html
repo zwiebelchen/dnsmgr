@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="titlebar"><img src="{{ img('rules.gif') }}"> <b>Regeln</b></div>
+<div class="toolbar"><a class="tb" href="#" onclick="return openRule(-1)"><img src="{{ img('tool-rules.gif') }}">Neu</a><span class="tbsep"></span>
+<a class="tb" href="#" onclick="return openRule(sel())">Ändern</a><a class="tb" href="#" title="Löschen" onclick="return ruleAct('delete')"><img src="{{ img('tool-delete.gif') }}"></a>
+<a class="tb" href="#" title="Nach oben" onclick="return ruleAct('up')"><img src="{{ img('tool-up.gif') }}"></a><a class="tb" href="#" title="Nach unten" onclick="return ruleAct('down')"><img src="{{ img('tool-down.gif') }}"></a><span class="tbsep"></span>
+{% include "_tbright.html" %}</div>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+{% if include %}<div class="bar"><img src="{{ img('status-info.gif') }}"> Nach diesen Regeln wird noch das Sieve-Skript "{{ include }}" ausgeführt, das ein anderes Programm angelegt hat.</div>{% endif %}
+<div class="grow white"><table class="list"><colgroup><col style="width:28px"><col></colgroup><thead><tr><th></th><th>Regeln (werden in dieser Reihenfolge angewendet)</th></tr></thead>
+<tbody id="items">{% for r in rows %}<tr data-id="{{ r.i }}" onclick="rowClick(this, event)" ondblclick="openRule({{ r.i }})"{% if r.broken %} style="color:red" title="Der Ordner dieser Regel ist nicht vorhanden."{% endif %}>
+<td class="ic"><input type="checkbox"{{ ' checked' if r.enabled }} onclick="rowClick(this.parentNode.parentNode, event); ruleAct('toggle')"></td><td>{{ r.name }}</td></tr>{% endfor %}</tbody></table>
+{% if not rows and not error %}<div class="empty">Es sind keine Regeln vorhanden. Klicken Sie auf "Neu", um eine Regel zu erstellen.</div>{% endif %}</div>
+<form id="rf" method="post" class="hid"><input name="act"><input name="i"></form>
+<script>
+function sel() { var s = selectedIds(); return s.length ? s[0] : null; }
+function openRule(i) { if (i === null) { alert("Wählen Sie eine Regel aus."); return false; } return owaOpen("{{ url_for('owa.rule') }}?i=" + i, "rule", 620, 520); }
+function ruleAct(a) {
+  var i = sel(), f = document.getElementById("rf");
+  if (i === null) { alert("Wählen Sie eine Regel aus."); return false; }
+  if (a == "delete" && !confirm("Möchten Sie diese Regel löschen?")) return false;
+  f.act.value = a; f.i.value = i; f.submit(); return false;
+}
+</script>
+{% endblock %}

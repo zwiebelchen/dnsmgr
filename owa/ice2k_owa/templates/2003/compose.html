@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ d.subject or 'Neue Nachricht' }}{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+{% set rich = not basic_client %}
+<form name="compose" method="post" action="{{ url_for('owa.compose_post') }}" enctype="multipart/form-data" onsubmit="return false" class="col">
+{% for k in ('importance', 'mode', 'ref_f', 'ref_uid', 'receipt') %}<input type="hidden" name="{{ k }}" value="{{ d[k] }}">{% endfor %}
+<input type="hidden" name="action" value="send"><input type="hidden" name="html" value="">
+<div class="toolbar">
+<a class="tb" href="#" onclick="return sendMsg('send')"><img src="{{ img('tool-send.gif') }}">Senden</a>
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Speichern" onclick="return sendMsg('save')"><img src="{{ img('tool-save.gif') }}"></a>
+<a class="tb" href="#" title="Drucken" onclick="window.print();return false"><img src="{{ img('tool-print.gif') }}"></a>
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Anlage hinzufügen" onclick="document.getElementById('attach').click();return false"><img src="{{ img('tool-attach.gif') }}"></a>
+<a class="tb" href="#" title="Namen überprüfen" onclick="return checkNames()"><img src="{{ img('tool-checknames.gif') }}"></a>
+<a class="tb{{ ' on' if d.importance == 'high' }}" id="imp_high" href="#" title="Wichtigkeit: Hoch" onclick="return setImportance('high')"><img src="{{ img('tool-highimport.gif') }}"></a>
+<a class="tb{{ ' on' if d.importance == 'low' }}" id="imp_low" href="#" title="Wichtigkeit: Niedrig" onclick="return setImportance('low')"><img src="{{ img('tool-lowimport.gif') }}"></a>
+{% if rich and prefs.signature %}<a class="tb" href="#" title="Signatur einfügen" onclick="return insertSignature()"><img src="{{ img('tool-insertsignature.gif') }}"></a>{% endif %}
+<span class="tbsep"></span>
+<a class="tb{{ ' on' if d.receipt }}" id="rcpt" href="#" title="Lesebestätigung für diese Nachricht anfordern" onclick="return toggleReceipt()"><img src="{{ img('msg-options.gif') }}">Lesebestätigung</a>
+</div>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<table class="hdr">
+<colgroup><col style="width:84px"><col></colgroup>
+{% for k, l in [('to', 'An...'), ('cc', 'Cc...'), ('bcc', 'Bcc...')] %}
+<tr><td><input type="button" class="btn addrbtn" value="{{ l }}" onclick="owaOpen('{{ url_for('owa.find_names', target=k) }}', 'names', 980, 600)"></td><td><input type="text" name="{{ k }}" class="field" value="{{ d[k] }}"></td></tr>
+{% endfor %}
+<tr><td class="lbl r">Betreff:</td><td><input type="text" name="subject" class="field" value="{{ d.subject }}"></td></tr>
+<tr><td class="lbl r">Anlagen:</td><td>
+  {% for a in d.fwd_attachments %}<label><input type="checkbox" name="keep_att" value="{{ a.idx }}" checked> {{ a.name }} ({{ a.size|size }})</label> {% endfor %}
+  <input type="file" name="attach" id="attach" multiple class="hid" onchange="showFiles(this)"><span id="files"></span></td></tr>
+</table>
+{% if rich %}{% include "_editor.html" %}
+<div class="grow box" id="editor" contenteditable="true" spellcheck="true">{{ d.html|safe }}</div>
+<textarea name="body" class="hid"></textarea><div id="sig" class="hid">{{ prefs.signature|safe }}</div>
+{% else %}<textarea name="body" class="grow box" spellcheck="true">{{ d.body }}</textarea>{% endif %}
+</form>
+<script>initCompose("{{ d.mode }}");</script>
+{% endblock %}

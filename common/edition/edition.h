@@ -4,6 +4,7 @@
 //
 //     windows=srv03       Aussehen (Anmeldung ...) und, wenn nicht anders
 //                         angegeben, auch der Funktionsumfang
+//     exchange=2003       Exchange-Nachbau: 2000 oder 2003
 //     tools=srv03r2       Funktionsumfang der Verwaltungsprogramme
 //
 // Beides ist getrennt einstellbar, z.B. Aussehen von 2000 mit den
@@ -108,6 +109,15 @@ inline Version tools(const char* path = EDITION_FILE) {
 	if (env && parse(env, v)) return v;
 	if (parse(readKey("tools", path), v)) return v;
 	return windows(path);
+}
+
+// Exchange-Version (exchange=2000|2003): Outlook Web Access, System-Manager,
+// Installations-Assistent. Unabhängig von der Windows-Version, denn
+// Exchange 2003 lief auch auf Windows 2000. Ohne Eintrag 2000.
+inline int exchange(const char* path = EDITION_FILE) {
+	const char* env = getenv("ICE2K_EXCHANGE");
+	std::string s = normalized(env ? env : readKey("exchange", path));
+	return s == "2003" || s == "2k3" || s == "srv03" ? 2003 : 2000;
 }
 
 } // namespace ice2kedition

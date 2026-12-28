@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Signatur{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+<form name="compose" method="post" class="col" onsubmit="return false"><input type="hidden" name="html"><textarea name="body" class="hid"></textarea>
+<div class="toolbar"><a class="tb" href="#" onclick="return sendMsg('')"><img src="{{ img('tool-save.gif') }}">Speichern und schließen</a></div>
+{% include "_editor.html" %}
+<div class="grow box" id="editor" contenteditable="true">{{ html|safe }}</div></form>
+<script>document.getElementById("editor").focus();</script>
+{% endblock %}

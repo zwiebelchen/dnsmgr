@@ -63,6 +63,24 @@ def utf7_decode(s):
     return "".join(out)
 
 
+# Farbige Kennzeichnungen (Exchange 2003). IMAP kennt nur "gekennzeichnet";
+# die Farbe steht wie bei Apple Mail in drei Schlüsselwörtern, damit andere
+# Programme dieselbe Farbe zeigen.
+FLAG_BITS = {"red": 0, "orange": 1, "yellow": 2, "green": 3, "blue": 4, "purple": 5}
+FLAG_NAMES = [("red", "Rote Kennzeichnung"), ("blue", "Blaue Kennzeichnung"), ("yellow", "Gelbe Kennzeichnung"),
+              ("green", "Grüne Kennzeichnung"), ("orange", "Orange Kennzeichnung"), ("purple", "Lila Kennzeichnung")]
+FLAG_DONE = "$FlagComplete"
+
+
+def flag_color(flags):
+    """"" (keine), eine Farbe oder "complete" """
+    low = [f.lower() for f in flags]
+    if "\\flagged" in low:
+        n = sum(1 << i for i in range(3) if "$mailflagbit%d" % i in low)
+        return next((c for c, b in FLAG_BITS.items() if b == n), "red")
+    return "complete" if FLAG_DONE.lower() in low else ""
+
+
 def _q(name):
     return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -88,6 +106,9 @@ ICONS = {
     "outbox": ("tree-outbox.gif", "icon-folder-outbox.gif"),
     "": ("tree-folder.gif", "icon-folder.gif"),
 }
+# Exchange 2003 hat eigene Symbole für Entwürfe und Junk-E-Mail
+ICONS03 = {"drafts": "drafts.gif", "junk": "junkemail.gif", "inbox": "inbox.gif", "sent": "sent-items.gif",
+           "trash": "deleted.gif", "outbox": "outbox.gif", "": "icon-folder.gif"}
 
 
 class Folder:
@@ -112,6 +133,10 @@ class Folder:
     @property
     def tree_icon(self):
         return ICONS.get(self.role, ICONS[""])[0]
+
+    @property
+    def icon03(self):
+        return ICONS03.get(self.role, ICONS03[""])
 
     @property
     def title_icon(self):
@@ -314,6 +339,55 @@ class Mailbox:
         self.select(raw)
         self.imap.uid("STORE", ",".join(str(u) for u in uids), "+FLAGS" if on else "-FLAGS", "(%s)" % flag)
 
+    def set_color(self, raw, uids, color):
+        """Kennzeichnung setzen: Farbe, "complete" oder "" (löschen)."""
+        if not uids:
+            return
+        self.select(raw)
+        s = ",".join(str(u) for u in uids)
+        bits = FLAG_BITS.get(color)
+        self.imap.uid("STORE", s, "-FLAGS", "(\\Flagged $MailFlagBit0 $MailFlagBit1 $MailFlagBit2 %s)" % FLAG_DONE)
+        if color == "complete":
+            self.imap.uid("STORE", s, "+FLAGS", "(%s)" % FLAG_DONE)
+        elif bits is not None:
+            self.imap.uid("STORE", s, "+FLAGS", "(%s)" % " ".join(
+                ["\\Flagged"] + ["$MailFlagBit%d" % i for i in range(3) if bits & (1 << i)]))
+
+    def search(self, raw, sender="", to="", subject="", body=False):
+        """Erweiterte Suche: alle angegebenen Merkmale müssen zutreffen."""
+        self.select(raw, readonly=True)
+        crit, args = [], []
+
+        def lit(key, text):
+            crit.append(key)
+            args.append(text.encode("utf-8"))
+        if sender:
+            lit("FROM", sender)
+        if to:
+            crit.append("OR")
+            lit("TO", to)
+            lit("CC", to)
+        for w in subject.split():
+            if body:
+                crit.append("OR")
+                lit("SUBJECT", w)
+                lit("BODY", w)
+            else:
+                lit("SUBJECT", w)
+        # Literale statt Zeichenketten in Anführungszeichen: beliebiger Text
+        line, rest = "CHARSET UTF-8", list(args)
+        parts = []
+        for c in crit:
+            line += " " + c
+            if c != "OR":
+                t = rest.pop(0)
+                parts.append((line, t))
+                line = ""
+        if not parts:
+            return []
+        typ, data = _literal_search(self.imap, parts)
+        return [int(x) for x in (data[0] or b"").split()] if typ == "OK" and data else []
+
     def move(self, raw, uids, target_raw):
         if not uids or raw == target_raw:
             return
@@ -341,6 +415,15 @@ class Mailbox:
         self.imap.uid("STORE", ",".join(str(u) for u in uids), "+FLAGS", "(\\Deleted)")
         self.imap.expunge()
 
+    def expunge(self, raw, uids):
+        """Endgültig löschen (Umschalt+Löschen)"""
+        if not uids:
+            return
+        self.select(raw)
+        s = ",".join(str(u) for u in uids)
+        self.imap.uid("STORE", s, "+FLAGS", "(\\Deleted)")
+        self.imap.uid("EXPUNGE", s)
+
     def empty(self, raw):
         self.select(raw)
         self.imap.store("1:*", "+FLAGS", "(\\Deleted)")
@@ -352,6 +435,25 @@ class Mailbox:
             raise RuntimeError("Speichern im Ordner fehlgeschlagen")
 
 
+def _literal_search(imap, parts):
+    """UID SEARCH mit Literalen; imaplib kann je Befehl nur eines."""
+    tag = imap._new_tag()
+    imap.tagged_commands[tag] = None
+    imap.untagged_responses.pop("SEARCH", None)
+    first = True
+    for head, text in parts:
+        imap.send((tag + b" UID SEARCH " if first else b"") + head.encode() + b" {%d}\r\n" % len(text))
+        first = False
+        while imap._get_response():              # bis zur Aufforderung "+"
+            if imap.tagged_commands.get(tag):
+                imap.tagged_commands.pop(tag)
+                return "NO", []
+        imap.send(text)
+    imap.send(b"\r\n")
+    typ, data = imap._command_complete("UID", tag)
+    return imap._untagged_response(typ, data, "SEARCH")
+
+
 def decode(value):
     if not value:
         return ""
@@ -361,6 +463,11 @@ def decode(value):
         return value
 
 
+def topic(subject):
+    """Unterhaltung wie bei Exchange: der Betreff ohne AW:, WG: usw."""
+    return re.sub(r"^((AW|WG|RE|FW|FWD)\s*:\s*)+", "", subject or "", flags=re.I).strip()
+
+
 class Summary:
     def __init__(self, uid, msg, flags, size, idate):
         self.uid = uid
@@ -368,6 +475,8 @@ class Summary:
         self.size = size
         self.seen = "\\Seen" in flags
         self.flagged = "\\Flagged" in flags
+        self.color = flag_color(flags)
+        self.forwarded = "$forwarded" in [x.lower() for x in flags]
         self.answered = "\\Answered" in flags
         self.draft = "\\Draft" in flags
         frm = email.utils.getaddresses([decode(msg.get("From", ""))])
@@ -375,6 +484,7 @@ class Summary:
         to = email.utils.getaddresses([decode(msg.get("To", ""))])
         self.to = "; ".join(n or a for n, a in to)
         self.subject = decode(msg.get("Subject", ""))
+        self.topic = topic(self.subject)
         try:
             self.date = email.utils.parsedate_to_datetime(msg.get("Date"))
         except Exception:

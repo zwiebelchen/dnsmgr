@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ subject or '(Kein Betreff)' }}{% endblock %}
+{% block bodyclass %}form{% endblock %}
+{% block body %}
+{% import "_msghead.html" as mh with context %}{% include "_msghead.html" %}
+<div class="toolbar">
+<a class="tb" href="{{ url_for('owa.compose', mode='reply', f=f, uid=uid) }}"><img src="{{ img('tool-reply.gif') }}">Antworten</a>
+<a class="tb" href="{{ url_for('owa.compose', mode='replyall', f=f, uid=uid) }}"><img src="{{ img('tool-reply_all.gif') }}">Allen antworten</a>
+<a class="tb" href="{{ url_for('owa.compose', mode='forward', f=f, uid=uid) }}"><img src="{{ img('tool-forward.gif') }}">Weiterleiten</a>
+<span class="tbsep"></span>
+<a class="tb" href="#" title="Drucken" onclick="window.print();return false"><img src="{{ img('tool-print.gif') }}"></a>
+<a class="tb" href="#" title="Verschieben/Kopieren" onclick="return owaOpen('{{ url_for('owa.choose_folder', op='move') }}', 'choose', 320, 440)"><img src="{{ img('tool-move.gif') }}"></a>
+<a class="tb" href="#" title="Löschen" onclick="return mailAction('delete')"><img src="{{ img('tool-delete.gif') }}"></a>
+<span class="tbsep"></span>
+{% for n, i, t in [(prev_uid, 'form-prev.gif', 'Vorheriges Element'), (next_uid, 'form-next.gif', 'Nächstes Element')] %}
+{% if n %}<a class="tb" href="{{ url_for('owa.read_msg', f=f, uid=n) }}" title="{{ t }}"><img src="{{ img(i) }}"></a>{% else %}<span class="tb off"><img src="{{ img(i) }}"></span>{% endif %}
+{% endfor %}
+<span class="tbsep"></span><a class="tb" href="#" onclick="window.close();return false">Schließen</a>
+</div>
+{{ mh.bars(blocked, receipt, f, uid, answered, forwarded) }}
+{% if color %}<div class="bar"><img src="{{ img('vw-flag-' ~ color ~ '.gif') }}" class="f-{{ color }}"> {{ 'Als erledigt gekennzeichnet' if color == 'complete' else 'Zur Nachverfolgung gekennzeichnet' }}</div>{% endif %}
+{% if importance %}<div class="bar"><img src="{{ img('icon-highimportance.gif' if importance == 'high' else 'icon-lowimportance.gif') }}"> Diese Nachricht wurde mit Wichtigkeit "{{ 'Hoch' if importance == 'high' else 'Niedrig' }}" gesendet.</div>{% endif %}
+<table class="hdr">
+<colgroup><col style="width:72px"><col><col style="width:240px"></colgroup>
+<tr><td class="lbl">Von:</td><td>{{ mh.who(sender) }}</td><td class="r">Gesendet: {{ sent }}</td></tr>
+<tr><td class="lbl">An:</td><td colspan="2">{{ mh.who(to) }}</td></tr>
+<tr><td class="lbl">Cc:</td><td colspan="2">{{ mh.who(cc) }}</td></tr>
+<tr><td class="lbl">Betreff:</td><td colspan="2">{{ subject }}</td></tr>
+<tr><td class="lbl">Anlagen:</td><td colspan="2">{{ mh.atts(attachments, f, uid) }}</td></tr>
+</table>
+{% if has_html %}<iframe id="htmlbody" class="grow box" src="{{ url_for('owa.read_msg_html', f=f, uid=uid) }}"></iframe>
+{% else %}<div class="grow box text">{{ body|urlize(target='_blank', rel='noopener noreferrer') }}</div>{% endif %}
+<script>
+function mailAction(act, target) {
+  post(OWA_PREFIX + "/action", { f: {{ f|tojson }}, act: act, uids: {{ uid }}, target: target || "" }, function () {
+    {% if after %}refreshOpener(); location.href = {{ after|tojson }};{% else %}closeAndRefresh();{% endif %}
+  });
+  return false;
+}
+refreshOpener();
+</script>
+{% endblock %}

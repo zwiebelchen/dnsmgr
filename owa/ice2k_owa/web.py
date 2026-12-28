@@ -1,4 +1,4 @@
-"""Outlook Web Access (Exchange 2000) für ice2k -- die Weboberfläche.
+"""Outlook Web Access (Exchange 2000 und 2003) für ice2k -- die Weboberfläche.
 
 Aufbau wie das Original: Frameset aus Navigationsleiste ("Verknüpfungen"
 bzw. "Ordner") und Inhalt; Nachrichten, Termine und Kontakte öffnen sich
@@ -10,6 +10,10 @@ Active Directory.
 Daten liegen ausschließlich in den Diensten: Mail in Dovecot (IMAP),
 Versand über Postfix (SMTP), Kalender und Kontakte in SOGo (CalDAV/
 CardDAV), das globale Adressbuch im Active Directory.
+
+Mit exchange=2003 (owa.conf oder /etc/ice2k/edition) gelten Aussehen und
+Funktionen von Outlook Web Access 2003: Vorlagen aus templates/2003 gehen
+vor, die zusätzlichen Seiten stehen in web03.py.
 """
 import calendar
 import datetime as dt
@@ -26,7 +30,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from flask import (Blueprint, Flask, Response, abort, g, redirect, render_template, request, send_file,
                    url_for)
 
-from . import config, ical, imapmail, sanitize
+from jinja2 import ChoiceLoader, FileSystemLoader
+
+from . import config, ical, imapmail, sanitize, session
 from .dav import Dav, DavError
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
@@ -37,6 +43,30 @@ MONTHS_SHORT = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", 
 
 bp = Blueprint("owa", __name__)
 CFG = {}
+SESSIONS = session.Store()
+COOKIE = "sessionid"
+
+
+# Die Vorlagen nennen die Bilder von 2000; Exchange 2003 hat neue unter eigenem Namen
+IMG03 = {
+    "tool-delete": "delete", "tool-move": "moveto", "tool-copy": "copyto", "tool-empty": "cm-empty",
+    "tool-reply": "icon-msg-reply", "tool-reply_all": "replyall", "tool-forward": "icon-msg-forward",
+    "tool-preview": "prev-right", "tool-refresh": "sr", "tool-search": "search", "tool-addressbook": "addrbook",
+    "tool-help": "help", "tool-newmail": "newemail", "tool-newappt": "icon-appt", "tool-newcntc": "icon-contact",
+    "tool-newtask": "icon-folder-tasks", "tool-newfolder": "newfldr", "tool-save": "save", "tool-print": "print",
+    "tool-attach": "attach", "tool-checknames": "checkname", "tool-highimport": "imp-high",
+    "tool-lowimport": "imp-low", "tool-send": "send", "tool-dayview": "cal-day", "tool-weekview": "cal-week",
+    "tool-monthview": "cal-month", "tool-mailcontact": "emailcontact", "tool-completetask": "taskcompl",
+    "tool-insertsignature": "sig", "tool-rules": "rules", "tool-recur": "recur", "tool-up": "prev",
+    "tool-down": "next", "form-prev": "prev", "form-next": "next", "tree-mailbox": "root", "tree-sminus": "minus",
+    "nb-inbox24": "email-lg", "nb-calendar24": "calendar-lg", "nb-contacts24": "contacts-lg",
+    "nb-tasks24": "task-lg", "nb-public20": "public-fld", "nb-rules": "rules-lg", "nb-options20": "options-lg",
+    "icon-task": "icon-folder-tasks",
+}
+
+
+def is03():
+    return CFG.get("exchange") == "2003"
 
 
 # ---------------------------------------------------------------------
@@ -56,10 +86,50 @@ def normalize_user(name):
     return name.lower()
 
 
+def _same_origin():
+    """Schreibende Anfragen nur von eigenen Seiten (das Cookie schickt der Browser immer mit)."""
+    site = request.headers.get("Sec-Fetch-Site")
+    if site:
+        return site in ("same-origin", "none")
+    origin = request.headers.get("Origin")
+    return not origin or urllib.parse.urlsplit(origin).netloc == request.host
+
+
+def _login_forms():
+    """Formularbasierte Anmeldung: Sitzung aus dem Cookie"""
+    if request.method == "POST" and not _same_origin():
+        abort(403)
+    if request.endpoint in ("owa.logon", "owa.logoff"):
+        return None
+    token = request.cookies.get(COOKIE, "")
+    ses = SESSIONS.get(token, touch=request.endpoint != "owa.ping")
+    if ses:
+        try:
+            g.mbox = imapmail.Mailbox(CFG, ses.user, ses.password)
+        except imapmail.LoginFailed:             # Kennwort inzwischen geändert, Konto gesperrt
+            SESSIONS.drop(token)
+            ses = None
+        except ConnectionError as e:
+            return Response(str(e), 503)
+    if not ses:
+        if request.method == "POST" or request.endpoint == "owa.ping" or request.args.get("ajax"):
+            # Exchange meldet abgelaufene Sitzungen als "440 Login Timeout"
+            return Response(render_template("expired.html"), 440)
+        dest = request.full_path.rstrip("?") if request.endpoint != "owa.frameset" else CFG["prefix"] + "/"
+        return redirect(url_for("owa.logon", url=dest, reason="3" if token else None))
+    g.session = ses
+    g.user, g.password = ses.user, ses.password
+    g.prefs = load_prefs(ses.user)
+    g.tz = user_tz(g.prefs)
+    return None
+
+
 @bp.before_request
 def login():
     if request.endpoint in ("owa.static_file",):
         return None
+    if CFG.get("logon") == "forms":
+        return _login_forms()
     auth = request.authorization
     if not auth or not auth.username or auth.password is None:
         return _challenge()
@@ -122,7 +192,12 @@ def display_name():
 # Optionen je Benutzer
 # ---------------------------------------------------------------------
 PREF_DEFAULTS = {"week_start": 0, "day_start": 8, "day_end": 17, "timezone": "", "compare_first": "gal",
-                 "date_short": "dd.mm.yyyy", "time_format": "HH:mm"}
+                 "date_short": "dd.mm.yyyy", "time_format": "HH:mm",
+                 # ab Exchange 2003
+                 "theme": 0, "page_size": 25, "preview": "right", "views": {}, "after_delete": "next",
+                 "notify": True, "sound": False, "signature": "", "auto_signature": False,
+                 "font": "Verdana", "font_size": 2, "read_mode": "select", "read_delay": 5,
+                 "block_external": True, "receipts": "never"}
 
 
 def _prefs_path(user):
@@ -205,7 +280,22 @@ def _f_q(s):
 
 @bp.app_context_processor
 def _ctx():
-    return {"prefix": CFG.get("prefix", ""), "img": lambda n: url_for("owa.static_file", name="img/" + n),
+    new = is03()
+
+    def img(n):
+        if new:
+            n = IMG03.get(n[:-4], n[:-4]) + ".gif"
+        if new and os.path.isfile(os.path.join(os.path.dirname(__file__), "static/2003/img", n)):
+            n = "2003/img/" + n
+        else:
+            n = "img/" + n
+        return url_for("owa.static_file", name=n)
+    prefs = g.get("prefs") or PREF_DEFAULTS
+    theme = int(prefs.get("theme", 0))
+    return {"prefix": CFG.get("prefix", ""), "img": img, "is03": new, "theme": theme, "prefs": prefs,
+            "forms_logon": CFG.get("logon") == "forms",
+            "basic_client": bool(g.get("session") and g.session.basic),
+            "theme_img": lambda n: url_for("owa.static_file", name="2003/themes/%d/%s" % (theme, n)),
             "static": lambda n: url_for("owa.static_file", name=n)}
 
 
@@ -226,12 +316,16 @@ def static_file(name):
 def frameset():
     start = request.args.get("cmd", "inbox")
     main = {"calendar": url_for("owa.calendar_view"), "contacts": url_for("owa.contacts_view"),
+            "tasks": url_for("owa.tasks_view") if is03() else url_for("owa.folder_view"),
             "options": url_for("owa.options")}.get(start, url_for("owa.folder_view"))
     return render_template("frameset.html", main=main, title="Microsoft Outlook Web Access")
 
 
 @bp.route("/nav")
 def nav():
+    if is03():
+        from .web03 import nav03
+        return nav03()
     mode = request.args.get("mode", "links")
     folders = []
     if mode == "folders":
@@ -245,6 +339,9 @@ def nav():
 # ---------------------------------------------------------------------
 @bp.route("/folder")
 def folder_view():
+    if is03():
+        from .web03 import folder03
+        return folder03()
     m = g.mbox
     raw = request.args.get("f") or "INBOX"
     f = m.folder(raw)
@@ -276,9 +373,11 @@ def mail_action():
     m = g.mbox
     raw = request.form.get("f", "INBOX")
     uids = [int(x) for x in request.form.get("uids", "").split(",") if x.strip().isdigit()]
-    act = request.form.get("act")
+    act = request.form.get("act", "")
     target = request.form.get("target", "")
-    if act == "delete":
+    if act == "delete" and request.form.get("hard"):
+        m.expunge(raw, uids)
+    elif act == "delete":
         m.delete(raw, uids)
     elif act == "move" and target:
         m.move(raw, uids, target)
@@ -294,7 +393,11 @@ def mail_action():
         name = request.form.get("name", "").strip()
         if name:
             m.create_folder(target, name)
-    back = request.form.get("back") or url_for("owa.folder_view", f=raw)
+    elif act.startswith("flag-") and is03():
+        m.set_color(raw, uids, act[5:])
+    back = request.form.get("back", "")
+    if not back.startswith(CFG["prefix"] + "/"):
+        back = url_for("owa.folder_view", f=raw)
     return redirect(back)
 
 
@@ -356,6 +459,9 @@ def read_msg():
         msg, _flags = m.fetch(raw, uid)
     except KeyError:
         abort(404)
+    if is03():
+        from .web03 import message03
+        return message03(raw, uid, msg, _flags)
     plain, html = _bodies(msg)
     if plain is None and html is not None:
         plain = sanitize.html_to_text(html)
@@ -381,6 +487,9 @@ def read_msg_html():
     raw = request.args.get("f", "INBOX")
     uid = int(request.args.get("uid", "0"))
     msg, _ = g.mbox.fetch(raw, uid)
+    if is03():
+        from .web03 import body03
+        return body03(msg)
     _plain, html = _bodies(msg)
     clean = sanitize.clean_html(html or "")
     r = Response("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>%s</title></head><body>%s</body></html>"
@@ -466,6 +575,12 @@ def compose():
                     data["to"] = "; ".join(x for x in (data["to"], others) if x)
                 data["cc"] = _addrs_text(msg.get("Cc"), exclude=mine)
             data["body"] = _quote_header(msg) + "\n".join("" if not l else l for l in (plain or "").split("\n"))
+        if is03():
+            from .web03 import quote03
+            data["html"] = quote03(msg, mode, plain, html)
+    if is03():
+        from .web03 import prepare03
+        prepare03(data, mode)
     return render_template("compose.html", d=data, error="")
 
 
@@ -524,6 +639,17 @@ def check_names():
     return Response(json.dumps(res), mimetype="application/json")
 
 
+def _set_body(msg, form):
+    """Nur Text; ab 2003 Text und HTML, wenn mit dem Editor geschrieben."""
+    html = form.get("html", "")
+    if html and is03():
+        html = sanitize.clean_html(html)
+        msg.set_content(sanitize.html_to_text(html))
+        msg.add_alternative("<html><body>%s</body></html>" % html, subtype="html")
+    else:
+        msg.set_content(form.get("body", "").replace("\r\n", "\n"))
+
+
 def _build_message(form, files, sender):
     msg = EmailMessage()
     to = resolve_recipients(form.get("to", ""))
@@ -545,7 +671,14 @@ def _build_message(form, files, sender):
     elif imp == "low":
         msg["Importance"] = "low"
         msg["X-Priority"] = "5"
-    msg.set_content(form.get("body", "").replace("\r\n", "\n"))
+    if form.get("receipt"):
+        msg["Disposition-Notification-To"] = sender
+    _set_body(msg, form)
+    _add_attachments(msg, form, files)
+    return msg, [a for _, a in to + cc + bcc]
+
+
+def _add_attachments(msg, form, files):
     # Anlagen der Vorlage (Weiterleiten, Entwurf)
     keep = set(int(x) for x in form.getlist("keep_att") if x.isdigit())
     if keep and form.get("ref_f") and form.get("ref_uid"):
@@ -562,7 +695,6 @@ def _build_message(form, files, sender):
             maintype, _, subtype = ctype.partition("/")
             msg.add_attachment(data, maintype=maintype, subtype=subtype or "octet-stream",
                                filename=os.path.basename(fs.filename.replace("\\", "/")))
-    return msg, [a for _, a in to + cc + bcc]
 
 
 @bp.route("/compose", methods=["POST"])
@@ -572,7 +704,8 @@ def compose_post():
     m = me()
     addr = (m.mail if m and m.mail else "%s@%s" % (g.user, CFG.get("maildomain") or "localhost"))
     sender = formataddr((display_name(), addr))
-    d = {k: form.get(k, "") for k in ("to", "cc", "bcc", "subject", "body", "importance", "mode", "ref_f", "ref_uid")}
+    d = {k: form.get(k, "") for k in ("to", "cc", "bcc", "subject", "body", "importance", "mode", "ref_f", "ref_uid",
+                                  "html", "receipt")}
     d["fwd_attachments"] = []
     try:
         if action == "save":
@@ -583,7 +716,8 @@ def compose_post():
                     msg[h.capitalize()] = form.get(h)
             msg["Subject"] = form.get("subject", "")
             msg["Date"] = formatdate(localtime=True)
-            msg.set_content(form.get("body", "").replace("\r\n", "\n"))
+            _set_body(msg, form)
+            _add_attachments(msg, form, request.files.getlist("attach"))
             drafts = g.mbox.special("drafts")
             g.mbox.append(drafts.raw, msg.as_bytes(), "(\\Seen \\Draft)")
             if d["mode"] == "draft" and d["ref_uid"]:
@@ -600,6 +734,8 @@ def compose_post():
             g.mbox.append(sent.raw, msg.as_bytes(), "(\\Seen)")
         if d["mode"] in ("reply", "replyall") and d["ref_uid"]:
             g.mbox.set_flag(d["ref_f"], [int(d["ref_uid"])], "\\Answered")
+        if d["mode"] == "forward" and d["ref_uid"] and is03():
+            g.mbox.set_flag(d["ref_f"], [int(d["ref_uid"])], "$Forwarded")
         if d["mode"] == "draft" and d["ref_uid"]:
             g.mbox.delete(d["ref_f"], [int(d["ref_uid"])])
         return render_template("closewin.html", text="")
@@ -902,12 +1038,16 @@ def contact_post():
     if f.get("action") == "delete":
         try:
             dav().delete(href)
+            if is03():
+                web03.contacts_changed()
         except DavError as e:
             return render_template("closewin.html", text=str(e))
         return render_template("closewin.html", text="")
     fields = {k: v.strip() for k, v in f.items() if k not in ("href", "action")}
     try:
         dav().save_contact(href, fields)
+        if is03():
+            web03.contacts_changed()
         return render_template("closewin.html", text="")
     except DavError as e:
         c = ical.Contact()
@@ -943,6 +1083,9 @@ TIMEZONES = [
 
 @bp.route("/options", methods=["GET", "POST"])
 def options():
+    if is03():
+        from .web03 import options03
+        return options03()
     msg = ""
     if request.method == "POST":
         p = g.prefs
@@ -978,9 +1121,21 @@ def password():
             except Exception as e:
                 err = "Das Kennwort konnte nicht geändert werden: %s" % e
             if not err:
+                if g.get("session"):
+                    g.session.password = new     # die laufende Sitzung gilt weiter
+                    return render_template("closewin.html", text="Das Kennwort wurde geändert.", reload=False)
                 return render_template("closewin.html", text="Das Kennwort wurde geändert. Melden Sie sich mit dem "
                                                              "neuen Kennwort erneut an.", reload=False)
     return render_template("password.html", error=err, domain=CFG.get("netbios", ""), user=g.user)
+
+
+def _headers(r):
+    r.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    r.headers.setdefault("Referrer-Policy", "same-origin")
+    r.headers.setdefault("X-Content-Type-Options", "nosniff")
+    if not request.path.startswith(CFG["prefix"] + "/static/"):
+        r.headers.setdefault("Cache-Control", "no-store")
+    return r
 
 
 # ---------------------------------------------------------------------
@@ -988,6 +1143,12 @@ def create_app(cfg=None):
     global CFG
     CFG = cfg or config.load()
     app = Flask(__name__)
+    app.jinja_env.globals["dict"] = dict
+    if is03():
+        app.jinja_loader = ChoiceLoader([FileSystemLoader(os.path.join(app.root_path, "templates", d))
+                                         for d in ("2003", "")])
+        # Verbindungen von außen nie in Rahmen fremder Seiten zeigen
+        app.after_request(_headers)
     app.jinja_env.trim_blocks = True
     app.jinja_env.lstrip_blocks = True
     app.register_blueprint(bp, url_prefix=CFG["prefix"])
@@ -996,3 +1157,6 @@ def create_app(cfg=None):
     def root():
         return redirect(CFG["prefix"] + "/")
     return app
+
+
+from . import web03  # noqa: E402,F401  (hängt die Seiten von 2003 an bp)
