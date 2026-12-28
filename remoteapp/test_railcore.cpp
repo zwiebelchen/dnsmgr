@@ -45,6 +45,14 @@ int main() {
 	const std::string ss = "LISTEN 0 2 0.0.0.0:3389 0.0.0.0:* users:((\"xrdp\",pid=1,fd=1))\nLISTEN 0 2 [::]:13390 [::]:*\n";
 	CHECK(listener(ss, 3389) == "xrdp" && listener(ss, 3390).empty() && listener(ss, 13390) == "unbekannt");
 	CHECK(rdpFile(AppsFile(t).apps[0], "h", 3390).find("full address:s:h:3390\r\n") == 0);
+	WebSite w, r;
+	w.host = "apps.firma.example"; w.cert = "/etc/x y/a.crt"; w.key = "/k"; w.backend = 8085;
+	CHECK(w.url() == "https://apps.firma.example/" && readWebSite(webSite(w), r) && r.host == w.host && r.cert == w.cert && r.key == w.key && r.backend == 8085 && r.port == 443 && r.redirect);
+	w.port = 8443; w.redirect = false;
+	CHECK(w.url() == "https://apps.firma.example:8443/" && readWebSite("Listen 8443\n" + webSite(w), r) && r.port == 8443 && !r.redirect);
+	CHECK(webSite(w).find("ProxyPass /ws ") < webSite(w).find("ProxyPass / ") && !readWebSite("", r));
+	CHECK(checkHost("apps.x-y.de").empty() && !checkHost("apps").empty() && !checkHost("a b.de").empty() && !checkHost("192.168.1.2").empty() && !checkHost("-a.de").empty() && !checkHost("a..de").empty() && !checkHost("a.de.").empty() && !checkHost("a.de\nX").empty());
+	CHECK(backendPort("ExecStart={ argv[]=/x.py --listen 127.0.0.1 --port 8099 --shell kiosk ; }") == 8099 && backendPort("") == 8081);
 	printf("railcore: %d Prüfungen, %d Fehler\n", checks, fails);
 	return fails != 0;
 }

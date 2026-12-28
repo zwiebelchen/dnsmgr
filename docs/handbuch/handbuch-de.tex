@@ -603,6 +603,25 @@ Mit RemoteApp erscheint nur das Fenster eines Programms auf dem Client. Windows 
 Der Sitzungshost verwendet zunächst ein selbstsigniertes Zertifikat. Die RDP-Dateien enthalten deshalb \prog{authentication level:i:0}, der Client prüft den Server also nicht. Mit einem eigenen Zertifikat setzen Sie den Wert auf 2.
 \end{hinweis}
 
+\subsection*{Im Browser: Web Access}\label{sec:webaccess}
+Mit Web Access starten Benutzer die Programme im Browser, ganz ohne RDP-Client.
+\begin{enumerate}
+\item \ui{Web Access} markieren, \ui{Installieren...} wählen und den Dienst starten.
+\item In \prog{dnsmgr} einen Host-Eintrag anlegen, etwa \prog{apps.firma.example}, der auf diesen Server zeigt.
+\item \ui{Web Access veröffentlichen...}: Namen eintragen, Zertifikat wählen, \ui{OK}. Apache wird bei Bedarf installiert.
+\end{enumerate}
+\shot[0.6]{webaccess}{Web Access bekommt eine eigene Website in Apache}
+Danach zeigt der RemoteApp-Manager die Adresse an, zum Beispiel \prog{https://apps.firma.example/}. Die Benutzer melden sich dort mit Benutzername und Kennwort an.
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Zertifikat} & \textbf{Wann}}
+Zertifizierungsstelle dieses Servers & im eigenen Netz; Computer, die der Stelle vertrauen, zeigen keine Warnung (Programm \prog{certsrv}) \\
+Eigenes & zum Ausprobieren; der Browser warnt \\
+Vorhandenes & für Zugriff aus dem Internet, etwa von Let's Encrypt \\
+\end{tab}
+Ausgestellte Zertifikate gelten rund zwei Jahre. Zum Erneuern veröffentlichen Sie noch einmal.
+\begin{hinweis}
+Der Dienst selbst lauscht nur auf \prog{127.0.0.1:8081}. Ohne Veröffentlichung ist er deshalb nur auf dem Server erreichbar. Ein Unterordner einer vorhandenen Website geht nicht, es muss ein eigener Name sein. Belegt die \ui{RemoteApp- und Desktopverbindung} schon Port 443, wählen Sie für Web Access einen anderen, zum Beispiel 8443.
+\end{hinweis}
+
 \section{Sitzungen verwalten (tsadmin)}
 \shot{tsadmin}{Die Terminaldiensteverwaltung meldet beim Start, welche Dienste fehlen}
 \begin{tab}{L{38mm}L{112mm}}{\textbf{Befehl} & \textbf{Wirkung}}
@@ -889,6 +908,7 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \file{/etc/ice2k/owa.conf} & Outlook Web Access \\
 \file{/etc/lightdm/ice2k-logon.conf} & Anmeldebildschirm \\
 \file{/etc/weston-rail/apps.conf} & RemoteApp-Programme \\
+\file{/etc/apache2/sites-available/ice2k-webaccess.conf} & Website für Web Access \\
 \file{/var/lib/ice2k/inetmgr/} & Sicherungen der Website- und FTP-Konfiguration \\
 \file{/var/lib/ice2k/secpol/local.inf} & lokale Sicherheitsrichtlinie \\
 \file{/var/vmail/} & Postfächer \\
@@ -907,6 +927,7 @@ Zeitdienst & 123 UDP \\
 FTP & 21 TCP, dazu der Bereich für passive Verbindungen; SFTP (Zusatz) 2222 TCP \\
 Web & 80, 443 TCP \\
 Terminaldienste, RemoteApp & 3389 TCP, RemoteApp gegebenenfalls 3390 \\
+RemoteApp Web Access & 443 TCP (und 80 für die Umleitung) \\
 SMTP, Übermittlung & 25, 587 TCP \\
 IMAP4, POP3 & 143, 993 und 110, 995 TCP \\
 Chat (XMPP, MSN Messenger, Kapitel~\ref{ch:chat}) & 5222, 5280 und 1863 TCP \\

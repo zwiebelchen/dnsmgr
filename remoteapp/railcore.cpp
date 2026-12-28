@@ -244,4 +244,160 @@ std::string rdpFile(const App& a, const std::string& host, int port) {
 	       "disableconnectionsharing:i:1\r\ndrivestoredirect:s:*\r\nredirectprinters:i:1\r\n";
 }
 
+// ---------------------------------------------------------------------
+// Web Access hinter Apache
+// ---------------------------------------------------------------------
+const char* const WEB_SITE = "/etc/apache2/sites-available/ice2k-webaccess.conf";
+const char* const WEB_CERT = "/etc/ice2k/webaccess/web.crt";
+const char* const WEB_KEY = "/etc/ice2k/webaccess/web.key";
+
+std::string webSite(const WebSite& w) {
+	const std::string p = std::to_string(w.port), b = "127.0.0.1:" + std::to_string(w.backend);
+	std::string s = "# RemoteApp Web Access -- angelegt vom RemoteApp-Manager (ice2k).\n"
+	                "# Aenderungen gehen beim naechsten Veroeffentlichen verloren.\n";
+	if (w.redirect) s += "<VirtualHost *:80>\n\tServerName " + w.host + "\n\tRedirect permanent / " + w.url() + "\n</VirtualHost>\n";
+	s += "<VirtualHost *:" + p + ">\n\tServerName " + w.host + "\n\tSSLEngine on\n"
+	     "\tSSLCertificateFile \"" + w.cert + "\"\n\tSSLCertificateKeyFile \"" + w.key + "\"\n"
+	     "\tProxyRequests Off\n\tProxyPreserveHost On\n"
+	     // Die Sitzung läuft über einen WebSocket und kann lange still sein
+	     "\tProxyPass /ws ws://" + b + "/ws timeout=86400\n"
+	     "\tProxyPass / http://" + b + "/\n\tProxyPassReverse / http://" + b + "/\n"
+	     "\tErrorLog ${APACHE_LOG_DIR}/ice2k-webaccess-error.log\n"
+	     "\tCustomLog ${APACHE_LOG_DIR}/ice2k-webaccess-access.log combined\n</VirtualHost>\n";
+	return s;
+}
+bool readWebSite(const std::string& text, WebSite& w) {
+	std::istringstream in(text);
+	w = WebSite();
+	w.redirect = false;
+	bool ssl = false;
+	for (std::string l; std::getline(in, l); ) {
+		std::istringstream i(l);
+		std::string k, v;
+		i >> k;
+		std::getline(i, v);
+		v = trim(v);
+		if (v.size() > 1 && v[0] == '"') v = v.substr(1, v.size() - 2);
+		if (k == "<VirtualHost") { const int p = atoi(v.c_str() + v.find(':') + 1); if (p == 80) w.redirect = true; else w.port = p; }
+		else if (k == "ServerName") w.host = v;
+		else if (k == "SSLCertificateFile") { w.cert = v; ssl = true; }
+		else if (k == "SSLCertificateKeyFile") w.key = v;
+		else if (k == "ProxyPassReverse") { const size_t c = v.rfind(':'); if (c != std::string::npos) w.backend = atoi(v.c_str() + c + 1); }
+	}
+	return ssl && !w.host.empty();
+}
+std::string checkHost(const std::string& h) {
+	bool ok = !h.empty() && h.size() < 64 && h.find('.') != std::string::npos && h.find("..") == std::string::npos;
+	for (size_t i = 0; i < h.size(); i++) {
+		const char c = h[i];
+		const bool edge = i == 0 || i + 1 == h.size() || h[i - 1] == '.' || h[i + 1] == '.';
+		ok = ok && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-') && !(edge && (c == '-' || (c == '.' && (i == 0 || i + 1 == h.size()))));
+	}
+	if (ok && h.find_first_not_of("0123456789.") == std::string::npos) return "Geben Sie einen Namen ein, keine IP-Adresse. Apache unterscheidet die Websites am Namen.";
+	return ok ? "" : "Geben Sie einen vollständigen Namen ein, zum Beispiel apps.firma.example.";
+}
+int backendPort(const std::string& e) {
+	size_t p = e.find("--port");
+	if (p == std::string::npos) return 8081;
+	p = e.find_first_of("0123456789", p);
+	const int n = p == std::string::npos ? 0 : atoi(e.c_str() + p);
+	return n > 0 && n < 65536 ? n : 8081;
+}
+
+// Scheitert etwas, steht danach wieder der vorherige Stand.
+const char* const PUBLISH = R"SH(host=$1 port=$2 mode=$3 cert=$4 key=$5
+site=/etc/apache2/sites-available/ice2k-webaccess.conf; on=/etc/apache2/sites-enabled/ice2k-webaccess.conf
+umask 077; T=$(mktemp -d) || exit 1; trap 'rm -rf "$T"' EXIT
+cat > "$T/site"
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+if ! command -v apache2ctl > /dev/null; then
+	echo "== Apache wird installiert"
+	apt-get update -q > "$T/out" 2>&1; apt-get install -y -q apache2 > "$T/out" 2>&1 || { tail -n 15 "$T/out"; exit 1; }
+fi
+if [ "$mode" = file ]; then
+	a=$(openssl x509 -noout -pubkey -in "$cert" 2> /dev/null) || { echo "Das Zertifikat kann nicht gelesen werden: $cert"; exit 1; }
+	b=$(openssl pkey -pubout -in "$key" -passin pass: 2> /dev/null) || { echo "Der private Schlüssel kann nicht gelesen werden oder ist mit einem Kennwort geschützt: $key"; exit 1; }
+	[ "$a" = "$b" ] || { echo "Zertifikat und privater Schlüssel gehören nicht zusammen."; exit 1; }
+	openssl x509 -noout -checkend 0 -in "$cert" > /dev/null || { echo "Das Zertifikat ist abgelaufen."; exit 1; }
+else
+	cat > "$T/cnf" <<X
+[ req ]
+distinguished_name = dn
+prompt = no
+[ dn ]
+CN = $host
+[ stelle ]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+[ web ]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:$host
+X
+	{
+	openssl req -config "$T/cnf" -newkey rsa:2048 -nodes -keyout "$T/key" -out "$T/csr" &&
+	if [ "$mode" = ca ]; then
+		openssl ca -batch -notext -config /etc/ice2k/ca/openssl.cnf -extfile "$T/cnf" -extensions web -days 730 -in "$T/csr" -out "$T/crt"
+	else
+		# Aussteller nur für dieses Zertifikat; sein Schlüssel wird sofort weggeworfen
+		openssl req -x509 -config "$T/cnf" -extensions stelle -newkey rsa:2048 -nodes -days 825 -sha256 -subj "/CN=Aussteller $host" -keyout "$T/cakey" -out "$T/ca" &&
+		openssl x509 -req -in "$T/csr" -CA "$T/ca" -CAkey "$T/cakey" -set_serial "0x$(openssl rand -hex 16)" -days 825 -sha256 -extfile "$T/cnf" -extensions web -out "$T/crt"
+	fi
+	} > "$T/out" 2>&1 || { echo "Das Zertifikat konnte nicht ausgestellt werden:"; tail -n 8 "$T/out"; exit 1; }
+fi
+for f in "$site" "$cert" "$key"; do [ ! -e "$f" ] || cp -p "$f" "$T/alt-${f##*/}"; done
+was=; [ ! -e "$on" ] || was=1
+mods=$(ls /etc/apache2/mods-enabled 2> /dev/null)
+undo() {
+	if [ -e "$T/alt-${site##*/}" ]; then cp -p "$T/alt-${site##*/}" "$site"; else rm -f "$site" "$on"; fi
+	[ -n "$was" ] || rm -f "$on"
+	if [ "$mode" != file ]; then for f in "$cert" "$key"; do if [ -e "$T/alt-${f##*/}" ]; then cp -p "$T/alt-${f##*/}" "$f"; else rm -f "$f"; fi; done; fi
+	for m in ssl proxy proxy_http proxy_wstunnel; do echo "$mods" | grep -qx "$m.load" || a2dismod -q -f "$m" > /dev/null 2>&1; done
+	systemctl reload-or-restart apache2 > /dev/null 2>&1
+}
+if [ "$mode" != file ]; then
+	install -d -m 700 "${cert%/*}"
+	install -m 644 "$T/crt" "$cert" && install -m 600 "$T/key" "$key" || { undo; exit 1; }
+	[ "$mode" != own ] || install -m 644 "$T/ca" "${cert%.crt}.ca"
+fi
+# Andere Anschlüsse als 443 kennt Apache von sich aus nicht
+if [ "$port" != 443 ] && ! grep -rhsE "^[[:space:]]*Listen[[:space:]]+([^[:space:]]*:)?$port([[:space:]]|\$)" /etc/apache2/ports.conf /etc/apache2/conf-enabled $(ls -d /etc/apache2/sites-enabled/* 2> /dev/null | grep -v ice2k-webaccess) | grep -q .; then
+	{ echo "Listen $port"; cat "$T/site"; } > "$T/site2" && mv "$T/site2" "$T/site"
+fi
+install -m 644 "$T/site" "$site"
+{ a2enmod -q ssl proxy proxy_http proxy_wstunnel && a2ensite -q ice2k-webaccess; } > "$T/out" 2>&1 || { cat "$T/out"; undo; exit 1; }
+if ! apache2ctl configtest > "$T/out" 2>&1; then echo "Apache lehnt die Konfiguration ab:"; grep -v AH00558 "$T/out"; undo; exit 1; fi
+systemctl enable -q apache2 2> /dev/null
+# Neue Module und Anschlüsse brauchen einen Neustart, kein bloßes Neuladen
+if ! systemctl restart apache2 > "$T/out" 2>&1; then
+	echo "Apache startet mit der neuen Website nicht:"; cat "$T/out"; journalctl -u apache2 -n 6 --no-pager -o cat 2> /dev/null; undo; exit 1
+fi
+python3 - "$host" "$port" <<'X'
+import socket, ssl, sys, time
+host, port = sys.argv[1], int(sys.argv[2])
+c = ssl.create_default_context(); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
+for i in range(10):
+    try:
+        s = c.wrap_socket(socket.create_connection(('127.0.0.1', port), 5), server_hostname=host)
+        s.sendall(('GET /api/me HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' % host).encode())
+        r = s.recv(200).split(b'\r\n')[0].decode('latin-1')
+        if ' 200 ' in r + ' ': sys.exit(0)
+    except OSError as e: r = str(e)
+    time.sleep(1)
+print('Die Website ist eingerichtet, antwortet aber nicht richtig: ' + r)
+sys.exit(2)
+X
+r=$?
+[ "$r" = 0 ] || exit 2
+getent ahosts "$host" > /dev/null || exit 3
+)SH";
+
+const char* const UNPUBLISH = R"SH(a2dissite -q ice2k-webaccess > /dev/null 2>&1
+rm -f /etc/apache2/sites-available/ice2k-webaccess.conf /etc/apache2/sites-enabled/ice2k-webaccess.conf
+rm -rf /etc/ice2k/webaccess
+systemctl restart apache2 2>&1
+)SH";
+
 } // namespace rail

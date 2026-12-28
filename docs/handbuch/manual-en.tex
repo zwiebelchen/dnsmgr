@@ -603,6 +603,25 @@ With RemoteApp, only the window of one program appears on the client. Windows ha
 The session host starts out with a self-signed certificate. The RDP files therefore contain \prog{authentication level:i:0}, which means the client does not verify the server. Once you use your own certificate, set the value to 2.
 \end{hinweis}
 
+\subsection*{In the browser: Web Access}\label{sec:webaccess}
+With Web Access, users start the programs in their browser, without any RDP client.
+\begin{enumerate}
+\item Select \ui{Web Access}, choose \ui{Installieren...} \en{Install} and start the service.
+\item In \prog{dnsmgr}, create a host record such as \prog{apps.firma.example} that points to this server.
+\item \ui{Web Access veröffentlichen...} \en{Publish Web Access}: enter the name, choose a certificate, \ui{OK}. Apache is installed if necessary.
+\end{enumerate}
+\shot[0.6]{webaccess}{Web Access gets its own website in Apache}
+RemoteApp Manager then shows the address, for example \prog{https://apps.firma.example/}. Users log on there with their user name and password.
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Certificate} & \textbf{When}}
+Certification authority of this server & inside your own network; computers that trust the authority show no warning (program \prog{certsrv}) \\
+Self-issued & for trying it out; the browser shows a warning \\
+Existing & for access from the internet, for example from Let's Encrypt \\
+\end{tab}
+Issued certificates are valid for about two years. To renew one, publish again.
+\begin{hinweis}
+The service itself only listens on \prog{127.0.0.1:8081}. Without publishing it can therefore only be reached on the server. A subfolder of an existing website does not work; it needs its own name. If \ui{RemoteApp- und Desktopverbindung} \en{RemoteApp and Desktop Connection} already occupies port 443, choose a different one for Web Access, such as 8443.
+\end{hinweis}
+
 \section{Managing sessions (tsadmin)}
 \shot{tsadmin}{At startup, Terminal Services Manager reports which services are missing}
 \begin{tab}{L{62mm}L{88mm}}{\textbf{Command} & \textbf{Effect}}
@@ -889,6 +908,7 @@ The complete and current list is in the project's \file{README.md} under \emph{W
 \file{/etc/ice2k/owa.conf} & Outlook Web Access \\
 \file{/etc/lightdm/ice2k-logon.conf} & logon screen \\
 \file{/etc/weston-rail/apps.conf} & RemoteApp programs \\
+\file{/etc/apache2/sites-available/ice2k-webaccess.conf} & website for Web Access \\
 \file{/var/lib/ice2k/inetmgr/} & backups of the website and FTP configuration \\
 \file{/var/lib/ice2k/secpol/local.inf} & local security policy \\
 \file{/var/vmail/} & mailboxes \\
@@ -907,6 +927,7 @@ Time service & 123 UDP \\
 FTP & 21 TCP plus the range for passive connections; SFTP (extra) 2222 TCP \\
 Web & 80, 443 TCP \\
 Terminal Services, RemoteApp & 3389 TCP, RemoteApp possibly 3390 \\
+RemoteApp Web Access & 443 TCP (and 80 for the redirect) \\
 SMTP, submission & 25, 587 TCP \\
 IMAP4, POP3 & 143, 993 and 110, 995 TCP \\
 Chat (XMPP, MSN Messenger, chapter~\ref{ch:chat}) & 5222, 5280 and 1863 TCP \\

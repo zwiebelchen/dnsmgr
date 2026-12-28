@@ -19,7 +19,7 @@ Server 2008 nicht vorlagen; die Symbole stammen aus `tsadmin.exe` und
 |---|---|---|
 | RemoteApp-Sitzungshost | `weston-rail-broker` | 3389, wählbar |
 | RemoteApp- und Desktopverbindung | `weston-rail-feed` | 443 |
-| Web Access | `weston-rail-web` | 8081 (hinter Caddy oder nginx) |
+| Web Access | `weston-rail-web` | 8081, nur auf `127.0.0.1`; veröffentlicht über Apache |
 
 - **Installieren / Neue Version**: holt die Quellen von GitHub nach
   `/usr/local/src/ice2k`, installiert die Pakete und baut nach `/usr/local`
@@ -29,6 +29,13 @@ Server 2008 nicht vorlagen; die Symbole stammen aus `tsadmin.exe` und
 - **Port**: xrdp und der Sitzungshost wollen beide 3389. Ist der Port
   belegt, fragt das Programm und schlägt 3390 vor. Gespeichert wird er in
   `/etc/systemd/system/weston-rail-broker.service.d/zz-ice2k.conf`.
+
+- **Web Access veröffentlichen**: legt in Apache eine eigene Website an
+  (`ice2k-webaccess.conf`, HTTPS, wahlweise Umleitung von HTTP) und zeigt die
+  Adresse. Das Zertifikat stellt die Zertifizierungsstelle dieses Servers aus,
+  ein eigener Aussteller, oder Sie geben ein vorhandenes an. Ein eigener Name
+  ist nötig, weil `weston-rail-web` feste Pfade ab `/` benutzt. Lehnt Apache
+  die Konfiguration ab, wird der vorherige Stand wiederhergestellt.
 
 ## Programme
 
@@ -52,7 +59,8 @@ Befehl, Eigenschaften, Entfernen, RDP-Datei erstellen.
 - Freigabe einzelner Programme nur für bestimmte Gruppen
 
 Geprüft: Bau und Aktualisierung des Sitzungshosts über die Oberfläche (unter
-Ubuntu 24.04), Port, Programme, RDP-Datei. Nicht geprüft: Installation des
-Web Access, Debian 13, echtes systemd.
+Ubuntu 24.04), Port, Programme, RDP-Datei, Veröffentlichen des Web Access mit
+Apache 2.4 (Startseite, WebSocket, Zurückrollen). Nicht geprüft: Installation des
+Web Access, eine Programmsitzung im Browser, Debian 13, echtes systemd.
 
 `make test` prüft den Kern (`railcore`) ohne Oberfläche.

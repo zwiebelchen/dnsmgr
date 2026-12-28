@@ -50,6 +50,27 @@ std::string listener(const std::string& ss, int port);
 
 std::string rdpFile(const App& a, const std::string& host, int port);
 
+// --- Web Access hinter Apache ---
+// Der Webzugang lauscht nur auf 127.0.0.1 und benutzt feste Pfade ab "/".
+// Er braucht deshalb einen eigenen Namen (vhost), kein Unterverzeichnis.
+extern const char* const WEB_SITE;         // /etc/apache2/sites-available/...
+struct WebSite {
+	std::string host;
+	int port = 443, backend = 8081;
+	std::string cert, key;
+	bool redirect = true;                  // http:// auf https:// umleiten
+	std::string url() const { return "https://" + host + (port == 443 ? "" : ":" + std::to_string(port)) + "/"; }
+};
+extern const char* const WEB_CERT;         // vom Programm ausgestellt
+extern const char* const WEB_KEY;
+std::string webSite(const WebSite& w);
+bool readWebSite(const std::string& text, WebSite& w);    // false: keine Datei von uns
+std::string checkHost(const std::string& host);           // "" oder was nicht stimmt
+int backendPort(const std::string& execStart);            // aus "systemctl show -p ExecStart"
+// bash; Eingabe: Text der Site. Argumente: Name, Anschluss, ca|own|file, Zertifikat, Schlüssel
+extern const char* const PUBLISH;
+extern const char* const UNPUBLISH;
+
 extern const char* const INSTALL_SERVER;   // Broker, Arbeitsbereich, Sitzungsverwaltung
 extern const char* const INSTALL_WEB;      // Webzugang samt guacd
 

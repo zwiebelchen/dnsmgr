@@ -14,6 +14,7 @@
 #include "../common/mmc/mmc.h"
 #include "../common/svcprobe/svcprobe.h"
 #include "../common/ui/msgbox.h"
+#include "../common/ui/dlg.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -257,7 +258,7 @@ struct Component { const char *name, *unit, *what, *script; int port; };
 static const Component COMPONENTS[] = {
 	{ "RemoteApp-Sitzungshost", "weston-rail-broker", "nimmt RDP-Verbindungen an, eine Sitzung je Benutzer", rail::INSTALL_SERVER, 0 },
 	{ "RemoteApp- und Desktopverbindung", "weston-rail-feed", "Arbeitsbereich für Startmenü und \"Windows App\"", rail::INSTALL_SERVER, 443 },
-	{ "Web Access", "weston-rail-web", "RemoteApps im Browser (hinter Caddy oder nginx)", rail::INSTALL_WEB, 8081 },
+	{ "Web Access", "weston-rail-web", "RemoteApps im Browser", rail::INSTALL_WEB, 8081 },
 };
 enum { BROKER, FEED, WEB, COMPONENT_COUNT };
 
@@ -265,7 +266,9 @@ class RemoteApp : public FXMainWindow {
 	FXDECLARE(RemoteApp)
 	mmc::List *parts = NULL, *apps = NULL;
 	FXTextField* portField = NULL;
-	FXLabel *portNote = NULL, *status = NULL;
+	FXLabel *portNote = NULL, *webNote = NULL, *status = NULL;
+	rail::WebSite web;
+	bool published = false;
 	FXIcon *icoProg, *icoOn, *icoOff, *icoNone;
 	svcprobe::UnitState state[COMPONENT_COUNT];
 	std::string brokerArgs;
@@ -281,11 +284,12 @@ class RemoteApp : public FXMainWindow {
 	std::string listeners() const { std::string o; run({ "ss", "-tlnpH" }, o, g_haveRoot); return o; }
 	bool setPort(int p);
 	bool startPart(int i);
+	void publishWeb();
 	bool fail(const char* what, const std::string& out) { ice2kui::error(this, MBOX_OK, programTitle().text(), "%s\n\n%s", what, out.substr(out.size() > 900 ? out.size() - 900 : 0).c_str()); return false; }
 protected:
 	RemoteApp() {}
 public:
-	enum { ID_PARTS = FXMainWindow::ID_LAST, ID_APPS, ID_INSTALL, ID_START, ID_STOP, ID_PORT, ID_ADD, ID_EDIT, ID_REMOVE, ID_RDP, ID_TSADMIN, ID_REFRESH };
+	enum { ID_PARTS = FXMainWindow::ID_LAST, ID_APPS, ID_INSTALL, ID_START, ID_STOP, ID_PORT, ID_ADD, ID_EDIT, ID_REMOVE, ID_RDP, ID_PUBLISH, ID_BROWSER, ID_TSADMIN, ID_REFRESH };
 	RemoteApp(FXApp* a);
 	virtual void create();
 	long onCommand(FXObject*, FXSelector, void*);
@@ -332,6 +336,10 @@ RemoteApp::RemoteApp(FXApp* a) : FXMainWindow(a, programTitle(), NULL, NULL, DEC
 	portField = new FXTextField(h, 6, this, ID_PORT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | FRAME_THICK | LAYOUT_CENTER_Y);
 	button(h, "Ü&bernehmen", ID_PORT);
 	portNote = new FXLabel(h, " ", NULL, JUSTIFY_LEFT | LAYOUT_CENTER_Y);
+	h = new FXHorizontalFrame(g, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
+	button(h, "&Web Access veröffentlichen...", ID_PUBLISH);
+	button(h, "Im Browser öff&nen", ID_BROWSER);
+	webNote = new FXLabel(h, " ", NULL, JUSTIFY_LEFT | LAYOUT_CENTER_Y);
 
 	g = new FXGroupBox(this, "RemoteApp-Programme", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,6,10, 0,6);
 	h = new FXHorizontalFrame(g, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 8,0);
@@ -372,6 +380,8 @@ void RemoteApp::refresh() {
 	const std::string who = rail::listener(listeners(), port);
 	const bool foreign = !who.empty() && who.compare(0, 11, "weston-rail") != 0;
 	portNote->setText(foreign ? FXString("Achtung: Diesen Port belegt bereits \"") + who.c_str() + "\"." : port == 3389 ? FXString("Standard; xrdp braucht dann einen anderen.") : FXString("Clients verbinden sich mit ") + host.c_str() + ":" + FXStringVal(port));
+	published = rail::readWebSite(slurp(rail::WEB_SITE), web) && access("/etc/apache2/sites-enabled/ice2k-webaccess.conf", F_OK) == 0;
+	webNote->setText(!installed(WEB) ? FXString("Web Access ist nicht installiert.") : published ? FXString("Adresse: ") + web.url().c_str() + (state[WEB].running() ? "" : "  (Dienst beendet)") : FXString("Web Access ist noch nicht veröffentlicht und nur auf diesem Server erreichbar."));
 	file = rail::AppsFile(slurp(APPS));
 	apps->clearItems();
 	for (auto& x : file.apps) apps->appendItem(FXString(x.title.empty() ? x.name.c_str() : x.title.c_str()) + "\t" + x.name.c_str() + "\t" + x.command.c_str() + "\t" + (x.clientArguments ? "Zugelassen" : "Nicht zugelassen"), icoProg, icoProg);
@@ -394,6 +404,8 @@ long RemoteApp::onUpdate(FXObject* o, FXSelector sel, void*) {
 	case ID_ADD: on = on && installed(BROKER); break;
 	case ID_EDIT: case ID_REMOVE: on = on && current() >= 0; break;
 	case ID_RDP: on = current() >= 0; break;
+	case ID_PUBLISH: on = on && installed(WEB); break;
+	case ID_BROWSER: on = published; break;
 	default: on = true;
 	}
 	o->handle(this, FXSEL(SEL_COMMAND, on ? ID_ENABLE : ID_DISABLE), NULL);
@@ -445,6 +457,92 @@ bool RemoteApp::startPart(int i) {
 	return rc == 0 || fail("Der Dienst konnte nicht gestartet werden:", out);
 }
 
+// Eigene Website in Apache, die auf den Webzugang weiterreicht
+void RemoteApp::publishWeb() {
+	using namespace ice2kui;
+	const FXString T = programTitle();
+	std::string out;
+	const bool ca = run({ "test", "-f", "/etc/ice2k/ca/private/ca.key", "-a", "-f", "/etc/ice2k/ca/openssl.cnf" }, out, true) == 0;
+	const bool foreignCert = published && web.cert != rail::WEB_CERT;
+	Dlg d(this, "Web Access veröffentlichen");
+	dialogTitle() = T;
+	FXTextField *name, *port_, *cert, *key;
+	FXRadioButton *byCa, *own, *have;
+	FXCheckButton* redirect;
+	bool withdraw = false;
+	rail::WebSite w;
+	d.okCancel([&] {
+		w = rail::WebSite();
+		w.host = trimmed(name->getText());
+		for (char& c : w.host) c = (char)tolower((unsigned char)c);
+		if (!d.fail(rail::checkHost(w.host))) return false;
+		w.port = atoi(port_->getText().text());
+		if (w.port < 1 || w.port > 65535 || w.port == 80) return d.fail("Geben Sie einen Port zwischen 1 und 65535 ein, aber nicht 80. Üblich ist 443.");
+		w.redirect = redirect->getCheck();
+		w.cert = have->getCheck() ? trimmed(cert->getText()) : rail::WEB_CERT;
+		w.key = have->getCheck() ? trimmed(key->getText()) : rail::WEB_KEY;
+		if (w.key.empty()) w.key = w.cert;
+		if (w.cert.empty() || w.cert[0] != '/' || w.key[0] != '/' || (w.cert + w.key).find_first_of("\"\n") != std::string::npos) return d.fail("Geben Sie Zertifikat und Schlüssel mit vollständigem Pfad an.");
+		for (int p : { w.port, w.redirect ? 80 : w.port }) {
+			const std::string who = rail::listener(listeners(), p);
+			if (!who.empty() && who != "apache2") return d.fail("Port " + std::to_string(p) + " belegt bereits \"" + who + "\"." + (who.compare(0, 11, "weston-rail") == 0 ? "\n\nDas ist die RemoteApp- und Desktopverbindung. Beenden Sie sie, oder wählen Sie hier einen\nanderen Port, zum Beispiel 8443." : ""));
+		}
+		return true;
+	});
+	text(&d, "Web Access bekommt eine eigene Website in Apache. Der Name muss im DNS auf diesen Server\nzeigen; ein Unterordner einer vorhandenen Website geht nicht.");
+	FXHorizontalFrame* r = row(&d);
+	label(r, "&Name der Website:", 120);
+	const size_t dot = host.find('.');
+	name = field(r, published ? web.host : dot == std::string::npos ? "" : "apps" + host.substr(dot), 34);
+	label(r, "&HTTPS-Port:");
+	port_ = field(r, std::to_string(published ? web.port : 443), 6);
+	redirect = new FXCheckButton(&d, "Aufrufe mit http:// auf https:// &umleiten");
+	redirect->setCheck(!published || web.redirect);
+	FXVerticalFrame* g = group(&d, "Zertifikat");
+	byCa = new FXRadioButton(g, "Von der &Zertifizierungsstelle dieses Servers ausstellen");
+	own = new FXRadioButton(g, "&Eigenes ausstellen (der Browser warnt beim ersten Mal)");
+	have = new FXRadioButton(g, "&Vorhandenes verwenden (PEM):");
+	FXMatrix* m = new FXMatrix(g, 3, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 20,0,0,0, 6,4);
+	auto line = [&](const char* t, const std::string& v) {
+		label(m, t);
+		FXTextField* f = new FXTextField(m, 44, NULL, 0, FIELD);
+		f->setText(fx(v));
+		d.button(m, "...", [&d, f] { const FXString n = FXFileDialog::getOpenFilename(&d, "Datei wählen", f->getText().empty() ? FXString("/etc/ssl/") : f->getText()); if (!n.empty()) f->setText(n); });
+		return f;
+	};
+	cert = line("Zertifikat:", foreignCert ? web.cert : "");
+	key = line("Privater Schlüssel:", foreignCert ? web.key : "");
+	(foreignCert ? have : ca ? byCa : own)->setCheck(TRUE);
+	auto sync = [&] { setOn(m, have->getCheck()); };
+	d.radios({ byCa, own, have }, sync);
+	sync();
+	if (!ca) setOn(byCa, false);
+	if (published) d.button(&d, "Veröffentlichung &zurückziehen...", [&] {
+		if (ice2kui::question(&d, MBOX_YES_NO, T.text(), "Die Website %s wird aus Apache entfernt.\n\nMöchten Sie fortfahren?", web.host.c_str()) == MBOX_CLICKED_YES) { withdraw = true; d.finish(true); }
+	});
+	d.focus(name);
+	if (!d.execute(PLACEMENT_OWNER)) return;
+	getApp()->beginWaitCursor();
+	if (withdraw) {
+		const int rc = run({ "bash", "-c", rail::UNPUBLISH }, out, true);
+		getApp()->endWaitCursor();
+		if (rc != 0) fail("Apache konnte nicht neu gestartet werden:", out);
+		return;
+	}
+	if (!state[WEB].running() && !startPart(WEB)) { getApp()->endWaitCursor(); return; }
+	std::string e;
+	run({ "systemctl", "show", "-p", "ExecStart", COMPONENTS[WEB].unit }, e, false);
+	w.backend = rail::backendPort(e);
+	status->setText("  Die Website wird eingerichtet...");
+	getApp()->runWhileEvents();
+	const int rc = run({ "bash", "-c", rail::PUBLISH, "bash", w.host, std::to_string(w.port), have->getCheck() ? "file" : byCa->getCheck() ? "ca" : "own", w.cert, w.key }, out, true, rail::webSite(w));
+	getApp()->endWaitCursor();
+	if (rc != 0 && rc != 2 && rc != 3) { fail("Web Access konnte nicht veröffentlicht werden:", out); return; }
+	if (rc == 2) { fail("Web Access ist noch nicht erreichbar:", out); return; }
+	ice2kui::information(this, MBOX_OK, T.text(), "Web Access ist veröffentlicht:\n\n    %s\n\nBenutzer melden sich dort mit ihrem Benutzernamen und Kennwort an.%s", w.url().c_str(),
+		rc == 3 ? ("\n\nDer Name " + w.host + " ist im DNS noch nicht bekannt. Legen Sie in der\nDNS-Verwaltung einen Host-Eintrag (A) an, der auf diesen Server zeigt.").c_str() : "");
+}
+
 long RemoteApp::onCommand(FXObject*, FXSelector sel, void*) {
 	const int p = part(), a = current();
 	std::string out;
@@ -462,7 +560,9 @@ long RemoteApp::onCommand(FXObject*, FXSelector sel, void*) {
 		log.execute(PLACEMENT_OWNER);
 		refresh();
 		if (!log.ok || again || !installed(p)) return 1;
-		if (ice2kui::question(this, MBOX_YES_NO, programTitle().text(), "%s ist installiert. Soll der Dienst jetzt gestartet werden?", COMPONENTS[p].name) == MBOX_CLICKED_YES && startPart(p) && p == BROKER)
+		if (ice2kui::question(this, MBOX_YES_NO, programTitle().text(), "%s ist installiert. Soll der Dienst jetzt gestartet werden?", COMPONENTS[p].name) != MBOX_CLICKED_YES || !startPart(p)) break;
+		if (p == WEB) { refresh(); publishWeb(); }
+		if (p == BROKER)
 			ice2kui::information(this, MBOX_OK, programTitle().text(), "Der RemoteApp-Sitzungshost läuft auf Port %d.\n\n"
 				"Prüfen Sie jetzt die Liste der Programme. Für die Anmeldung lokaler Benutzer mit\nmstsc (NLA) tragen Sie jeden Benutzer einmal ein:\n\n    sudo weston-rail-passwd BENUTZER", port);
 		break;
@@ -529,6 +629,10 @@ long RemoteApp::onCommand(FXObject*, FXSelector sel, void*) {
 		if (!o) fail("Die Datei konnte nicht geschrieben werden:", f.text()); else status->setText(FXString("  Gespeichert: ") + f);
 		return 1;
 	}
+	case ID_PUBLISH: publishWeb(); break;
+	case ID_BROWSER:
+		if (fork() == 0) { setsid(); execlp("xdg-open", "xdg-open", web.url().c_str(), (char*)NULL); _exit(127); }
+		return 1;
 	case ID_TSADMIN:
 		if (fork() == 0) { setsid(); execlp("tsadmin", "tsadmin", (char*)NULL); _exit(127); }
 		return 1;
