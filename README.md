@@ -200,7 +200,7 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 - Gruppenrichtlinienverwaltung: Richtlinienergebnisse und -modellierung, Delegierung, WMI-Filter
 - Original-Banner der 2003-Anmeldung
-- der ice2k-Desktop selbst liest `/etc/ice2k/edition` noch nicht
+- der ice2k-Desktop liest `/etc/ice2k/edition` mit, kennt aber nur das Aussehen von 2000, XP und 2003; eine Auswahl des Benutzers in `~/.foxrc/Desktop` geht vor
 
 - Exchange 2003 (Schalter `exchange=2003`): Outlook Web Access 2003,
   Absender-/Empfänger-/Verbindungsfilter, abfragebasierte Verteilergruppen und

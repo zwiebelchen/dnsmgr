@@ -16,8 +16,8 @@
 //     if (ice2kedition::tools() >= ice2kedition::Srv03) ...
 //
 // So gilt eine Funktion automatisch auch für alle späteren Versionen.
-// ice2k selbst (libi2kbrand) liest "windows = 2k|xp|srv03" noch aus
-// ~/.foxrc/Desktop; die Schreibweise ist dieselbe. Header-only.
+// ice2k selbst (libi2kbrand) liest "windows=" ebenfalls; dort geht die Wahl
+// des Benutzers in ~/.foxrc/Desktop vor. Header-only.
 #ifndef ICE2K_EDITION_H
 #define ICE2K_EDITION_H
 
