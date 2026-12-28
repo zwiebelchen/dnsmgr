@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <map>
 #include <string>
 #include <vector>
 #include "xml.h"
@@ -78,6 +79,9 @@ struct Config {
 	bool autostart = false;
 	bool localtime = false;      // Uhr in Ortszeit (Windows)
 	bool agent = false;          // Kanal für den Gastagenten
+	std::string nvram;           // UEFI-Variablen (Datei), nur 2. Generation
+	std::string display = "vnc"; // vnc, spice; sonst: anderes Programm
+	bool sound = false;
 	std::string xml;             // Stand, aus dem gelesen wurde
 };
 
@@ -202,6 +206,23 @@ struct Move {
 };
 struct MoveStatus { bool done = false, ok = false; int percent = -1; std::string line, error; };
 
+// Einstellungen eines Computers bei Proxmox: Schlüssel und Werte wie in der
+// Datei /etc/pve/qemu-server/<Nummer>.conf
+typedef std::map<std::string, std::string> PveConf;
+// "local-lvm:vm-1-disk-0,size=32G": erster Wert ohne Namen steht unter ""
+struct PveProp {
+	std::vector<std::pair<std::string, std::string> > parts;
+	explicit PveProp(const std::string& s = "");
+	std::string get(const std::string& k) const;
+	void set(const std::string& k, const std::string& v);      // leer: entfernen
+	std::string str() const;
+};
+bool isDisk(const std::string& key);                           // scsi0, ide2 ... (auch CD)
+double pveSize(const std::string& text);                       // "32G" in Bytes
+std::string freeKey(const PveConf& c, const std::string& bus); // erster freier Platz
+void fromPve(const PveConf& p, Config& c);                     // für den Umzug zu libvirt
+PveConf toPve(const Config& c);                                // ohne Festplatten und Netzwerk
+
 class Proxmox : public Backend {
 public:
 	using Backend::Backend;
@@ -216,6 +237,22 @@ public:
 	virtual bool renameSnapshot(const Vm& vm, const Snapshot& s, const std::string& name, std::string& error);
 	virtual bool rename(const Vm& vm, const std::string& name, std::string& error);
 	virtual bool notes(const Vm& vm, std::string& text);
+
+	bool conf(const Vm& vm, PveConf& c, std::string& error);
+	// Ändert nur, was sich unterscheidet; pending: gilt erst nach dem Neustart
+	bool apply(const Vm& vm, const PveConf& old, const PveConf& now, std::vector<std::string>& pending, std::string& error);
+	bool resize(const Vm& vm, const std::string& disk, long gb, std::string& error);
+	bool nodes(std::vector<std::string>& out, std::string& error);              // erreichbare
+	bool bridges(const std::string& node, std::vector<std::string>& out, std::string& error);
+	bool isos(const std::string& node, std::vector<std::string>& out, std::string& error);
+	bool create(const std::string& node, const PveConf& c, std::string& id, std::string& error);   // id: knoten/nummer
+	bool remove(const Vm& vm, std::string& error);       // samt Festplatten
+	bool volumePath(const std::string& node, const std::string& volume, std::string& path, std::string& error);
+	bool alloc(const std::string& node, const std::string& storage, const std::string& type, const std::string& vmid, double bytes, std::string& volume, std::string& error);
+	bool freeVolume(const std::string& node, const std::string& volume, std::string& error);
+	// Befehl auf dem Knoten, auf dem der Computer liegt (sonst wie angegeben)
+	bool onNode(const std::string& node, const Args& a, Args& out, std::string& error);
+	bool hostInfo(const std::string& node, long& memory, int& cpus, std::string& error);
 
 	bool moveInfo(const Vm& vm, MoveInfo& out, std::string& error);
 	bool storages(const std::string& node, std::vector<Storage>& out, std::string& error);

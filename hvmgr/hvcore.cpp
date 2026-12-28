@@ -180,6 +180,8 @@ static bool readDom(const xml::Node& d, Config& c) {
 		}
 	}
 	c.cpus = atoi(d.value("vcpu").c_str());
+	if (const xml::Node* os = d.find("os")) c.nvram = os->value("nvram");
+	c.display.clear();
 	c.localtime = d.attr("clock", "offset") == "localtime";
 	const xml::Node* dev = d.find("devices");
 	if (!dev) return true;
@@ -210,6 +212,8 @@ static bool readDom(const xml::Node& d, Config& c) {
 			ordered(x, "network");
 		} else if (x.name == "channel" && x.attr("target", "name") == "org.qemu.guest_agent.0") c.agent = true;
 		else if (x.name == "tpm") c.tpm = true;
+		else if (x.name == "graphics" && (c.display.empty() || x.attr("type") == "vnc")) c.display = x.attr("type");
+		else if (x.name == "sound") c.sound = true;
 		else if (x.name == "serial") {
 			const int p = atoi(x.attr("target", "port").c_str());
 			if (p < 0 || p > 1) continue;
@@ -315,6 +319,7 @@ std::string writeConfig(const Config& c) {
 		}
 	}
 	if (c.generation == 2 && c.secureBoot != was.secureBoot) firmware(d, c.secureBoot);
+	if (c.generation == 2 && !c.nvram.empty() && c.nvram != was.nvram && c.secureBoot == was.secureBoot) d.get("os").get("nvram").setText(c.nvram);
 	if (c.cpus != was.cpus) {
 		d.get("vcpu").setText(std::to_string(c.cpus));
 		d.get("vcpu").unset("current");
@@ -365,6 +370,25 @@ std::string writeConfig(const Config& c) {
 			x.add("protocol").set("type", "telnet");
 		}
 		x.add("target").set("port", std::to_string(p));
+	}
+	if (c.display != was.display && (c.display == "vnc" || c.display == "spice")) {
+		std::string pw;
+		for (auto& x : dev.kids) if (x.name == "graphics") pw = x.attr("passwd");
+		dev.drop("graphics");
+		xml::Node& g = dev.add("graphics");
+		g.set("type", c.display); g.set("port", "-1"); g.set("autoport", "yes"); g.set("listen", "127.0.0.1");
+		g.set("passwd", pw.empty() ? randomPassword() : pw);
+		if (c.display == "spice") { g.add("image").set("compression", "off"); }
+	}
+	if (c.sound != was.sound || (c.sound && c.display != was.display)) {
+		dev.drop("sound");
+		dev.drop("audio");
+		if (c.sound) {
+			dev.add("sound").set("model", "ich9");
+			// Zu hören ist der Ton nur über SPICE; sonst bleibt die Karte stumm
+			xml::Node& a = dev.add("audio");
+			a.set("id", "1"); a.set("type", c.display == "spice" ? "spice" : "none");
+		}
 	}
 	if (c.tpm && !was.tpm) {
 		xml::Node& t = dev.add("tpm");
@@ -819,7 +843,7 @@ bool Libvirt::console(const std::string& id, Console& c, std::string& e) {
 		c.port = atoi(x.attr("port").c_str());
 		c.password = x.attr("passwd");
 	}
-	if (c.kind != "vnc") { e = c.kind.empty() ? "Dieser virtuelle Computer hat keinen Bildschirm." : "Der Bildschirm dieses virtuellen Computers wird über " + c.kind + " angeboten.\nDas Verbindungsfenster kennt nur VNC."; return false; }
+	if (c.kind != "vnc" && c.kind != "spice") { e = c.kind.empty() ? "Dieser virtuelle Computer hat keinen Bildschirm." : "Der Bildschirm dieses virtuellen Computers wird über " + c.kind + " angeboten.\nDas Verbindungsfenster kennt VNC und SPICE."; return false; }
 	return true;
 }
 
@@ -1537,6 +1561,201 @@ bool Proxmox::cancelMove(const Vm& vm, const std::string& job, std::string& e) {
 void Proxmox::endMove(const std::string& job) {
 	std::string e;
 	if (starts(job, "/run/ice2k-move.") && job.find("..") == std::string::npos) command({ "rm", "-rf", "--", job }, e);
+}
+
+// ---------------------------------------------------------------------
+// Proxmox: Einstellungen
+// ---------------------------------------------------------------------
+PveProp::PveProp(const std::string& s) {
+	std::string cur;
+	for (char ch : s + ",") {
+		if (ch != ',') { cur += ch; continue; }
+		if (cur.empty()) continue;
+		const size_t e = cur.find('=');
+		// "local:iso/a=b.iso" ist kein Schlüssel: Schlüssel haben keinen Doppelpunkt
+		if (e == std::string::npos || (parts.empty() && cur.find(':') < e)) parts.emplace_back("", cur); else parts.emplace_back(cur.substr(0, e), cur.substr(e + 1));
+		cur.clear();
+	}
+}
+std::string PveProp::get(const std::string& k) const { for (auto& p : parts) if (p.first == k) return p.second; return ""; }
+void PveProp::set(const std::string& k, const std::string& v) {
+	for (size_t i = 0; i < parts.size(); i++) if (parts[i].first == k) { if (v.empty()) parts.erase(parts.begin() + i); else parts[i].second = v; return; }
+	if (!v.empty()) { if (k.empty()) parts.insert(parts.begin(), { k, v }); else parts.emplace_back(k, v); }
+}
+std::string PveProp::str() const { std::string s; for (auto& p : parts) s += (s.empty() ? "" : ",") + (p.first.empty() ? p.second : p.first + "=" + p.second); return s; }
+
+static bool numbered(const std::string& key, const char* bus, int* n = NULL) {
+	const size_t l = strlen(bus);
+	if (key.compare(0, l, bus) != 0 || key.size() == l || key.find_first_not_of("0123456789", l) != std::string::npos) return false;
+	if (n) *n = atoi(key.c_str() + l);
+	return true;
+}
+bool isDisk(const std::string& k) { return numbered(k, "scsi") || numbered(k, "virtio") || numbered(k, "sata") || numbered(k, "ide"); }
+double pveSize(const std::string& t) {
+	char* e = NULL;
+	const double v = strtod(t.c_str(), &e);
+	return v * (*e == 'T' ? 1099511627776.0 : *e == 'G' ? 1073741824.0 : *e == 'M' ? 1048576.0 : *e == 'K' ? 1024.0 : 1.0);
+}
+std::string freeKey(const PveConf& c, const std::string& bus) {
+	const int max = bus == "ide" ? 4 : bus == "sata" ? 6 : bus == "virtio" ? 16 : bus == "scsi" ? 31 : bus == "serial" ? 4 : 32;
+	for (int i = 0; i < max; i++) if (!c.count(bus + std::to_string(i))) return bus + std::to_string(i);
+	return "";
+}
+
+bool Proxmox::conf(const Vm& vm, PveConf& c, std::string& e) {
+	std::string o;
+	boost::json::value j;
+	c.clear();
+	if (!command({ "pvesh", "get", vmPath(vm) + "/config", "--output-format", "json" }, o, e) || !json(o, j, e)) return false;
+	if (!j.is_object()) { e = "Die Antwort von Proxmox ist nicht lesbar."; return false; }
+	for (auto& x : j.as_object()) { const std::string k(x.key().data(), x.key().size()); c[k] = str(j.as_object(), k.c_str()); }
+	return true;
+}
+bool Proxmox::apply(const Vm& vm, const PveConf& old, const PveConf& now, std::vector<std::string>& pending, std::string& e) {
+	Args a = { "pvesh", "create", vmPath(vm) + "/config" };
+	std::string gone;
+	for (auto& x : now) if (x.first != "digest") { const auto i = old.find(x.first); if (i == old.end() || i->second != x.second) { a.push_back("--" + x.first); a.push_back(x.second); } }
+	for (auto& x : old) if (x.first != "digest" && !now.count(x.first)) gone += (gone.empty() ? "" : ",") + x.first;
+	if (!gone.empty()) { a.push_back("--delete"); a.push_back(gone); }
+	pending.clear();
+	if (a.size() == 3) return true;
+	// Hat inzwischen jemand anders etwas geändert, lehnt Proxmox ab
+	const auto d = old.find("digest");
+	if (d != old.end()) { a.push_back("--digest"); a.push_back(d->second); }
+	if (!task(a, e)) return false;
+	std::string o, x;
+	boost::json::value j;
+	if (command({ "pvesh", "get", vmPath(vm) + "/pending", "--output-format", "json" }, o, x) && json(o, j, x) && j.is_array())
+		for (auto& v : j.as_array()) if (v.is_object() && (v.as_object().if_contains("pending") || v.as_object().if_contains("delete"))) pending.push_back(str(v.as_object(), "key"));
+	return true;
+}
+bool Proxmox::resize(const Vm& vm, const std::string& disk, long gb, std::string& e) { return task({ "pvesh", "set", vmPath(vm) + "/resize", "--disk", disk, "--size", std::to_string(gb) + "G" }, e); }
+
+static bool names(Proxmox& p, std::function<bool(const Args&, std::string&, std::string&)> cmd, const Args& a, const char* key, std::vector<std::string>& out, std::string& e) {
+	(void)p;
+	std::string o;
+	boost::json::value j;
+	out.clear();
+	if (!cmd(a, o, e) || !json(o, j, e)) return false;
+	if (j.is_array()) for (auto& x : j.as_array()) if (x.is_object()) {
+		if (x.as_object().if_contains("status") && str(x.as_object(), "status") == "offline") continue;
+		out.push_back(str(x.as_object(), key));
+	}
+	std::sort(out.begin(), out.end());
+	return true;
+}
+bool Proxmox::nodes(std::vector<std::string>& out, std::string& e) { return names(*this, [this](const Args& a, std::string& o, std::string& x) { return command(a, o, x); }, { "pvesh", "get", "/nodes", "--output-format", "json" }, "node", out, e); }
+bool Proxmox::bridges(const std::string& node, std::vector<std::string>& out, std::string& e) { return names(*this, [this](const Args& a, std::string& o, std::string& x) { return command(a, o, x); }, { "pvesh", "get", "/nodes/" + node + "/network", "--type", "any_bridge", "--output-format", "json" }, "iface", out, e); }
+bool Proxmox::isos(const std::string& node, std::vector<std::string>& out, std::string& e) {
+	std::vector<std::string> st, v;
+	auto cmd = [this](const Args& a, std::string& o, std::string& x) { return command(a, o, x); };
+	out.clear();
+	if (!names(*this, cmd, { "pvesh", "get", "/nodes/" + node + "/storage", "--content", "iso", "--enabled", "1", "--output-format", "json" }, "storage", st, e)) return false;
+	for (auto& s : st) { std::string x; if (names(*this, cmd, { "pvesh", "get", "/nodes/" + node + "/storage/" + s + "/content", "--content", "iso", "--output-format", "json" }, "volid", v, x)) out.insert(out.end(), v.begin(), v.end()); }
+	return true;
+}
+bool Proxmox::hostInfo(const std::string& node, long& memory, int& cpus, std::string& e) {
+	std::string o;
+	boost::json::value j;
+	if (!command({ "pvesh", "get", "/nodes/" + node + "/status", "--output-format", "json" }, o, e) || !json(o, j, e) || !j.is_object()) return false;
+	if (const auto* m = j.as_object().if_contains("memory")) if (m->is_object()) memory = (long)(num(m->as_object(), "total") / 1048576);
+	if (const auto* m = j.as_object().if_contains("cpuinfo")) if (m->is_object()) cpus = (int)num(m->as_object(), "cpus");
+	return true;
+}
+bool Proxmox::create(const std::string& node, const PveConf& c, std::string& id, std::string& e) {
+	std::string o;
+	if (!command({ "pvesh", "get", "/cluster/nextid", "--output-format", "json" }, o, e)) return false;
+	std::string n;
+	for (char ch : o) if (isdigit((unsigned char)ch)) n += ch;
+	if (n.empty()) { e = "Proxmox hat keine freie Nummer genannt."; return false; }
+	Args a = { "pvesh", "create", "/nodes/" + node + "/qemu", "--vmid", n };
+	for (auto& x : c) if (x.first != "digest") { a.push_back("--" + x.first); a.push_back(x.second); }
+	if (!task(a, e)) return false;
+	id = node + "/" + n;
+	return true;
+}
+bool Proxmox::remove(const Vm& vm, std::string& e) { return task({ "pvesh", "delete", vmPath(vm), "--purge", "1" }, e); }
+
+bool Proxmox::onNode(const std::string& node, const Args& a, Args& out, std::string& e) {
+	// Sind wir schon dort? Sonst über die Vertrauensstellung im Cluster, mit
+	// denselben Optionen wie Proxmox selbst (PVE::SSHInfo).
+	std::string o;
+	if (!command({ "sh", "-c", "n=$(hostname -s); [ \"$n\" = \"$1\" ] && exit 0; ip=$(pvesh get /cluster/status --output-format json | grep -o '{[^}]*}' | grep \"\\\"name\\\":\\\"$1\\\"\" | sed -n 's/.*\"ip\":\"\\([^\"]*\\)\".*/\\1/p' | head -n 1); [ -n \"$ip\" ] || { echo \"Der Knoten $1 ist nicht erreichbar.\" >&2; exit 1; }; f=/etc/pve/nodes/$1/ssh_known_hosts; echo \"$ip\"; [ ! -f \"$f\" ] || echo \"$f\"", "sh", node }, o, e)) return false;
+	const std::vector<std::string> l = lines(o);
+	out.clear();
+	if (l.empty() || trim(l[0]).empty()) { out = a; return true; }
+	out = { "/usr/bin/ssh", "-e", "none", "-o", "BatchMode=yes", "-o", "HostKeyAlias=" + node };
+	if (l.size() > 1 && !trim(l[1]).empty()) out.insert(out.end(), { "-o", "UserKnownHostsFile=" + trim(l[1]), "-o", "GlobalKnownHostsFile=none" });
+	std::string c;
+	for (auto& x : a) { c += c.empty() ? "'" : " '"; for (char ch : x) if (ch == '\'') c += "'\\''"; else c += ch; c += "'"; }
+	out.insert(out.end(), { "root@" + trim(l[0]), "--", c });
+	return true;
+}
+bool Proxmox::volumePath(const std::string& node, const std::string& v, std::string& p, std::string& e) {
+	Args a;
+	std::string o;
+	if (!onNode(node, { "pvesm", "path", v }, a, e) || !command(a, o, e)) return false;
+	p = trim(o);
+	return !p.empty();
+}
+bool Proxmox::alloc(const std::string& node, const std::string& storage, const std::string& type, const std::string& vmid, double bytes, std::string& volume, std::string& e) {
+	const bool files = type == "dir" || type == "nfs" || type == "cifs" || type == "glusterfs" || type == "btrfs";
+	Args a = { "pvesm", "alloc", storage, vmid, "", std::to_string((long long)std::ceil(bytes / 1024.0)) }, b;
+	if (files && type != "btrfs") a.insert(a.end(), { "--format", "qcow2" });
+	std::string o;
+	if (!onNode(node, a, b, e) || !command(b, o, e)) return false;
+	const size_t q = o.find("created '");
+	if (q == std::string::npos) { e = "Proxmox hat den Speicherplatz nicht bestätigt: " + trim(o); return false; }
+	volume = o.substr(q + 9, o.find('\'', q + 9) - q - 9);
+	return true;
+}
+bool Proxmox::freeVolume(const std::string& node, const std::string& v, std::string& e) { Args a; return onNode(node, { "pvesm", "free", v }, a, e) && command(a, e); }
+
+void fromPve(const PveConf& p, Config& c) {
+	auto get = [&](const char* k) { const auto i = p.find(k); return i == p.end() ? std::string() : i->second; };
+	c = Config();
+	c.name = get("name");
+	c.notes = trim(get("description"));
+	const PveProp m(get("memory"));
+	c.memory = atol((m.get("current").empty() ? m.get("") : m.get("current")).c_str());
+	if (c.memory < 16) c.memory = 512;
+	const long b = atol(get("balloon").c_str());
+	if (b > 0 && b < c.memory) { c.dynamic = true; c.minMemory = b; c.maxMemory = c.memory; }
+	c.cpus = std::max(1, atoi(get("cores").c_str())) * std::max(1, atoi(get("sockets").c_str()));
+	c.autostart = get("onboot") == "1";
+	const PveProp g(get("agent"));
+	c.agent = g.get("") == "1" || g.get("enabled") == "1";
+	c.localtime = get("localtime") == "1" || (get("localtime").empty() && get("ostype").compare(0, 1, "w") == 0);
+	if (get("bios") == "ovmf") { c.generation = 2; c.secureBoot = PveProp(get("efidisk0")).get("pre-enrolled-keys") == "1"; }
+	c.tpm = p.count("tpmstate0");
+	c.boot.clear();
+	std::string order = PveProp(get("boot")).get("order");
+	std::istringstream in(order);
+	auto kind = [&](const std::string& k) { return k.compare(0, 3, "net") == 0 ? "network" : PveProp(get(k.c_str())).get("media") == "cdrom" ? "cdrom" : "hd"; };
+	for (std::string k; std::getline(in, k, ';'); ) if (std::find(c.boot.begin(), c.boot.end(), kind(k)) == c.boot.end()) c.boot.push_back(kind(k));
+	for (const char* x : { "hd", "cdrom", "network", "fd" }) if (std::find(c.boot.begin(), c.boot.end(), x) == c.boot.end()) c.boot.push_back(x);
+}
+PveConf toPve(const Config& c) {
+	PveConf p;
+	std::string n;
+	// Proxmox verlangt einen DNS-Namen
+	for (unsigned char ch : c.name) if (isalnum(ch) || ch == '-' || ch == '.') n += ch; else if (ch < 128 && !n.empty() && n.back() != '-') n += '-';
+	while (!n.empty() && (n.back() == '-' || n.back() == '.')) n.pop_back();
+	while (!n.empty() && (n[0] == '-' || n[0] == '.')) n.erase(0, 1);
+	p["name"] = n.empty() ? "vm" : n;
+	std::string notes = c.notes;
+	if (p["name"] != c.name) notes = c.name + (notes.empty() ? "" : "\n\n" + notes);
+	if (!notes.empty()) p["description"] = notes;
+	p["memory"] = std::to_string(c.dynamic ? c.maxMemory : c.memory);
+	if (c.dynamic) p["balloon"] = std::to_string(c.minMemory);
+	p["cores"] = std::to_string(c.cpus);
+	p["scsihw"] = "virtio-scsi-single";
+	p["ostype"] = c.localtime ? "win10" : "l26";
+	if (c.localtime) p["localtime"] = "1";
+	if (c.autostart) p["onboot"] = "1";
+	if (c.agent) p["agent"] = "1";
+	if (c.generation == 2) { p["bios"] = "ovmf"; p["machine"] = "q35"; }
+	return p;
 }
 
 } // namespace hv

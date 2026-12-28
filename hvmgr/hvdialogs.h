@@ -12,6 +12,7 @@ struct Host {
 	hv::Libvirt* virt = NULL;           // NULL bei Proxmox
 	std::string server;                 // Anzeigename
 	bool local = true;
+	std::string ssh;                    // [benutzer@]rechner[:anschluss], lokal leer
 	std::string disks = "/var/lib/libvirt/images";
 };
 
@@ -31,12 +32,19 @@ bool newDiskWizard(FXWindow* owner, Host& h, std::string& path);
 void editDiskWizard(FXWindow* owner, Host& h, const std::string& path = "");
 void inspectDisk(FXWindow* owner, Host& h, std::string path = "");
 bool vmSettings(FXWindow* owner, Host& h, const hv::Vm& vm);
+// Proxmox: eigene Seiten, weil dort Speicher und Schlüssel statt Dateien und XML
+bool pveSettings(FXWindow* owner, Host& h, const hv::Vm& vm);
+bool pveNewVm(FXWindow* owner, Host& h, std::string& id);
+void pveDvd(FXWindow* owner, Host& h, const hv::Vm& vm, bool eject);
 void networkManager(FXWindow* owner, Host& h);
 bool hostSettings(FXWindow* owner, Host& h);
 bool exportDialog(FXWindow* owner, Host& h, const hv::Vm& vm);
 bool importDialog(FXWindow* owner, Host& h);
 // Auf einen anderen Knoten bzw. Speicher (Proxmox); id: Kennung danach
 bool moveVm(FXWindow* owner, Host& h, const hv::Vm& vm, std::string& id);
+// Auf einen anderen verbundenen Server; where und id: wo er danach ist
+bool transferVm(FXWindow* owner, Host& h, const std::vector<Host*>& peers, const hv::Vm& vm, Host*& where, std::string& id);
+bool replicaVm(FXWindow* owner, Host& h, const std::vector<Host*>& peers, const hv::Vm& vm);   // true: neu laden
 bool browseFile(FXWindow* owner, const Host& h, FXTextField* f, const char* patterns);
 
 // Fenster "Verbindung mit virtuellem Computer"

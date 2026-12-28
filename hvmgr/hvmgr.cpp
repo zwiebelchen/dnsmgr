@@ -125,7 +125,7 @@ public:
 		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_THUMB, ID_SNAPS, ID_TICK, ID_REFRESH, ID_ABOUT, ID_BUILD,
 		ID_CMD,
 		C_SERVER = ID_CMD, C_NEWVM, C_NEWDISK, C_IMPORT, C_HOST, C_NETS, C_EDITDISK, C_INSPECT, C_SERVICE, C_FORGET, C_INSTALL,
-		C_CONNECT, C_SETTINGS, C_START, C_OFF, C_SHUTDOWN, C_SAVE, C_PAUSE, C_RESUME, C_RESET, C_REBOOT, C_DISCARD, C_SNAPSHOT, C_REVERT, C_EXPORT, C_RENAME, C_DELETE, C_MOVE,
+		C_CONNECT, C_SETTINGS, C_START, C_OFF, C_SHUTDOWN, C_SAVE, C_PAUSE, C_RESUME, C_RESET, C_REBOOT, C_DISCARD, C_SNAPSHOT, C_REVERT, C_EXPORT, C_RENAME, C_DELETE, C_MOVE, C_TRANSFER, C_REPLICA,
 		C_APPLY, C_SNAPRENAME, C_SNAPDELETE, C_SNAPTREE,
 		ID_CMD_LAST
 	};
@@ -170,6 +170,7 @@ public:
 		getApp()->endWaitCursor();
 		s.host.server = s.name();
 		s.host.local = s.state.target.empty();
+		s.host.ssh = s.state.target;
 		if (s.found == hv::LIBVIRT) { hv::Libvirt* v = new hv::Libvirt(runnerFor(&s)); s.backend.reset(v); s.host.virt = v; }
 		else if (s.found == hv::PROXMOX) s.backend.reset(new hv::Proxmox(runnerFor(&s)));
 		else s.problem = s.found == hv::LIBVIRT_STOPPED ? "Der Dienst für die Virtualisierung (libvirtd) läuft nicht, oder es fehlen Root-Rechte." : "Auf diesem Server ist keine Virtualisierung eingerichtet. Wählen Sie rechts \"Virtualisierung einrichten...\".";
@@ -314,6 +315,7 @@ public:
 			v.push_back(one("&Datenträger bearbeiten...", C_EDITDISK, I_DISK));
 			v.push_back(one("Datenträger ü&berprüfen...", C_INSPECT, I_DISK));
 		}
+		else if (s->backend) v.push_back(one("&Neuer virtueller Computer...", C_NEWVM, I_NEW));
 		if (s->found == hv::LIBVIRT_STOPPED) v.push_back(one("Dienst &starten", C_SERVICE, I_START));
 		else if (s->host.virt) v.push_back(one("Dienst b&eenden", C_SERVICE, I_STOP));
 		v.push_back(one("Server ent&fernen", C_FORGET, I_DELETE, servers.size() > 1));
@@ -343,7 +345,7 @@ public:
 			return v;
 		}
 		const hv::Phase p = m->phase;
-		if (own) { one("&Verbinden...", C_CONNECT, I_CONNECT); one("&Einstellungen...", C_SETTINGS, I_SETTINGS); one("-", 0); }
+		one("&Verbinden...", C_CONNECT, I_CONNECT); one("&Einstellungen...", C_SETTINGS, I_SETTINGS); one("-", 0);
 		if (p == hv::OFF || p == hv::SAVED) one("S&tarten", C_START, I_START);
 		if (p == hv::RUNNING || p == hv::PAUSED) one("&Ausschalten...", C_OFF, I_STOP);
 		if (p == hv::RUNNING) { one("&Herunterfahren...", C_SHUTDOWN, I_SHUTDOWN); one("Ne&u starten...", C_REBOOT, I_RESET); }
@@ -357,9 +359,11 @@ public:
 		if (!shownSnaps.empty()) one("&Wiederherstellen...", C_REVERT, I_REVERT);
 		one("-", 0);
 		if (own && p == hv::OFF) one("E&xportieren...", C_EXPORT);
-		if (dynamic_cast<hv::Proxmox*>(s->backend.get())) one("&Verschieben...", C_MOVE, I_CONNECT);
+		if (!own) one("Im Cluster &verschieben...", C_MOVE, I_CONNECT);
+		one(own ? "&Verschieben..." : "Auf anderen Server versc&hieben...", C_TRANSFER, I_CONNECT);
+		one("Re&plikation...", C_REPLICA, I_SERVER);
 		one("&Umbenennen...", C_RENAME, I_RENAME);
-		if (own && (p == hv::OFF || p == hv::SAVED)) one("&Löschen...", C_DELETE, I_DELETE);
+		if (p == hv::OFF || p == hv::SAVED) one("&Löschen...", C_DELETE, I_DELETE);
 		return v;
 	}
 	std::vector<Item> snapItemsMenu() {
@@ -426,7 +430,7 @@ public:
 	long onList(FXObject*, FXSelector, void*) { Server* s = server(); const int r = list->currentRow(); const std::string id = s && r >= 0 && r < (int)s->vms.size() ? s->vms[r].id : ""; group.clear(); const std::vector<hv::Vm> m = marked(); if (m.size() > 1) for (auto& v : m) group.insert(v.id); if (id != selected) select(id); else buildActions(); return 1; }
 	long onListMenu(FXObject*, FXSelector, void* p) { return console->listRightClick(p); }
 	long onThumb(FXObject* o, FXSelector sel, void* p) { return ((FXEvent*)p)->click_count == 2 ? onListOpen(o, sel, p) : 1; }
-	long onListOpen(FXObject*, FXSelector, void*) { if (vm() && server()->host.virt) handle(this, FXSEL(SEL_COMMAND, C_CONNECT), NULL); return 1; }
+	long onListOpen(FXObject*, FXSelector, void*) { if (vm()) handle(this, FXSEL(SEL_COMMAND, C_CONNECT), NULL); return 1; }
 	long onSnap(FXObject*, FXSelector, void*) { buildActions(); return 1; }
 	long onSnapMenu(FXObject*, FXSelector, void* p) {
 		FXEvent* e = (FXEvent*)p;
@@ -683,8 +687,8 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		onTree(NULL, 0, NULL);
 		return 1;
 	}
+	if (c == C_NEWVM && s->backend) { std::string id; if (newVmWizard(this, h, id)) { selected = id; load(true); select(id); } return 1; }
 	if (h.virt) switch (c) {
-	case C_NEWVM: { std::string id; if (newVmWizard(this, h, id)) { selected = id; load(true); select(id); } return 1; }
 	case C_NEWDISK: { std::string p; newDiskWizard(this, h, p); return 1; }
 	case C_IMPORT: if (importDialog(this, h)) { load(true); select(selected); } return 1;
 	case C_HOST: hostSettings(this, h); return 1;
@@ -694,9 +698,30 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 	}
 	if (!vm()) return 1;
 	const hv::Vm v = *vm();
+	if (c == C_CONNECT) { openConnection(); return 1; }
+	if (c == C_SETTINGS) { if (vmSettings(this, h, v)) { load(true); select(selected); } return 1; }
+	if (c == C_DELETE && !h.virt) {
+		hv::Proxmox* p = dynamic_cast<hv::Proxmox*>(s->backend.get());
+		if (!ask("Möchten Sie den virtuellen Computer \"" + v.name + "\" wirklich löschen?\n\nProxmox löscht dabei auch seine virtuellen Festplatten mit allen Daten. Das lässt sich nicht\nrückgängig machen.")) return 1;
+		if (!work(this, "\"" + fx(v.name) + "\" wird gelöscht...", [&] { return p->remove(v, e); })) failed("\"" + v.name + "\" konnte nicht gelöscht werden.", e);
+		load(true);
+		select("");
+		return 1;
+	}
+	if (c == C_TRANSFER || c == C_REPLICA) {
+		std::vector<Host*> peers;
+		for (auto& x : servers) if (x.get() != s) { if (!x->tried && x->state.target.empty()) probe(*x); if (x->backend) peers.push_back(&x->host); }
+		if (c == C_REPLICA) { if (replicaVm(this, h, peers, v)) { load(true); select(selected); } return 1; }
+		std::string id;
+		Host* to = NULL;
+		const bool ok = transferVm(this, h, peers, v, to, id);
+		if (ok) for (auto& x : servers) if (&x->host == to) { tree->killSelection(); tree->setCurrentItem(x->item); tree->selectItem(x->item); }
+		selected = ok ? id : v.id;
+		load(true);
+		select(selected);
+		return 1;
+	}
 	if (h.virt) switch (c) {
-	case C_CONNECT: openConnection(); return 1;
-	case C_SETTINGS: if (vmSettings(this, h, v)) { load(true); select(selected); } return 1;
 	case C_EXPORT: exportDialog(this, h, v); return 1;
 	case C_DELETE: {
 		std::vector<hv::Vm> all = marked();

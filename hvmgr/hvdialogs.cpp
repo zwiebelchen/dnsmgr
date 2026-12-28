@@ -4,6 +4,7 @@
 #include "../common/edition/edition.h"
 #include "../common/ui/dlg.h"
 #include "../common/ui/wizard08.h"
+#include "hvparts.h"
 
 #include <FXPNGIcon.h>
 #include <algorithm>
@@ -19,13 +20,6 @@ bool g_busy = false;
 
 std::string wordSnapshot(bool plural) { return ice2kedition::tools() >= ice2kedition::Srv12R2 ? (plural ? "Prüfpunkte" : "Prüfpunkt") : (plural ? "Snapshots" : "Snapshot"); }
 std::string wordNetworks() { return ice2kedition::tools() >= ice2kedition::Srv12 ? "virtuelle Switches" : "virtuelle Netzwerke"; }
-
-static FXIcon* icon(FXApp* a, const unsigned char* data) {
-	static std::map<const unsigned char*, FXIcon*> all;
-	FXIcon*& i = all[data];
-	if (!i) { i = new FXPNGIcon(a, data, 0, IMAGE_NEAREST); i->create(); }
-	return i;
-}
 
 bool work(FXWindow* owner, const FXString& what, std::function<bool()> fn) {
 	FXApp* app = owner->getApp();
@@ -64,7 +58,6 @@ bool changePower(FXWindow* owner, const FXString& what, hv::Backend* b, hv::Libv
 	return virt->dropDhcp(n, e) && go();
 }
 
-static void fail(FXWindow* w, const std::string& head, const std::string& why) { ice2kui::error(w, MBOX_OK, TITLE, "%s\n\n%s", head.c_str(), why.c_str()); }
 
 bool browseFile(FXWindow* owner, const Host& h, FXTextField* f, const char* patterns) {
 	if (!h.local) { information(owner, MBOX_OK, "Durchsuchen", "Die Dateien von %s lassen sich hier nicht durchsuchen.\n\nGeben Sie den Pfad direkt ein.", h.server.c_str()); return false; }
@@ -85,10 +78,8 @@ static FXTextField* pathRow(Dlg& d, FXComposite* p, const Host& h, const char* l
 	d.button(r, "&Durchsuchen...", [=, &h] { browseFile(dp, h, f, patterns); });
 	return f;
 }
-static FXLabel* wrapped(FXComposite* p, const FXString& t) { return new FXLabel(p, t, NULL, JUSTIFY_LEFT | LAYOUT_FILL_X, 0,0,0,0, 0,0,1,1); }
 
 // "Zusammenfassung": Bezeichnung und Wert in zwei Spalten
-static mmc::List* summary(FXComposite* p) { return listBox(p, 0, { { "Eigenschaft", 150 }, { "Wert", 290 } }); }
 
 static bool readableIso(Dlg& d, Host& h, const std::string& p) {
 	const std::string e = hv::checkPath(p);
@@ -102,6 +93,7 @@ static bool readableIso(Dlg& d, Host& h, const std::string& p) {
 // Assistent für neue virtuelle Computer
 // ---------------------------------------------------------------------
 bool newVmWizard(FXWindow* owner, Host& h, std::string& id) {
+	if (!h.virt) return pveNewVm(owner, h, id);
 	std::vector<hv::Network> nets;
 	std::string e;
 	h.virt->networks(nets, e);
@@ -476,7 +468,7 @@ void inspectDisk(FXWindow* owner, Host& h, std::string path) {
 // ---------------------------------------------------------------------
 namespace {
 class Settings : public Dlg {
-	enum Page { ADD, BIOS, MEMORY, CPU, IDE0, IDE1, SCSI, OTHERBUS, DISK, NIC, NAME, INTEGRATION, SNAPDIR, AUTOSTART, HEADING, SECURITY, COM, AUTOSTOP };
+	enum Page { ADD, BIOS, MEMORY, CPU, IDE0, IDE1, SCSI, OTHERBUS, DISK, NIC, NAME, INTEGRATION, SNAPDIR, AUTOSTART, HEADING, SECURITY, COM, AUTOSTOP, DISPLAY };
 	struct Ref { Page page; int index; };
 	Host& h;
 	const hv::Vm vm;
@@ -553,6 +545,7 @@ private:
 		for (int i = 0; i < (int)now.nics.size(); i++) add(hw, std::string(now.nics[i].legacy() ? "Ältere Netzwerkkarte (" : "Netzwerkkarte (") + netName(now.nics[i]) + ")", resico_hv_nic, NIC, i);
 		for (int i = 0; i < 2; i++) add(hw, "COM " + std::to_string(i + 1) + " (" + comText(now.com[i]) + ")", resico_hv_ctrl, COM, i);
 		disks(hw, [](const hv::Disk& d) { return d.bus == "fdc"; });
+		add(hw, "Anzeige und Ton (" + std::string(now.display == "vnc" ? "VNC" : now.display == "spice" ? "SPICE" : now.display.empty() ? "Keine" : now.display) + (now.sound ? ", Ton" : "") + ")", resico_hv_connect, DISPLAY);
 		FXTreeItem* m = add(NULL, "Verwaltung", resico_hv_settings, HEADING, 1);
 		add(m, "Name", resico_hv_name, NAME);
 		add(m, "Integrationsdienste", resico_hv_integration, INTEGRATION);
@@ -790,6 +783,33 @@ private:
 			take = [=] { now.autostart = b->getCheck(); return true; };
 			break;
 		}
+		case DISPLAY: {
+			wrapped(right, "Legen Sie fest, wie das Verbindungsfenster an das Bild kommt.");
+			FXRadioButton* a = new FXRadioButton(right, "&VNC");
+			wrapped(right, "Nur das Bild. Genügsam und überall vorhanden.")->setPadLeft(20);
+			FXRadioButton* b = new FXRadioButton(right, "&SPICE");
+			wrapped(right, "Bild und Ton. QEMU braucht dafür auf dem Server unter Debian das Paket\nqemu-system-modules-spice.")->setPadLeft(20);
+			const bool other = now.display != "vnc" && now.display != "spice";
+			FXRadioButton* x = other ? new FXRadioButton(right, now.display.empty() ? "&Keine Anzeige" : "So &lassen (" + fx(now.display) + ")") : NULL;
+			(x ? x : now.display == "spice" ? b : a)->setCheck(TRUE);
+			std::vector<FXRadioButton*> all = { a, b };
+			if (x) all.push_back(x);
+			radios(all);
+			FXVerticalFrame* g = group(right, "Ton");
+			FXCheckButton* s = new FXCheckButton(g, "Virtuelle Soundkarte &hinzufügen");
+			s->setCheck(now.sound);
+			wrapped(g, "Zu hören ist der Ton im Verbindungsfenster, und nur mit SPICE. Windows ab Vista und\nLinux erkennen die Karte (Intel HD Audio) ohne weiteren Treiber.");
+			take = [=] {
+				const std::string v = x && x->getCheck() ? now.display : b->getCheck() ? "spice" : "vnc";
+				std::string o;
+				if (v == "spice" && now.display != "spice" && h.backend->run({ "sh", "-c", "virsh domcapabilities | grep -q '<value>spice</value>'" }, o, o, NULL) != 0) return fail("QEMU kann auf diesem Server kein SPICE. Installieren Sie es unter Debian mit:\nsudo apt install qemu-system-modules-spice");
+				if (s->getCheck() && v != "spice" && !now.sound && ice2kui::question(this, MBOX_YES_NO, TITLE, "Über VNC ist der Ton nicht zu hören. Soll die Anzeige auf SPICE umgestellt werden?") == MBOX_CLICKED_YES) { b->setCheck(TRUE); a->setCheck(FALSE); if (x) x->setCheck(FALSE); return take(); }
+				now.display = v;
+				now.sound = s->getCheck();
+				return true;
+			};
+			break;
+		}
 		case AUTOSTOP: {
 			always = true;
 			wrapped(right, "Welche automatische Stoppaktion soll dieser virtuelle Computer ausführen, wenn der\nServer heruntergefahren wird?");
@@ -920,6 +940,7 @@ private:
 }
 
 bool vmSettings(FXWindow* owner, Host& h, const hv::Vm& vm) {
+	if (!h.virt) return pveSettings(owner, h, vm);
 	hv::Config c;
 	std::string e;
 	if (!h.virt->config(vm.id, c, e)) { fail(owner, "Die Einstellungen konnten nicht gelesen werden.", e); return false; }
@@ -1086,13 +1107,6 @@ bool exportDialog(FXWindow* owner, Host& h, const hv::Vm& vm) {
 // ---------------------------------------------------------------------
 // Verschieben (Proxmox)
 // ---------------------------------------------------------------------
-static std::string gb(double b) {
-	char t[40];
-	if (b >= 1099511627776.0) snprintf(t, sizeof t, "%.1f TB", b / 1099511627776.0); else if (b < 1073741824.0) snprintf(t, sizeof t, "%.0f MB", b / 1048576.0); else snprintf(t, sizeof t, b < 10737418240.0 ? "%.1f GB" : "%.0f GB", b / 1073741824.0);
-	for (char* c = t; *c; c++) if (*c == '.') *c = ',';
-	return t;
-}
-
 class MoveDlg : public Dlg {
 	FXDECLARE(MoveDlg)
 	hv::Proxmox* p = NULL;

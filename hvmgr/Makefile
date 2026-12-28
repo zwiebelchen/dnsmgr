@@ -4,12 +4,12 @@ CC = g++
 
 CFLAGS = -Wall -c -O2 -std=c++17
 CPPFLAGS = -Wall -c -O2 -std=c++17
-LDFLAGS = `fox-config --libs` -lboost_json -lvncclient -lpthread
+LDFLAGS = `fox-config --libs` -lboost_json -lvncclient `pkg-config --libs spice-client-glib-2.0` -lX11 -lpthread
 
 PREFIX = /usr/local
 
 ICONS = res/*/*.png res/*.gif
-SOURCES = hvmgr.cpp hvdialogs.cpp vmconnect.cpp hvcore.cpp ../common/sysrun/sysrun.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
+SOURCES = hvmgr.cpp hvdialogs.cpp vmconnect.cpp spicelink.cpp pvedialogs.cpp movedialogs.cpp transfer.cpp hvcore.cpp ../common/sysrun/sysrun.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 DEPS = $(OBJECTS:.o=.d)
 
@@ -20,7 +20,7 @@ DEPS = $(OBJECTS:.o=.d)
 DEPFLAGS = -MMD -MP
 EXECUTABLE = hvmgr
 
-CPPFLAGS += `fox-config --cflags`
+CPPFLAGS += `fox-config --cflags` `pkg-config --cflags spice-client-glib-2.0`
 CPPFLAGS += $(DEPFLAGS)
 
 all: $(EXECUTABLE)
