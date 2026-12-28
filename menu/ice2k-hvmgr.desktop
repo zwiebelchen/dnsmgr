@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Hyper-V Manager
+Name[de]=Hyper-V-Manager
+Comment=Hyper-V Manager (ice2k)
+Comment[de]=Hyper-V-Manager (ice2k)
+Exec=hvmgr
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-hvmgr.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

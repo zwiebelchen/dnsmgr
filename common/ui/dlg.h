@@ -77,8 +77,9 @@ public:
 	virtual long handle(FXObject* s, FXSelector sel, void* p) {
 		if (sel == FXSEL(SEL_KEYPRESS, 0)) {
 			const FXEvent* e = (const FXEvent*)p;
-			// Eingabetaste in einem Textfeld: wie die Standardschaltfläche
-			if ((e->code == KEY_Return || e->code == KEY_KP_Enter) && enter && dynamic_cast<FXTextField*>(getApp()->getFocusWindow())) { enter(); return 1; }
+			// Eingabetaste in einem Feld: wie die Standardschaltfläche
+			FXWindow* now = getApp()->getFocusWindow();
+			if ((e->code == KEY_Return || e->code == KEY_KP_Enter) && enter && (dynamic_cast<FXTextField*>(now) || dynamic_cast<FXCheckButton*>(now) || dynamic_cast<FXRadioButton*>(now))) { enter(); return 1; }
 			if ((e->state & (ALTMASK | CONTROLMASK)) == ALTMASK) {
 			  if (FXLabel* l = HotKey::find(this, MKUINT(e->code, ALTMASK))) {
 				l->handle(this, FXSEL(SEL_KEYPRESS, ID_HOTKEY), p);

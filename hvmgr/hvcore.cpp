@@ -1,0 +1,920 @@
+// hvcore.cpp -- siehe hvcore.h
+#include "hvcore.h"
+
+#include <algorithm>
+#include <arpa/inet.h>
+#include <boost/json.hpp>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <map>
+#include <sstream>
+#include <sys/random.h>
+
+namespace hv {
+
+static const char* const URI = "qemu:///system";
+
+static std::string trim(const std::string& s) {
+	const size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
+	return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+}
+static std::vector<std::string> lines(const std::string& s) { std::vector<std::string> v; std::istringstream i(s); for (std::string l; std::getline(i, l); ) v.push_back(l); return v; }
+static bool starts(const std::string& s, const char* p) { return s.compare(0, strlen(p), p) == 0; }
+
+static Args virsh(Args a) { a.insert(a.begin(), { "env", "LC_ALL=C.UTF-8", "virsh", "-q", "-c", URI }); return a; }
+
+bool Backend::command(const Args& a, std::string& out, std::string& error, const std::string* input) {
+	std::string err;
+	const int rc = run(a, out, err, input);
+	if (rc == 0) return true;
+	error.clear();
+	for (auto& l : lines(err.empty() ? out : err)) {
+		std::string t = trim(l);
+		if (starts(t, "error: ")) t = t.substr(7);
+		if (!t.empty()) error += (error.empty() ? "" : "\n") + t;
+	}
+	// Die häufigsten Meldungen auf Deutsch
+	auto has = [&](const char* s) { return error.find(s) != std::string::npos; };
+	if (has("unsupported for storage type raw")) error = "Eine der Festplatten hat das Format \"raw\". Das kann keine Snapshots speichern.\nWandeln Sie sie unter \"Datenträger bearbeiten\" in qcow2 um.";
+	else if (has("Failed to get \"write\" lock") || has("Failed to get shared \"write\" lock")) error = "Die Datei wird gerade von einem anderen Programm oder virtuellen Computer benutzt.";
+	else if (has("No space left")) error = "Auf dem Datenträger ist nicht genügend Speicherplatz frei.";
+	else if (has("Cannot allocate memory") || has("cannot set up guest memory")) error = "Auf dem Server ist nicht genügend Arbeitsspeicher frei.\n\n" + error;
+	else if (has("already exists with uuid")) error = "Es gibt bereits einen virtuellen Computer oder ein Netzwerk mit diesem Namen.";
+	if (error.empty()) error = "Der Befehl wurde mit Fehler " + std::to_string(rc) + " beendet.";
+	return false;
+}
+
+Found probe(const Runner& run) {
+	std::string o, e;
+	run({ "sh", "-c", "if command -v pvesh >/dev/null && [ -d /etc/pve ]; then echo pve; elif command -v virsh >/dev/null && ls /usr/bin/qemu-system-* >/dev/null 2>&1; then env LC_ALL=C virsh -q -c qemu:///system version >/dev/null 2>&1 && echo virt || echo stopped; else echo none; fi" }, o, e, NULL);
+	o = trim(o);
+	return o == "pve" ? PROXMOX : o == "virt" ? LIBVIRT : o == "stopped" ? LIBVIRT_STOPPED : NOTHING;
+}
+
+// ---------------------------------------------------------------------
+// Texte und Prüfungen
+// ---------------------------------------------------------------------
+std::string phaseText(Phase p) {
+	switch (p) {
+	case OFF: return "Aus";
+	case RUNNING: return "Wird ausgeführt";
+	case PAUSED: return "Angehalten";
+	case SAVED: return "Gespeichert";
+	default: return "Unbekannt";
+	}
+}
+std::string uptimeText(long s) {
+	if (s < 0) return "";
+	char b[64];
+	if (s >= 86400) snprintf(b, sizeof b, "%ld.%02ld:%02ld:%02ld", s / 86400, s / 3600 % 24, s / 60 % 60, s % 60);
+	else snprintf(b, sizeof b, "%02ld:%02ld:%02ld", s / 3600, s / 60 % 60, s % 60);
+	return b;
+}
+std::string sizeText(double b) {
+	char t[64];
+	if (b >= 1099511627776.0) snprintf(t, sizeof t, "%.1f TB", b / 1099511627776.0);
+	else if (b >= 1073741824.0) snprintf(t, sizeof t, "%.1f GB", b / 1073741824.0);
+	else if (b >= 1048576.0) snprintf(t, sizeof t, "%.0f MB", b / 1048576.0);
+	else snprintf(t, sizeof t, "%.0f KB", b / 1024.0);
+	for (char* p = t; *p; p++) if (*p == '.') *p = ',';
+	return t;
+}
+std::string randomPassword() {
+	static const char C[] = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // 56 Zeichen
+	std::string s;
+	while (s.size() < 8) { unsigned char b; if (getrandom(&b, 1, 0) == 1 && b < 224) s += C[b % 56]; }   // VNC wertet 8 Zeichen aus
+	return s;
+}
+std::string checkName(const std::string& n) {
+	if (trim(n).empty()) return "Geben Sie einen Namen ein.";
+	if (n.size() > 100) return "Der Name ist zu lang.";
+	if (n[0] == '-' || n[0] == '.') return "Der Name darf nicht mit einem Strich oder Punkt beginnen.";
+	for (unsigned char c : n) if (c < 32 || c == 127 || strchr("/\\<>\"'&|*?:", c)) return "Der Name darf keines dieser Zeichen enthalten: / \\ < > \" ' & | * ? :";
+	return "";
+}
+std::string checkPath(const std::string& p) {
+	if (p.empty() || p[0] != '/') return "Geben Sie einen vollständigen Pfad ein, der mit / beginnt.";
+	if (p.back() == '/') return "Im Pfad fehlt der Dateiname.";
+	for (unsigned char c : p) if (c < 32 || c == ',') return "Der Pfad enthält ein ungültiges Zeichen.";
+	return "";
+}
+std::string check(const Config& c, long host) {
+	if (c.memory < 16) return "Der Arbeitsspeicher muss mindestens 16 MB betragen.";
+	if (host > 0 && c.memory > host) return "Der Server hat nur " + std::to_string(host) + " MB Arbeitsspeicher.";
+	if (c.cpus < 1 || c.cpus > 240) return "Die Anzahl der Prozessoren ist ungültig.";
+	for (auto& d : c.disks) {
+		if (d.kind == Disk::HARD && d.path.empty()) return "Für eine Festplatte fehlt die Datei.";
+		if (!d.path.empty()) { const std::string e = checkPath(d.path); if (!e.empty()) return e; }
+		for (auto& x : c.disks) if (&x != &d && d.kind == Disk::HARD && x.path == d.path) return "Die Datei \"" + d.path + "\" ist zweimal angeschlossen.";
+	}
+	return "";
+}
+
+bool cidr(const std::string& t, unsigned& a, int& bits) {
+	const size_t s = t.find('/');
+	in_addr i;
+	if (s == std::string::npos || inet_pton(AF_INET, t.substr(0, s).c_str(), &i) != 1) return false;
+	const std::string b = t.substr(s + 1);
+	if (b.empty() || b.size() > 2 || b.find_first_not_of("0123456789") != std::string::npos) return false;
+	bits = atoi(b.c_str());
+	a = ntohl(i.s_addr);
+	return bits >= 8 && bits <= 30;
+}
+std::string dotted(unsigned a) { return std::to_string(a >> 24) + "." + std::to_string(a >> 16 & 255) + "." + std::to_string(a >> 8 & 255) + "." + std::to_string(a & 255); }
+
+std::string check(const Network& n) {
+	const std::string e = checkName(n.name);
+	if (!e.empty()) return e;
+	if (n.type == Network::EXTERNAL && n.device.empty()) return "Wählen Sie die Netzwerkkarte, an die das Netzwerk angeschlossen wird.";
+	if (n.type == Network::INTERNAL || n.type == Network::NAT) {
+		unsigned a; int b;
+		if (!cidr(n.address, a, b)) return "Geben Sie die Adresse des Servers in diesem Netz mit Netzlänge ein,\nzum Beispiel 192.168.100.1/24.";
+		const unsigned mask = ~0u << (32 - b);
+		if ((a & ~mask) == 0 || (a & ~mask) == ~mask) return "Diese Adresse ist die Netz- oder Rundsendeadresse. Nehmen Sie zum Beispiel " + dotted((a & mask) + 1) + "/" + std::to_string(b) + ".";
+	}
+	return "";
+}
+
+// ---------------------------------------------------------------------
+// Beschreibung eines virtuellen Computers lesen und schreiben
+// ---------------------------------------------------------------------
+static bool readDom(const xml::Node& d, Config& c) {
+	if (d.name != "domain") return false;
+	c.id = d.value("uuid");
+	c.name = d.value("title").empty() ? d.value("name") : d.value("title");
+	c.notes = d.value("description");
+	const std::string unit = d.attr("memory", "unit");
+	const double m = atof(d.value("memory").c_str());
+	c.memory = (long)(unit == "MiB" ? m : unit == "GiB" ? m * 1024 : unit == "b" || unit == "bytes" ? m / 1048576 : m / 1024);
+	c.cpus = atoi(d.value("vcpu").c_str());
+	c.localtime = d.attr("clock", "offset") == "localtime";
+	const xml::Node* dev = d.find("devices");
+	if (!dev) return true;
+	std::vector<std::pair<int, std::string> > order;
+	int n = 0, nn = 0;
+	auto ordered = [&](const xml::Node& x, const char* what) { const std::string o = x.attr("boot", "order"); if (!o.empty()) order.emplace_back(atoi(o.c_str()), what); };
+	for (auto& x : dev->kids) {
+		if (x.name == "disk") {
+			Disk k;
+			k.node = n++;
+			const std::string t = x.attr("device");
+			k.kind = t == "cdrom" ? Disk::DVD : t == "floppy" ? Disk::FLOPPY : Disk::HARD;
+			k.bus = x.attr("target", "bus");
+			k.dev = x.attr("target", "dev");
+			if (const xml::Node* s = x.find("source")) for (const char* a : { "file", "dev", "dir", "volume", "name" }) if (k.path.empty()) k.path = s->attr(a);
+			c.disks.push_back(k);
+			ordered(x, k.kind == Disk::DVD ? "cdrom" : k.kind == Disk::FLOPPY ? "fd" : "hd");
+		} else if (x.name == "interface") {
+			Nic i;
+			i.node = nn++;
+			i.model = x.attr("model", "type");
+			i.mac = x.attr("mac", "address");
+			if (const xml::Node* s = x.find("source")) { i.network = s->attr("network"); i.bridge = s->attr(x.attr("type") == "direct" ? "dev" : "bridge"); }
+			c.nics.push_back(i);
+			ordered(x, "network");
+		} else if (x.name == "channel" && x.attr("target", "name") == "org.qemu.guest_agent.0") c.agent = true;
+	}
+	if (const xml::Node* os = d.find("os")) for (auto& b : os->kids) if (b.name == "boot") c.boot.push_back(b.attr("dev"));
+	std::stable_sort(order.begin(), order.end(), [](const std::pair<int, std::string>& a, const std::pair<int, std::string>& b) { return a.first < b.first; });
+	if (c.boot.empty()) for (auto& o : order) if (std::find(c.boot.begin(), c.boot.end(), o.second) == c.boot.end()) c.boot.push_back(o.second);
+	for (const char* b : { "cdrom", "hd", "network", "fd" }) if (std::find(c.boot.begin(), c.boot.end(), b) == c.boot.end()) c.boot.push_back(b);
+	return true;
+}
+
+bool readConfig(const std::string& text, Config& c) {
+	xml::Node d;
+	if (!xml::parse(text, d)) return false;
+	c = Config();
+	c.xml = text;
+	return readDom(d, c);
+}
+
+static void writeDisk(xml::Node& x, const Disk& k, const std::string& format) {
+	const bool block = starts(k.path, "/dev/");
+	const std::string was = x.attr("source", "file").empty() ? x.attr("source", "dev") : x.attr("source", "file");
+	x.set("device", k.kind == Disk::DVD ? "cdrom" : k.kind == Disk::FLOPPY ? "floppy" : "disk");
+	if (was != k.path || x.attr("type").empty()) {
+		x.set("type", block ? "block" : "file");
+		x.drop("source");
+		x.drop("backingStore");
+		if (!k.path.empty()) x.add("source").set(block ? "dev" : "file", k.path);
+		xml::Node& d = x.get("driver");
+		d.set("name", "qemu");
+		d.set("type", k.kind == Disk::HARD && !format.empty() ? format : "raw");
+	}
+	xml::Node& t = x.get("target");
+	if (t.attr("dev") != k.dev || t.attr("bus") != k.bus) { x.drop("address"); t.set("dev", k.dev); t.set("bus", k.bus); }
+	if (k.kind == Disk::DVD && !x.find("readonly")) x.add("readonly");
+}
+
+static void writeNic(xml::Node& x, const Nic& n) {
+	const std::string net = x.attr("source", "network"), dev = x.attr("type") == "direct" ? x.attr("source", "dev") : x.attr("source", "bridge");
+	if (net != n.network || dev != n.bridge || x.attr("type").empty()) {
+		x.drop("source");
+		x.drop("target");
+		x.drop("link");
+		// Ohne Netzwerk: Karte bleibt eingebaut, das Kabel ist gezogen
+		if (!n.network.empty()) { x.set("type", "network"); x.add("source").set("network", n.network); }
+		else if (!n.bridge.empty()) { x.set("type", "bridge"); x.add("source").set("bridge", n.bridge); }
+		else { x.set("type", "user"); x.add("link").set("state", "down"); }
+	}
+	if (!n.mac.empty()) x.get("mac").set("address", n.mac);
+	if (x.attr("model", "type") != n.model) { x.drop("address"); x.get("model").set("type", n.model); }
+}
+
+static std::string formatOf(const std::string& p) {
+	auto ends = [&](const char* e) { return p.size() > strlen(e) && p.compare(p.size() - strlen(e), std::string::npos, e) == 0; };
+	return ends(".qcow2") ? "qcow2" : ends(".vhdx") ? "vhdx" : ends(".vhd") ? "vpc" : ends(".vmdk") ? "vmdk" : ends(".vdi") ? "vdi" : "raw";
+}
+
+std::string writeConfig(const Config& c) {
+	xml::Node d;
+	Config was;
+	if (!xml::parse(c.xml, d) || !readDom(d, was)) return "";
+	if (c.name != was.name) { if (c.name == d.value("name")) d.drop("title"); else d.get("title").setText(c.name); }
+	if (c.notes != was.notes) { if (c.notes.empty()) d.drop("description"); else d.get("description").setText(c.notes); }
+	if (c.memory != was.memory) {
+		d.drop("currentMemory");
+		xml::Node& m = d.get("memory");
+		m.set("unit", "MiB");
+		m.setText(std::to_string(c.memory));
+	}
+	if (c.cpus != was.cpus) {
+		d.get("vcpu").setText(std::to_string(c.cpus));
+		d.get("vcpu").unset("current");
+		// Eine feste Aufteilung in Sockel und Kerne passt nicht mehr
+		if (xml::Node* cpu = d.find("cpu")) cpu->drop("topology");
+	}
+	if (c.localtime != was.localtime) d.get("clock").set("offset", c.localtime ? "localtime" : "utc");
+	if (c.boot != was.boot) {
+		xml::Node& os = d.get("os");
+		os.drop("boot");
+		for (auto& b : c.boot) os.add("boot").set("dev", b);
+		for (auto& x : d.get("devices").kids) x.drop("boot");      // beides zugleich lehnt libvirt ab
+	}
+	xml::Node& dev = d.get("devices");
+	std::vector<xml::Node> keep;
+	int n = 0, nn = 0;
+	for (auto& x : dev.kids) {
+		if (x.name == "disk") {
+			const int i = n++;
+			auto k = std::find_if(c.disks.begin(), c.disks.end(), [&](const Disk& k) { return k.node == i; });
+			if (k == c.disks.end()) continue;
+			writeDisk(x, *k, formatOf(k->path));
+		} else if (x.name == "interface") {
+			const int i = nn++;
+			auto k = std::find_if(c.nics.begin(), c.nics.end(), [&](const Nic& k) { return k.node == i; });
+			if (k == c.nics.end()) continue;
+			writeNic(x, *k);
+		} else if (!c.agent && was.agent && x.name == "channel" && x.attr("target", "name") == "org.qemu.guest_agent.0") continue;
+		keep.push_back(x);
+	}
+	dev.kids = keep;
+	bool scsi = false;
+	for (auto& k : c.disks) {
+		scsi = scsi || k.bus == "scsi";
+		if (k.node < 0) writeDisk(dev.add("disk"), k, formatOf(k.path));
+	}
+	for (auto& k : c.nics) if (k.node < 0) writeNic(dev.add("interface"), k);
+	bool have = false;
+	for (auto& x : dev.kids) if (x.name == "controller" && x.attr("type") == "scsi") have = true;
+	if (scsi && !have) { xml::Node& s = dev.add("controller"); s.set("type", "scsi"); s.set("model", "virtio-scsi"); }
+	if (c.agent && !was.agent) {
+		xml::Node& a = dev.add("channel");
+		a.set("type", "unix");
+		xml::Node& t = a.add("target");
+		t.set("type", "virtio");
+		t.set("name", "org.qemu.guest_agent.0");
+	}
+	return xml::dump(d);
+}
+
+// Bauart wie die der ersten Generation bei Hyper-V: BIOS und IDE, dazu
+// virtio für alles, was dort "synthetisch" heißt.
+std::string newDomain(const Config& c, bool kvm, const std::string& pw) {
+	const std::string base = std::string("<domain type='") + (kvm ? "kvm" : "qemu") + "'><name>" + xml::escape(c.name) + "</name>"
+		"<memory unit='MiB'>16</memory><vcpu>0</vcpu>"
+		"<os><type arch='x86_64' machine='pc'>hvm</type></os><features><acpi/><apic/></features>" +
+		(kvm ? "<cpu mode='host-model'/>" : "") +
+		"<clock offset='utc'/><on_poweroff>destroy</on_poweroff><on_reboot>restart</on_reboot><on_crash>destroy</on_crash>"
+		"<devices><input type='tablet' bus='usb'/>"
+		// Nur über den Server selbst erreichbar; das Kennwort hält dort andere Benutzer fern
+		"<graphics type='vnc' port='-1' autoport='yes' listen='127.0.0.1' passwd='" + xml::escape(pw) + "'/>"
+		"<video><model type='vga'/></video><memballoon model='virtio'/></devices></domain>";
+	Config n = c;
+	n.xml = base;
+	if (n.boot.empty()) n.boot = { "cdrom", "hd", "network", "fd" };
+	std::string x = writeConfig(n);
+	// Die Startreihenfolge entspricht der Vorgabe und stünde sonst nicht da
+	if (x.find("<boot ") == std::string::npos) {
+		xml::Node d;
+		xml::parse(x, d);
+		for (auto& b : n.boot) d.get("os").add("boot").set("dev", b);
+		x = xml::dump(d);
+	}
+	return x;
+}
+
+// Plätze: IDE 0 = hda, hdb; IDE 1 = hdc, hdd; SCSI = sda ...
+std::string freeDev(const Config& c, const std::string& bus, int controller) {
+	auto used = [&](const std::string& d) { for (auto& k : c.disks) if (k.dev == d) return true; return false; };
+	const std::string pre = bus == "ide" ? "hd" : bus == "fdc" ? "fd" : bus == "virtio" ? "vd" : "sd";
+	const int first = bus == "ide" ? controller * 2 : 0, last = bus == "ide" ? first + 2 : bus == "fdc" ? 1 : 26;
+	for (int i = first; i < last; i++) { const std::string d = pre + (char)('a' + i); if (!used(d)) return d; }
+	return "";
+}
+
+// ---------------------------------------------------------------------
+// libvirt: Computer
+// ---------------------------------------------------------------------
+bool Libvirt::list(std::vector<Vm>& out, std::string& error) {
+	static const char* const SCRIPT =
+		"export LC_ALL=C.UTF-8; v='virsh -q -c qemu:///system'\n"
+		"$v list --all --uuid --name || exit 1\n"
+		"echo '@@saved'; $v list --all --with-managed-save --name\n"
+		"echo '@@stats'; $v domstats --state --cpu-total --balloon\n"
+		"echo '@@up'; for p in /run/libvirt/qemu/*.pid; do n=${p##*/}; n=${n%.pid}; [ \"$n\" = driver ] && continue; i=$(cat \"$p\" 2>/dev/null) && echo \"$(ps -o etimes= -p \"$i\" 2>/dev/null) $n\"; done\n"
+		"echo '@@title'; grep -H -m1 '^  <title>' /etc/libvirt/qemu/*.xml 2>/dev/null\n"
+		"echo '@@host'; nproc; sed -n 's/^MemTotal: *\\([0-9]*\\).*/\\1/p' /proc/meminfo; [ -e /dev/kvm ] && echo kvm\n"
+		"exit 0";
+	std::string o;
+	out.clear();
+	if (!command({ "sh", "-c", SCRIPT }, o, error)) return false;
+	std::string part, cur;
+	std::vector<Vm> v;
+	std::map<std::string, double> cpu;
+	std::vector<std::string> names;      // so heißt der Computer bei libvirt
+	auto at = [&](const std::string& n) -> Vm* { for (size_t i = 0; i < names.size(); i++) if (names[i] == n) return &v[i]; return NULL; };
+	int h = 0;
+	for (auto& raw : lines(o)) {
+		const std::string l = trim(raw);
+		if (starts(l, "@@")) { part = l.substr(2); continue; }
+		if (l.empty()) continue;
+		if (part.empty()) {
+			if (l.size() < 38) continue;
+			Vm m;
+			m.id = l.substr(0, 36);
+			m.name = trim(l.substr(36));
+			v.push_back(m);
+			names.push_back(m.name);
+		} else if (part == "saved") { if (Vm* m = at(l)) m->phase = SAVED; }
+		else if (part == "stats") {
+			if (starts(l, "Domain: '")) { cur = l.substr(9, l.size() - 10); continue; }
+			Vm* m = at(cur);
+			const size_t e = l.find('=');
+			if (!m || e == std::string::npos) continue;
+			const std::string k = l.substr(0, e), x = l.substr(e + 1);
+			if (k == "state.state") {
+				const int s = atoi(x.c_str());         // virDomainState
+				if (s == 1 || s == 2 || s == 4) m->phase = RUNNING;
+				else if (s == 3 || s == 7) m->phase = PAUSED;
+				else if (s == 6) m->phase = OTHER;
+			} else if (k == "cpu.time") cpu[m->id] = atof(x.c_str()) / 1e9;
+			else if (k == "balloon.current") m->memory = atol(x.c_str()) / 1024;
+		} else if (part == "up") {
+			const size_t e = l.find(' ');
+			if (e != std::string::npos) if (Vm* m = at(l.substr(e + 1))) m->uptime = atol(l.c_str());
+		} else if (part == "title") {
+			const size_t a = l.find(".xml:"), b = l.find("<title>"), c = l.find("</title>"), s = l.rfind('/', a);
+			if (a != std::string::npos && b != std::string::npos && c != std::string::npos && s != std::string::npos)
+				if (Vm* m = at(l.substr(s + 1, a - s - 1))) m->name = xml::unescape(l.substr(b + 7, c - b - 7));
+		} else if (part == "host") {
+			if (l == "kvm") kvm = true;
+			else if (h++ == 0) hostCpus = std::max(1, atoi(l.c_str()));
+			else hostMemory = atol(l.c_str()) / 1024;
+		}
+	}
+	const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	std::vector<Sample> next;
+	for (auto& m : v) {
+		if (m.phase != RUNNING && m.phase != PAUSED) { m.memory = 0; m.uptime = -1; continue; }
+		for (auto& s : samples) if (s.id == m.id && now > s.at && cpu[m.id] >= s.cpu) m.cpu = std::min(100, (int)std::lround((cpu[m.id] - s.cpu) / (now - s.at) / hostCpus * 100));
+		next.push_back(Sample{ m.id, cpu[m.id], now });
+	}
+	samples = next;
+	std::sort(v.begin(), v.end(), [](const Vm& a, const Vm& b) { return strcasecmp(a.name.c_str(), b.name.c_str()) < 0; });
+	out = v;
+	return true;
+}
+
+bool Libvirt::power(const Vm& vm, Action a, std::string& e) {
+	static const char* const V[] = { "start", "shutdown", "destroy", "managedsave", "suspend", "resume", "reset", "managedsave-remove" };
+	return command(virsh({ V[a], vm.id }), e);
+}
+
+bool Libvirt::config(const std::string& id, Config& c, std::string& e) {
+	std::string o, a;
+	if (!command(virsh({ "dumpxml", "--inactive", "--security-info", id }), o, e)) return false;
+	if (!readConfig(o, c)) { e = "Die Beschreibung des virtuellen Computers ist nicht lesbar."; return false; }
+	if (!command(virsh({ "dominfo", id }), a, e)) return false;
+	for (auto& l : lines(a)) if (starts(l, "Autostart:")) c.autostart = l.find("enable") != std::string::npos;
+	return true;
+}
+
+bool Libvirt::save(const Config& old, const Config& now, bool running, std::string& e) {
+	std::string o;
+	Config c = now;
+	c.xml = old.xml;
+	// Nicht der Dateiname zählt, sondern was die Datei wirklich ist
+	xml::Node d;
+	const std::string t = writeConfig(c);
+	if (t.empty() || !xml::parse(t, d)) { e = "Die Änderungen passen nicht zur Beschreibung des virtuellen Computers."; return false; }
+	xml::Node was;
+	xml::parse(old.xml, was);
+	std::vector<std::string> known;
+	if (const xml::Node* dv = was.find("devices")) for (auto& x : dv->kids) if (x.name == "disk") known.push_back(x.attr("source", "file"));
+	for (auto& x : d.get("devices").kids) if (x.name == "disk" && x.attr("device") == "disk" && !x.attr("source", "file").empty()) {
+		if (std::find(known.begin(), known.end(), x.attr("source", "file")) != known.end()) continue;
+		ImageInfo i;
+		if (!imageInfo(x.attr("source", "file"), i, e)) return false;
+		x.get("driver").set("type", i.format);
+	}
+	const std::string text = xml::dump(d);
+	if (!command(virsh({ "define", "/dev/stdin" }), o, e, &text)) return false;
+	if (old.autostart != now.autostart) { Args a = virsh({ "autostart", now.id }); if (!now.autostart) a.push_back("--disable"); if (!command(a, e)) return false; }
+	if (running) for (auto& k : now.disks) if (k.kind != Disk::HARD) for (auto& w : old.disks) if (w.node == k.node && w.path != k.path) {
+		Args a = virsh({ "change-media", now.id, k.dev, "--live", "--force" });
+		if (k.path.empty()) a.push_back("--eject"); else { a.push_back("--update"); a.push_back("--source"); a.push_back(k.path); }
+		if (!command(a, e)) return false;
+	}
+	return true;
+}
+
+bool Libvirt::insert(const std::string& id, const std::string& dev, const std::string& path, std::string& e) {
+	Config c;
+	if (!config(id, c, e)) return false;
+	Config n = c;
+	for (auto& k : n.disks) if (k.dev == dev) k.path = path;
+	std::string o;
+	run(virsh({ "domstate", id }), o, e, NULL);
+	return save(c, n, trim(o) == "running" || trim(o) == "paused", e);
+}
+
+bool Libvirt::create(Config& c, std::string& e) {
+	std::string o;
+	xml::Node d;
+	const std::string t = newDomain(c, kvm, randomPassword());
+	if (!xml::parse(t, d)) { e = "Die Beschreibung des virtuellen Computers ist nicht lesbar."; return false; }
+	for (auto& x : d.get("devices").kids) if (x.name == "disk" && x.attr("device") == "disk") {
+		ImageInfo i;
+		if (!imageInfo(x.attr("source", "file"), i, e)) return false;
+		x.get("driver").set("type", i.format);
+	}
+	const std::string text = xml::dump(d);
+	// Ein vorhandener Computer gleichen Namens darf nicht überschrieben werden:
+	// define tut das nur mit gleicher UUID, die hier nicht vorkommt.
+	if (!command(virsh({ "define", "/dev/stdin" }), o, e, &text)) return false;
+	o.clear();
+	if (!command(virsh({ "domuuid", "--domain", c.name }), o, e)) return false;
+	c.id = trim(o);
+	if (c.autostart) return command(virsh({ "autostart", c.id }), e);
+	return true;
+}
+
+bool Libvirt::remove(const Vm& vm, std::string& e) { return command(virsh({ "undefine", vm.id, "--managed-save", "--snapshots-metadata", "--checkpoints-metadata", "--nvram" }), e); }
+bool Libvirt::rename(const Vm& vm, const std::string& name, std::string& e) {
+	// Als Titel, denn der eigentliche Name lässt sich weder im Betrieb noch mit Snapshots ändern
+	Args a = virsh({ "desc", vm.id, "--config", "--title", "--new-desc", name });
+	return command(a, e);
+}
+bool Libvirt::notes(const Vm& vm, std::string& t) {
+	std::string e;
+	Config c;
+	t.clear();
+	std::string o;
+	if (!command(virsh({ "dumpxml", "--inactive", vm.id }), o, e) || !readConfig(o, c)) return false;
+	t = c.notes;
+	return true;
+}
+
+bool Libvirt::screenshot(const std::string& id, std::string& image) {
+	std::string e;
+	image.clear();
+	return command({ "sh", "-c", "d=$(mktemp -d) || exit 1; virsh -q -c qemu:///system screenshot \"$1\" \"$d/s\" >/dev/null 2>&1; r=$?; [ $r = 0 ] && cat \"$d/s\"; rm -rf \"$d\"; exit $r", "sh", id }, image, e);
+}
+bool Libvirt::addresses(const std::string& id, std::vector<std::string>& ips) {
+	std::string o, e;
+	ips.clear();
+	command({ "sh", "-c", "for s in agent lease arp; do o=$(LC_ALL=C virsh -q -c qemu:///system domifaddr \"$1\" --source $s 2>/dev/null); [ -n \"$o\" ] && { echo \"$o\"; break; }; done; exit 0", "sh", id }, o, e);
+	for (auto& l : lines(o)) {
+		std::istringstream i(l);
+		std::string w, last;
+		while (i >> w) last = w;
+		last = last.substr(0, last.find('/'));
+		if (!last.empty() && last != "127.0.0.1" && last != "::1" && !starts(last, "fe80") && last.find_first_not_of("0123456789abcdef.:") == std::string::npos) ips.push_back(last);
+	}
+	return true;
+}
+bool Libvirt::console(const std::string& id, Console& c, std::string& e) {
+	std::string o;
+	xml::Node d;
+	c = Console();
+	if (!command(virsh({ "dumpxml", "--security-info", id }), o, e)) return false;
+	if (!xml::parse(o, d)) return false;
+	if (const xml::Node* dv = d.find("devices")) for (auto& x : dv->kids) if (x.name == "graphics") {
+		if (!c.kind.empty() && x.attr("type") != "vnc") continue;
+		c.kind = x.attr("type");
+		c.port = atoi(x.attr("port").c_str());
+		c.password = x.attr("passwd");
+	}
+	if (c.kind != "vnc") { e = c.kind.empty() ? "Dieser virtuelle Computer hat keinen Bildschirm." : "Der Bildschirm dieses virtuellen Computers wird über " + c.kind + " angeboten.\nDas Verbindungsfenster kennt nur VNC."; return false; }
+	return true;
+}
+
+// ---------------------------------------------------------------------
+// libvirt: Snapshots. Der sichtbare Name steht in der Beschreibung, denn der
+// eigentliche liegt in den Festplattendateien und ist nicht änderbar.
+// ---------------------------------------------------------------------
+static const char NAME[] = "Name: ";
+static std::string snapKey() { char b[64]; const time_t t = time(NULL); struct tm m; localtime_r(&t, &m); strftime(b, sizeof b, "ice2k-%Y%m%d-%H%M%S", &m); return b; }
+static void splitNotes(Snapshot& s, const std::string& d) {
+	s.name = s.key;
+	s.notes = d;
+	if (!starts(d, NAME)) return;
+	const size_t n = d.find('\n');
+	s.name = d.substr(strlen(NAME), n == std::string::npos ? n : n - strlen(NAME));
+	s.notes = n == std::string::npos ? "" : d.substr(n + 1);
+}
+
+bool Libvirt::snapshots(const Vm& vm, std::vector<Snapshot>& out, std::string& e) {
+	std::string o;
+	out.clear();
+	if (!command({ "sh", "-c", "export LC_ALL=C.UTF-8; v='virsh -q -c qemu:///system'\n$v snapshot-list \"$1\" --name | while IFS= read -r n; do [ -n \"$n\" ] && $v snapshot-dumpxml \"$1\" --snapshotname \"$n\"; done; echo '<!---->'; echo \"<current>$($v snapshot-current \"$1\" --name 2>/dev/null)</current>\"", "sh", vm.id }, o, e)) return false;
+	xml::Parser p(o);
+	xml::Node n;
+	std::string cur;
+	while (p.next(n)) {
+		if (n.name == "current") { cur = trim(n.value()); break; }
+		if (n.name != "domainsnapshot") continue;
+		Snapshot s;
+		s.key = n.value("name");
+		s.time = atol(n.value("creationTime").c_str());
+		if (const xml::Node* q = n.find("parent")) s.parent = q->value("name");
+		splitNotes(s, n.value("description"));
+		out.push_back(s);
+	}
+	for (auto& s : out) s.current = s.key == cur;
+	std::stable_sort(out.begin(), out.end(), [](const Snapshot& a, const Snapshot& b) { return a.time < b.time; });
+	return true;
+}
+bool Libvirt::takeSnapshot(const Vm& vm, const std::string& name, std::string& e) { return command(virsh({ "snapshot-create-as", vm.id, "--name", snapKey(), "--description", NAME + name }), e); }
+bool Libvirt::applySnapshot(const Vm& vm, const Snapshot& s, std::string& e) { return command(virsh({ "snapshot-revert", vm.id, "--snapshotname", s.key }), e); }
+bool Libvirt::removeSnapshot(const Vm& vm, const Snapshot& s, bool tree, std::string& e) { Args a = virsh({ "snapshot-delete", vm.id, "--snapshotname", s.key }); if (tree) a.push_back("--children"); return command(a, e); }
+bool Libvirt::renameSnapshot(const Vm& vm, const Snapshot& s, const std::string& name, std::string& e) {
+	std::string o, r;
+	xml::Node n;
+	if (!command(virsh({ "snapshot-dumpxml", vm.id, "--security-info", "--snapshotname", s.key }), o, e)) return false;
+	if (!xml::parse(o, n)) { e = "Die Beschreibung ist nicht lesbar."; return false; }
+	n.get("description").setText(NAME + name + (s.notes.empty() ? "" : "\n" + s.notes));
+	const std::string t = xml::dump(n);
+	Args a = virsh({ "snapshot-create", vm.id, "/dev/stdin", "--redefine" });
+	if (s.current) a.push_back("--current");
+	return command(a, r, e, &t);
+}
+
+// ---------------------------------------------------------------------
+// libvirt: Export und Import
+// ---------------------------------------------------------------------
+bool Libvirt::exportTo(const Vm& vm, const std::string& dir, std::string& e) {
+	Config c;
+	if (!config(vm.id, c, e)) return false;
+	e = checkName(vm.name);
+	if (!e.empty()) return false;
+	const std::string t = dir + "/" + vm.name;
+	std::string o;
+	if (!command({ "mkdir", "--", t }, e)) { e = "Der Ordner \"" + t + "\" konnte nicht angelegt werden. Vielleicht gibt es ihn schon.\n\n" + e; return false; }
+	int n = 0;
+	bool ok = true;
+	Config x = c;
+	for (auto& k : x.disks) {
+		if (k.kind != Disk::HARD) { k.path.clear(); continue; }
+		std::string base = k.path.substr(k.path.rfind('/') + 1);
+		if (starts(k.path, "/dev/")) { e = "\"" + k.path + "\" ist keine Datei und lässt sich nicht exportieren."; ok = false; break; }
+		const std::string to = t + "/" + std::to_string(++n) + "-" + base;
+		// convert statt cp: So ist die Kopie eigenständig, auch bei Differenzierung.
+		ImageInfo i;
+		ok = imageInfo(k.path, i, e) && (i.backing.empty() ? command({ "cp", "--sparse=always", "--reflink=auto", "--", k.path, to }, o, e) : command({ "qemu-img", "convert", "-O", "qcow2", k.path, to }, o, e));
+		if (!ok) break;
+		k.path = to.substr(t.size() + 1);
+	}
+	const std::string text = ok ? writeConfig(x) : "";
+	ok = ok && command({ "sh", "-c", "umask 077; cat > \"$1\"", "sh", t + "/config.xml" }, o, e, &text);
+	if (!ok) { std::string i; command({ "rm", "-rf", "--", t }, i); }
+	return ok;
+}
+
+bool Libvirt::importFrom(const std::string& dir, bool copyId, const std::string& diskDir, std::string& e) {
+	std::string o;
+	Config c;
+	if (!command({ "cat", "--", dir + "/config.xml" }, o, e)) { e = "In \"" + dir + "\" liegt kein exportierter virtueller Computer (config.xml fehlt)."; return false; }
+	if (!readConfig(o, c)) { e = "Die Datei config.xml ist nicht lesbar."; return false; }
+	xml::Node d;
+	std::vector<Vm> all;
+	if (!list(all, e)) return false;
+	std::string name = c.name;
+	bool taken = false;
+	for (int i = 1; ; i++) {
+		taken = false;
+		for (auto& v : all) if (v.name == name) taken = true;
+		if (!taken) break;
+		name = c.name + " - Kopie" + (i > 1 ? " " + std::to_string(i) : "");
+	}
+	if (!copyId) for (auto& v : all) if (v.id == c.id) { e = "Der virtuelle Computer \"" + v.name + "\" hat dieselbe Kennung. Lassen Sie eine neue Kennung erstellen."; return false; }
+	std::vector<std::string> made;
+	auto undo = [&] { for (auto& m : made) { std::string i; command({ "rm", "-f", "--", m }, i); } return false; };
+	for (auto& k : c.disks) if (k.kind == Disk::HARD) {
+		if (k.path.empty() || k.path.find('/') != std::string::npos) { e = "Die Datei config.xml verweist auf eine Festplatte außerhalb des Ordners."; return undo(); }
+		const size_t dot = k.path.rfind('.');
+		std::string to;
+		for (int i = 0; ; i++) {
+			to = diskDir + "/" + name + (made.empty() && !i ? "" : "-" + std::to_string(made.size() + i + 1)) + (dot == std::string::npos ? "" : k.path.substr(dot));
+			std::string x;
+			if (run({ "test", "-e", to }, x, x, NULL) != 0) break;
+		}
+		made.push_back(to);
+		if (!command({ "cp", "--sparse=always", "--reflink=auto", "--", dir + "/" + k.path, to }, e)) return undo();
+		k.path = to;
+	}
+	if (!xml::parse(writeConfig(c), d)) return undo();
+	d.drop("title");
+	d.get("name").setText(name);
+	if (copyId) { d.drop("uuid"); for (auto& x : d.get("devices").kids) if (x.name == "interface") x.drop("mac"); }
+	for (auto& x : d.get("devices").kids) {
+		if (x.name == "graphics" && x.attr("type") == "vnc") x.set("passwd", randomPassword());
+		if (x.name == "disk" && x.attr("device") == "disk") { ImageInfo i; if (!imageInfo(x.attr("source", "file"), i, e)) return undo(); x.get("driver").set("type", i.format); }
+	}
+	const std::string t = xml::dump(d);
+	o.clear();
+	return command(virsh({ "define", "/dev/stdin" }), o, e, &t) || undo();
+}
+
+// ---------------------------------------------------------------------
+// libvirt: Netzwerke
+// ---------------------------------------------------------------------
+bool readNetwork(const xml::Node& n, Network& o) {
+	if (n.name != "network") return false;
+	o = Network();
+	o.name = n.value("name");
+	o.uuid = n.value("uuid");
+	const xml::Node* f = n.find("forward");
+	const std::string mode = f ? (f->attr("mode").empty() ? "nat" : f->attr("mode")) : "";
+	if (const xml::Node* ip = n.find("ip")) {
+		int bits = atoi(ip->attr("prefix").c_str());
+		in_addr m;
+		if (inet_pton(AF_INET, ip->attr("netmask").c_str(), &m) == 1) bits = __builtin_popcount(m.s_addr);
+		o.address = ip->attr("address") + "/" + std::to_string(bits);
+		o.dhcp = ip->find("dhcp") != NULL;
+	}
+	if (mode == "bridge") { o.type = Network::EXTERNAL; o.device = f->attr("interface", "dev").empty() ? n.attr("bridge", "name") : f->attr("interface", "dev"); if (o.device.empty()) o.device = f->attr("dev"); }
+	else if (mode == "nat") o.type = Network::NAT;
+	else if (mode.empty()) o.type = o.address.empty() ? Network::PRIVATE : Network::INTERNAL;
+	else { o.type = Network::OTHER_TYPE; o.device = f->attr("dev"); }
+	return true;
+}
+
+// device mit vorangestelltem "bridge:" heißt: vorhandene Bridge
+std::string networkXml(const Network& n) {
+	std::string x = "<network><name>" + xml::escape(n.name) + "</name>";
+	if (!n.uuid.empty()) x += "<uuid>" + xml::escape(n.uuid) + "</uuid>";
+	if (n.type == Network::EXTERNAL) {
+		if (starts(n.device, "bridge:")) return x + "<forward mode='bridge'/><bridge name='" + xml::escape(n.device.substr(7)) + "'/></network>";
+		return x + "<forward mode='bridge'><interface dev='" + xml::escape(n.device) + "'/></forward></network>";
+	}
+	if (n.type == Network::NAT) x += "<forward mode='nat'/>";
+	x += "<bridge stp='on' delay='0'/>";
+	unsigned a; int b;
+	if (n.type != Network::PRIVATE && cidr(n.address, a, b)) {
+		const unsigned mask = ~0u << (32 - b), net = a & mask;
+		x += "<ip address='" + dotted(a) + "' prefix='" + std::to_string(b) + "'>";
+		if (n.dhcp) {
+			// Der größere Teil des Netzes ober- oder unterhalb des Servers
+			unsigned lo = net + 1, hi = net + ~mask - 1;
+			if (a - lo > hi - a) hi = a - 1; else lo = a + 1;
+			if (hi >= lo) x += "<dhcp><range start='" + dotted(lo) + "' end='" + dotted(hi) + "'/></dhcp>";
+		}
+		x += "</ip>";
+	}
+	return x + "</network>";
+}
+
+bool Libvirt::networks(std::vector<Network>& out, std::string& e) {
+	std::string o;
+	out.clear();
+	if (!command({ "sh", "-c", "export LC_ALL=C.UTF-8; v='virsh -q -c qemu:///system'; $v net-list --all --uuid | while read -r u; do [ -n \"$u\" ] || continue; $v net-dumpxml --inactive \"$u\"; echo \"<info>$($v net-info \"$u\")</info>\"; done" }, o, e)) return false;
+	xml::Parser p(o);
+	xml::Node n;
+	while (p.next(n)) {
+		Network x;
+		if (readNetwork(n, x)) out.push_back(x);
+		else if (n.name == "info" && !out.empty()) for (auto& l : lines(n.value())) {
+			if (starts(l, "Active:")) out.back().active = l.find("yes") != std::string::npos;
+			if (starts(l, "Autostart:")) out.back().autostart = l.find("yes") != std::string::npos;
+		}
+	}
+	std::sort(out.begin(), out.end(), [](const Network& a, const Network& b) { return a.name < b.name; });
+	return true;
+}
+bool Libvirt::saveNetwork(const Network* old, const Network& now, std::string& e) {
+	std::string o;
+	Network n = now;
+	n.uuid = old ? old->uuid : "";
+	const std::string t = networkXml(n);
+	if (!command(virsh({ "net-define", "/dev/stdin" }), o, e, &t)) return false;
+	std::string i;
+	if (old && old->active) run(virsh({ "net-destroy", old->uuid }), i, i, NULL);
+	const std::string id = old ? old->uuid : n.name;
+	if (!command(virsh({ "net-start", id }), e)) {
+		// Ein neues Netz, das nicht startet, nicht liegen lassen; ein geändertes zurücksetzen
+		const std::string why = e;
+		if (!old) command(virsh({ "net-undefine", id }), e);
+		else { const std::string b = networkXml(*old); o.clear(); command(virsh({ "net-define", "/dev/stdin" }), o, e, &b); if (old->active) command(virsh({ "net-start", old->uuid }), e); }
+		e = why;
+		return false;
+	}
+	return command(virsh({ "net-autostart", id }), e);
+}
+bool Libvirt::removeNetwork(const Network& n, std::string& e) {
+	std::string i;
+	if (n.active && !command(virsh({ "net-destroy", n.uuid }), e)) return false;
+	return command(virsh({ "net-undefine", n.uuid }), e);
+}
+bool Libvirt::interfaces(std::vector<Interface>& out) {
+	std::string o, e;
+	out.clear();
+	if (!command({ "sh", "-c", "cd /sys/class/net || exit 1; for i in *; do case $i in lo|virbr*|vnet*|macvtap*) continue;; esac; if [ -d \"$i/bridge\" ]; then echo \"b $i\"; elif [ -e \"$i/device\" ] || [ -d \"$i/bonding\" ] || [ -e \"/proc/net/vlan/$i\" ]; then echo \"n $i\"; fi; done; exit 0" }, o, e)) return false;
+	for (auto& l : lines(o)) if (l.size() > 2) { Interface i; i.bridge = l[0] == 'b'; i.name = l.substr(2); out.push_back(i); }
+	return true;
+}
+
+// ---------------------------------------------------------------------
+// Virtuelle Festplatten
+// ---------------------------------------------------------------------
+bool Libvirt::imageInfo(const std::string& path, ImageInfo& i, std::string& e) {
+	std::string o;
+	i = ImageInfo();
+	if (!command({ "env", "LC_ALL=C.UTF-8", "qemu-img", "info", "-U", "--output=json", "--", path }, o, e)) return false;
+	try {
+		const boost::json::object j = boost::json::parse(o).as_object();
+		auto num = [&](const char* k) { const auto* v = j.if_contains(k); return v ? v->to_number<double>() : 0; };
+		i.format = j.at("format").as_string().c_str();
+		i.size = num("virtual-size");
+		i.used = num("actual-size");
+		if (const auto* b = j.if_contains("full-backing-filename")) i.backing = b->as_string().c_str();
+		else if (const auto* b = j.if_contains("backing-filename")) i.backing = b->as_string().c_str();
+		if (const auto* s = j.if_contains("snapshots")) i.snapshots = (int)s->as_array().size();
+		if (const auto* d = j.if_contains("dirty-flag")) i.dirty = d->as_bool();
+	} catch (const std::exception&) { e = "Die Angaben zu \"" + path + "\" sind nicht lesbar."; return false; }
+	return true;
+}
+bool Libvirt::createImage(const std::string& path, DiskType t, const std::string& gb, const std::string& parent, std::string& e) {
+	e = checkPath(path);
+	if (!e.empty()) return false;
+	std::string o;
+	// qemu-img überschreibt ohne Rückfrage
+	if (run({ "test", "-e", path }, o, o, NULL) == 0) { e = "Die Datei \"" + path + "\" gibt es bereits."; return false; }
+	Args a = { "sh", "-c", "umask 077; exec \"$@\"", "sh", "qemu-img", "create", "-q", "-f", "qcow2" };
+	if (t == FIXED) a.insert(a.end(), { "-o", "preallocation=falloc" });
+	if (t == DIFFERENCING) {
+		ImageInfo i;
+		if (!imageInfo(parent, i, e)) return false;
+		a.insert(a.end(), { "-F", i.format, "-b", parent });
+	}
+	a.push_back("--");
+	a.push_back(path);
+	if (t != DIFFERENCING) a.push_back(gb + "G");
+	if (command(a, e)) return true;
+	const std::string why = e;
+	command({ "rm", "-f", "--", path }, e);     // halb angelegte Datei
+	e = why;
+	return false;
+}
+bool Libvirt::growImage(const std::string& path, long gb, std::string& e) {
+	ImageInfo i;
+	if (!imageInfo(path, i, e)) return false;
+	if (gb * 1073741824.0 <= i.size) { e = "Die neue Größe muss über der bisherigen liegen (" + sizeText(i.size) + ")."; return false; }
+	return command({ "qemu-img", "resize", "-q", "-f", i.format, "--", path, std::to_string(gb) + "G" }, e);
+}
+bool Libvirt::convertImage(const std::string& path, const std::string& target, const std::string& f, std::string& e) {
+	e = checkPath(target);
+	if (!e.empty()) return false;
+	std::string o;
+	if (run({ "test", "-e", target }, o, o, NULL) == 0) { e = "Die Datei \"" + target + "\" gibt es bereits."; return false; }
+	if (command({ "sh", "-c", "umask 077; exec qemu-img convert -O \"$1\" -- \"$2\" \"$3\"", "sh", f, path, target }, e)) return true;
+	const std::string why = e;
+	command({ "rm", "-f", "--", target }, e);
+	e = why;
+	return false;
+}
+bool Libvirt::compactImage(const std::string& path, std::string& e) {
+	ImageInfo i;
+	if (!imageInfo(path, i, e)) return false;
+	if (i.format != "qcow2") { e = "Nur Festplatten im Format qcow2 lassen sich komprimieren."; return false; }
+	if (i.snapshots) { e = "Die Festplatte enthält Snapshots. Löschen Sie sie zuerst, beim Komprimieren gingen sie verloren."; return false; }
+	if (!i.backing.empty()) { e = "Eine differenzierende Festplatte lässt sich nicht komprimieren."; return false; }
+	// Erst die Kopie, dann austauschen; Besitzer und Rechte bleiben
+	return command({ "sh", "-c", "umask 077; t=$(mktemp -- \"$1.XXXXXX\") || exit 1; qemu-img convert -O qcow2 -- \"$1\" \"$t\" && chown --reference=\"$1\" -- \"$t\" && chmod --reference=\"$1\" -- \"$t\" && mv -f -- \"$t\" \"$1\" && exit 0; rm -f -- \"$t\"; exit 1", "sh", path }, e);
+}
+
+// ---------------------------------------------------------------------
+// Proxmox: alles über pvesh, das im ganzen Cluster gilt
+// ---------------------------------------------------------------------
+static std::string vmPath(const Vm& v) { return "/nodes/" + v.node + "/qemu/" + v.id.substr(v.id.find('/') + 1); }
+static std::string str(const boost::json::object& o, const char* k) {
+	const auto* v = o.if_contains(k);
+	if (!v) return "";
+	if (v->is_string()) return v->as_string().c_str();
+	return boost::json::serialize(*v);
+}
+static double num(const boost::json::object& o, const char* k) { return atof(str(o, k).c_str()); }
+static bool json(const std::string& t, boost::json::value& v, std::string& e) {
+	try { v = boost::json::parse(t); return true; } catch (const std::exception&) { e = "Die Antwort von Proxmox ist nicht lesbar."; return false; }
+}
+
+bool Proxmox::list(std::vector<Vm>& out, std::string& e) {
+	std::string o;
+	boost::json::value j;
+	out.clear();
+	if (!command({ "pvesh", "get", "/cluster/resources", "--type", "vm", "--output-format", "json" }, o, e) || !json(o, j, e)) return false;
+	if (!j.is_array()) return true;
+	for (auto& x : j.as_array()) {
+		if (!x.is_object()) continue;
+		const boost::json::object& v = x.as_object();
+		if (str(v, "type") != "qemu" || num(v, "template") != 0) continue;     // Container und Vorlagen nicht
+		Vm m;
+		m.node = str(v, "node");
+		m.id = m.node + "/" + str(v, "vmid");
+		m.name = str(v, "name").empty() ? "VM " + str(v, "vmid") : str(v, "name");
+		const std::string s = str(v, "status"), q = str(v, "qmpstatus"), l = str(v, "lock");
+		m.phase = q == "paused" || q == "suspended" || s == "paused" ? PAUSED : s == "running" ? RUNNING : l == "suspended" ? SAVED : s == "stopped" ? OFF : OTHER;
+		if (m.phase == RUNNING || m.phase == PAUSED) {
+			m.uptime = (long)num(v, "uptime");
+			m.memory = (long)(num(v, "maxmem") / 1048576);
+			m.cpu = (int)std::lround(num(v, "cpu") * 100);       // Anteil an den eigenen Prozessoren
+		}
+		out.push_back(m);
+	}
+	std::sort(out.begin(), out.end(), [](const Vm& a, const Vm& b) { return strcasecmp(a.name.c_str(), b.name.c_str()) < 0; });
+	return true;
+}
+bool Proxmox::power(const Vm& vm, Action a, std::string& e) {
+	static const char* const V[] = { "start", "shutdown", "stop", "suspend", "suspend", "resume", "reset", "" };
+	if (a == DISCARD_SAVED) { e = "Den gespeicherten Zustand kann nur Proxmox selbst verwerfen."; return false; }
+	Args c = { "pvesh", "create", vmPath(vm) + "/status/" + V[a] };
+	if (a == SAVE) c.insert(c.end(), { "--todisk", "1" });
+	return command(c, e);
+}
+bool Proxmox::snapshots(const Vm& vm, std::vector<Snapshot>& out, std::string& e) {
+	std::string o, cur;
+	boost::json::value j;
+	out.clear();
+	if (!command({ "pvesh", "get", vmPath(vm) + "/snapshot", "--output-format", "json" }, o, e) || !json(o, j, e)) return false;
+	if (!j.is_array()) return true;
+	for (auto& x : j.as_array()) {
+		if (!x.is_object()) continue;
+		const boost::json::object& v = x.as_object();
+		if (str(v, "name") == "current") { cur = str(v, "parent"); continue; }
+		Snapshot s;
+		s.key = str(v, "name");
+		s.parent = str(v, "parent");
+		s.time = (long)num(v, "snaptime");
+		splitNotes(s, trim(str(v, "description")));
+		out.push_back(s);
+	}
+	for (auto& s : out) s.current = s.key == cur;
+	std::stable_sort(out.begin(), out.end(), [](const Snapshot& a, const Snapshot& b) { return a.time < b.time; });
+	return true;
+}
+bool Proxmox::takeSnapshot(const Vm& vm, const std::string& name, std::string& e) {
+	Args a = { "pvesh", "create", vmPath(vm) + "/snapshot", "--snapname", snapKey(), "--description", NAME + name };
+	if (vm.phase == RUNNING || vm.phase == PAUSED) a.insert(a.end(), { "--vmstate", "1" });
+	return command(a, e);
+}
+bool Proxmox::applySnapshot(const Vm& vm, const Snapshot& s, std::string& e) { return command({ "pvesh", "create", vmPath(vm) + "/snapshot/" + s.key + "/rollback" }, e); }
+bool Proxmox::removeSnapshot(const Vm& vm, const Snapshot& s, bool tree, std::string& e) {
+	if (tree) {
+		std::vector<Snapshot> all;
+		if (!snapshots(vm, all, e)) return false;
+		for (auto& c : all) if (c.parent == s.key && c.key != s.key && !removeSnapshot(vm, c, true, e)) return false;
+	}
+	return command({ "pvesh", "delete", vmPath(vm) + "/snapshot/" + s.key }, e);
+}
+bool Proxmox::renameSnapshot(const Vm& vm, const Snapshot& s, const std::string& name, std::string& e) {
+	return command({ "pvesh", "set", vmPath(vm) + "/snapshot/" + s.key + "/config", "--description", NAME + name + (s.notes.empty() ? "" : "\n" + s.notes) }, e);
+}
+bool Proxmox::rename(const Vm& vm, const std::string& name, std::string& e) {
+	for (unsigned char c : name) if (!isalnum(c) && c != '-' && c != '.') { e = "Proxmox erlaubt in Namen nur Buchstaben ohne Umlaute, Ziffern, Punkt und Bindestrich."; return false; }
+	return command({ "pvesh", "set", vmPath(vm) + "/config", "--name", name }, e);
+}
+bool Proxmox::notes(const Vm& vm, std::string& t) {
+	std::string o, e;
+	boost::json::value j;
+	t.clear();
+	if (!command({ "pvesh", "get", vmPath(vm) + "/config", "--output-format", "json" }, o, e) || !json(o, j, e) || !j.is_object()) return false;
+	t = trim(str(j.as_object(), "description"));
+	return true;
+}
+
+} // namespace hv

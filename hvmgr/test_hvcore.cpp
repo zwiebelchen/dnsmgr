@@ -1,0 +1,188 @@
+// test_hvcore.cpp -- Prüfungen für hvcore. "./test_hvcore --libvirt" spielt
+// zusätzlich alles an einem wirklichen libvirt durch (als root, legt den
+// virtuellen Computer "ice2k-test" an und räumt ihn wieder weg).
+#include "hvcore.h"
+#include <cstdio>
+#include <cstring>
+#include <unistd.h>
+#include "../common/remote/remote.h"
+
+static int n = 0, bad = 0;
+static bool ok(bool c, const char* what, const std::string& more = "") { n++; if (!c) { bad++; printf("FEHLER: %s %s\n", what, more.c_str()); } return c; }
+
+static int direct(const hv::Args& a, std::string& o, std::string& e, const std::string* in) { return remote::run(a, o, &e, true, in); }
+
+static void live() {
+	hv::Libvirt v(direct);
+	std::string e;
+	std::vector<hv::Vm> all;
+	ok(hv::probe(direct) == hv::LIBVIRT, "libvirt gefunden");
+	if (!ok(v.list(all, e), "Liste", e)) return;
+	const std::string D = "/var/lib/libvirt/images/ice2k-test";
+	unlink((D + ".qcow2").c_str()); unlink((D + "-2.qcow2").c_str()); unlink((D + "-d.qcow2").c_str());
+	ok(v.createImage(D + ".qcow2", hv::Libvirt::DYNAMIC, "2", "", e), "Festplatte", e);
+	ok(!v.createImage(D + ".qcow2", hv::Libvirt::DYNAMIC, "2", "", e), "nicht überschreiben");
+	ok(v.createImage(D + "-2.qcow2", hv::Libvirt::FIXED, "1", "", e), "feste Größe", e);
+	hv::ImageInfo i;
+	ok(v.imageInfo(D + "-2.qcow2", i, e) && i.format == "qcow2" && i.size == 1073741824.0 && i.used > 1e9, "Angaben", e);
+	ok(v.growImage(D + "-2.qcow2", 3, e) && v.imageInfo(D + "-2.qcow2", i, e) && i.size == 3221225472.0, "erweitern", e);
+	ok(!v.growImage(D + "-2.qcow2", 3, e), "nicht verkleinern");
+	ok(v.compactImage(D + "-2.qcow2", e) && v.imageInfo(D + "-2.qcow2", i, e) && i.used < 1e8, "komprimieren", e);
+	hv::Config c;
+	c.name = "ice2k-test";
+	c.memory = 96;
+	hv::Disk d; d.bus = "ide"; d.dev = "hda"; d.path = D + ".qcow2"; c.disks.push_back(d);
+	hv::Disk r; r.kind = hv::Disk::DVD; r.bus = "ide"; r.dev = "hdc"; c.disks.push_back(r);
+	hv::Nic x; x.model = "virtio"; c.nics.push_back(x);
+	c.agent = true;
+	if (!ok(v.create(c, e), "anlegen", e)) return;
+	hv::Config g;
+	ok(v.config(c.id, g, e) && g.name == "ice2k-test" && g.memory == 96 && g.cpus == 1 && g.disks.size() == 2 && g.nics.size() == 1 && g.agent && g.boot[0] == "cdrom", "zurücklesen", e);
+	hv::Config h = g;
+	h.cpus = 2; h.memory = 128; h.notes = "Zeile <1> & \"2\"\nZeile 2"; h.autostart = true; h.localtime = true;
+	h.boot = { "hd", "cdrom", "network", "fd" };
+	hv::Disk s; s.bus = "scsi"; s.dev = "sda"; s.path = D + "-2.qcow2"; h.disks.push_back(s);
+	hv::Nic y; y.model = "e1000"; h.nics.push_back(y);
+	ok(v.save(g, h, false, e), "ändern", e);
+	ok(v.config(c.id, g, e) && g.cpus == 2 && g.memory == 128 && g.notes == h.notes && g.autostart && g.localtime && g.boot[0] == "hd" && g.disks.size() == 3 && g.nics.size() == 2 && g.nics[1].legacy() && !g.nics[0].mac.empty(), "geändert", e);
+	hv::Vm m;
+	m.id = c.id;
+	m.name = c.name;
+	auto see = [&] { v.list(all, e); for (auto& q : all) if (q.id == c.id) m = q; return m.phase; };
+	ok(see() == hv::OFF, "aus");
+	ok(v.power(m, hv::START, e), "starten", e);
+	ok(see() == hv::RUNNING && m.memory == 128 && m.uptime >= 0, "läuft");
+	sleep(2);
+	see();
+	ok(m.cpu >= 0 && m.cpu <= 100, "Auslastung");
+	std::string img;
+	ok(v.screenshot(m.id, img) && img.size() > 100, "Bildschirmfoto");
+	hv::Console k;
+	ok(v.console(m.id, k, e) && k.port >= 5900 && k.password.size() == 8, "Konsole", e);
+	ok(v.power(m, hv::PAUSE, e) && see() == hv::PAUSED, "anhalten", e);
+	ok(v.power(m, hv::RESUME, e) && see() == hv::RUNNING, "fortsetzen", e);
+	std::vector<hv::Snapshot> t;
+	ok(v.takeSnapshot(m, "ice2k-test - (28.12.2026 - 12:00:00)", e), "Snapshot", e);
+	sleep(1);
+	ok(v.takeSnapshot(m, "zweiter", e), "Snapshot 2", e);
+	ok(v.snapshots(m, t, e) && t.size() == 2 && t[0].name == "ice2k-test - (28.12.2026 - 12:00:00)" && t[1].parent == t[0].key && t[1].current, "Snapshots", e);
+	ok(v.renameSnapshot(m, t[0], "erster", e), "Snapshot umbenennen", e);
+	ok(v.snapshots(m, t, e) && t.size() == 2 && t[0].name == "erster" && t[1].current, "umbenannt", e);
+	ok(v.applySnapshot(m, t[0], e) && v.snapshots(m, t, e) && t[0].current, "anwenden", e);
+	ok(v.rename(m, "Titel ä b", e) && (see(), m.name == "Titel ä b"), "umbenennen im Betrieb", e + m.name);
+	std::string none;
+	direct({ "truncate", "-s", "1M", D + ".iso" }, none, none, NULL);
+	ok(v.insert(m.id, "hdc", D + ".iso", e) && v.config(m.id, g, e) && g.disks[1].path == D + ".iso", "DVD einlegen", e);
+	ok(v.insert(m.id, "hdc", "", e) && v.config(m.id, g, e) && g.disks[1].path.empty(), "DVD auswerfen", e);
+	ok(v.power(m, hv::SAVE, e) && see() == hv::SAVED, "speichern", e);
+	ok(v.power(m, hv::START, e) && see() == hv::RUNNING, "aus Speicherstand starten", e);
+	ok(v.removeSnapshot(m, t[0], true, e) && v.snapshots(m, t, e) && t.empty(), "Unterstruktur löschen", e);
+	ok(v.power(m, hv::RESET, e), "zurücksetzen", e);
+	ok(v.power(m, hv::TURN_OFF, e) && see() == hv::OFF, "ausschalten", e);
+	std::string o;
+	direct({ "rm", "-rf", "/tmp/hvx" }, o, o, NULL);
+	direct({ "mkdir", "/tmp/hvx" }, o, o, NULL);
+	ok(v.exportTo(m, "/tmp/hvx", e), "exportieren", e);
+	ok(!v.exportTo(m, "/tmp/hvx", e), "Export nicht überschreiben");
+	ok(!v.importFrom("/tmp/hvx/" + m.name, false, "/var/lib/libvirt/images", e), "gleiche Kennung abgelehnt");
+	ok(v.importFrom("/tmp/hvx/" + m.name, true, "/var/lib/libvirt/images", e), "importieren", e);
+	hv::Vm copy;
+	v.list(all, e);
+	for (auto& q : all) if (q.name == "Titel ä b - Kopie") copy = q;
+	ok(!copy.id.empty() && v.config(copy.id, g, e) && g.disks.size() == 3 && v.power(copy, hv::START, e) && v.power(copy, hv::TURN_OFF, e), "Kopie läuft", e);
+	if (!copy.id.empty()) { ok(v.remove(copy, e), "Kopie löschen", e); for (auto& q : g.disks) if (q.kind == hv::Disk::HARD) unlink(q.path.c_str()); }
+	direct({ "rm", "-rf", "/tmp/hvx" }, o, o, NULL);
+	ok(v.createImage(D + "-d.qcow2", hv::Libvirt::DIFFERENCING, "", D + ".qcow2", e) && v.imageInfo(D + "-d.qcow2", i, e) && i.backing == D + ".qcow2", "Differenzierung", e);
+	ok(v.remove(m, e) && access((D + ".qcow2").c_str(), F_OK) == 0, "löschen, Festplatte bleibt", e);
+	unlink((D + ".qcow2").c_str()); unlink((D + "-2.qcow2").c_str()); unlink((D + "-d.qcow2").c_str()); unlink((D + ".iso").c_str());
+
+	std::vector<hv::Network> w;
+	hv::Network q;
+	q.name = "ice2k-testnetz";
+	q.type = hv::Network::INTERNAL;
+	q.address = "10.77.0.1/24";
+	q.dhcp = false;
+	ok(v.saveNetwork(NULL, q, e), "Netz anlegen", e);
+	auto net = [&] { v.networks(w, e); for (auto& z : w) if (z.name == q.name) return z; return hv::Network(); };
+	hv::Network z = net();
+	ok(z.active && z.autostart && z.type == hv::Network::INTERNAL && z.address == "10.77.0.1/24", "Netz", e);
+	hv::Network z2 = z;
+	z2.type = hv::Network::PRIVATE;
+	ok(v.saveNetwork(&z, z2, e) && net().type == hv::Network::PRIVATE, "Netz ändern", e);
+	ok(v.removeNetwork(net(), e) && net().name.empty(), "Netz löschen", e);
+	std::vector<hv::Interface> f;
+	ok(v.interfaces(f), "Netzwerkkarten");
+}
+
+int main(int argc, char* argv[]) {
+	const std::string X = "<?xml version='1.0'?><!-- c --><domain type='kvm'><name>srv &amp; 1</name><uuid>u-1</uuid><memory unit='KiB'>1048576</memory><currentMemory unit='KiB'>1048576</currentMemory><vcpu placement='static'>2</vcpu>"
+		"<metadata><x:fremd xmlns:x='http://x/'>bleibt &lt;so&gt;</x:fremd></metadata><os><type>hvm</type></os><devices>"
+		"<disk type='file' device='disk'><driver name='qemu' type='raw' cache='none'/><source file='/a.img'/><target dev='vda' bus='virtio'/><boot order='2'/></disk>"
+		"<disk type='file' device='cdrom'><target dev='hdc' bus='ide'/><readonly/><boot order='1'/></disk>"
+		"<interface type='bridge'><mac address='52:54:00:00:00:01'/><source bridge='br0'/><model type='virtio'/></interface>"
+		"<hostdev mode='subsystem'/></devices></domain>";
+	hv::Config c;
+	ok(hv::readConfig(X, c), "lesen");
+	ok(c.name == "srv & 1" && c.memory == 1024 && c.cpus == 2 && c.disks.size() == 2 && c.nics.size() == 1 && c.nics[0].bridge == "br0", "Werte");
+	ok(c.boot.size() == 4 && c.boot[0] == "cdrom" && c.boot[1] == "hd", "Reihenfolge aus Geräten");
+	std::string t = hv::writeConfig(c);
+	ok(t.find("cache='none'") != std::string::npos && t.find("bleibt &lt;so&gt;") != std::string::npos && t.find("<hostdev") != std::string::npos && t.find("<boot order='2'") != std::string::npos, "Unbekanntes bleibt");
+	hv::Config d = c;
+	d.boot = { "hd", "cdrom", "network", "fd" };
+	d.disks[1].path = "/x.iso";
+	d.nics[0].bridge.clear(); d.nics[0].network = "default";
+	t = hv::writeConfig(d);
+	ok(t.find("order=") == std::string::npos && t.find("<boot dev='hd'/>") != std::string::npos, "Reihenfolge neu");
+	ok(t.find("<source file='/x.iso'/>") != std::string::npos && t.find("<source network='default'/>") != std::string::npos && t.find("bridge") == std::string::npos, "Medium und Netz");
+	d = c;
+	d.disks.erase(d.disks.begin());
+	t = hv::writeConfig(d);
+	ok(t.find("/a.img") == std::string::npos && t.find("hdc") != std::string::npos, "Festplatte entfernen");
+	d = c;
+	d.name = "neu"; d.notes = "a\nb";
+	hv::Config e;
+	ok(hv::readConfig(hv::writeConfig(d), e) && e.name == "neu" && e.notes == "a\nb" && hv::writeConfig(d).find("<name>srv &amp; 1</name>") != std::string::npos, "Name als Titel");
+	ok(!hv::readConfig("<domain><name>x</domain>", e) && !hv::readConfig("", e), "kaputtes XML");
+	ok(hv::freeDev(c, "ide", 0) == "hda" && hv::freeDev(c, "ide", 1) == "hdd" && hv::freeDev(c, "scsi", 0) == "sda", "freie Plätze");
+	ok(hv::check(c, 512) != "" && hv::check(c, 4096) == "", "Speicher prüfen");
+	ok(hv::checkName("a/b") != "" && hv::checkName("-x") != "" && hv::checkName("Büro 1") == "" && hv::checkPath("x") != "" && hv::checkPath("/a/b") == "", "Namen");
+	ok(hv::uptimeText(3661) == "01:01:01" && hv::uptimeText(90061) == "1.01:01:01" && hv::uptimeText(-1) == "", "Betriebszeit");
+	ok(hv::randomPassword().size() == 8 && hv::randomPassword() != hv::randomPassword(), "Kennwort");
+	const std::string nd = hv::newDomain(c, true, "geheim");
+	ok(nd.find("passwd='geheim'") != std::string::npos && nd.find("listen='127.0.0.1'") != std::string::npos && nd.find("type='kvm'") != std::string::npos, "neuer Computer");
+
+	hv::Network w;
+	w.name = "lan"; w.type = hv::Network::NAT; w.address = "192.168.100.1/24"; w.dhcp = true;
+	ok(hv::check(w) == "" && hv::networkXml(w).find("<range start='192.168.100.2' end='192.168.100.254'/>") != std::string::npos, "NAT", hv::networkXml(w));
+	xml::Node nn;
+	hv::Network r;
+	ok(xml::parse(hv::networkXml(w), nn) && hv::readNetwork(nn, r) && r.type == w.type && r.address == w.address && r.dhcp, "Netz lesen");
+	w.address = "192.168.100.0/24";
+	ok(hv::check(w) != "", "Netzadresse abgelehnt");
+	w.type = hv::Network::EXTERNAL; w.device = "bridge:br0";
+	ok(xml::parse(hv::networkXml(w), nn) && hv::readNetwork(nn, r) && r.type == hv::Network::EXTERNAL && r.device == "br0", "extern");
+	w.device = "eth0";
+	ok(xml::parse(hv::networkXml(w), nn) && hv::readNetwork(nn, r) && r.type == hv::Network::EXTERNAL && r.device == "eth0", "extern, Karte");
+
+	// Proxmox: Antworten im Format der API
+	std::vector<hv::Args> calls;
+	hv::Proxmox p([&](const hv::Args& a, std::string& o, std::string&, const std::string*) {
+		calls.push_back(a);
+		if (a[1] == "get" && a[2] == "/cluster/resources") o = "[{\"vmid\":100,\"name\":\"web\",\"node\":\"pve1\",\"type\":\"qemu\",\"status\":\"running\",\"cpu\":0.137,\"maxcpu\":4,\"maxmem\":4294967296,\"uptime\":93784,\"template\":0},{\"vmid\":101,\"name\":\"alt\",\"node\":\"pve2\",\"type\":\"qemu\",\"status\":\"stopped\",\"lock\":\"suspended\"},{\"vmid\":102,\"node\":\"pve1\",\"type\":\"lxc\",\"status\":\"running\"},{\"vmid\":103,\"name\":\"vorlage\",\"node\":\"pve1\",\"type\":\"qemu\",\"status\":\"stopped\",\"template\":1}]";
+		else if (a[1] == "get" && a[2] == "/nodes/pve1/qemu/100/snapshot") o = "[{\"name\":\"vor\",\"snaptime\":1700000000,\"description\":\"Name: vor dem Update\\n\"},{\"name\":\"nach\",\"parent\":\"vor\",\"snaptime\":1700001000,\"description\":\"\"},{\"name\":\"current\",\"parent\":\"nach\",\"running\":1}]";
+		return 0;
+	});
+	std::vector<hv::Vm> v;
+	std::string err;
+	ok(p.list(v, err) && v.size() == 2 && v[0].name == "alt" && v[0].phase == hv::SAVED && v[1].cpu == 14 && v[1].memory == 4096 && v[1].uptime == 93784, "Proxmox: Liste");
+	std::vector<hv::Snapshot> s;
+	ok(p.snapshots(v[1], s, err) && s.size() == 2 && s[0].name == "vor dem Update" && s[1].current && s[1].name == "nach", "Proxmox: Snapshots");
+	calls.clear();
+	ok(p.power(v[1], hv::SAVE, err) && calls[0] == hv::Args({ "pvesh", "create", "/nodes/pve1/qemu/100/status/suspend", "--todisk", "1" }), "Proxmox: speichern");
+	calls.clear();
+	ok(p.removeSnapshot(v[1], s[0], true, err) && calls.size() == 4 && calls[2][2] == "/nodes/pve1/qemu/100/snapshot/nach" && calls[3][2] == "/nodes/pve1/qemu/100/snapshot/vor", "Proxmox: Unterstruktur");
+
+	if (argc > 1 && !strcmp(argv[1], "--libvirt")) live();
+	printf("hvcore: %d Prüfungen, %d Fehler\n", n, bad);
+	return bad != 0;
+}

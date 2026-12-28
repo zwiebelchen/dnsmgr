@@ -64,6 +64,8 @@ remoteapp/test_railcore
 inetmgr/inetmgr
 inetmgr/test_iiscore
 inetmgr/test_ftpcore
+hvmgr/hvmgr
+hvmgr/test_hvcore
 ias/ias
 ias/test_iascore
 printmgr/printmgr

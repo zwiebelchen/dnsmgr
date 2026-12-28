@@ -186,7 +186,7 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 - mehrere Server nebeneinander im Baum ("Server hinzufügen") bei DNS, DHCP,
   Routing und RAS, Internetdiensten, Terminaldiensteverwaltung und
-  Druckverwaltung; bisher zeigt jedes Fenster einen Server
+  Druckverwaltung; bisher kann das nur der Hyper-V-Manager
 - Active Directory-Konsolen: Domänencontroller wählen, Zugriff über LDAP und
   RPC statt SSH, soweit `samba-tool` das kann
 - Systemmonitor, Exchange-System-Manager, RemoteApp-Manager, Lokale
@@ -210,14 +210,14 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 - Server-Manager mit Rollen und Features
 - Remotedesktopdienste als vollständige Rolle; der RemoteApp-Manager ist der
   vorgezogene Anfang
-- **Hyper-V-Manager** (ab Server 2008, `virtmgmt.msc`): eigenes Programm im
-  MMC-Rahmen, Backend QEMU/KVM über libvirt
-  - virtuelle Computer mit Assistent anlegen, starten, anhalten, speichern,
-    Einstellungen, Snapshots/Prüfpunkte
-  - Manager für virtuelle Netzwerke/Switches, Datenträger-Assistent,
-    Verbindungsfenster zur Konsole (VNC/SPICE)
-  - Umfang und Bezeichnungen nach dem Versionsschalter (2008 "Snapshots",
-    ab 2012 R2 "Prüfpunkte")
+- **Hyper-V-Manager** ([`hvmgr/`](hvmgr/README.md)), vorgezogen und benutzbar.
+  Es fehlt:
+  - Proxmox: Einstellungen, Assistent und Konsole (bisher Liste, Phasen,
+    Snapshots)
+  - Computer der 2. Generation (UEFI), dynamischer Arbeitsspeicher, VLAN,
+    COM-Anschlüsse, automatische Stoppaktion
+  - Livemigration, Replikat; Vollbild und SPICE im Verbindungsfenster
+  - Texte und Symbole des Originals
 - **Windows Admin Center** (seit 2018, als Browseroberfläche): auf Cockpit
   aufsetzen, Aussehen und Bedienung wie im Original
   - Es baut **nicht** auf der MMC auf, sondern löst sie teilweise ab: eine
@@ -246,6 +246,7 @@ Rückmeldungen von echten Servern sind hier besonders nützlich.
 | Terminaldiensteverwaltung | xrdp 0.10 (Debian 13), Konsolen- und SSH-Sitzungen über logind, Abmelden von RemoteApp-Sitzungen |
 | RemoteApp-Manager | Einrichtung unter Debian 13, Web Access |
 | Internetauthentifizierungsdienst | echte Zugangspunkte und Switches, Windows-Clients, Mitgliedsserver |
+| Hyper-V-Manager | mit KVM (bisher nur Emulation), Windows als Gast, echte Bridges, echter Proxmox-Knoten |
 | Druckserver | echte Drucker, Windows-Clients, Netzwerksuche |
 | Systemmonitor | Protokolle nach Zeitplan und über einen Neustart hinweg, Größenbegrenzung |
 | AD-Benutzer und -Computer | Konto zurücksetzen, Verschieben, Kontakte löschen |
@@ -267,6 +268,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/disk/`](common/disk/) | Datenträger: GUI-freier Kern (`diskcore`: lsblk, parted, blkid, LVM), geplante Änderungen mit Sicherheitsprüfungen (`diskops`), Unit-Test (`test_diskcore`) plus Volumeliste, grafische Ansicht, Assistenten und Eigenschaften (`diskpanel`) | `diskmgmt`, `compmgmt` |
 | [`common/ui/`](common/ui/) | Meldungsfenster mit deutscher Beschriftung ("Ja", "Nein", "Abbrechen") samt eigenen Symbolen -- Ersatz für `FXMessageBox`, dessen Knöpfe fest englisch sind | alle |
 | [`common/ui/dlg.h`](common/ui/dlg.h), `wizard2k.h`, `certdlg.h`, `hours.h` | Dialoge mit Schaltflächen, Tastatur und Fehlermeldung, Assistent im Stil von Windows 2000, Zertifikatauswahl, Stundenraster | `inetmgr`, `ias`, `printmgr` |
+| [`common/ui/wizard08.h`](common/ui/wizard08.h) | Assistent im Stil von Server 2008: Schritte links, "Fertig stellen" jederzeit | `hvmgr` |
 | [`common/remote/`](common/remote/) | Anderen Server verwalten: Befehle, Dateien und Root-Rechte über SSH (`remote.h`, GUI-frei), Computerauswahl und Kennwortfragen (`connect.h`), mit Test (`test_remote`) | alle Konsolen außer AD und Exchange |
 | [`common/sysrun/`](common/sysrun/) | Befehle als Benutzer oder root ausführen | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard03.h`](common/ui/wizard03.h) | Bausteine für Fenster und Assistenten im Stil von Server 2003: Kopfleiste, Verweise, Überschriften, laufender Balken | `srvcfg`, `dcpromo` |

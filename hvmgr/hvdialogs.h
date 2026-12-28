@@ -1,0 +1,38 @@
+// hvdialogs.h -- Dialoge und Assistenten des Hyper-V-Managers
+#pragma once
+
+#include <fx.h>
+#include <functional>
+#include <string>
+#include "hvcore.h"
+
+// Alles, was die Dialoge über den Server wissen müssen
+struct Host {
+	hv::Backend* backend = NULL;
+	hv::Libvirt* virt = NULL;           // NULL bei Proxmox
+	std::string server;                 // Anzeigename
+	bool local = true;
+	std::string disks = "/var/lib/libvirt/images";
+};
+
+extern const char* const TITLE;
+std::string wordSnapshot(bool plural = false);      // Snapshot, ab 2012 R2 Prüfpunkt
+std::string wordNetworks();                         // virtuelle Netzwerke, ab 2012 Switches
+
+// Führt fn in einem eigenen Faden aus und zeigt solange einen Balken.
+bool work(FXWindow* owner, const FXString& what, std::function<bool()> fn);
+extern bool g_busy;
+
+bool newVmWizard(FXWindow* owner, Host& h, std::string& id);
+bool newDiskWizard(FXWindow* owner, Host& h, std::string& path);
+void editDiskWizard(FXWindow* owner, Host& h, const std::string& path = "");
+void inspectDisk(FXWindow* owner, Host& h, std::string path = "");
+bool vmSettings(FXWindow* owner, Host& h, const hv::Vm& vm);
+void networkManager(FXWindow* owner, Host& h);
+bool hostSettings(FXWindow* owner, Host& h);
+bool exportDialog(FXWindow* owner, Host& h, const hv::Vm& vm);
+bool importDialog(FXWindow* owner, Host& h);
+bool browseFile(FXWindow* owner, const Host& h, FXTextField* f, const char* patterns);
+
+// Fenster "Verbindung mit virtuellem Computer"
+int vmConnect(FXApp& app, const std::string& id);

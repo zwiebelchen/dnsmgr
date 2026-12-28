@@ -566,7 +566,7 @@ public:
 		} else if (t == "tools") {
 			popup(sender, { { "Active Directory-Benutzer und -Computer", "dsadmin" }, { "Active Directory-Domänen und -Vertrauensstellungen", "domadmin" },
 				{ "Active Directory-Standorte und -Dienste", "dssite" }, { "Computerverwaltung", "compmgmt" }, { "DHCP", "dhcpmgr" }, { "Dienste", "services" },
-				{ "DNS", "dnsmgr" }, { "Druckserver", "printmgr" }, { "Ereignisanzeige", "eventvwr" }, { "Internetauthentifizierungsdienst", "ias" }, { "Internetinformationsdienste-Manager", "inetmgr" }, { "Lokale Sicherheitsrichtlinie", "secpol --local" }, { "Routing und RAS", "rras" },
+				{ "DNS", "dnsmgr" }, { "Druckserver", "printmgr" }, { "Ereignisanzeige", "eventvwr" }, { "Hyper-V-Manager", "hvmgr" }, { "Internetauthentifizierungsdienst", "ias" }, { "Internetinformationsdienste-Manager", "inetmgr" }, { "Lokale Sicherheitsrichtlinie", "secpol --local" }, { "Routing und RAS", "rras" },
 				{ "Systemmonitor", "perfmon" }, { "RemoteApp-Manager", "remoteapp" }, { "Terminaldienstekonfiguration", "termsvc" }, { "Terminaldiensteverwaltung", "tsadmin" }, { "Verteiltes Dateisystem (DFS)", "dfs" }, { "Zertifizierungsstelle", "certsrv" } });
 		} else if (t == "more") {
 			popup(sender, { { "Datenträgerverwaltung", "diskmgmt" }, { "Exchange System-Manager", "exadmin" }, { "Sicherheitsrichtlinie für Domänen", "secpol --domain" },

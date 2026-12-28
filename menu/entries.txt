@@ -13,6 +13,7 @@ ice2k-rras|rras
 ice2k-perfmon|perfmon
 ice2k-inetmgr|inetmgr
 ice2k-ias|ias
+ice2k-hvmgr|hvmgr
 ice2k-printmgr|printmgr
 ice2k-remoteapp|remoteapp
 ice2k-termsvc|termsvc
