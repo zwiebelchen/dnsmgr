@@ -205,8 +205,8 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 - Exchange 2003 (Schalter `exchange=2003`): Outlook Web Access 2003,
   Absender-/Empfänger-/Verbindungsfilter, abfragebasierte Verteilergruppen und
-  Warteschlangen an einer Stelle sind da. Filter, Warteschlangen und Verteilertabellen
-  sind nur gegen eine Postfix-Attrappe geprüft, nicht gegen ein echtes Postfix. Es fehlen
+  Warteschlangen an einer Stelle sind da. Geprüft mit Postfix 3.8, Dovecot 2.3
+  und Samba-AD, nicht mit Debian 13 (Postfix 3.10, Dovecot 2.4). Es fehlen
   Grenzwerte je Postfach, Stellvertreter, Filter am Inhalt (Spam), DKIM, der Titel
   "Exchange Server 2003" in `exsetup` und "Formularbasierte Authentifizierung" als
   Schalter unter HTTP; Rest siehe [`owa/README.md`](owa/README.md)

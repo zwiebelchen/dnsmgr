@@ -241,16 +241,18 @@ Eingeschaltet mit `exchange=2003` in `/etc/ice2k/edition` (zum Ausprobieren
 | Globale Einstellungen → Nachrichtenübermittlung: Standardwerte, Absender-, Verbindungs-, Empfängerfilterung | `/etc/ice2k/exchange-filter.conf`; daraus `/etc/postfix/ice2k-filter-{sender,recipient,exceptions,network}` und `smtpd_recipient_restrictions` |
 | SMTP → Allgemein → Erweitert...: Filter je Server anwenden | welche Filter in `smtpd_recipient_restrictions` stehen |
 | Warteschlangen direkt am Server, je Ziel eine Zeile, Zustand und weitere Informationen | `postqueue -j` |
-| Nachrichten suchen; Fixieren, Freigeben, Löschen mit/ohne Bericht | `postsuper -h/-H`, `-e` (ab Postfix 3.5), `-d` |
+| Nachrichten suchen; Fixieren, Freigeben, Löschen mit/ohne Bericht | `postsuper -h/-H`, `-f` (ab Postfix 3.5), `-d` |
 | Ausgehende E-Mail deaktivieren | `defer_transports = smtp relay` |
 
 Filter gelten nur für nicht angemeldete Verbindungen von außerhalb der
 Relaybeschränkungen. Zugelassene Adressen umgehen alle Filter. Unbekannte
 Empfänger lehnt Postfix immer ab, der Haken dafür ist deshalb fest gesetzt.
 
-**Noch nicht mit einem echten Postfix geprüft.** `test_exfilter` prüft die
-erzeugten Dateien und Muster, die Oberfläche lief gegen eine Attrappe von
-`postconf`/`postqueue`/`postsuper`.
+Geprüft mit Postfix 3.8.6, Dovecot 2.3.21 und Samba-AD: Zustellung von außen,
+Anmeldung über 587, kein offenes Relay, Verteiler- und abfragebasierte Gruppen,
+jede Filterart samt Sperrliste und Ausnahmen, Fixieren, Freigeben, Löschen
+mit und ohne Bericht, ausgehende Mail anhalten. Nicht geprüft: Debian 13 mit
+systemd (Postfix 3.10, Dovecot 2.4) und Mailverkehr mit dem Internet.
 
 ## Outlook Web Access (HTTP)
 

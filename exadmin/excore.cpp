@@ -484,13 +484,15 @@ bool runRus(const Runner& root, const exch::AdInfo& ad, RusResult& result, std::
 	if (!updateFile(root, p.dovecotDir + "/ice2k-users", head + dovecotUsers, c3, error)) return false;
 	if (!updateFile(root, p.postfixDir + "/ice2k-groups", head + groups, c4, error)) return false;
 	// Installationen aus der Zeit vor den Verteilergruppen kennen die Tabelle noch nicht
-	if (c4 && p.services) {
+	// (oder verlieren den Eintrag, wenn Postfix neu eingerichtet wird).
+	bool mapSet = false;
+	if (p.services) {
 		std::string map = "texthash:" + p.postfixDir + "/ice2k-groups", now = postconfGet(root, { "virtual_alias_maps" })["virtual_alias_maps"], o;
 		if (now.find(map) == std::string::npos)
-			root({ "postconf", "-e", "virtual_alias_maps=" + (now.empty() || now == "$virtual_maps" ? map : now + " " + map) }, o);
+			root({ "postconf", "-e", "virtual_alias_maps=" + (now.empty() || now == "$virtual_maps" ? map : now + " " + map) }, o), mapSet = true;
 	}
 	result.tablesChanged = c1 || c2 || c3 || c4;
-	if ((c1 || c2 || c4) && p.services) {
+	if ((c1 || c2 || c4 || mapSet) && p.services) {
 		std::string out;
 		root({ "systemctl", "reload", "postfix" }, out);
 	}
@@ -726,10 +728,11 @@ bool queueFreeze(const Runner& root, const std::string& id, bool freeze, std::st
 	return true;
 }
 
+// -f statt -e: löst zugleich eine Fixierung, sonst bliebe die Nachricht liegen
 bool queueExpire(const Runner& root, const std::string& id, std::string& error) {
 	if (!validQueueId(id)) { error = "Ungültige Nachrichten-ID."; return false; }
 	std::string out;
-	if (root({ "postsuper", "-e", id }, out) != 0) { error = trim(out); return false; }
+	if (root({ "postsuper", "-f", id }, out) != 0) { error = trim(out); return false; }
 	out.clear();
 	root({ "postqueue", "-i", id }, out);      // sofort bearbeiten: der Bericht geht gleich hinaus
 	return true;
