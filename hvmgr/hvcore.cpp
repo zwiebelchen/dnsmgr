@@ -414,7 +414,22 @@ bool Libvirt::startNetworks(const std::string& id, std::string& e) {
 	std::vector<Network> all;
 	if (!config(id, c, e) || !networks(all, e)) return false;
 	for (auto& k : c.nics) for (auto& n : all) if (n.name == k.network && !k.network.empty()) {
-		if (!n.active && !command(virsh({ "net-start", n.uuid }), e)) {
+		bool up = n.active || command(virsh({ "net-start", n.uuid }), e);
+		if (!up && e.find("DHCP server socket") != std::string::npos) {
+			std::string x;
+			if (dropDhcp(n.name, x) && command(virsh({ "net-start", n.uuid }), x)) {
+				if (ownDhcp(n, true, x)) up = true;
+				else {                                  // wie vorher, der Aufrufer fragt
+					std::string i, o2;
+					command(virsh({ "net-destroy", n.uuid }), i);
+					Network b = n;
+					b.dhcp = true;
+					const std::string t = networkXml(b);
+					command(virsh({ "net-define", "/dev/stdin" }), o2, i, &t);
+				}
+			}
+		}
+		if (!up) {
 			std::string why = "Das virtuelle Netzwerk \"" + n.name + "\" konnte nicht gestartet werden.\n\n" + trim(e);
 			if (e.find("DHCP server socket") != std::string::npos) {
 				dhcpBusy = n.name;
@@ -694,6 +709,7 @@ bool readNetwork(const xml::Node& n, Network& o) {
 	o.name = n.value("name");
 	o.uuid = n.value("uuid");
 	const xml::Node* f = n.find("forward");
+	if (!f || f->attr("mode") != "bridge") o.bridge = n.attr("bridge", "name");
 	const std::string mode = f ? (f->attr("mode").empty() ? "nat" : f->attr("mode")) : "";
 	if (const xml::Node* ip = n.find("ip")) {
 		int bits = atoi(ip->attr("prefix").c_str());
@@ -707,6 +723,32 @@ bool readNetwork(const xml::Node& n, Network& o) {
 	else if (mode.empty()) o.type = o.address.empty() ? Network::PRIVATE : Network::INTERNAL;
 	else { o.type = Network::OTHER_TYPE; o.device = f->attr("dev"); }
 	return true;
+}
+
+// Der größere Teil des Netzes ober- oder unterhalb des Servers
+static bool pool(unsigned net, unsigned mask, unsigned a, unsigned& lo, unsigned& hi) {
+	lo = net + 1; hi = net + ~mask - 1;
+	if (a - lo > hi - a) hi = a - 1; else lo = a + 1;
+	return hi >= lo;
+}
+
+std::string vmDhcpConfig(const Network& n) {
+	unsigned a, lo, hi; int b;
+	if (n.bridge.empty() || !cidr(n.address, a, b)) return "";
+	const unsigned mask = ~0u << (32 - b), net = a & mask;
+	if (!pool(net, mask, a, lo, hi)) return "";
+	const std::string me = dotted(a), opt = "{ \"name\": \"domain-name-servers\", \"data\": \"" + me + "\" }" + (n.type == Network::NAT ? ", { \"name\": \"routers\", \"data\": \"" + me + "\" }" : "");
+	// Der Name der Lease-Datei beginnt wie der von Kea selbst: Mehr lässt das
+	// AppArmor-Profil von Debian nicht zu. Die Bridge hat erst Verbindung, wenn
+	// ein Computer läuft; bis dahin versucht Kea es weiter.
+	return "// Von ice2k (hvmgr): DHCP nur für das virtuelle Netzwerk an " + n.bridge + "\n"
+	       "{ \"Dhcp4\": {\n"
+	       "  \"interfaces-config\": { \"interfaces\": [ \"" + n.bridge + "\" ], \"service-sockets-max-retries\": 100000000, \"service-sockets-retry-wait-time\": 2000 },\n"
+	       "  \"lease-database\": { \"type\": \"memfile\", \"name\": \"/var/lib/kea/kea-leases4.csv-ice2k-" + n.bridge + "\", \"lfc-interval\": 0 },\n"
+	       "  \"valid-lifetime\": 43200,\n"
+	       "  \"option-data\": [ " + opt + " ],\n"
+	       "  \"subnet4\": [ { \"id\": 1, \"subnet\": \"" + dotted(net) + "/" + std::to_string(b) + "\", \"pools\": [ { \"pool\": \"" + dotted(lo) + " - " + dotted(hi) + "\" } ] } ]\n"
+	       "} }\n";
 }
 
 // device mit vorangestelltem "bridge:" heißt: vorhandene Bridge
@@ -724,10 +766,8 @@ std::string networkXml(const Network& n) {
 		const unsigned mask = ~0u << (32 - b), net = a & mask;
 		x += "<ip address='" + dotted(a) + "' prefix='" + std::to_string(b) + "'>";
 		if (n.dhcp) {
-			// Der größere Teil des Netzes ober- oder unterhalb des Servers
-			unsigned lo = net + 1, hi = net + ~mask - 1;
-			if (a - lo > hi - a) hi = a - 1; else lo = a + 1;
-			if (hi >= lo) x += "<dhcp><range start='" + dotted(lo) + "' end='" + dotted(hi) + "'/></dhcp>";
+			unsigned lo, hi;
+			if (pool(net, mask, a, lo, hi)) x += "<dhcp><range start='" + dotted(lo) + "' end='" + dotted(hi) + "'/></dhcp>";
 		}
 		x += "</ip>";
 	}
@@ -737,12 +777,13 @@ std::string networkXml(const Network& n) {
 bool Libvirt::networks(std::vector<Network>& out, std::string& e) {
 	std::string o;
 	out.clear();
-	if (!command({ "sh", "-c", "export LC_ALL=C.UTF-8; v='virsh -q -c qemu:///system'; $v net-list --all --uuid | while read -r u; do [ -n \"$u\" ] || continue; $v net-dumpxml --inactive \"$u\"; echo \"<info>$($v net-info \"$u\")</info>\"; done" }, o, e)) return false;
+	if (!command({ "sh", "-c", "export LC_ALL=C.UTF-8; v='virsh -q -c qemu:///system'; $v net-list --all --uuid | while read -r u; do [ -n \"$u\" ] || continue; $v net-dumpxml --inactive \"$u\"; echo \"<info>$($v net-info \"$u\")</info>\"; done; for f in /etc/kea/ice2k-vm-*.conf; do [ ! -e \"$f\" ] || { f=${f#/etc/kea/ice2k-vm-}; echo \"<own>${f%.conf}</own>\"; }; done" }, o, e)) return false;
 	xml::Parser p(o);
 	xml::Node n;
 	while (p.next(n)) {
 		Network x;
 		if (readNetwork(n, x)) out.push_back(x);
+		else if (n.name == "own") { for (auto& y : out) if (y.bridge == trim(n.value())) y.dhcp = true; }
 		else if (n.name == "info" && !out.empty()) for (auto& l : lines(n.value())) {
 			if (starts(l, "Active:")) out.back().active = l.find("yes") != std::string::npos;
 			if (starts(l, "Autostart:")) out.back().autostart = l.find("yes") != std::string::npos;
@@ -752,28 +793,97 @@ bool Libvirt::networks(std::vector<Network>& out, std::string& e) {
 	return true;
 }
 bool Libvirt::saveNetwork(const Network* old, const Network& now, std::string& e) {
-	std::string o;
+	std::string o, i;
 	Network n = now;
 	n.uuid = old ? old->uuid : "";
-	const std::string t = networkXml(n);
-	if (!command(virsh({ "net-define", "/dev/stdin" }), o, e, &t)) return false;
-	std::string i;
+	n.bridge = old ? old->bridge : "";
+	// Verteilt auf dem Server schon Kea Adressen, gleich den eigenen DHCP-Server
+	// nehmen: Umgekehrt käme Kea nach einem Neustart nicht mehr hoch.
+	bool own = n.dhcp && run({ "systemctl", "is-enabled", "-q", "kea-dhcp4-server" }, i, i, NULL) == 0;
+	auto define = [&] {
+		Network x = n;
+		x.dhcp = n.dhcp && !own;
+		const std::string t = networkXml(x);
+		return command(virsh({ "net-define", "/dev/stdin" }), o, e, &t);
+	};
+	if (!define()) return false;
 	if (old && old->active) run(virsh({ "net-destroy", old->uuid }), i, i, NULL);
 	const std::string id = old ? old->uuid : n.name;
-	if (!command(virsh({ "net-start", id }), e)) {
+	bool up = command(virsh({ "net-start", id }), e);
+	if (!up && n.dhcp && !own && e.find("DHCP server socket") != std::string::npos) { own = true; up = define() && command(virsh({ "net-start", id }), e); }
+	if (up) {
+		std::vector<Network> all;
+		if ((up = networks(all, e))) for (auto& x : all) if (x.name == n.name) n.bridge = x.bridge;
+		if (up && !n.bridge.empty()) up = ownDhcp(n, own, e);
+	}
+	if (!up) {
 		// Ein neues Netz, das nicht startet, nicht liegen lassen; ein geändertes zurücksetzen
 		const std::string why = e;
+		run(virsh({ "net-destroy", id }), i, i, NULL);
 		if (!old) command(virsh({ "net-undefine", id }), e);
-		else { const std::string b = networkXml(*old); o.clear(); command(virsh({ "net-define", "/dev/stdin" }), o, e, &b); if (old->active) command(virsh({ "net-start", old->uuid }), e); }
+		else { n = *old; if (define()) { if (old->active) command(virsh({ "net-start", old->uuid }), e); ownDhcp(n, own && n.dhcp, e); } }
 		e = why;
 		return false;
 	}
 	return command(virsh({ "net-autostart", id }), e);
 }
 bool Libvirt::removeNetwork(const Network& n, std::string& e) {
-	std::string i;
 	if (n.active && !command(virsh({ "net-destroy", n.uuid }), e)) return false;
-	return command(virsh({ "net-undefine", n.uuid }), e);
+	return command(virsh({ "net-undefine", n.uuid }), e) && (n.bridge.empty() || ownDhcp(n, false, e));
+}
+
+// Der Dienst hängt an der Bridge: systemd startet ihn, sobald sie da ist, und
+// beendet ihn mit ihr. libvirt muss davon nichts wissen.
+static const char VMDHCP[] = R"SH(set -e
+b=$1; c=/etc/kea/ice2k-vm-$b.conf; s=ice2k-vmdhcp-$b.service; u=/etc/systemd/system/$s
+case "$b" in ''|*[!A-Za-z0-9_.-]*) echo "Unbekannte Bridge $b" >&2; exit 1 ;; esac
+sd() { [ ! -d /run/systemd/system ] || systemctl "$@"; }
+if [ "$2" = 0 ]; then
+	[ -e "$c" ] || [ -e "$u" ] || exit 0
+	sd disable -q --now "$s" || true
+	rm -f "$c" "$u" "/var/lib/kea/kea-leases4.csv-ice2k-$b"*
+	sd daemon-reload
+	exit 0
+fi
+[ -x /usr/sbin/kea-dhcp4 ] || { echo "Für einen eigenen DHCP-Server fehlt Kea: sudo apt install kea-dhcp4-server" >&2; exit 1; }
+cat > "$c.neu"
+chmod 644 "$c.neu"
+mv "$c.neu" "$c"
+d=$(systemd-escape -p --suffix=device "/sys/subsystem/net/devices/$b")
+cat > "$u" <<END
+# Von ice2k (hvmgr) angelegt
+[Unit]
+Description=DHCP für virtuelle Computer an $b
+BindsTo=$d
+After=$d
+
+[Service]
+User=_kea
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
+# Das Profil von Kea erlaubt nur eine Instanz; dafür hier die Grenzen von systemd
+AppArmorProfile=-unconfined
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RuntimeDirectory=ice2k-vmdhcp-$b
+StateDirectory=kea
+Environment=KEA_PIDFILE_DIR=/run/ice2k-vmdhcp-$b KEA_LOCKFILE_DIR=/run/ice2k-vmdhcp-$b
+ExecStart=/usr/sbin/kea-dhcp4 -c $c
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=$d
+END
+sd daemon-reload
+sd enable -q "$s"
+sd restart "$s"
+)SH";
+bool Libvirt::ownDhcp(const Network& n, bool on, std::string& e) {
+	std::string o;
+	const std::string t = on ? vmDhcpConfig(n) : "";
+	if (on && t.empty()) { e = "Für dieses Netzwerk lassen sich keine Adressen verteilen."; return false; }
+	return command({ "sh", "-c", VMDHCP, "sh", n.bridge, on ? "1" : "0" }, o, e, &t);
 }
 bool Libvirt::interfaces(std::vector<Interface>& out) {
 	std::string o, e;

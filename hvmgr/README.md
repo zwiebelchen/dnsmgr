@@ -34,6 +34,7 @@ nachempfunden, die Symbole selbst gezeichnet.
 | Ältere Netzwerkkarte | e1000 |
 | SCSI-Controller | virtio-scsi |
 | Virtuelle Festplatte (VHD) | qcow2, wegen der Snapshots |
+| DHCP für virtuelle Computer | libvirts `dnsmasq`; läuft auf dem Server schon ein DHCP-Server, eine zweite Kea-Instanz nur an der Bridge (`ice2k-vmdhcp-<bridge>.service`) |
 | Externes Netzwerk | vorhandene Bridge, sonst macvtap an der Netzwerkkarte |
 | Gespeicherter Zustand | `virsh managedsave` |
 | Integrationsdienste | qemu-guest-agent |

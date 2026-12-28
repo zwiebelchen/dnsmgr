@@ -172,7 +172,7 @@ int main(int argc, char* argv[]) {
 			for (auto& x : a) all += x + " ";
 			if (all.find("dumpxml --inactive --security-info") != std::string::npos) o = "<domain type='kvm'><name>x</name><memory unit='KiB'>524288</memory><vcpu>1</vcpu><devices><interface type='network'><mac address='52:54:00:00:00:01'/><source network='default'/><model type='virtio'/></interface></devices></domain>";
 			else if (all.find("dominfo") != std::string::npos) o = "Autostart: disable\n";
-			else if (all.find("net-list") != std::string::npos) o = "<network><name>default</name><uuid>u-1</uuid><forward mode='nat'/></network><info>Active: no\nAutostart: no\n</info><network><name>anderes</name><uuid>u-2</uuid></network><info>Active: no\nAutostart: no\n</info>";
+			else if (all.find("net-list") != std::string::npos) o = "<network><name>default</name><uuid>u-1</uuid><forward mode='nat'/><bridge name='virbr0'/><ip address='192.168.122.1' netmask='255.255.255.0'/></network><info>Active: no\nAutostart: no\n</info><network><name>anderes</name><uuid>u-2</uuid></network><info>Active: no\nAutostart: no\n</info>";
 			else { did.push_back(all.substr(all.find("system ") + 7)); if (all.find("net-start") != std::string::npos && !netErr.empty()) { e = netErr; return 1; } }
 			return 0;
 		});
@@ -186,6 +186,11 @@ int main(int argc, char* argv[]) {
 		ok(l.dhcpBusy.empty(), "kein DHCP-Konflikt");
 		netErr = "dnsmasq: failed to bind DHCP server socket: Address already in use";
 		ok(!l.power(m, hv::START, e) && l.dhcpBusy == "default" && e.find("DHCP-Server") != std::string::npos, "DHCP-Konflikt erkannt", e);
+		hv::Network n;
+		n.bridge = "virbr0"; n.type = hv::Network::NAT; n.address = "192.168.122.1/24";
+		ok(hv::vmDhcpConfig(n).find("192.168.122.2 - 192.168.122.254") != std::string::npos && hv::vmDhcpConfig(n).find("routers") != std::string::npos, "eigener DHCP-Server", hv::vmDhcpConfig(n));
+		n.type = hv::Network::INTERNAL;
+		ok(hv::vmDhcpConfig(n).find("routers") == std::string::npos, "intern ohne Gateway");
 		did.clear();
 		ok(l.power(m, hv::TURN_OFF, e) && did.size() == 1, "Ausschalten ohne Netzwerk", e);
 	}

@@ -120,7 +120,7 @@ protected:
 	HvWindow() {}
 public:
 	enum {
-		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_SNAPS, ID_TICK, ID_REFRESH, ID_ABOUT, ID_BUILD,
+		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_THUMB, ID_SNAPS, ID_TICK, ID_REFRESH, ID_ABOUT, ID_BUILD,
 		ID_CMD,
 		C_SERVER = ID_CMD, C_NEWVM, C_NEWDISK, C_IMPORT, C_HOST, C_NETS, C_EDITDISK, C_INSPECT, C_SERVICE, C_FORGET, C_INSTALL,
 		C_CONNECT, C_SETTINGS, C_START, C_OFF, C_SHUTDOWN, C_SAVE, C_PAUSE, C_RESUME, C_RESET, C_DISCARD, C_SNAPSHOT, C_REVERT, C_EXPORT, C_RENAME, C_DELETE,
@@ -401,6 +401,7 @@ public:
 	long onTreeMenu(FXObject*, FXSelector, void* p) { return console->treeRightClick(p); }
 	long onList(FXObject*, FXSelector, void*) { Server* s = server(); const int r = list->currentRow(); const std::string id = s && r >= 0 && r < (int)s->vms.size() ? s->vms[r].id : ""; if (id != selected) select(id); return 1; }
 	long onListMenu(FXObject*, FXSelector, void* p) { return console->listRightClick(p); }
+	long onThumb(FXObject* o, FXSelector sel, void* p) { return ((FXEvent*)p)->click_count == 2 ? onListOpen(o, sel, p) : 1; }
 	long onListOpen(FXObject*, FXSelector, void*) { if (vm() && server()->host.virt) handle(this, FXSEL(SEL_COMMAND, C_CONNECT), NULL); return 1; }
 	long onSnap(FXObject*, FXSelector, void*) { buildActions(); return 1; }
 	long onSnapMenu(FXObject*, FXSelector, void* p) {
@@ -481,6 +482,7 @@ FXDEFMAP(HvWindow) HvWindowMap[] = {
 	FXMAPFUNC(SEL_SELECTED, HvWindow::ID_LIST, HvWindow::onList),
 	FXMAPFUNC(SEL_COMMAND, HvWindow::ID_LIST, HvWindow::onList),
 	FXMAPFUNC(SEL_DOUBLECLICKED, HvWindow::ID_LIST, HvWindow::onListOpen),
+	FXMAPFUNC(SEL_LEFTBUTTONPRESS, HvWindow::ID_THUMB, HvWindow::onThumb),
 	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, HvWindow::ID_LIST, HvWindow::onListMenu),
 	FXMAPFUNC(SEL_COMMAND, HvWindow::ID_SNAPS, HvWindow::onSnap),
 	FXMAPFUNC(SEL_CHANGED, HvWindow::ID_SNAPS, HvWindow::onSnap),
@@ -537,6 +539,10 @@ HvWindow::HvWindow(FXApp* a, const remote::State& first) : FXMainWindow(a, TITLE
 	ih->setBackColor(FXRGB(255, 255, 255));
 	thumb = new FXImageFrame(ih, NULL, FRAME_LINE | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,164,124, 1,1,1,1);
 	thumb->setBackColor(FXRGB(60, 60, 60));
+	// Doppelklick auf das Bild verbindet, wie im Original
+	thumb->enable();
+	thumb->setTarget(this);
+	thumb->setSelector(ID_THUMB);
 	info = new FXVerticalFrame(ih, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,8);
 	info->setBackColor(FXRGB(255, 255, 255));
 	infoText = new FXLabel(info, " ", NULL, JUSTIFY_LEFT, 0,0,0,0, 0,0,0,0);

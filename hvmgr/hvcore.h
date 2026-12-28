@@ -74,6 +74,7 @@ struct Network {
 	bool dhcp = false;
 	bool active = false, autostart = false;
 	std::string uuid;
+	std::string bridge;          // virbr0; bei extern leer
 };
 struct Interface { std::string name; bool bridge = false; };
 
@@ -116,8 +117,13 @@ public:
 	virtual bool list(std::vector<Vm>& out, std::string& error);
 	virtual bool power(const Vm& vm, Action a, std::string& error);
 	bool startNetworks(const std::string& id, std::string& error);   // die der Computer braucht
+	// Eigener DHCP-Server (zweite Kea-Instanz) nur für dieses Netzwerk. Nötig,
+	// wenn auf dem Server schon einer läuft: libvirts dnsmasq will Anschluss 67
+	// auf allen Adressen, Kea nur auf der des virtuellen Netzes.
+	bool ownDhcp(const Network& n, bool on, std::string& error);
 	// Nach einem gescheiterten Start: das Netzwerk, dessen DHCP-Dienst nicht
 	// starten konnte, weil auf dem Server schon einer läuft (z.B. Kea)
+	// -- und auch der eigene Server nicht eingerichtet werden konnte
 	std::string dhcpBusy;
 	bool dropDhcp(const std::string& network, std::string& error);
 	virtual bool snapshots(const Vm& vm, std::vector<Snapshot>& out, std::string& error);
@@ -184,6 +190,7 @@ Found probe(const Runner& run);
 bool readConfig(const std::string& text, Config& c);
 std::string writeConfig(const Config& c);                 // c.xml mit den Änderungen
 std::string newDomain(const Config& c, bool kvm, const std::string& password);
+std::string vmDhcpConfig(const Network& n);          // für Kea; leer, wenn es nichts zu verteilen gibt
 std::string networkXml(const Network& n);
 bool readNetwork(const xml::Node& n, Network& out);
 bool cidr(const std::string& text, unsigned& address, int& bits);
