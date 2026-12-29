@@ -34,16 +34,16 @@ und virtuelle Computer dazu `ice2k-cli`.
 | Installierte Apps, Updates | Pakete entfernen mit Vorschau, Updates suchen und installieren; läuft weiter, wenn der Browser geschlossen wird |
 | Netzwerke, Prozesse, Speicher | ansehen, Task beenden |
 | Failover-Cluster | Quorum, Zeuge, Knoten, Ressourcen, Fencing, Constraints; Standby / Unstandby, Aktivieren / Deaktivieren einfacher Ressourcen |
-| SMB3 und Dateiserver-HA | Samba-Version, effektive Policy, Freigaben, CTDB/IP, OCFS2/O2CB; lokaler CTDB-Start / SMB-CTDB-Stopp nur für Assistent-Konfiguration |
-| DRBD Speicherreplikation | Kernel-/Utilities-Version, Disk-State, Quorum, Replikation und Out-of-sync (nur Status) |
+| Dateien und Dateifreigabe → SMB3 / Datei-HA | Samba-Version, effektive Policy, Freigaben, CTDB/IP, OCFS2/O2CB; lokaler CTDB-Start / SMB-CTDB-Stopp nur für Assistent-Konfiguration |
+| Speicher → Speicherreplikat | Kernel-/Utilities-Version, Disk-State, Quorum, Replikation und Out-of-sync (nur Status) |
 | Container | Systemweite Docker- und rootful Podman-Container starten/stoppen; Compose-Projektinventar |
 | RemoteApp / RD-Gateway | xrdp/Weston-Systemdienste, Broker-Benutzerdienste des angemeldeten Benutzers, Gateway-Containerinventar |
 | Terminal | Cockpits Terminal, auch für andere Server |
 
 ## Cluster, Dateiserver, Speicher und Container (DE)
 
-Auf **dem jeweils ausgewählten Server** die Fachpakete `ice2k-clustermgr`,
-`ice2k-smbmgr` und `ice2k-drbdmgr` installieren. Die neuen Seiten verwenden
+Auf **dem jeweils ausgewählten Server** die Fachpakete `ice2k-clustermgr` und
+`ice2k-cli` installieren. Die neuen Seiten verwenden
 deren installierte Worker über Cockpit mit zwingendem Administratorzugriff,
 nicht eine eigene API oder Shell. Fehlende Pakete, Rechte oder unbekannte
 Antworten werden als nicht verfügbar angezeigt. Kein automatischer Verbindungs-
@@ -60,7 +60,7 @@ OIDC- oder Broker-Ende-zu-Ende-Prüfung. Browseroberfläche weiterhin Deutsch.
 
 ## Cluster, file server, storage and containers (EN)
 
-Install `ice2k-clustermgr`, `ice2k-smbmgr` and `ice2k-drbdmgr` on the
+Install `ice2k-clustermgr` and `ice2k-cli` on the
 **currently selected server**. The new pages call their installed workers
 via Cockpit with required administrator authorization, not a separate API
 or shell. Missing packages, authorization or unknown responses are shown as

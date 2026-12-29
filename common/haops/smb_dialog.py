@@ -1,12 +1,13 @@
 """SMB3 and CTDB desktop management."""
 import argparse,locale,os,sys
 from pathlib import Path
-if not Path(__file__).with_name("gui.py").exists():sys.path.append(str(Path(__file__).resolve().parents[1]/"common/haops"))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 from gui import Console
 from tkinter import ttk,messagebox
 class Manager(Console):
-    def __init__(self,de):
-        super().__init__(de,"SMB3 / Samba HA")
+    def __init__(self,de,share=""):
+        super().__init__(de,"Freigegebene Ordner – SMB3" if de else "Shared folders – SMB3","smb")
+        self.share=share
         a=self.tab("SMB3 / Status","SMB3 / status");b=self.tab("CTDB / OCFS2","CTDB / OCFS2")
         self.button(a,"Status aktualisieren","Refresh status",lambda:self.job("status"))
         self.button(a,"Samba 4.25 aus trixie-backports","Samba 4.25 from trixie-backports",lambda:self.install("samba"))
@@ -40,11 +41,11 @@ class Manager(Console):
                        ("min_protocol","Nur SMB3_00 (leer belässt bisheriges Minimum)","SMB3_00 only (blank retains existing minimum)","")])
         if d is not None:self.config(d)
     def share_policy(self):
-        d=self.fields([("share","Freigabename (aus Status)","Share name (from status)",""),
+        d=self.fields([("share","Freigabename (aus Status)","Share name (from status)",self.share),
                        ("encryption","required/desired/if_required","required/desired/if_required","required")])
         if d and d["share"]:self.config(d)
     def ca(self):
-        d=self.fields([("share","Dedizierte SMB-exklusive Freigabe","Dedicated SMB-only share",""),
+        d=self.fields([("share","Dedizierte SMB-exklusive Freigabe","Dedicated SMB-only share",self.share),
                        ("mount","OCFS2-Mountpoint","OCFS2 mountpoint","/srv/cluster"),
                        ("uuid","OCFS2-Dateisystem-UUID","OCFS2 filesystem UUID","")])
         if d and self.ask("EXPERIMENTELL: keine NFS-/lokalen POSIX-Schreiber, exklusiver Unterordner, alle Knoten gleich, Locking und Failover geprüft? Mehr Latenz, keine produktive Garantie.",
@@ -84,4 +85,5 @@ class Manager(Console):
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--lang",choices=("de","en"),default="de" if (locale.getlocale()[0] or "").startswith("de") else "en")
     # Remote compmgmt must never silently perform a local action.
-    Manager(p.parse_args().lang=="de").mainloop()
+    p.add_argument("--share",default="")
+    a=p.parse_args();Manager(a.lang=="de",a.share).mainloop()

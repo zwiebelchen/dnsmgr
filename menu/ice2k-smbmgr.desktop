@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=SMB3 and file server HA
-Name[de]=SMB3 und Dateiserver-HA
-Exec=smbmgr
-Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-smbmgr.png
-Terminal=false
-Categories=System;X-Ice2k-AdminTools;
-NoDisplay=true

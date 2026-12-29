@@ -1,11 +1,11 @@
 """DRBD replica desktop console."""
 import argparse,locale,sys
 from pathlib import Path
-if not Path(__file__).with_name("gui.py").exists():sys.path.append(str(Path(__file__).resolve().parents[1]/"common/haops"))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 from gui import Console
 class Manager(Console):
     def __init__(self,de):
-        super().__init__(de,self_title(de))
+        super().__init__(de,self_title(de),"drbd")
         a=self.tab("Status und Pakete","Status and packages"); b=self.tab("Replikat einrichten","Configure replica");c=self.tab("Cluster","Cluster")
         self.button(a,"Status aktualisieren","Refresh status",lambda:self.job("status"))
         self.button(a,"Debian-Werkzeuge installieren","Install Debian utilities",self.install)
@@ -51,7 +51,7 @@ class Manager(Console):
         if d and self.ask("Alle drei Clusterknoten identisch vorbereitet, initiale Replikation verifiziert, DRBD-Ressource auf ALLEN Knoten heruntergefahren, exklusiver Pacemaker-Betrieb, echtes Fencing getestet? Nur deaktivierten Clone anlegen.","All three cluster nodes identically prepared, initial replication verified, DRBD down on ALL nodes, exclusive Pacemaker ownership and real fencing tested? Create disabled clone only."):
             confirm=self.field("Pacemaker-ID bestätigen","Type Pacemaker ID")
             if confirm is not None:self.job("cluster",d|{"all_nodes":True,"fencing_tested":True,"confirm":confirm})
-def self_title(de):return "DRBD – Speicherreplikation" if de else "DRBD – storage replication"
+def self_title(de):return "Datenträgerverwaltung – Speicherreplikat" if de else "Disk Management – storage replica"
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--lang",choices=("de","en"),default="de" if (locale.getlocale()[0] or "").startswith("de") else "en")
     Manager(p.parse_args().lang=="de").mainloop()

@@ -1,6 +1,6 @@
 import json,unittest
 from unittest.mock import patch
-import core
+import drbd_core as core
 class Tests(unittest.TestCase):
     def plan(self,**changes):
         return core.make_plan({"name":"data","minor":"0","port":"7789","bytes":"1073741824","nodes":"a,192.168.10.1,/dev/vg/data b,192.168.10.2,/dev/vg/data c,192.168.10.3,none"}|changes)
@@ -13,7 +13,7 @@ class Tests(unittest.TestCase):
             with self.assertRaises(core.Error):self.plan(**d)
     def test_kernel_guard(self):
         for v in (None,(8,4,11),(9,0,17)):
-            with patch("core.kernel_version",return_value=v),patch("core.installed",return_value=True):
+            with patch("drbd_core.kernel_version",return_value=v),patch("drbd_core.installed",return_value=True):
                 with self.assertRaises(core.Error):core.require9()
     def test_status(self):
         r=core.parse_status(json.dumps([{"name":"a","role":"Secondary","devices":[{"minor":0,"disk-state":"UpToDate","quorum":True}],"connections":[{"peer-node-id":2,"peer-devices":[{"replication-state":"SyncSource","out-of-sync":12}]}]}]))
@@ -27,7 +27,7 @@ class Tests(unittest.TestCase):
             with self.assertRaises(core.Error):core.lv_path(p)
     def test_metadata_requires_exact_confirmation(self):
         p=self.plan()
-        with patch("core.require9"),patch("core.managed",return_value=(p,None)),patch("core.local_node",return_value=p["nodes"][0]),patch("core.ensure_inactive"),patch("core.run") as run:
+        with patch("drbd_core.require9"),patch("drbd_core.managed",return_value=(p,None)),patch("drbd_core.local_node",return_value=p["nodes"][0]),patch("drbd_core.ensure_inactive"),patch("drbd_core.run") as run:
             with self.assertRaises(core.Error):core.metadata({"name":"data","confirm":"other","empty":True})
             run.assert_not_called()
 if __name__=="__main__":unittest.main()

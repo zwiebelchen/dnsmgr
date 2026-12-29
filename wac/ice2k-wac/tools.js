@@ -274,7 +274,7 @@
             const go = load(S, list, () => S.script("command -v testparm >/dev/null || exit 0; testparm -s 2>/dev/null").then(t => all = core.shares(t)));
             return list.el;
         };
-        return [TITLE("Dateien und Dateifreigabe"), ui.tabs([["Dateien", browse], ["Dateifreigaben", shares]])];
+        return [TITLE("Dateien und Dateifreigabe"), ui.tabs([["Dateien", browse], ["Dateifreigaben", shares], ["SMB3 / Datei-HA", () => window.haViews.smb(S)]])];
     } });
 
     // ---- Lokale Benutzer und Gruppen -------------------------------------------------------
@@ -384,7 +384,7 @@
             const go = load(S, list, () => get().then(v => v.disks));
             return list.el;
         };
-        return [TITLE("Speicher"), ui.tabs([["Volumes", volumes], ["Datenträger", disks]])];
+        return [TITLE("Speicher"), ui.tabs([["Volumes", volumes], ["Datenträger", disks], ["Speicherreplikat", () => window.haViews.drbd(S)]])];
     } });
 
     // ---- Virtuelle Computer ----------------------------------------------------------------

@@ -314,11 +314,11 @@
 
     // Fixed application protocol for the installed root workers. No shell,
     // paths or actions supplied by the remote server.
-    const WORKERS = { cluster: ["clustermgr", ["status","standby","unstandby","enable","disable"]],
-                      smb: ["smbmgr", ["status","start","stop"]], drbd: ["drbdmgr", ["status"]] };
+    const WORKERS = { cluster: ["clustermgr/worker.py", ["status","standby","unstandby","enable","disable"]],
+                      smb: ["haops/smb_worker.py", ["status","start","stop"]], drbd: ["haops/drbd_worker.py", ["status"]] };
     core.haRequest = (kind, action, data = {}) => {
         if (!Object.hasOwn(WORKERS,kind) || !WORKERS[kind][1].includes(action)) throw new Error("Unbekannte Aktion.");
-        return {args: ["/usr/bin/python3","-I","/usr/lib/ice2k/"+WORKERS[kind][0]+"/worker.py"], options: {admin:true,input:JSON.stringify({action,data})}};
+        return {args: ["/usr/bin/python3","-I","/usr/lib/ice2k/"+WORKERS[kind][0]], options: {admin:true,input:JSON.stringify({action,data})}};
     };
     core.haReply = text => {
         let v;

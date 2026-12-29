@@ -321,3 +321,7 @@ Die Reiter Freigabe, Sicherheit und Kontingent gibt es nicht.
 ```sh
 cd diskmgmt && make && ./diskmgmt
 ```
+
+## Speicherreplikat / Storage Replica (2016+)
+
+In der Datenträgerverwaltung (auch eingebettet in die Computerverwaltung) **Speicherreplikat** öffnen. DRBD-9-Assistent mit gemeinsamen Worker aus ice2k-cli, kein zusätzliches Programm. Nur lokal; Admin Center → Speicher → Speicherreplikat zeigt Remote-Status. [DE/EN, Voraussetzungen und Grenzen](../common/haops/DRBD.md).

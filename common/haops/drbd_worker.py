@@ -1,7 +1,7 @@
 import os,sys,json
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-import core
+import drbd_core as core
 def main():
     if os.geteuid()!=0:raise core.Error("Administrator authorization required.")
     r=json.load(sys.stdin);a=r["action"];d=r.get("data") or {}

@@ -22,15 +22,13 @@ Nachschlagen:
 
 | Ordner | Dienst | Backend | Umfang |
 |---|---|---|---|
-| [`smbmgr/`](smbmgr/README.md) | SMB3 und Dateiserver-HA (ab 2012) | Samba 4.25, CTDB, OCFS2 | Multichannel, Verschlüsselung, experimentelle CA, APT und CTDB-Assistent auf vorhandenem Shared Storage |
-| [`drbdmgr/`](drbdmgr/README.md) | Speicherreplikat (ab 2016) | DRBD 9, LVM, Pacemaker | Status, Quorum, Single-Primary-Konfiguration, Metadaten/Secondary, deaktivierter Cluster-Clone |
 | [`clustermgr/`](clustermgr/README.md) | Failover-Cluster (ab 2008) | Pacemaker / Corosync / PCS | Pilot: APT-Assistent, Knoten/Cluster, Quorum/Fencing-Inventar, Standby, deaktivierte VIP; Dienstprofile und weitere HA-Schritte dokumentiert |
 | [`certsrv/`](certsrv/README.md) | Zertifizierungsstelle | openssl-CA unter `/etc/ice2k/ca` | einrichten, Zertifikate ausstellen und sperren, Sperrliste |
-| [`compmgmt/`](compmgmt/README.md) | Computerverwaltung | Linux-Benutzer/-Gruppen, Samba, systemd-Journal, Datenträger, systemd | Ereignisanzeige, Lokale Benutzer und Gruppen, Freigegebene Ordner, Datenträgerverwaltung, Dienste -- Ansichten aus `common/`; DHCP, DNS, Routing und RAS als Zweige, die die eigenen Programme öffnen; Symbole wie im Original |
+| [`compmgmt/`](compmgmt/README.md) | Computerverwaltung | Linux-Benutzer/-Gruppen, Samba, systemd-Journal, Datenträger, systemd | Ereignisanzeige, Lokale Benutzer und Gruppen, Freigegebene Ordner, Datenträgerverwaltung, Dienste -- Ansichten aus `common/`; DHCP, DNS, Routing und RAS als Zweige, die die eigenen Programme öffnen; Symbole wie im Original; ab 2012 SMB3/CTDB/OCFS2 im Zweig Freigegebene Ordner |
 | [`dcpromo/`](dcpromo/README.md) | Active Directory installieren | Samba als AD-Domänencontroller | neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden; ab 2003 zusätzlicher schreibbarer DC (SYSVOL über sysvolmgr einrichten) |
 | [`dfs/`](dfs/README.md) | Verteiltes Dateisystem (DFS) | Samba (`msdfs`), Active Directory, Syncthing | eigenständige und domänenbasierte Stämme, Verknüpfungen, Replikate, Replikation der Inhalte |
 | [`dhcpmgr/`](dhcpmgr/README.md) | DHCP | Kea DHCP | Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen |
-| [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM, open-iscsi, multipath-tools | SAN-Inventar, iSCSI-Initiator; Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien |
+| [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM, open-iscsi, multipath-tools | SAN-Inventar, iSCSI-Initiator; Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien; ab 2016 Speicherreplikat (DRBD 9) |
 | [`dnsmgr/`](dnsmgr/README.md) | DNS | BIND9, samba-tool dns | Datei- und Active Directory-integrierte Zonen, alle gängigen Datensatztypen |
 | [`ipamgr/`](ipamgr/README.md) | Linux-Identitätsverwaltung (Zusatz) | FreeIPA über Kerberos/RPC | lokale Container-Einrichtung (Podman), native Benutzer/Gruppen, Hosts, HBAC, sudo, Trust- und OTP-Inventar, kontrollierter OTP-Pilot; IPA-Client für RPC erforderlich |
 | [`adfs/`](adfs/README.md) | Verbunddienste (Server 2003 R2) | Keycloak Admin REST, LDAPS | AD-Benutzer und -Gruppen, OIDC/PKCE und SAML 2.0; lokaler Docker-Compose-Assistent oder externer Keycloak |

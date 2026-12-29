@@ -2,8 +2,7 @@
 
 ## Deutsch
 
-`ice2k-drbdmgr` (Server-Manager ab 2016, Rollendienst Speicherreplikat;
-Computerverwaltung > Datenspeicher; oder `drbdmgr`) verwaltet **Single-Primary**
+Die Datenträgerverwaltung (Computerverwaltung > Datenspeicher > Datenträgerverwaltung > Speicherreplikat; Server-Manager ab 2016) mit gemeinsamem Worker im Paket `ice2k-cli` verwaltet **Single-Primary**
 DRBD 9 – kein Microsoft Storage Replica-Protokoll. Kein GFS2, keine
 Dual-Primary-Automatik. Status zeigt Kernelmodul- und Utilities-Version getrennt,
 Rolle, Disk-State, Quorum, Verbindungs-/Replikationsstatus und Out-of-sync-Werte;
@@ -36,7 +35,7 @@ unbekannter Zustand ist nicht gesund. Älteres Modul: nur Inventar.
    alle Knoten sauber herunterfahren (Secondary-Stopp nur ohne sichtbaren Primary und mit bekannten
    Rollen verbundener Peers).
 5. In clustermgr drei identische online Knoten, Quorum, sichere Policies,
-   aktives STONITH und echte Fencing-Tests vorbereiten. In drbdmgr kann ein
+   aktives STONITH und echte Fencing-Tests vorbereiten. Im Speicherreplikat-Dialog kann ein
    deaktivierter promotable Clone (`ocf:linbit:drbd`, maximal ein Primary)
    angelegt werden; DRBD- und Corosync-Quorum sind unabhängig. Dateisystem,
    Promotion, Mount, Aktivierung und Reihenfolge/Kolokation von
@@ -51,8 +50,7 @@ prüfen. Keine Freigabe auf produktiven LVs ohne diese Abnahme.
 
 ## English
 
-`ice2k-drbdmgr` (Server Manager from 2016, Storage Replica role service;
-Computer Management > Storage; or `drbdmgr`) manages **single-primary**
+Disk Management (Computer Management > Storage > Disk Management > Storage Replica; Server Manager from 2016) with the shared worker in `ice2k-cli` manages **single-primary**
 DRBD 9, not the Microsoft Storage Replica wire protocol. No GFS2 or automatic
 dual-primary. Status separately reports kernel and utilities versions, role,
 disk, quorum, connection/replication and out-of-sync state; unknown is not
@@ -78,7 +76,7 @@ healthy. Older modules remain inventory-only.
    the LINBIT guide. After verified sync and no workload, bring down all
    peers cleanly (Secondary stop only if no visible Primary and connected peer roles are known Secondary).
 5. Prepare three matching online cluster members, quorum, safe policy,
-   active STONITH and actual fence tests in clustermgr. drbdmgr creates a
+   active STONITH and actual fence tests in clustermgr. the Storage Replica dialog creates a
    disabled promotable `ocf:linbit:drbd` clone (one primary maximum).
    DRBD and Corosync quorums are distinct. Filesystem provisioning,
    promotion/mount/activation and ordering/colocation of filesystem, service

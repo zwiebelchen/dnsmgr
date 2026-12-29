@@ -183,3 +183,9 @@ Löschen) werden übersprungen -- die reine Linux-Kontoverwaltung
 ## SAN-Speicher
 
 Unter **Datenspeicher → Datenträgerverwaltung → SAN-Speicher / iSCSI...** steht derselbe SAN-Dialog wie in [diskmgmt](../diskmgmt/README.md) bereit: FC-/iSCSI-Geräte, Multipath-WWIDs und Pfadstatus, iSCSI-Discovery, Anmeldung und Sitzungs-Rescan. Erkannte SAN-Pfade und beteiligte Volumegruppen bleiben von gewöhnlichen Partitions- und LVM-Aktionen ausgeschlossen. Kein automatischer Logout oder Array-Provisionierung.
+
+## SMB3 / Datei-HA (ab Server 2012)
+
+Unter **Freigegebene Ordner / Freigaben** im Kontextmenü SMB3- und Dateiserver-HA-Einstellungen öffnen. Eine vorhandene Freigabe kann direkt als Vorgabe gewählt werden. Kein eigener SMB-Manager; die bestehenden Freigaben/Sitzungen/Dateien bleiben unverändert. Der lokale Dialog verwendet die gemeinsamen Worker aus ice2k-cli; Server-Manager öffnet denselben Dialog. Details und Grenzen: [DE/EN](../common/haops/SMB.md).
+
+EN: Shared Folders / Shares → SMB3 and file server HA settings (Server 2012+), also accessible through Server Manager. No separate console. Local only; remote status/actions via Admin Center.

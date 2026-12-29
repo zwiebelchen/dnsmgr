@@ -25,7 +25,6 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \begin{longtab}{L{25mm}L{67mm}L{58mm}}{\textbf{Befehl} & \textbf{Programm} & \textbf{Unterbau}}
 \prog{srvcfg} & Konfiguration des Servers, ab 2003 Serververwaltung & startet die übrigen Programme \\
 \prog{clustermgr} & Failover-Cluster (Pilot) & Pacemaker, Corosync, PCS \\
-\prog{drbdmgr} & Speicherreplikat & DRBD 9, LVM, Pacemaker \\
 \prog{servermgr} & Server-Manager, Rollen und Features & APT, dpkg, systemd; Fachprogramme \\
 \prog{dcpromo} & Assistent zum Installieren von Active Directory & Samba \\
 \prog{dsadmin} & Active Directory-Benutzer und -Computer & Samba, LDAP \\
@@ -890,8 +889,8 @@ Name nicht gefunden & DNS-Eintrag prüfen (Abschnitt DNS). \\
 % =====================================================================
 \chapter{Virtuelle Computer}\label{ch:hyperv}
 
-\section{SMB3 und Dateiserver-HA (smbmgr)}
-Ab Server 2012 den Rollendienst SMB3/Dateiserver-HA auswählen, oder lokal in der Computerverwaltung \prog{smbmgr} öffnen. Kein AD-Domänencontroller. Status zeigt Samba-Version, effektive Multichannel-, Verschlüsselungs- und CA-Einstellungen, Freigaben, CTDB/Public-IP und OCFS2-Mounts.
+\section{SMB3 und Dateiserver-HA (Computerverwaltung)}
+Ab Server 2012 den Rollendienst SMB3/Dateiserver-HA auswählen, oder lokal in der Computerverwaltung unter Freigegebene Ordner die SMB3-Einstellungen öffnen. Kein AD-Domänencontroller. Status zeigt Samba-Version, effektive Multichannel-, Verschlüsselungs- und CA-Einstellungen, Freigaben, CTDB/Public-IP und OCFS2-Mounts.
 \begin{enumerate}
 \item Samba 4.25 aus konfigurierten Debian-13-Backports samt CTDB, Winbind und VFS: APT-Plan und gleiche Version prüfen, Wartungsfenster bestätigen. Keine Quellen automatisch hinzufügen, keine DC-Upgrades. Pakete können Dienste starten.
 \item Globale Multichannel- und Verschlüsselungseinstellungen, optional SMB3 als Mindestprotokoll; Verschlüsselung pro Freigabe. Ohne Auswahl keine Änderung des Minimums. Bei gestoppten Diensten testparm-Vorschau, Prüfung effektiver Werte, root-geschützte Sicherung und atomare Dateierneuerung. Includes/Registry/Vererbung bleiben unberührt.
@@ -899,17 +898,17 @@ Ab Server 2012 den Rollendienst SMB3/Dateiserver-HA auswählen, oder lokal in de
 \item O2CB/CTDB-Konfiguration als Vorschau (Knoten/Private-IPs, separate Public-IP-Netze, VIPs, Mount/UUID). Neue O2CB-Mitgliedschaft schreiben/bei vorbereitetem Kernel registrieren. Keine LUN formatieren oder automatisch mounten, Heartbeat/Self-Fencing und cross-node Lock-Kohärenz vorher real testen.
 \item CTDB auf vorhandenem, identischem OCFS2-Mount konfigurieren, gemeinsamer Lock, identische Member-SID/idmap/Freigaben, keine fremden VIP-Besitzer. Nur neue/unveränderte Paketdateien, Sicherungen. Systemd-Mount-Guard prüft UUID und Dateisystem für CTDB/smbd; unabhängigen Autostart deaktivieren. CTDB bewusst starten, alle Knoten und IPs prüfen, Samba-Event aktivieren. Keine automatische Verteilung; Teilfehler vor Wiederholung prüfen.
 \end{enumerate}
-Live-Tests mit echtem SAN, Windows-Clients, Samba 4.25, CTDB/OCFS2 und persistenten Handles bleiben offen. Details: \file{smbmgr/README.md}, \file{docs/ha-plan-de.md}.
+Live-Tests mit echtem SAN, Windows-Clients, Samba 4.25, CTDB/OCFS2 und persistenten Handles bleiben offen. Details: \file{common/haops/SMB.md}, \file{docs/ha-plan-de.md}.
 
-\section{Speicherreplikation (drbdmgr)}
-Ab Server 2016 im Server-Manager Speicherreplikat wählen oder lokal in der Computerverwaltung unter Datenspeicher öffnen. DRBD-Status zeigt Modul und Utilities getrennt, Rolle, Disk-State, Quorum, Replikation und Out-of-sync. Debian-Werkzeuge mit APT-Vorschau installieren. DRBD-9-Kernelmodul ab 9.0.18 erforderlich, kein automatisches DKMS/Repository; ältere Module nur Inventar.
+\section{Speicherreplikation (Datenträgerverwaltung)}
+Ab Server 2016 im Server-Manager Speicherreplikat wählen oder lokal in der Computerverwaltung unter Datenspeicher die Datenträgerverwaltung öffnen und Speicherreplikat wählen. DRBD-Status zeigt Modul und Utilities getrennt, Rolle, Disk-State, Quorum, Replikation und Out-of-sync. Debian-Werkzeuge mit APT-Vorschau installieren. DRBD-9-Kernelmodul ab 9.0.18 erforderlich, kein automatisches DKMS/Repository; ältere Module nur Inventar.
 \begin{enumerate}
 \item Drei unabhängige Knoten: zwei identische neue lokale LVs und diskless Tie-Breaker (oder drei lokale LVs). Kein gemeinsam genutztes SAN-LUN, keine bestehenden Daten. Exakte Hostnamen, private IPs, gleicher Minor, Port und LV-Größe in Bytes; Replikationsnetz absichern. Unabhängigen DRBD-Dienst stoppen und deaktivieren.
 \item Vorschau prüft Konfiguration per drbdadm sowie lokales LV (Größe, Signaturen, Mounts, Holder, Swap). Identische neue Konfiguration auf allen Knoten schreiben. Protokoll C, Single-Primary, Mehrheitsquorum, kein Auto-Promote, I/O-Fehler bei Quorum-/Datenverlust.
 \item Metadaten nur auf nachweislich leerem lokalen LV nach Namenseingabe schreiben; auf diskless Knoten überspringen. Secondary starten. Keine erzwungene Initial-Synchronisation, Promotion oder Split-Brain-Reparatur; autoritative Datenquelle bewusst nach LINBIT-Anleitung bestimmen. Nach geprüfter Synchronisation ohne Workload alle Secondaries stoppen.
 \item Im Failover-Cluster drei identische saubere Online-Mitglieder, Quorum und aktives getestetes STONITH vorbereiten. Deaktivierten promotable DRBD-Clone mit höchstens einem Primary anlegen. DRBD- und Corosync-Quorum sind separat. Dateisystem, Mount-/Dienstkette und Aktivierung noch nicht automatisiert.
 \end{enumerate}
-Keine Dual-Primary- oder GFS2-Automatik. Echte Abnahme mit drei Knoten, Netzwerkpartition, Fencing und Datenintegrität vor Produktion; siehe drbdmgr/README.md.
+Keine Dual-Primary- oder GFS2-Automatik. Echte Abnahme mit drei Knoten, Netzwerkpartition, Fencing und Datenintegrität vor Produktion; siehe common/haops/DRBD.md.
 
 \section{Failover-Clusterverwaltung (clustermgr)}
 Ab Server 2008 erscheint das Feature Failover-Clustering im Server-Manager. Die Konsole \prog{clustermgr} verwendet Pacemaker, Corosync und PCS unabhängig von der GUI.

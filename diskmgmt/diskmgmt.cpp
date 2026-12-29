@@ -15,6 +15,7 @@
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
 #include "../common/remote/connect.h"
+#include "../common/haops/launch.h"
 
 class DiskMgmtWindow : public FXMainWindow {
 	FXDECLARE(DiskMgmtWindow)
@@ -78,6 +79,7 @@ FXIMPLEMENT(DiskMgmtWindow, FXMainWindow, DiskMgmtWindowMap, ARRAYNUMBER(DiskMgm
 
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
+	if (int rc = haops::direct(argc, argv, haops::Dialog::Replica, "--storage-replica"); rc >= 0) return rc;
 	FXApp application("DiskMgmt", "Ice2KProj");
 	application.init(argc, argv);
 	new DiskMgmtWindow(&application);

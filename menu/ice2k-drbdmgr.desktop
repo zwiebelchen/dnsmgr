@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=DRBD storage replication
-Name[de]=DRBD-Speicherreplikation
-Exec=drbdmgr
-Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-drbdmgr.png
-Terminal=false
-Categories=System;X-Ice2k-AdminTools;
-NoDisplay=true

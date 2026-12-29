@@ -3,6 +3,8 @@
 #include "../mmc/ask.h"
 #include "diskpanel.h"
 #include "sanpanel.h"
+#include "../haops/launch.h"
+#include "../edition/edition.h"
 
 #include <algorithm>
 #include <unistd.h>
@@ -295,6 +297,7 @@ FXDEFMAP(DiskPanel) DiskPanelMap[] = {
 	FXMAPFUNCS(SEL_COMMAND, DiskPanel::ID_ADD_MIRROR, DiskPanel::ID_RESYNC, DiskPanel::onMirrorAction),
 	FXMAPFUNC(SEL_COMMAND, DiskPanel::ID_PROPERTIES, DiskPanel::onProperties),
 	FXMAPFUNC(SEL_COMMAND, DiskPanel::ID_SAN, DiskPanel::onSan),
+	FXMAPFUNC(SEL_COMMAND, DiskPanel::ID_REPLICA, DiskPanel::onReplica),
 	FXMAPFUNC(SEL_DOUBLECLICKED, DiskPanel::ID_VOLUMES, DiskPanel::onOpenProperties),
 	FXMAPFUNC(SEL_DOUBLECLICKED, DiskPanel::ID_MAP, DiskPanel::onOpenProperties),
 };
@@ -304,6 +307,8 @@ DiskPanel::DiskPanel(FXComposite* p, FXuint opts)
 	: FXVerticalFrame(p, opts, 0,0,0,0, 0,0,0,0, 0,0) {
 	auto* sanBar = new FXHorizontalFrame(this, LAYOUT_FILL_X, 0,0,0,0, 4,4,3,3);
 	new FXButton(sanBar, "SAN-Speicher / iSCSI...", NULL, this, ID_SAN, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
+    if (ice2kedition::tools() >= ice2kedition::Srv16 && haops::available(haops::Dialog::Replica))
+        new FXButton(sanBar,"Speicherreplikat...",NULL,this,ID_REPLICA,BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
 	new FXLabel(sanBar, "FC-/iSCSI- und Multipath-Geräte: separate, schreibgeschützte Anzeige.", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
 	FXSplitter* split = new FXSplitter(this, SPLITTER_VERTICAL | SPLITTER_TRACKING | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	FXPacker* top = new FXPacker(split, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,160, 0,0,0,0);
@@ -886,6 +891,8 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 	}
 	if (any) new FXMenuSeparator(&menu);
 	new FXMenuCommand(&menu, "SAN-Speicher / iSCSI...", NULL, this, ID_SAN);
+    if (ice2kedition::tools() >= ice2kedition::Srv16 && haops::available(haops::Dialog::Replica))
+        new FXMenuCommand(&menu,"Speicherreplikat...",NULL,this,ID_REPLICA);
 	new FXMenuCommand(&menu, "&Festplatten neu einlesen", NULL, this, ID_RESCAN);   // Text 2057
 	bool propsPossible = d >= 0 && (s < 0 || (snap.disks[d].segments[s].kind != disk::SEG_UNALLOCATED &&
 	                                          snap.disks[d].segments[s].kind != disk::SEG_FREE));
@@ -899,6 +906,11 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 	return 1;
 }
 
+long DiskPanel::onReplica(FXObject*, FXSelector, void*) {
+    if (!haops::open(haops::Dialog::Replica))
+        ice2kui::warning(this,MBOX_OK,"Speicherreplikat","Nur lokal mit installiertem ice2k-cli verfügbar.");
+    return 1;
+}
 long DiskPanel::onSan(FXObject*, FXSelector, void*) {
 	if (sanDialog(this,runAsRoot)) reload();
 	return 1;

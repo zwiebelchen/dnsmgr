@@ -25,7 +25,6 @@ Some features of Windows Server 2003 are available as well. The edition switch t
 \begin{longtab}{L{25mm}L{67mm}L{58mm}}{\textbf{Command} & \textbf{Program} & \textbf{Based on}}
 \prog{srvcfg} & Configure Your Server, from 2003 Manage Your Server & starts the other programs \\
 \prog{clustermgr} & Failover cluster (pilot) & Pacemaker, Corosync, PCS \\
-\prog{drbdmgr} & Storage replica & DRBD 9, LVM, Pacemaker \\
 \prog{servermgr} & Server Manager, roles and features & APT, dpkg, systemd; dedicated tools \\
 \prog{dcpromo} & Active Directory Installation Wizard & Samba \\
 \prog{dsadmin} & Active Directory Users and Computers & Samba, LDAP \\
@@ -890,8 +889,8 @@ Name not found & Check the DNS record (section DNS). \\
 % =====================================================================
 \chapter{Virtual machines}\label{ch:hyperv}
 
-\section{SMB3 and file server HA (smbmgr)}
-From Server 2012 select the SMB3/file HA role service or open \prog{smbmgr} in local Computer Management. Not an AD domain controller. Status shows version, effective multichannel, encryption, CA, shares, CTDB/public IPs and OCFS2 mounts.
+\section{SMB3 and file server HA (Computer Management)}
+From Server 2012 select the SMB3/file HA role service or open SMB3 settings under Shared Folders in local Computer Management. Not an AD domain controller. Status shows version, effective multichannel, encryption, CA, shares, CTDB/public IPs and OCFS2 mounts.
 \begin{enumerate}
 \item Samba 4.25 with CTDB, Winbind and VFS from configured Debian 13 backports: review exact APT plan and matching versions, confirm maintenance. No automatic source additions or DC upgrade. Packages may start services.
 \item Global multichannel and encryption, optional minimum SMB3, per-share encryption. Leave minimum unchanged unless selected. With services stopped, preview/validate testparm effective parameters and keep protected backup; atomic replacement. Includes/registry/inheritance are not edited.
@@ -899,17 +898,17 @@ From Server 2012 select the SMB3/file HA role service or open \prog{smbmgr} in l
 \item Preview O2CB/CTDB configuration (nodes/private IPs, separate public IP network, VIPs, mount/UUID). Write new membership/register with prepared kernel. No formatting or automatic mounting of LUNs; test heartbeat/self-fencing and cross-node lock coherence first.
 \item Configure CTDB on existing identical OCFS2 mount, shared lock, identical member SID/idmap/shares, no competing VIP owners. Only new/pristine package config, backups. Systemd mount guard checks UUID and filesystem for CTDB/smbd; disable independent autostart. Start CTDB deliberately, verify all nodes/IPs, enable Samba event. No automatic distribution; inspect partial failures before retrying.
 \end{enumerate}
-Real SAN, Windows, Samba 4.25, CTDB/OCFS2 and persistent handles tests are outstanding. Details: \file{smbmgr/README.md}, \file{docs/ha-plan-en.md}.
+Real SAN, Windows, Samba 4.25, CTDB/OCFS2 and persistent handles tests are outstanding. Details: \file{common/haops/SMB.md}, \file{docs/ha-plan-en.md}.
 
-\section{Storage replication (drbdmgr)}
-From Server 2016 select Storage Replica or open Computer Management locally under Storage. DRBD status separates kernel and utilities versions, role, disk, quorum, replication and out-of-sync. Install Debian utilities after reviewing APT plan. DRBD 9 kernel module 9.0.18 or newer required, no automatic DKMS/source changes; older modules inventory-only.
+\section{Storage replication (Disk Management)}
+From Server 2016 select Storage Replica or open Disk Management under Storage in local Computer Management and choose Storage Replica. DRBD status separates kernel and utilities versions, role, disk, quorum, replication and out-of-sync. Install Debian utilities after reviewing APT plan. DRBD 9 kernel module 9.0.18 or newer required, no automatic DKMS/source changes; older modules inventory-only.
 \begin{enumerate}
 \item Three independent nodes: two identical fresh local LVs and diskless tiebreaker (or three local LVs). No shared SAN LUN or existing data. Exact hostnames, private IPs, same minor, port and LV size in bytes; secure replication network. Stop and disable independent DRBD service.
 \item Preview validates drbdadm configuration and local LV (size, signatures, mounts, holders, swap). Write identical new configuration on every node. Protocol C, single-primary, majority quorum, no auto-promote, I/O errors on quorum/data loss.
 \item Create metadata on verified empty local LV after typing resource name; skip diskless. Start Secondary. No forced initial synchronization, promotion or split-brain repair; administrator explicitly selects authoritative data per LINBIT guide. After verified sync with no workloads, stop all Secondaries.
 \item Prepare three matching clean online cluster members, quorum and active tested STONITH. Create disabled promotable DRBD clone with max one primary. DRBD and Corosync quorum are separate. Filesystem, mount/service chain and activation are not automated yet.
 \end{enumerate}
-No automatic dual-primary or GFS2. Live acceptance on three nodes, network partitions, fencing and data integrity before production; see drbdmgr/README.md.
+No automatic dual-primary or GFS2. Live acceptance on three nodes, network partitions, fencing and data integrity before production; see common/haops/DRBD.md.
 
 \section{Failover cluster management (clustermgr)}
 From Server 2008, Server Manager lists Failover Clustering. The \prog{clustermgr} console uses Pacemaker, Corosync and PCS independently of the GUI.

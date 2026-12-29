@@ -19,3 +19,7 @@ startet; Kea prüft jede Änderung vorher (`kea-dhcp4 -t`). Kommentare in
 unangetastet.
 
 Bauen: `make` (braucht `libboost-json-dev`), Test: `make test`.
+
+Gemeinsame Worker für SMB3 und DRBD (JSON, kein Shell-Zugriff) liegen unter /usr/lib/ice2k/haops. Native Dialoge werden ausschließlich von Computer- und Datenträgerverwaltung sowie Server-Manager geöffnet; WAC nutzt dieselben Worker, ohne FOX oder Tk auf Zielservern. Die Übergangspakete ice2k-smbmgr und ice2k-drbdmgr enthalten keine Programme mehr und können nach vollständigem Upgrade entfernt werden. Alte CTDB systemd-Mount-Guards bleiben über den Kompatibilitätspfad funktionsfähig.
+
+Shared SMB and DRBD worker documentation: [SMB](../common/haops/SMB.md), [DRBD](../common/haops/DRBD.md). Upgrade CLI and existing frontends together. Transitional package names exist only for migration.

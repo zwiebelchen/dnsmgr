@@ -5,14 +5,15 @@ import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
 from hostops import Error
 
-def call(action,data):
+def call(kind,action,data):
+    if kind not in ("smb","drbd"):raise Error("Unknown dialog.")
     directory=Path(__file__).resolve().parent
-    for p in (directory/"worker.py",directory/"core.py",directory/"hostops.py",directory/"gui.py",directory,*directory.parents):
+    for p in (directory/(kind+"_worker.py"),directory/(kind+"_core.py"),directory/(kind+"_dialog.py"),directory/"hostops.py",directory/"gui.py",directory,*directory.parents):
         if p.stat().st_uid!=0 or p.stat().st_mode & 0o022:
             raise Error("Install packaged console before administrator authorization.")
     auth=shutil.which("i2ksudo")
     if not auth:raise Error("Graphical administrator authorization (i2ksudo) required.")
-    r=subprocess.run([auth,"/usr/bin/python3","-I",str(directory/"worker.py")],
+    r=subprocess.run([auth,"/usr/bin/python3","-I",str(directory/(kind+"_worker.py"))],
                      input=json.dumps({"action":action,"data":data}),capture_output=True,text=True)
     try:reply=json.loads(r.stdout)
     except ValueError:raise Error("Authorization or worker failed.") from None
@@ -20,8 +21,8 @@ def call(action,data):
     return reply["result"]
 
 class Console(tk.Tk):
-    def __init__(self,de,title):
-        super().__init__();self.de=de;self.title(title);self.geometry("960x700");self.minsize(720,520)
+    def __init__(self,de,title,kind):
+        super().__init__();self.de=de;self.kind=kind;self.title(title);self.geometry("960x700");self.minsize(720,520)
         self.busy=False;self.buttons=[];self.last={}
         self.frame=ttk.Frame(self,padding=12);self.frame.pack(fill="both",expand=True)
         ttk.Label(self.frame,text=title,font=("TkDefaultFont",17,"bold")).pack(anchor="w")
@@ -56,7 +57,7 @@ class Console(tk.Tk):
         for b in self.buttons:b.configure(state="disabled")
         self.show(self.t("Vorgang läuft …","Working …"))
         def work():
-            try:self.after(0,done,call(action,data or {}),None)
+            try:self.after(0,done,call(self.kind,action,data or {}),None)
             except (OSError,Error) as e:self.after(0,done,None,str(e))
         def done(result,error):
             self.busy=False

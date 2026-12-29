@@ -64,8 +64,9 @@
                 ...section("Dienste",facts(Object.entries(d.services||{})))];
         });
     }});
-    tools.push({id:"smbha",title:"SMB3 und Dateiserver-HA",icon:"files",open(S){
-        return workerPage(S,"smb","SMB3 und Dateiserver-HA","ice2k-smbmgr",d=>{
+    const haViews=window.haViews={};
+    haViews.smb=function(S){
+        return workerPage(S,"smb","SMB3 und Dateiserver-HA","ice2k-cli",d=>{
             const actions=d.managed_ctdb===true ? h("div",{class:"commands"},
                 button("CTDB starten",()=>guarded(S,"smb","start",S.label,"CTDB lokal starten","Identischer Cluster, korrekter OCFS2-Mount und VIP-Eigentum geprüft.")),
                 button("Lokales SMB/CTDB stoppen",()=>guarded(S,"smb","stop",S.label,"Lokales SMB/CTDB stoppen","Andere Knoten, aktive Clients und verfügbare Freigaben geprüft."))) :
@@ -78,15 +79,15 @@
                 ...section("OCFS2",table(["Mountpoint","Quelle","Dateisystem","UUID"],arr(d.ocfs2).map(x=>[x.target,x.source,x.fstype,x.uuid]))),
                 ...section("O2CB",block(d.o2cb))];
         });
-    }});
-    tools.push({id:"drbd",title:"DRBD Speicherreplikation",icon:"storage",open(S){
-        return workerPage(S,"drbd","DRBD Speicherreplikation","ice2k-drbdmgr",d=>[
+    };
+    haViews.drbd=function(S){
+        return workerPage(S,"drbd","DRBD Speicherreplikation","ice2k-cli",d=>[
             facts([["Kernelmodul",d.kernel],["Utilities",d.utilities||null],["DRBD-Dienst",d.drbd_service],["Konfigurierte Ressourcen",arr(d.configurations).join(", ")]]),
-            h("p",{class:"note"},"Nur Status. Einrichtung und Cluster-Anbindung in drbdmgr; keine Web-Promotion oder Initial-Synchronisation."),
+            h("p",{class:"note"},"Nur Status. Einrichtung in Datenträgerverwaltung / Failover-Cluster; keine Web-Promotion oder Initial-Synchronisation."),
             d.resources===null?h("p",{class:"error"},d.message||"Runtime-Status unbekannt."):table(["Ressource","Rolle","Minor","Disk-State","Quorum","Diskless"],arr(d.resources).flatMap(r=>arr(r.devices).map(x=>[r.name,r.role,x.minor,x["disk-state"],x.quorum,x.client]))),
             ...section("Replikation",table(["Ressource","Peer","Verbindung","Peer-Rolle","Replikation","Peer-Disk","Out of sync"],arr(d.resources).flatMap(r=>arr(r.connections).flatMap(c=>arr(c.peer_devices).map(x=>[r.name,c.name||c["peer-node-id"],c["connection-state"],c["peer-role"],x["replication-state"],x["peer-disk-state"],x["out-of-sync"]]))))),
             d.legacy ? block(d.legacy) : null]);
-    }});
+    };
     function containers(S,engine) {
         return S.run(engine==="docker"?["docker","ps","-a","--no-trunc","--format","{{json .}}"]:["podman","ps","-a","--no-trunc","--format","json"],{admin:true}).then(t=>core.containerRows(engine,t));
     }

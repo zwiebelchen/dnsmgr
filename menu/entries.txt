@@ -32,5 +32,3 @@ ice2k-exadmin|exadmin
 ice2k-servermgr|servermgr
 ice2k-servermgr-initial|servermgr
 ice2k-clustermgr|clustermgr
-ice2k-smbmgr|smbmgr
-ice2k-drbdmgr|drbdmgr

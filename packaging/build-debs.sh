@@ -122,8 +122,8 @@ PROGRAMS='
 adfs|Verbunddienste mit Keycloak (LDAP, OIDC, SAML, MFA)|
 ipamgr|Linux-Identitätsverwaltung mit FreeIPA (Benutzer, Gruppen, OTP, Setup und Trust)|x-terminal-emulator
 clustermgr|Failover-Cluster-Verwaltung (Pacemaker und Corosync)|
-smbmgr|SMB3, Samba-Dateiserver und CTDB/OCFS2|
-drbdmgr|DRBD-Speicherreplikation|ice2k-clustermgr
+smbmgr|Übergangspaket: SMB3 in der Computerverwaltung|ice2k-compmgmt
+drbdmgr|Übergangspaket: Speicherreplikat in der Datenträgerverwaltung|ice2k-diskmgmt
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
 compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
 dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec, ice2k-sysvol, python3-samba
@@ -158,7 +158,7 @@ logon|Windows-2000-Anmeldung als LightDM-Greeter|icoutils, imagemagick, python3
 plymouth|Windows-2000-Startbildschirm als Plymouth-Theme|plymouth-label
 owa|Outlook Web Access 2000 (Weboberfläche für Mail, Kalender und Kontakte)|sogo, apache2, python3-dateutil
 wac|Admin Center (Server im Browser verwalten, auf Cockpit)|openssh-client, ice2k-cli
-cli|Kommandozeilenprogramme ice2k-dns, ice2k-dhcp und ice2k-hv (für das Admin Center)|
+cli|Gemeinsame Kommandozeilen- und Verwaltungs-Worker (auch für Admin Center)|
 '
 
 wanted() {
@@ -249,7 +249,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 	[ -n "$prog" ] || continue
 	wanted "$prog" || continue
 	echo "== $prog"
-	make -C "$ROOT/$prog" -s >/dev/null
+	case "$prog" in smbmgr|drbdmgr) ;; *) make -C "$ROOT/$prog" -s >/dev/null ;; esac
 	stage="$WORK/stage-$prog"
 	rm -rf "$stage"
 	debarch=$ARCH
@@ -283,24 +283,14 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		for s in postinst prerm; do
 			install -m 755 "$ROOT/packaging/$pkg.$s" "$stage/DEBIAN/$s"
 		done
-	elif [ "$prog" = drbdmgr ]; then
-		pkg=ice2k-drbdmgr
-		debarch=all
-		make -C "$ROOT/drbdmgr" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
-		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=drbdmgr >/dev/null
-		install -D -m 644 "$ROOT/drbdmgr/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, apt, dpkg, iproute2, util-linux, kmod" "$recommends" all
-		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " DRBD-9-Status und Single-Primary Speicherreplikations-Assistent." >> "$stage/DEBIAN/control"
-	elif [ "$prog" = smbmgr ]; then
-		pkg=ice2k-smbmgr
-		debarch=all
-		make -C "$ROOT/smbmgr" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
-		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=smbmgr >/dev/null
-		install -D -m 644 "$ROOT/smbmgr/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, apt, dpkg, iproute2, util-linux" "$recommends" all
-		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " SMB3-Einstellungen, versionsgeprüfte CA und CTDB/OCFS2-Assistent." >> "$stage/DEBIAN/control"
+	elif [ "$prog" = drbdmgr ] || [ "$prog" = smbmgr ]; then
+        # The old package is only a migration shim, not a program. Upgrading
+        # removes old launchers/menu entries; CLI preserves old worker paths.
+        pkg=ice2k-$prog
+        debarch=all
+        write_control "$stage" "$pkg" "$desc" "ice2k-cli (>= $VERSION)" "$recommends" all
+        sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+        echo " Übergangspaket ohne eigenes Programm; kann nach dem Upgrade entfernt werden." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = clustermgr ]; then
 		pkg=ice2k-clustermgr
 		debarch=all
@@ -365,9 +355,13 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		make -C "$ROOT/cli" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
 		strip --strip-unneeded "$stage"/usr/bin/* 2>/dev/null || true
 		install -D -m 644 "$ROOT/cli/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		write_control "$stage" "$pkg" "$desc" "$(shlibdeps "$stage")" "$recommends"
+		deps=$(shlibdeps "$stage")
+		write_control "$stage" "$pkg" "$desc" "${deps:+$deps, }python3, apt, dpkg, iproute2, util-linux, kmod" "$recommends"
+        sed -i "/^Description:/i Breaks: ice2k-smbmgr (<< $VERSION), ice2k-drbdmgr (<< $VERSION)\nReplaces: ice2k-smbmgr (<< $VERSION), ice2k-drbdmgr (<< $VERSION)" "$stage/DEBIAN/control"
+        install -D -m 644 "$ROOT/common/haops/SMB.md" "$stage/usr/share/doc/$pkg/SMB.md"
+        install -D -m 644 "$ROOT/common/haops/DRBD.md" "$stage/usr/share/doc/$pkg/DRBD.md"
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " Dieselben Kerne wie dnsmgr, dhcpmgr und hvmgr, Ausgabe als JSON. Braucht" >> "$stage/DEBIAN/control"
+		echo " Gemeinsame JSON-Kerne für DNS, DHCP, Hyper-V, SMB3 und DRBD. Braucht" >> "$stage/DEBIAN/control"
 		echo " weder FOX noch einen Desktop." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = wac ]; then
 		pkg=ice2k-wac
@@ -429,6 +423,9 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 			strip --strip-unneeded "$stage/usr/bin/exsetup" 2>/dev/null || true
 		fi
 		deps=$(shlibdeps "$stage")
+        case "$prog" in
+            compmgmt|diskmgmt) deps="${deps:+$deps, }ice2k-cli (>= $VERSION), python3-tk" ;;
+        esac
 		write_control "$stage" "$pkg" "$desc" "$deps" "$recommends"
 		for s in postinst postrm; do
 			if [ -f "$ROOT/packaging/$pkg.$s" ]; then
@@ -438,7 +435,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		done
 	fi
 	build_deb "$stage" "$pkg" "$debarch"
-	echo "$pkg" >> "$WORK/built"
+	case "$prog" in smbmgr|drbdmgr) ;; *) echo "$pkg" >> "$WORK/built" ;; esac
 done
 
 # Metapaket mit allen gebauten Programmen

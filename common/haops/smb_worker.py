@@ -1,7 +1,7 @@
 import os,sys,json
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-import core
+import smb_core as core
 def main():
     if os.geteuid()!=0:raise core.Error("Administrator authorization required.")
     req=json.load(sys.stdin);a=req["action"];d=req.get("data") or {}

@@ -48,6 +48,7 @@
 #include "../common/mmc/mmc.h"
 #include "../common/nfs/nfsdlg.h"
 #include "../common/remote/connect.h"
+#include "../common/haops/launch.h"
 
 FXApp* app;
 static bool g_haveRoot = false;
@@ -874,7 +875,7 @@ public:
 	       ID_NEWUSER, ID_NEWGROUP, ID_USERPROPS, ID_SETPASSWORD, ID_DELETEUSER,
 	       ID_GROUPPROPS, ID_DELETEGROUP, ID_NEWSHARE, ID_SHAREPROPS, ID_DELETESHARE, ID_OPENSNAPIN,
 	       ID_RENAMEUSER, ID_RENAMEGROUP, ID_CLOSESESSION, ID_CLOSEALLSESSIONS, ID_CLOSEFILE, ID_CLOSEALLFILES, ID_EVTCHANGED, ID_SHADOW,
-	       ID_NEWNFS, ID_NFSPROPS, ID_DELETENFS };
+	       ID_NEWNFS, ID_NFSPROPS, ID_DELETENFS, ID_SMBSETTINGS, ID_SMBSHARE };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	bool checkSamba();
@@ -888,6 +889,11 @@ public:
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
 	long onShadow(FXObject*, FXSelector, void*) { shadow::configureDialog(this); return 1; }
+    long onSmbSettings(FXObject*, FXSelector sel, void*) {
+        if (!haops::open(haops::Dialog::SMB, FXSELID(sel)==ID_SMBSHARE ? contextShareName.text() : ""))
+            ice2kui::warning(this,MBOX_OK,"SMB3","Nur lokal mit installiertem ice2k-cli verfügbar.");
+        return 1;
+    }
 	long onNewUser(FXObject*, FXSelector, void*);
 	long onNewGroup(FXObject*, FXSelector, void*);
 	long onUserProperties(FXObject*, FXSelector, void*);
@@ -922,6 +928,8 @@ FXDEFMAP(CompMgmt) CompMgmtMap[] = {
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_REFRESH, CompMgmt::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_ABOUT, CompMgmt::onAbout),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_SHADOW, CompMgmt::onShadow),
+	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_SMBSETTINGS, CompMgmt::onSmbSettings),
+	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_SMBSHARE, CompMgmt::onSmbSettings),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_NEWUSER, CompMgmt::onNewUser),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_NEWGROUP, CompMgmt::onNewGroup),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_USERPROPS, CompMgmt::onUserProperties),
@@ -1093,11 +1101,6 @@ CompMgmt::CompMgmt(FXApp* a)
 	servicesItem = tree->appendItem(svcAppsItem, "Dienste", icoServices, icoServices);
 	addSnapIn("dnsmgr", "DNS", icoDns, icoDnsServer, hostUpper);
 	addSnapIn("rras", "Routing und RAS", icoRras, icoRras, hostUpper + (remote::active() ? "" : " (lokal)"));
-	// SMB-HA assistant performs local-only guarded configuration.
-	if (!remote::active()) {
-		addSnapIn("smbmgr", "SMB3 und Dateiserver-HA", icoShared, icoShared, hostUpper);
-		addSnapIn("drbdmgr", "DRBD-Speicherreplikation", icoDisk, icoDisk, hostUpper, storageItem);
-	}
 	svcPanel = new SvcPanel(rightPane, icoKey);
 	svcPanel->setConsole(console);
 	// Dieselbe Ereignisansicht wie im eigenen Programm (common/evt).
@@ -1335,6 +1338,8 @@ void CompMgmt::treeMenu(FXMenuPane* menu) {
 	else if (item == groupsItem) new FXMenuCommand(menu, "Neue &Gruppe...", NULL, this, ID_NEWGROUP);
 	else if (item == sharesItem || item == sharedFoldersItem) {
 		if (item == sharesItem) new FXMenuCommand(menu, "Neue Datei&freigabe...", NULL, this, ID_NEWSHARE);
+        if (ice2kedition::tools() >= ice2kedition::Srv12 && haops::available(haops::Dialog::SMB))
+            new FXMenuCommand(menu, "SMB3- und Dateiserver-HA-Einstellungen...", NULL, this, ID_SMBSETTINGS);
 		// Neu in Server 2003; dort unter "Alle Tasks"
 		if (ice2kedition::tools() >= ice2kedition::Srv03) new FXMenuCommand(menu, "&Schattenkopien konfigurieren...", NULL, this, ID_SHADOW);
 	}
@@ -1393,6 +1398,8 @@ void CompMgmt::listMenu(FXMenuPane* menu) {
 		contextShareName = shares[idx].name;
 		new FXMenuCommand(menu, "Freiga&be aufheben", NULL, this, ID_DELETESHARE);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_SHAREPROPS);
+        if (ice2kedition::tools() >= ice2kedition::Srv12 && haops::available(haops::Dialog::SMB))
+            new FXMenuCommand(menu, "SMB3-Einstellungen dieser Freigabe...", NULL, this, ID_SMBSHARE);
 	} else if (currentNodeKind == NK_SESSIONS && idx < (int)sessions.size()) {
 		contextRow = idx;
 		new FXMenuCommand(menu, "&Sitzung schließen", NULL, this, ID_CLOSESESSION);
@@ -1906,6 +1913,7 @@ void CompMgmt::create() {
 
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
+	if (int rc = haops::direct(argc, argv, haops::Dialog::SMB, "--smb-settings"); rc >= 0) return rc;
 	FXApp application("CompMgmt", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

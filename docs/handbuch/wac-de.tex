@@ -61,11 +61,11 @@ Alles andere & \ui{Terminal} \\
 \end{hinweis}
 
 \section{Cluster, Speicherreplikation, Container und RemoteApp}
-Auf dem jeweils ausgewählten Zielserver die Fachpakete \prog{ice2k-clustermgr}, \prog{ice2k-smbmgr} und \prog{ice2k-drbdmgr} installieren. Die Seiten nutzen deren installierte Worker über den bestehenden Cockpit-Kanal mit zwingendem Administratorzugriff. Kein zusätzlicher Root-Webdienst, keine fremden Shell-Skripte. Fehlende Pakete/Rechte oder unbekannte Antwort werden ausdrücklich als nicht verfügbar angezeigt.
+Auf dem jeweils ausgewählten Zielserver die Fachpakete \prog{ice2k-clustermgr} und \prog{ice2k-cli} installieren. Die Seiten nutzen deren installierte Worker über den bestehenden Cockpit-Kanal mit zwingendem Administratorzugriff. Kein zusätzlicher Root-Webdienst, keine fremden Shell-Skripte. Fehlende Pakete/Rechte oder unbekannte Antwort werden ausdrücklich als nicht verfügbar angezeigt.
 \begin{itemize}
 \item \ui{Failover-Cluster}: Quorum, STONITH, Zeuge, Knoten, Ressourcen und Constraints. Standby beenden/setzen, einfache VIP-/Webdienst-Ressourcen aktivieren/deaktivieren; Name bzw. ID eingeben, Fencing und Abhängigkeiten bestätigen. Backend prüft erneut; keine automatische Recovery.
-\item \ui{SMB3 und Dateiserver-HA}: effektive Samba-Einstellungen, Freigaben, CTDB/IP und OCFS2/O2CB. Nur Assistent-CTDB starten oder lokal SMB/CTDB stoppen, Zielserver bestätigen. Experimentelle CA nicht produktiv voraussetzen.
-\item \ui{DRBD Speicherreplikation}: Kernel/Utilities, Rollen, Quorum, Disk- und Replikationszustand. Nur Inventar, keine Promotion, Mounts oder Initial-Synchronisation im Browser.
+\item \ui{Dateien und Dateifreigabe} -- \ui{SMB3 / Datei-HA}: effektive Samba-Einstellungen, Freigaben, CTDB/IP und OCFS2/O2CB. Nur Assistent-CTDB starten oder lokal SMB/CTDB stoppen, Zielserver bestätigen. Experimentelle CA nicht produktiv voraussetzen.
+\item \ui{Speicher} -- \ui{Speicherreplikat}: Kernel/Utilities, Rollen, Quorum, Disk- und Replikationszustand. Nur Inventar, keine Promotion, Mounts oder Initial-Synchronisation im Browser.
 \item \ui{Container}: systemweite Docker- und rootful Podman-Inventare, Start/Stopp einzelner vorhandener Container nach Namensbestätigung; Docker-Compose-Projektliste. Keine Docker-Socket-Freigabe, keine fremden Rootless-Container, kein Compose-Deployment.
 \item \ui{RemoteApp / RD-Gateway}: xrdp/Weston-Systemdienste, Connection-Broker-Userdienste des angemeldeten Benutzers und passende Gateway-Container. Kein Ende-zu-Ende-Test der TLS-/OIDC-/RDP-Anmeldung; Einrichtung in den Fachprogrammen.
 \end{itemize}

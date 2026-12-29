@@ -1,10 +1,10 @@
 # SMB3 and file server HA / SMB3 und Dateiserver-HA
 
-`ice2k-smbmgr` is a local GUI, available in the Server Manager from Server
-2012 and in local Computer Management if installed. It keeps existing
-share creation in compmgmt. It does not configure Samba AD domain controllers.
+The SMB3 settings dialog lives in Computer Management (Shared Folders / Shares) from Server 2012, and is also opened from the corresponding Server Manager role service. It keeps existing share creation in compmgmt; the shared backend is installed by ice2k-cli. No separate program. It does not configure Samba AD domain controllers.
 
 ## Deutsch
+
+Computerverwaltung > System > Freigegebene Ordner bzw. Freigaben > SMB3- und Dateiserver-HA-Einstellungen. Je Freigabe über Kontextmenü; Server-Manager öffnet denselben Dialog. Die gemeinsamen Worker liegen im vorhandenen Paket ice2k-cli. Im Admin Center: Dateien und Dateifreigabe > SMB3 / Datei-HA. Der native Dialog ist nur lokal verfügbar.
 
 1. Status zeigt effektive Samba-Version/Serverrolle, SMB3-Multichannel,
    Mindestprotokoll, Verschlüsselung, CA, Freigaben, Pakete, CTDB-Status,

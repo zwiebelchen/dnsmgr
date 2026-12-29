@@ -61,11 +61,11 @@ Everything else & \ui{Terminal} \\
 \end{hinweis}
 
 \section{Cluster, storage replication, containers and RemoteApp}
-On the currently selected target server install \prog{ice2k-clustermgr}, \prog{ice2k-smbmgr} and \prog{ice2k-drbdmgr}. Pages call their installed workers through the existing Cockpit channel with required administrator access. No additional root web service or remote shell scripts. Missing packages/rights or unknown replies are shown as unavailable.
+On the currently selected target server install \prog{ice2k-clustermgr} and \prog{ice2k-cli}. Pages call their installed workers through the existing Cockpit channel with required administrator access. No additional root web service or remote shell scripts. Missing packages/rights or unknown replies are shown as unavailable.
 \begin{itemize}
 \item \ui{Failover-Cluster} (failover cluster): quorum, STONITH, witness, members, resources and constraints. Standby/unstandby, enable/disable simple VIP and web service resources; type name/ID and confirm fencing/dependencies. Backend rechecks; no automatic recovery.
-\item \ui{SMB3 und Dateiserver-HA}: effective Samba settings, shares, CTDB/IP and OCFS2/O2CB. Start wizard-managed CTDB or stop local SMB/CTDB, confirm target server. Do not assume production-ready experimental CA.
-\item \ui{DRBD Speicherreplikation}: kernel/utilities, roles, quorum, disk and replication states. Inventory only, no promotion, mounts or initial synchronization in browser.
+\item \ui{Dateien und Dateifreigabe} -- \ui{SMB3 / Datei-HA}: effective Samba settings, shares, CTDB/IP and OCFS2/O2CB. Start wizard-managed CTDB or stop local SMB/CTDB, confirm target server. Do not assume production-ready experimental CA.
+\item \ui{Speicher} -- \ui{Speicherreplikat}: kernel/utilities, roles, quorum, disk and replication states. Inventory only, no promotion, mounts or initial synchronization in browser.
 \item \ui{Container}: system-wide Docker and rootful Podman inventory, start/stop existing containers after typing name; Docker Compose project inventory. No exposed Docker socket, other users' rootless containers or Compose deployment.
 \item \ui{RemoteApp / RD-Gateway}: xrdp/Weston system services, signed-in user's connection broker user services and matching gateway containers. No end-to-end TLS/OIDC/RDP login test; configure in specialist consoles.
 \end{itemize}

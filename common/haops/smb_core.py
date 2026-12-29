@@ -315,7 +315,7 @@ def configure_ctdb(data):
     lock=mount/".ice2k-ctdb-lock"
     if lock.is_symlink() or lock.exists() and not lock.is_file():raise Error("Invalid mutex file.")
     # systemd-escape ensures a valid unit; helper path installed with package.
-    helper=Path(__file__).resolve().with_name("guard.py")
+    helper=Path(__file__).resolve().with_name("smb_guard.py")
     if not helper.is_file():raise Error("Install console before configuration.")
     root_dir(helper.parent)
     guard=f"[Unit]\nRequiresMountsFor={mount}\nBindsTo={mount_unit}\nAfter={mount_unit}\n[Service]\nExecStartPre=/usr/bin/python3 -I {helper} {mount} {plan['uuid']}\n"

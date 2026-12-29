@@ -535,9 +535,11 @@ class Wizard(tk.Toplevel):
             seen = set()
             for ident in self.plan.setups:
                 item = BY_ID[ident]
-                if item.tool and item.tool not in seen:
-                    seen.add(item.tool)
-                    ttk.Button(tools, text=item.tool + " …", command=lambda p=item.tool: self.owner.launch(p)).pack(side="left", padx=3)
+                args = {"smb3": ("--smb-settings",), "replica": ("--storage-replica",)}.get(ident, ())
+                key = (item.tool, args)
+                if item.tool and key not in seen:
+                    seen.add(key)
+                    ttk.Button(tools, text=self.owner.label(item) + " …", command=lambda p=item.tool,a=args: self.owner.launch(p,*a)).pack(side="left", padx=3)
         if rc == 0 and self.action == "add" and "freeipa" in self.plan.setups:
             if messagebox.askyesno(self.owner.title(), t(
                 "FreeIPA jetzt als lokalen Container einrichten? Der Assistent fragt bei fehlendem Podman nach der Installation.",
@@ -557,10 +559,10 @@ class Wizard(tk.Toplevel):
             if messagebox.askyesno(self.owner.title(), t(
                 "SMB3-/Datei-HA-Assistent jetzt öffnen? Samba- und CTDB-Pakete nur nach geprüfter APT-Vorschau.",
                 "Open SMB3/file HA wizard now? Samba and CTDB packages only after reviewing APT plan."), parent=self):
-                self.owner.launch("smbmgr", "--lang", "en" if self.owner.en else "de")
+                self.owner.launch("compmgmt", "--smb-settings", "--lang", "en" if self.owner.en else "de")
         if rc == 0 and self.action == "add" and "replica" in self.plan.setups:
             if messagebox.askyesno(self.owner.title(), t("DRBD-Assistent jetzt öffnen? Kernelmodul-Version und leere lokale LVs werden geprüft.", "Open DRBD wizard? Kernel module version and empty local LVs are checked."), parent=self):
-                self.owner.launch("drbdmgr", "--lang", "en" if self.owner.en else "de")
+                self.owner.launch("diskmgmt", "--storage-replica", "--lang", "en" if self.owner.en else "de")
         self.owner.refresh()
 
     def close(self):
