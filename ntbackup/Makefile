@@ -41,6 +41,7 @@ $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
 
 test: agent.h
+	python3 -m unittest -v test_ad_recovery.py
 	$(CC) -Wall -std=c++17 test_backupcore.cpp backupcore.cpp -o test_backupcore && ./test_backupcore
 
 clean:

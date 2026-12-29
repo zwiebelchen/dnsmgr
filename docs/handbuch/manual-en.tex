@@ -1161,13 +1161,14 @@ If the medium cannot be reached, the program says what it is looking for and wai
 
 \textbf{Other domain controllers are still running:} do \emph{not} bring the failed one back from an old backup, neither with ASR nor from a snapshot. Remove it from the domain and set it up again. It receives the data from the others.
 
-\textbf{Only the database is damaged:} restore \file{/var/lib/ice2k/backup/systemstatus} to a different folder. The dump turns into a \emph{new} domain controller with a new name, and the old ones are removed from the domain:
-\begin{lstlisting}
-sudo samba-tool domain backup restore --newservername=srv2 \
-     --backup-file=/srv/restored/.../samba-backup-....tar.bz2 \
-     --targetdir=/var/lib/samba-new
-\end{lstlisting}
-Practise this once on a separate test server before you need it.
+\textbf{Recovering an entire domain:} Only if no healthy replicating DC remains (or for an isolated recovery exercise). Samba DC system-state backup already includes native \prog{samba-tool domain backup offline} output. Failed backups are not included as partial archives.
+\begin{enumerate}
+\item Prepare a separate isolated recovery server with compatible Samba tools (\prog{samba-tool}, \prog{testparm}), no existing AD data and no running Samba services. Connect the backup medium with its key in \prog{ntbackup}.
+\item Choose \ui{Active Directory wiederherstellen...} (Restore Active Directory) from the welcome page or menu. Select the snapshot and native Samba archive from system state.
+\item Enter a new NetBIOS server name not used in the domain and the intended IPv4 address. Explicitly confirm isolation.
+\item The wizard extracts the authenticated archive from the pinned restic snapshot, checks paths and space, invokes \prog{samba-tool domain backup restore} in a new root-protected directory under \file{/var/lib/ice2k/backup/ad-recovery/}, and validates configuration and database paths. The report names the destination.
+\end{enumerate}
+No live configuration replacement, service start or automatic production cutover. Test DNS, SYSVOL, logon and domain consistency in the isolated network afterwards. Never reconnect old DCs to the restored domain. The directory holds AD secrets, remains protected even on failure, and is excluded from normal backups. If healthy DCs remain, remove and rejoin the failed DC instead. Real recovery testing is still pending.
 
 \section{Websites}
 \prog{inetmgr} backs up the configuration of websites and FTP sites at the push of a button: select the server, then \ui{Sicherungskopie erstellen/Konfiguration wiederherstellen...} \en{Backup/Restore Configuration}. The copies are stored in \file{/var/lib/ice2k/inetmgr}. The content of the sites is \emph{not} included.

@@ -603,6 +603,7 @@ private:
 	void backupNow();
 	void backupWizard(const std::vector<std::string>& items, int weekday = -1);
 	void restoreWizard();
+	void adRestoreWizard();
 	void asrWizard();
 	void jobProps(int i);
 	void jobDelete(int i);
@@ -645,6 +646,7 @@ BackupWindow::BackupWindow(FXApp* a) : FXMainWindow(a, TITLE, NULL, NULL, DECOR_
 	new FXMenuTitle(bar, "E&xtras", NULL, m);
 	cmd(m, "&Sicherungs-Assistent...", [this] { backupWizard({}); });
 	cmd(m, "&Wiederherstellungs-Assistent...", [this] { restoreWizard(); });
+	cmd(m, "Active Directory wiederherstellen...", [this] { adRestoreWizard(); });
 	cmd(m, "&Assistent für die automatische Systemwiederherstellung...", [this] { asrWizard(); });
 	new FXMenuSeparator(m);
 	cmd(m, "Sicherungs&medien...", [this] { mediaDialog(); });
@@ -754,6 +756,7 @@ void BackupWindow::welcome(FXComposite* p) {
 	};
 	item(ico.save, "Sicherungs-Assistent", "Hilft Ihnen, Dateien und Einstellungen zu sichern, jetzt oder nach einem Zeitplan.", [this] { backupWizard({}); });
 	item(ico.restore, "Wiederherstellungs-Assistent", "Holt gesicherte Dateien an ihren alten Platz oder in einen anderen Ordner zurück.", [this] { restoreWizard(); });
+	item(ico.restore, "Active Directory wiederherstellen", "Stellt einen nativen Samba-Domänenbackup auf einem isolierten Wiederherstellungsserver wieder her.", [this] { adRestoreWizard(); });
 	item(ico.asr, "Assistent für die automatische Systemwiederherstellung", "Sichert das ganze System und erstellt ein Startabbild, mit dem Sie den Server auf einer\nleeren Festplatte wieder aufbauen.", [this] { asrWizard(); });
 }
 
@@ -1161,6 +1164,75 @@ void BackupWindow::restoreWizard() {
 	w.outer("Fertigstellen des Assistenten", "Klicken Sie auf \"Fertig stellen\", um die Wiederherstellung\nzu starten.");
 	if (w.execute(PLACEMENT_OWNER)) startRestore(this, id, v[shown].id, paths, where[0]->getCheck() ? "-" : trimmed(dir->getText()), mode[0]->getCheck() ? 0 : mode[1]->getCheck() ? 1 : 2);
 }
+
+void BackupWindow::adRestoreWizard() {
+	if (!ready()) return;
+	if (st.media.empty()) { newMedium(rmedium); if (st.media.empty()) return; }
+	Wizard w(this, "Active Directory wiederherstellen", resico_bk_wizard, resico_bk_head);
+	w.pending = true;
+	MediumBox box;
+	std::vector<Snapshot> v;
+	std::vector<Entry> archives;
+	std::string id, full, archive;
+	w.outer("Active Directory wiederherstellen",
+		"Dieser Assistent stellt eine ganze Samba-AD-Domäne aus dem nativen\n"
+		"Systemstatus-Backup in einen neuen, geschützten Ordner wieder her.\n\n"
+		"Nicht zum Wiederherstellen eines einzelnen DC in einer laufenden\n"
+		"Domäne verwenden. Gesunden DC stattdessen neu replizieren.\n"
+		"Kein laufender Domänencontroller wird verändert oder gestartet.");
+	auto* f = w.inner("Sicherung auswählen", "Wählen Sie das Sicherungsmedium und den gewünschten Stand.");
+	box.box = new FXListBox(f, NULL, 0, FIELD | LISTBOX_NORMAL | LAYOUT_FILL_X);
+	box.fill(st, rmedium.id());
+	auto* snapshotsList = snapList(f, 0);
+	auto fill = [&] { id = box.id(); loadSnapshots(id, v); fillSnapshots(snapshotsList, v); };
+	box.box->setTarget(w.on(fill));
+	w.entering([&] { if (id.empty()) fill(); });
+	w.leave([&] { int i = snapshotsList->currentRow(); return (i >= 0 && i < (int)v.size()) || w.fail("Wählen Sie eine Sicherung aus."); });
+	f = w.inner("AD-Archiv auswählen", "Nur native Samba-AD-Archive aus dem Systemstatus werden angezeigt.");
+	auto* archiveList = listBox(f, 185, {{"Archiv",420},{"Größe",100}});
+	w.entering([&] {
+		archives.clear(); archiveList->clearItems(); full.clear(); archive.clear();
+		int i = snapshotsList->currentRow();
+		std::string out;
+		if (i < 0 || i >= (int)v.size() || !call(&w, {"ad-archives", id, v[i].id}, "", out, "AD-Archive konnten nicht gelesen werden.")) return;
+		auto nl = out.find('\n');
+		if (nl == std::string::npos) return;
+		full = out.substr(0,nl);
+		archives = parseEntries(out.substr(nl+1));
+		for (auto& a : archives) archiveList->appendItem(fx(a.name + "\t" + sizeText(a.size)), ico.snap, ico.snap);
+		if (archives.empty()) warning(&w, MBOX_OK, TITLE.text(), "Diese Sicherung enthält kein natives Samba-AD-Archiv. Wählen Sie eine Systemstatus-Sicherung eines Samba-DC.");
+	});
+	w.leave([&] {
+		int i = archiveList->currentRow();
+		if (full.size() != 64 || i < 0 || i >= (int)archives.size()) return w.fail("Wählen Sie ein AD-Archiv aus.");
+		archive = archives[i].name;
+		return true;
+	});
+	f = w.inner("Ziel-Domänencontroller", "Neuer DC-Name (nicht der Name eines alten DC) und geplante IPv4-Adresse.");
+	text(f, fx("Zielserver: " + remote::hostname()));
+	auto* r = row(f); label(r,"Neuer NetBIOS-Name:",160); auto* name = field(r,"",16);
+	r = row(f); label(r,"IPv4-Adresse:",160); auto* address = field(r,"",16);
+	text(f,"Der Assistent legt einen eindeutigen Ordner unter\n/var/lib/ice2k/backup/ad-recovery/ an.\n"
+	       "Keine Registrierung als produktiver DC, kein Samba-Dienststart.");
+	auto* isolated = new FXCheckButton(f,"Zielserver und Wiederherstellung sind vom produktiven AD isoliert.");
+	w.leave([&] { return (!trimmed(name->getText()).empty() && !trimmed(address->getText()).empty() && isolated->getCheck()) ||
+		w.fail("Name, Adresse und Bestätigung der Isolation sind erforderlich."); });
+	w.outer("Fertigstellen des Assistenten",
+		"Die Wiederherstellung erzeugt einen neuen DC im Zielordner.\n"
+		"Alte DCs werden aus dem wiederhergestellten AD entfernt.\n"
+		"Wenn ein gesunder DC der Domäne existiert, brechen Sie ab.\n\n"
+		"Die endgültige Wiederinbetriebnahme erfolgt erst nach separater\n"
+		"Prüfung im isolierten Testnetz.");
+	if (!w.execute(PLACEMENT_OWNER)) return;
+	if (question(this,MBOX_YES_NO,TITLE.text(),"Native AD-Wiederherstellung jetzt in einen neuen, isolierten Ordner starten? Kein Samba-Dienst wird gestartet.") != MBOX_CLICKED_YES) return;
+	std::string out;
+	if (call(this, {"startadrestore", id, full, archive, trimmed(name->getText()), trimmed(address->getText()), "ISOLATED"},
+	         "", out, "Die AD-Wiederherstellung konnte nicht gestartet werden.")) {
+		progress("Active Directory wiederherstellen");
+		reload();
+	}
+}
+
 
 // ---------------------------------------------------------------------
 // Automatische Systemwiederherstellung

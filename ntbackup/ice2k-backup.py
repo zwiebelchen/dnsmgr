@@ -21,13 +21,15 @@
 #   delete ID SATZ             eine Sicherung löschen
 #   status | cancel            laufender Vorgang
 #   log DATEI                  Bericht lesen
-import calendar, fcntl, json, os, re, secrets, shutil, signal, smtplib, stat, subprocess, sys, syslog, time
+import calendar, fcntl, ipaddress, json, os, pathlib, re, secrets, shutil, signal, smtplib, stat, subprocess, sys, syslog, tarfile, tempfile, time
 from email.message import EmailMessage
 
 ETC = "/etc/ice2k/backup"
 CONF = ETC + "/backup.conf"
 STATE = "/var/lib/ice2k/backup"
 STAGE = STATE + "/systemstatus"
+AD_RECOVERY = STATE + "/ad-recovery"
+AD_ARCHIVE_DIR = STAGE + "/active-directory"
 CACHE = "/var/cache/ice2k-backup"
 RUN = "/run/ice2k-backup"
 TREE = RUN + "/root"
@@ -44,7 +46,7 @@ NETFS = ("nfs", "nfs4", "cifs", "smb3", "fuse.sshfs")
 SYSTEM = ("/etc", "/usr/local", "/root", "/var/lib/ice2k", "/var/lib/samba", "/var/lib/kea", "/var/lib/dhcp", "/var/lib/bind", "/var/cache/bind",
           "/var/lib/prosody", "/var/lib/cups", "/var/spool/cron", "/var/lib/libvirt/dnsmasq", "/var/lib/tftpboot", "/srv/tftp")
 MAIL = "/var/vmail"
-NEVER = ("/proc/*", "/sys/*", "/dev/*", "/run/*", "/tmp/*", "/var/tmp/*", CACHE, STATE + "/asr", "/root/.cache", "lost+found", ".shadowcopy", SNAP)
+NEVER = ("/proc/*", "/sys/*", "/dev/*", "/run/*", "/tmp/*", "/var/tmp/*", CACHE, STATE + "/asr", AD_RECOVERY, "/root/.cache", "lost+found", ".shadowcopy", SNAP)
 # Auf einem laufenden System ersetzt das niemand im Ganzen
 KEEP = ("/", "/bin", "/boot", "/etc", "/lib", "/lib64", "/sbin", "/usr", "/usr/bin", "/usr/lib", "/usr/sbin", "/var", "/var/lib", "/var/lib/samba",
         "/var/lib/samba/private", "/var/lib/dpkg", "/etc/pam.d", "/etc/systemd", "/etc/ssh")
@@ -455,6 +457,11 @@ def watch(p, cmd, env, chroot=False):
 # zurückspielen lassen
 # ---------------------------------------------------------------------------
 def is_dc():
+    if shutil.which("testparm"):
+        try:
+            return run("testparm", "-s", "--parameter-name=server role").strip().lower() == "active directory domain controller"
+        except Problem:
+            pass
     return bool(re.search(r"^\s*server role\s*=\s*active directory domain controller", read("/etc/samba/smb.conf"), re.M | re.I))
 
 
@@ -478,13 +485,17 @@ def system_state(p):
         return True
 
     if is_dc():
-        d = STAGE + "/active-directory"
-        os.makedirs(d)
+        d = AD_ARCHIVE_DIR
+        os.makedirs(d, mode=0o700)
         r = subprocess.run(["samba-tool", "domain", "backup", "offline", "--targetdir=" + d], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        if r.returncode or not [f for f in os.listdir(d) if f.endswith(".tar.bz2")]:
-            p.error("Active Directory: " + clean(r.stderr or r.stdout)[-600:])
+        archives = [f for f in os.listdir(d) if ad_archive_name(f) and os.path.isfile(d + "/" + f)
+                    and not os.path.islink(d + "/" + f)]
+        if r.returncode or len(archives) != 1:
+            shutil.rmtree(d)
+            p.error("Active Directory: nativer Samba-Domain-Backup fehlgeschlagen; kein Teilarchiv gespeichert.")
         else:
-            p.log("Systemstatus: Active Directory")
+            os.chmod(d + "/" + archives[0], 0o600)
+            p.log("Systemstatus: Active Directory (nativer Domain-Backup)")
     if shutil.which("pg_dumpall") and quiet("runuser", "-u", "postgres", "--", "psql", "-Atc", "select 1"):
         dump("PostgreSQL-Datenbanken", ["runuser", "-u", "postgres", "--", "pg_dumpall", "--clean", "--if-exists"], "postgresql.sql")
     sql = shutil.which("mariadb-dump") or shutil.which("mysqldump")
@@ -914,6 +925,168 @@ def restore(conf, medium, snap, target, how, paths, p):
 
 
 # ---------------------------------------------------------------------------
+# Forest/domain recovery: restore an authenticated native Samba archive from a
+# restic snapshot into a new private directory, NEVER the live Samba paths.
+# ---------------------------------------------------------------------------
+def ad_archive_name(name):
+    return bool(re.fullmatch(r"samba-backup-[A-Za-z0-9._+:-]+\.tar\.bz2", name))
+
+
+def ad_archives(repo, snap):
+    if not re.fullmatch(r"[0-9a-f]{8,64}", snap):
+        raise Problem("Ungültige Sicherung.")
+    snapshots = json.loads(repo.call("snapshots", "--json", snap))
+    if len(snapshots) != 1 or not re.fullmatch(r"[0-9a-f]{64}", snapshots[0].get("id", "")):
+        raise Problem("Sicherung nicht eindeutig.")
+    full = snapshots[0]["id"]
+    entries = []
+    for line in repo.call("ls", "--json", full, AD_ARCHIVE_DIR).splitlines():
+        n = json.loads(line)
+        if n.get("struct_type", n.get("message_type")) != "node" or n.get("type") != "file":
+            continue
+        path, name = n.get("path", ""), n.get("name", "")
+        if path == AD_ARCHIVE_DIR + "/" + name and ad_archive_name(name) and n.get("size", 0) > 0:
+            entries.append(n)
+    return full, entries
+
+
+def ad_parameters(name, address):
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,13}[A-Za-z0-9]|[A-Za-z]", name):
+        raise Problem("Neuer DC-Name: 1–15 ASCII-Zeichen, beginnt mit Buchstaben, endet nicht mit Bindestrich.")
+    try:
+        addr = ipaddress.IPv4Address(address)
+    except ValueError as e:
+        raise Problem("Geben Sie die geplante IPv4-Adresse des neuen DC ein.") from e
+    if addr.is_unspecified or addr.is_loopback or addr.is_multicast or addr.is_link_local or addr.is_reserved:
+        raise Problem("Benötigt wird eine IPv4-Unicast-Adresse des neuen DC.")
+    return name.upper(), str(addr)
+
+
+def ad_clean_host():
+    for tool in ("samba-tool", "testparm", "pgrep"):
+        if not shutil.which(tool):
+            raise Problem("Benötigtes Programm fehlt: %s. Bereiten Sie zuerst einen getrennten Samba-Wiederherstellungsserver vor." % tool)
+    # Refuse even a stopped configured DC/member, or a running file server.
+    role = run("testparm", "-s", "--parameter-name=server role").strip().lower()
+    if role != "standalone server":
+        raise Problem("Zielserver ist kein unkonfigurierter Standalone-Server. Kein Eingriff in bestehende Domänen.")
+    if any(quiet("pgrep", "-x", proc) for proc in ("samba", "smbd", "nmbd", "winbindd")):
+        raise Problem("Samba-Dienste laufen auf dem Zielserver. Verwenden Sie einen isolierten, gestoppten Wiederherstellungsserver.")
+    if systemd() and quiet("systemctl", "is-active", "--quiet", "samba-ad-dc", "smbd", "nmbd", "winbind"):
+        raise Problem("Samba-Dienste sind aktiv.")
+    for path in ("/var/lib/samba/private/sam.ldb", "/var/lib/samba/private/secrets.ldb"):
+        if os.path.lexists(path):
+            raise Problem("Vorhandene Samba-AD-Daten erkannt. Kein Eingriff in diesen Server.")
+
+
+def ad_secure_base():
+    os.makedirs(AD_RECOVERY, mode=0o700, exist_ok=True)
+    st = os.lstat(AD_RECOVERY)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != 0 or stat.S_IMODE(st.st_mode) != 0o700:
+        raise Problem("Zielordner muss root gehören und Modus 0700 haben.")
+    if os.path.realpath(AD_RECOVERY) != AD_RECOVERY:
+        raise Problem("Zielordner darf nicht über symbolische Links erreicht werden.")
+    return AD_RECOVERY
+
+
+def ad_verify_tar(path, free_bytes):
+    # The outer archive is supplied by our authenticated backup repo. Do not
+    # permit paths or special entries that could escape Samba's extraction.
+    files, count, size = set(), 0, 0
+    try:
+        with tarfile.open(path, "r:bz2") as tar:
+            for m in tar:
+                n = pathlib.PurePosixPath(m.name)
+                if n.is_absolute() or ".." in n.parts or not (m.isfile() or m.isdir()):
+                    raise Problem("Archiv enthält unsicheren Pfad oder Spezialdatei; Wiederherstellung abgebrochen.")
+                count += 1
+                size += m.size
+                if count > 1000000 or size * 2 > free_bytes:
+                    raise Problem("Archiv zu groß für den Zielordner.")
+                if m.isfile():
+                    files.add(n.name)
+    except (tarfile.TarError, EOFError) as e:
+        raise Problem("Ungültiges Samba-Backup-Archiv.") from e
+    if not {"sam.ldb", "smb.conf"} <= files:
+        raise Problem("Kein vollständiges Samba-AD-Backup (sam.ldb/smb.conf fehlen).")
+
+
+def ad_command(args, env=None, output=None):
+    global CHILD
+    try:
+        CHILD = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=output if output is not None else subprocess.PIPE,
+                                 stderr=subprocess.PIPE)
+        CHILD.communicate()
+        if CHILD.returncode:
+            raise Problem("%s fehlgeschlagen (Exit %d). Keine Live-Konfiguration geändert." % (args[0], CHILD.returncode))
+    finally:
+        if CHILD and CHILD.poll() is None:
+            CHILD.terminate()
+            try:
+                CHILD.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                CHILD.kill()
+                CHILD.wait()
+        CHILD = None
+
+
+def ad_restore(conf, medium, snap, archive, name, address, p):
+    if not re.fullmatch(r"[0-9a-f]{64}", snap) or not ad_archive_name(archive):
+        raise Problem("Ungültige Sicherung oder Archivname.")
+    name, address = ad_parameters(name, address)
+    ad_clean_host()
+    base = ad_secure_base()
+    target = tempfile.mkdtemp(prefix=name + "-", dir=base)
+    p.log("Neuer DC: %s (%s); isolierter Zielordner: %s" % (name, address, target))
+    p.log("Kein Samba-Dienst wird gestartet; alte DCs dürfen nicht mit der wiederhergestellten Domäne verbunden werden.")
+    try:
+        with tempfile.TemporaryDirectory(prefix=".archive-", dir=base) as tmp:
+            repo = Repo(conf.medium(medium))
+            try:
+                repo.open()
+                full, entries = ad_archives(repo, snap)
+                found = next((e for e in entries if e["name"] == archive), None)
+                if full != snap or not found:
+                    raise Problem("Das ausgewählte Archiv wurde nicht mehr gefunden.")
+                if found["size"] * 3 > shutil.disk_usage(base).free:
+                    raise Problem("Nicht genug freier Platz für Sicherung und Wiederherstellung.")
+                p.phase("AD-Archiv aus verschlüsseltem Sicherungsmedium lesen")
+                tarpath = tmp + "/backup.tar.bz2"
+                with open(tarpath, "xb") as file:
+                    os.fchmod(file.fileno(), 0o600)
+                    ad_command(repo.cmd("dump", snap, found["path"]), repo.env, file)
+                if os.path.getsize(tarpath) != found["size"]:
+                    raise Problem("Archivgröße stimmt nicht mit Sicherung überein.")
+            finally:
+                repo.close()
+            p.phase("AD-Archiv prüfen")
+            ad_verify_tar(tarpath, shutil.disk_usage(base).free)
+            ad_clean_host()
+            p.phase("Native Samba-Domänenwiederherstellung")
+            ad_command(["samba-tool", "domain", "backup", "restore", "--backup-file=" + tarpath,
+                        "--targetdir=" + target, "--newservername=" + name, "--host-ip=" + address])
+        cfg = target + "/etc/smb.conf"
+        sam = target + "/private/sam.ldb"
+        if not all(os.path.isfile(f) and os.path.realpath(f).startswith(target + "/") for f in (cfg, sam)):
+            raise Problem("Samba hat keine erkennbare DC-Konfiguration im Zielordner erzeugt.")
+        p.phase("Wiederhergestellte Konfiguration prüfen")
+        role = run("testparm", "-s", "--parameter-name=server role", cfg).strip().lower()
+        if role != "active directory domain controller":
+            raise Problem("Wiederhergestellte Konfiguration ist kein DC.")
+        for key in ("private dir", "state directory"):
+            value = run("testparm", "-s", "--parameter-name=" + key, cfg).strip()
+            if not os.path.realpath(value).startswith(target + "/"):
+                raise Problem("Wiederhergestellte Pfade liegen außerhalb des Zielordners; nicht starten.")
+        p.log("Wiederherstellung erstellt: " + cfg)
+        p.log("Nur Offline-Wiederherstellung; DNS, SYSVOL, Replikationszustand und Anmeldung auf isoliertem Testnetz prüfen. Keine automatische Produktivumschaltung.")
+        p.d.update(files=1, total_files=1, bytes=found["size"])
+    except BaseException:
+        p.log("Unvollständige oder ungeprüfte Wiederherstellung bleibt gesperrt im Zielordner. Nicht als Produktiv-DC verwenden.")
+        raise
+
+
+# ---------------------------------------------------------------------------
 def mail(conf, subject, text):
     o = conf.options
     if not o.get("mail"):
@@ -1066,7 +1239,7 @@ def with_repo(conf, i):
 def main(args):
     sys.stdout.reconfigure(errors="surrogateescape")
     cmd = args[0] if args else ""
-    if cmd in ("connect", "snapshots", "browse", "delete", "run", "restore"):
+    if cmd in ("connect", "snapshots", "browse", "delete", "run", "restore", "ad-archives", "adrestore"):
         private(args)
     text = read(CONF)
     conf = Config(text)
@@ -1147,7 +1320,23 @@ def main(args):
         write(STATE + "/wiederherstellen.txt", sys.stdin.read())
         install(conf)
         launch("restore", *args[1:5])
-    elif cmd in ("run", "restore"):
+    elif cmd == "ad-archives" and len(args) == 3:
+        repo = with_repo(conf, args[1])
+        try:
+            full, entries = ad_archives(repo, args[2])
+            print(full)
+            for e in entries:
+                print("F\t%s\t%d\t%d" % (e["name"], e["size"], when(e.get("mtime", ""))))
+        finally:
+            repo.close()
+    elif cmd == "startadrestore" and len(args) == 7 and args[6] == "ISOLATED":
+        ad_parameters(args[4], args[5])
+        ad_clean_host()
+        if not re.fullmatch(r"[0-9a-f]{64}", args[2]) or not ad_archive_name(args[3]):
+            raise Problem("Ungültige Sicherung oder Archivname.")
+        write(SELF, me(), 0o755)
+        launch("adrestore", *args[1:6])
+    elif cmd in ("run", "restore", "adrestore"):
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         if cmd == "run":
@@ -1159,6 +1348,10 @@ def main(args):
             sweep()
             p = Progress("Automatische Systemwiederherstellung" if job.asr else "Sicherung", job.name)
             r = guarded(conf, p, lambda: backup(conf, job, p), job)
+        elif cmd == "adrestore":
+            l = lock()
+            p = Progress("Active Directory wiederherstellen", conf.medium(args[1]).name)
+            r = guarded(conf, p, lambda: ad_restore(conf, *args[1:6], p))
         else:
             l = lock()
             paths = [x for x in read(STATE + "/wiederherstellen.txt").split("\n") if x]

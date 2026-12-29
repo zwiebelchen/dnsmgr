@@ -1161,13 +1161,14 @@ Ist das Medium nicht erreichbar, sagt das Programm, was es sucht, und wartet.
 
 \textbf{Es laufen noch andere Domänencontroller:} Spielen Sie den ausgefallenen \emph{nicht} aus einer alten Sicherung zurück, auch nicht mit ASR oder einem Schnappschuss. Entfernen Sie ihn aus der Domäne und richten Sie ihn neu ein. Die Daten bekommt er von den anderen.
 
-\textbf{Nur die Datenbank ist beschädigt:} Holen Sie \file{/var/lib/ice2k/backup/systemstatus} in einen anderen Ordner. Aus dem Abzug entsteht ein \emph{neuer} Domänencontroller mit neuem Namen, die alten werden dabei aus der Domäne entfernt:
-\begin{lstlisting}
-sudo samba-tool domain backup restore --newservername=srv2 \
-     --backup-file=/srv/wiederhergestellt/.../samba-backup-....tar.bz2 \
-     --targetdir=/var/lib/samba-neu
-\end{lstlisting}
-Üben Sie das einmal auf einem getrennten Testserver, bevor Sie es brauchen.
+\textbf{Gesamte Domäne wiederherstellen:} Nur falls keine gesunden replizierenden DCs mehr existieren (oder im isolierten Wiederherstellungstest). Die Systemstatus-Sicherung eines Samba-DC enthält bereits einen nativen \prog{samba-tool domain backup offline}-Abzug. Fehlerhafte Abzüge werden nicht als Teilarchiv gespeichert.
+\begin{enumerate}
+\item Getrennten, isolierten Wiederherstellungsserver mit passenden Samba-Werkzeugen (\prog{samba-tool}, \prog{testparm}) bereitstellen. Kein vorhandenes AD und keine laufenden Samba-Dienste. Sicherungsmedium mit Schlüssel in \prog{ntbackup} verbinden.
+\item Auf der Startseite oder im Menü \ui{Active Directory wiederherstellen...} wählen. Gewünschten Sicherungsstand und das native Samba-Archiv aus dem Systemstatus auswählen.
+\item Neuen, noch nicht in der Domäne verwendeten NetBIOS-Namen und geplante IPv4-Adresse angeben. Isolation ausdrücklich bestätigen.
+\item Der Assistent liest das Archiv aus dem fest ausgewählten restic-Snapshot, prüft Archivpfade und Platzbedarf und führt \prog{samba-tool domain backup restore} in einem neuen root-geschützten Ordner unter \file{/var/lib/ice2k/backup/ad-recovery/} aus. Die Konfiguration und Datenbankpfade werden geprüft; der Bericht enthält den Zielpfad.
+\end{enumerate}
+Keine Live-Konfiguration wird ersetzt, kein Samba-Dienst gestartet und keine automatische produktive Umschaltung vorgenommen. DNS, SYSVOL, Anmeldung und Domänenzustand anschließend im isolierten Netz prüfen. Alte DCs dürfen nicht wieder verbunden werden. Der Ordner enthält AD-Geheimnisse, bleibt auch bei Fehlschlag geschützt und wird aus normalen Sicherungen ausgeschlossen. Bei gesunden anderen DCs stattdessen ausgefallenen DC entfernen und neu beitreten lassen. Echter Wiederherstellungstest steht noch aus.
 
 \section{Websites}
 \prog{inetmgr} sichert die Konfiguration der Websites und FTP-Sites auf Knopfdruck: Server wählen, \ui{Sicherungskopie erstellen/Konfiguration wiederherstellen...}. Die Kopien liegen unter \file{/var/lib/ice2k/inetmgr}. Der Inhalt der Sites gehört \emph{nicht} dazu.

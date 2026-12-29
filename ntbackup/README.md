@@ -16,7 +16,7 @@ Automatischer Systemwiederherstellung (ASR).
 - **Aufträge planen** im Kalender, mit Aufbewahrung nach Tagen, Wochen, Monaten
 - **ASR**: ganzes System samt Startabbild (ISO), das Partitionen, LVM,
   Dateisysteme und Startladeprogramm auf einer leeren Festplatte neu einrichtet
-- drei **Assistenten**, Berichte, Ereignisprotokoll, E-Mail bei Fehlern
+- **Assistenten** für Sicherung, Wiederherstellung, isolierte AD-Wiederherstellung und ASR, Berichte, Ereignisprotokoll, E-Mail bei Fehlern
 - andere Server über "Verbindung mit anderem Computer herstellen..."
 
 ## Unterbau
@@ -53,9 +53,7 @@ die Sicherungen verloren. Mit ihm geht es notfalls auch ohne ice2k:
 
 ## Grenzen
 
-- Das AD im laufenden Betrieb zurücksetzen geht nicht. Der Abzug wird mit
-  `samba-tool domain backup restore` zu einem neuen Domänencontroller
-  (Handbuch, Kapitel "Sicherung und Wiederherstellung").
+- Kein AD-Rollback im laufenden Betrieb, keine Wiederherstellung eines einzelnen DC neben gesunden DCs. Der AD-Assistent erstellt einen neuen DC im geschützten Zielordner, nicht in der Live-Konfiguration.
 - Vorhandene Dateien beim Wiederherstellen auszulassen braucht restic 0.17
   (Debian 13); mit älteren geht nur "immer ersetzen".
 - ASR braucht ein Medium außerhalb der Systemfestplatte.
@@ -70,3 +68,51 @@ sudo ./test_backup.sh /mnt/btrfs /mnt/medium    # Dienstteil, nur auf einem Test
 ```
 
 `ntbackup /backup` und `ntbackup /asr` öffnen gleich den Assistenten.
+
+
+## Active Directory wiederherstellen / Active Directory recovery
+
+Die Systemstatus-Sicherung enthält auf einem Samba-DC einen nativen
+`samba-tool domain backup offline`-Abzug einschließlich SYSVOL. Ein
+fehlgeschlagener Abzug wird als Fehler im Bericht markiert und nicht als
+Teilarchiv abgelegt.
+
+1. Einen isolierten Wiederherstellungsserver mit installierten Samba-Werkzeugen
+   (passende Samba-Version, `samba-tool`, `testparm`), ohne vorhandene AD-Daten
+   und ohne laufende Samba-Dienste bereitstellen. Sicherungsmedium und Schlüssel
+   mit ntbackup verbinden.
+2. **Active Directory wiederherstellen…** im Menü oder auf der Startseite
+   öffnen, Sicherung und AD-Archiv auswählen. Neuer NetBIOS-Name und geplante
+   IPv4-Adresse angeben; Isolation bestätigen. Bei gesunden anderen DCs
+   abbrechen und stattdessen den ausgefallenen DC neu beitreten lassen.
+3. Der Assistent pinnt die vollständige restic-Snapshot-ID, liest das
+   verschlüsselte Archiv, prüft Archivpfade und Platzbedarf und führt
+   `samba-tool domain backup restore` aus. Neuer root-geschützter Ordner:
+   `/var/lib/ice2k/backup/ad-recovery/<DC>-<Zufall>/`. Die Konfiguration
+   und DB-Pfade werden geprüft; der Bericht nennt das Ergebnis.
+4. Keine Live-Konfiguration, keine Aktivierung oder produktive Umschaltung.
+   Im isolierten Netz DNS, SYSVOL, Benutzeranmeldung und Domänenzustand
+   prüfen. Alte DCs nicht erneut mit der wiederhergestellten Domäne verbinden.
+   Bei Fehlschlag bleibt der unvollständige Ordner geschützt zur Diagnose.
+   Schützen Sie die gespeicherten AD-Geheimnisse und entfernen Sie nicht
+   mehr benötigte Wiederherstellungen kontrolliert. Normale Sicherungen
+   schließen den Wiederherstellungsordner aus.
+
+System-state backup on a Samba DC includes its native offline domain backup
+with SYSVOL; failed archives are not included. In an isolated recovery
+environment, install compatible Samba tools first, with no existing AD data
+or running Samba services. Connect the backup medium and key, open
+**Active Directory wiederherstellen…** (Restore Active Directory) from
+the menu or welcome page, choose snapshot and native archive, enter a new
+NetBIOS server name and planned IPv4 address, and confirm isolation.
+The wizard pins the full snapshot ID, extracts the authenticated archive,
+checks archive paths and space, invokes native Samba domain restore and checks
+the resulting configuration in a fresh root-protected directory under
+`/var/lib/ice2k/backup/ad-recovery/`. No live configuration replacement,
+service start or production cutover. Test DNS, SYSVOL, logon and domain
+consistency in an isolated network before proceeding. Never reconnect old
+DCs to the restored domain; if healthy replicas remain, rejoin a new DC
+instead. Partial results remain protected for diagnosis. Recovery directories
+are excluded from normal backup. The native Samba/restic integration needs
+a real disaster-recovery lab test; unit tests do not establish production
+readiness.
