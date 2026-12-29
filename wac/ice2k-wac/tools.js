@@ -305,7 +305,7 @@
             const go = load(S, list, () => read().then(a => a.groups));
             return list.el;
         };
-        return [TITLE("Lokale Benutzer und Gruppen"), ui.tabs([["Benutzer", users], ["Gruppen", groups]])];
+        return [TITLE("Lokale Benutzer und Gruppen"), ui.tabs([["Benutzer", users], ["Gruppen", groups], ["Zeitlich begrenzte Rechte", () => haViews.jit(S)], ["Meine Admin-Aufgaben", () => haViews.jitMine(S)]])];
     } });
 
     // ---- Dienste -------------------------------------------------------------------------------

@@ -88,6 +88,55 @@
             ...section("Replikation",table(["Ressource","Peer","Verbindung","Peer-Rolle","Replikation","Peer-Disk","Out of sync"],arr(d.resources).flatMap(r=>arr(r.connections).flatMap(c=>arr(c.peer_devices).map(x=>[r.name,c.name||c["peer-node-id"],c["connection-state"],c["peer-role"],x["replication-state"],x["peer-disk-state"],x["out-of-sync"]]))))),
             d.legacy ? block(d.legacy) : null]);
     };
+    const JIT_WORKER="/usr/lib/ice2k/haops/jit_worker.py";
+    const jitTime=t=>Number.isFinite(t)?new Date(t*1000).toLocaleString():"–";
+    const jitId=x=>typeof x==="string"&&/^[a-f0-9]{24}$/.test(x);
+    haViews.jit=function(S){
+        const out=h("div",null,"Wird abgefragt …");
+        const perform=(a,d)=>{if(!S.alive())throw new Error("Serveransicht gewechselt.");return S.busy(query(S,"jit",a,d));};
+        const refresh=()=>perform("status",{}).then(d=>{
+            if(!S.alive())return;
+            const grant=()=>{
+                let plan,req;
+                return ui.panel({title:"Zeitlich begrenzte Aufgabe",ok:"Vorschau",text:"Zielserver: "+S.label,
+                    fields:[{name:"user",label:"Lokales Benutzerkonto"},{name:"service",label:"Dienst",type:"select",options:d.services.map(x=>[x,x])},
+                        {name:"action",label:"Aufgabe",type:"select",options:[["status","Dienststatus"],["logs","Letzte 100 Journal-Einträge"],["restart","Dienst neu starten"]]},
+                        {name:"minutes",label:"Dauer in Minuten (5–120)",value:"30"}],
+                    run:async v=>{req=v;plan=await perform("plan",v);}}).then(ok=>{
+                    if(!ok||!S.alive())return;
+                    return ui.panel({title:"Befristete Rechte bestätigen",ok:"Erteilen",danger:true,
+                        text:[h("p",null,"Zielserver: "+S.label+" · "+plan.minutes+" Minuten ab Bestätigung. Nur dieser Befehl, ohne erneute sudo-Kennwortabfrage. Journal kann vertrauliche Daten enthalten; Neustart kann Dienste unterbrechen."),block(plan.command.join(" "))],
+                        fields:[{name:"confirm",label:"Exakt eingeben: "+plan.user},{name:"scope_verified",type:"check",label:"Berechtigung, sensibles Log/vertrauenswürdige Dienstkonfiguration und Auswirkungen geprüft"}],
+                        run:v=>perform("grant",{...req,...v,hash:plan.hash})}).then(ok2=>{if(ok2)refresh();});
+                });
+            };
+            const revoke=r=>ui.panel({title:"Recht entziehen",ok:"Entziehen",danger:true,text:"Zielserver: "+S.label+"; bereits laufende Prozesse werden nicht beendet.",
+                fields:[{name:"confirm",label:"Exakt eingeben: "+r.id}],run:v=>perform("revoke",{id:r.id,confirm:v.confirm})}).then(ok=>{if(ok)refresh();});
+            const install=()=>perform("install-plan",{}).then(p=>ui.panel({title:"sudo installieren",ok:"Installieren",danger:true,
+                text:[h("p",null,"Zielserver: "+S.label+" · Debian-APT-Vorschau. Installation kann lokale Authentifizierungsregeln ändern."),block(p.plan)],
+                fields:[{name:"confirm",label:"Exakt eingeben: sudo"},{name:"maintenance",type:"check",label:"Wartungsfenster und Authentifizierungsregeln geprüft"}],
+                run:v=>perform("install-apply",{...v,hash:p.hash})}).then(ok=>{if(ok)refresh();}),ui.fail);
+            ui.fill(out,[
+                h("p",{class:"note"},"Nur lokale interaktive Konten und vordefinierte Aufgaben, kein AD-PAM oder Domain-Admin. Ablauf wird unabhängig von der GUI durch sudo und den Worker geprüft. Abgelaufene Einträge können entfernt werden."),
+                d.sudo?button("Aufgabe befristet erteilen",grant):button("sudo / visudo installieren",install),
+                table(["Konto","Aufgabe","Ende","Aktiv","Lease-ID","Aktion"],arr(d.leases).map(r=>[r.user||"Ungültig",(r.action||"")+" "+(r.service||""),jitTime(r.expires),r.active,r.id,jitId(r.id)?button("Entziehen",()=>revoke(r)):"–"]))]);
+        },ex=>{if(S.alive())ui.fill(out,h("p",{class:"error"},"Verwaltung benötigt ice2k-cli und Administratorzugriff: "+ui.message(ex)));});
+        refresh();return [h("div",{class:"commands"},button("Aktualisieren",refresh)),out];
+    };
+    haViews.jitMine=function(S){
+        const out=h("div",null,"Wird abgefragt …");
+        const refresh=()=>S.busy(S.run(["/usr/bin/python3","-I",JIT_WORKER,"--mine"],{admin:false})).then(core.haReply).then(d=>{
+            if(!S.alive())return;
+            const exec=r=>ui.confirm("Aufgabe ausführen",r.action+" "+r.service+" auf "+S.label,"Ausführen",async()=>{
+                if(!S.alive()||!jitId(r.id))throw new Error("Serveransicht gewechselt / Lease ungültig.");
+                const v=core.haReply(await S.busy(S.run(["/usr/bin/sudo","-n","/usr/bin/python3","-I",JIT_WORKER,"--execute",r.id],{admin:false})));
+                if(S.alive())ui.panel({title:"Aufgabe: "+r.service+" (Exit "+v.exit+")",text:block(v.output),ok:"Schließen",run:()=>{}});
+            }).then(ok=>{if(ok)refresh();});
+            ui.fill(out,[h("p",{class:"note"},"Eigene, lokal genehmigte Aufgaben; Server prüft Ablauf und Konto erneut."),
+                table(["Aufgabe","Ende","Aktiv","Aktion"],arr(d.leases).map(r=>[r.action+" "+r.service,jitTime(r.expires),r.active,r.active&&jitId(r.id)?button("Ausführen",()=>exec(r)):"–"]))]);
+        },ex=>{if(S.alive())ui.fill(out,h("p",{class:"error"},"Eigene Aufgaben nicht verfügbar: "+ui.message(ex)));});
+        refresh();return [h("div",{class:"commands"},button("Aktualisieren",refresh)),out];
+    };
     const cquery=(S,action,data={})=>query(S,"container",action,data).then(r=>{
         if(!Object.hasOwn(r,"value"))throw new Error("Unbekannte Container-Antwort.");
         return r.value;

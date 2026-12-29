@@ -80,6 +80,15 @@ Vor Aktionen Zielserver und Auswirkung prüfen. Die echten Mehrserver-, Failover
 \end{enumerate}
 Keine beliebige YAML, Host-Bind-Mounts, privilegierten Container, fremde Rootless-Container, Docker-Socket-Freigabe, Orchestrierung oder LXC. Podman-Compose-Provider installierbar; verwaltete Compose-Projekte nur Docker. Echte Engine- und Mehrserver-Tests stehen aus.
 
+\subsection{Zeitlich begrenzte lokale Admin-Aufgaben}
+Ab Server-Manager-Profil 2016 das Feature \ui{Befristete Administration (lokal)} hinzufügen. Im Admin Center auf dem gewünschten Zielserver unter \ui{Lokale Benutzer und Gruppen} -- \ui{Zeitlich begrenzte Rechte} sudo/visudo bei Bedarf nach APT-Vorschau installieren.
+\begin{enumerate}
+\item Lokales interaktives Konto, einen vordefinierten Dienst und Aufgabe (Status, letzte 100 Journal-Einträge oder Neustart) sowie 5--120 Minuten wählen. Log-Vertraulichkeit, vertrauenswürdige Dienstkonfiguration und Auswirkungen prüfen, Vorschau und Kontonamen bestätigen.
+\item Benutzer öffnet \ui{Meine Admin-Aufgaben} am selben Server und führt nur die genehmigte Aufgabe ohne erneute sudo-Kennwortabfrage aus. Keine Root-Shell; Neustart auf HA-konfigurierten Hosts blockiert.
+\item Rechte anhand Lease-ID entziehen, auch abgelaufene Einträge entfernen. Bereits laufende Prozesse werden nicht beendet. Vor Konto-Löschung oder Wiederverwendung von Name/UID Rechte entziehen.
+\end{enumerate}
+Ablauf in UTC durch sudoers NOTBEFORE/NOTAFTER und Worker erzwungen; lokale Kontoidentität, Shadow-Zustand und Regel geprüft. NTP und Journal (Tag ice2k-jit) überwachen. Minimale Lease-Metadaten sind lokal lesbar (Name, UID, Aufgabe, Zeit, ID, keine Kennwörter). Kein AD-TTL, Bastion-Forest, MIM, MFA oder zentraler Genehmigungsworkflow; bestehende Rechte werden nicht verändert. Live-Tests von sudo/visudo und Cockpit offen.
+
 \needspace{50mm}
 \section{Wenn die Verbindung scheitert}
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Befund} & \textbf{Ursache}}

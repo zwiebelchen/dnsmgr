@@ -315,13 +315,13 @@ class Manager(tk.Tk):
         self.set_text(self.detail, text)
         self.manage_button.state(["!disabled"] if item.tool and item.mode != "external" else ["disabled"])
 
-    def open_wac(self, containers=False):
+    def open_wac(self, containers=False, jit=False):
         t = self.tr
         path = "/usr/sbin/ice2k-wac-setup"
         if not os.path.isfile(path):
             messagebox.showinfo(self.title(), t("Admin Center nicht installiert.", "Admin Center is not installed."), parent=self)
             return
-        url = "https://localhost:9090/#/server/localhost/" + ("containers" if containers else "overview")
+        url = "https://localhost:9090/#/server/localhost/" + ("containers" if containers else "users" if jit else "overview")
         try:
             status = subprocess.run([path,"status"], capture_output=True, text=True, timeout=5)
             socket_state = subprocess.run(["systemctl","is-active","cockpit.socket"], capture_output=True, text=True, timeout=5)
@@ -351,7 +351,7 @@ class Manager(tk.Tk):
 
     def launch(self, program, *args):
         if program == "ice2k-wac-setup":
-            return self.open_wac("--containers" in args)
+            return self.open_wac("--containers" in args,"--jit" in args)
         path = shutil.which(program)
         if not path:
             messagebox.showinfo(self.title(), self.tr("Programm nicht installiert: ", "Program not installed: ") + program, parent=self)
@@ -366,7 +366,7 @@ class Manager(tk.Tk):
         sel = self.tree.selection()
         item = BY_ID.get(sel[0]) if sel else None
         if item and item.tool and item.mode != "external":
-            args = {"smb3": ("--smb-settings",), "replica": ("--storage-replica",), "containers": ("--containers",)}.get(item.id, ())
+            args = {"smb3": ("--smb-settings",), "replica": ("--storage-replica",), "containers": ("--containers",), "jit": ("--jit",)}.get(item.id, ())
             self.launch(item.tool, *args)
 
     def wizard(self, action, scope):
@@ -573,7 +573,7 @@ class Wizard(tk.Toplevel):
             seen = set()
             for ident in self.plan.setups:
                 item = BY_ID[ident]
-                args = {"smb3": ("--smb-settings",), "replica": ("--storage-replica",), "containers": ("--containers",)}.get(ident, ())
+                args = {"smb3": ("--smb-settings",), "replica": ("--storage-replica",), "containers": ("--containers",), "jit": ("--jit",)}.get(ident, ())
                 key = (item.tool, args)
                 if item.tool and key not in seen:
                     seen.add(key)
@@ -601,11 +601,11 @@ class Wizard(tk.Toplevel):
         if rc == 0 and self.action == "add" and "replica" in self.plan.setups:
             if messagebox.askyesno(self.owner.title(), t("DRBD-Assistent jetzt öffnen? Kernelmodul-Version und leere lokale LVs werden geprüft.", "Open DRBD wizard? Kernel module version and empty local LVs are checked."), parent=self):
                 self.owner.launch("diskmgmt", "--storage-replica", "--lang", "en" if self.owner.en else "de")
-        if rc == 0 and self.action == "add" and set(self.plan.setups) & {"containers","wac"}:
+        if rc == 0 and self.action == "add" and set(self.plan.setups) & {"containers","wac","jit"}:
             if messagebox.askyesno(self.owner.title(),t(
-                "Admin Center jetzt öffnen? Fehlende Container-Engines werden dort zur Installation angeboten.",
-                "Open Admin Center now? Missing container engines can be installed there."),parent=self):
-                self.owner.open_wac("containers" in self.plan.setups)
+                "Admin Center jetzt öffnen? Fehlende Backend-Pakete werden dort zur Installation angeboten.",
+                "Open Admin Center now? Missing backend packages can be installed there."),parent=self):
+                self.owner.open_wac("containers" in self.plan.setups,"jit" in self.plan.setups)
         if not self.owner.busy:
             self.owner.refresh()
 

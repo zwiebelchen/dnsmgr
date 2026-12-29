@@ -128,6 +128,8 @@ ITEMS = (
     f("dhcp6", "DHCPv6", "DHCPv6", "srv08", "Kea DHCPv6", mode="external"),
     f("containers", "Container", "Containers", "srv16", "Docker / Podman / Compose", "docker.io podman", "", "ice2k-wac-setup", "ice2k-wac", mode="wizard",
       note="Admin Center: Engine wählen, APT-Vorschau und Dienststart separat bestätigen.", en_note="Admin Center: choose engine and approve APT preview and service start separately."),
+    f("jit", "Befristete Administration (lokal)", "Time-limited administration (local)", "srv16", "sudoers / feste Aufgaben", "sudo", "", "ice2k-wac-setup", "ice2k-wac", mode="wizard",
+      note="Lokale JIT-Aufgaben im Admin Center, kein AD-PAM oder Domain-Admin.", en_note="Local JIT tasks in Admin Center, not AD PAM or Domain Admin."),
     f("s2d", "Storage Spaces Direct", "Storage Spaces Direct", "srv16", "Ceph", mode="external"),
     f("ssh", "OpenSSH-Server", "OpenSSH server", "srv19", "openssh-server", "openssh-server", "ssh.service", mode="package",
       note="APT kann den SSH-Dienst starten. Vorher Firewall und Zugang prüfen.", en_note="APT may start SSH. Check firewall and access first."),

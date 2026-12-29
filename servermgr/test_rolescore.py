@@ -58,7 +58,7 @@ class CatalogueTests(unittest.TestCase):
 
 class PlanTests(unittest.TestCase):
     def test_container_engine_install_is_separate(self):
-        for version,role in (("srv16","containers"),("srv19","wac")):
+        for version,role in (("srv16","containers"),("srv19","wac"),("srv16","jit")):
             p=c.plan(version,[role],inv())
             self.assertEqual(set(p.packages),{"ice2k-cli","ice2k-wac"})
             self.assertEqual(p.setups,(role,))

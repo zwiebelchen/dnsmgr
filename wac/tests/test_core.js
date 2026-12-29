@@ -52,5 +52,7 @@ eq("Podman JSON",c.containerRows("podman",JSON.stringify([{Id:id,Names:["abc"],I
 eq("Container feste argv",[c.containerCommand("docker","stop",id),rejects(()=>c.containerCommand("docker","rm",id)),rejects(()=>c.containerCommand("podman","start","--all")),rejects(()=>c.containerRows("docker",'{"ID":"--all"}'))],[["docker","stop",id],true,true,true]);
 eq("Container worker fixed argv",c.haRequest("container","run-plan",{engine:"docker"}),{args:["/usr/bin/python3","-I","/usr/lib/ice2k/haops/container_worker.py"],options:{admin:true,input:'{"action":"run-plan","data":{"engine":"docker"}}'}});
 eq("Container worker no arbitrary execution",[rejects(()=>c.haRequest("container","exec")),rejects(()=>c.haRequest("container","shell")),rejects(()=>c.haRequest("container","compose-raw"))],[true,true,true]);
+eq("JIT fixed worker",c.haRequest("jit","grant",{user:"alice"}),{args:["/usr/bin/python3","-I","/usr/lib/ice2k/haops/jit_worker.py"],options:{admin:true,input:'{"action":"grant","data":{"user":"alice"}}'}});
+eq("JIT no arbitrary exec",rejects(()=>c.haRequest("jit","exec")),true);
 console.log((n - bad) + " von " + n + " Prüfungen bestanden");
 process.exit(bad ? 1 : 0);

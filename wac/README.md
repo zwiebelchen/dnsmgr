@@ -124,3 +124,48 @@ Cockpit + cluster/storage/service integration acceptance still outstanding.
 Geprüft mit Cockpit 314 und echter SSH-Verbindung unter Ubuntu 24.04. Ohne
 systemd, deshalb liefen Dienste, Ereignisse, Aufgaben und der Paketdienst nur
 gegen Nachbildungen von `systemctl`, `journalctl` und `systemd-run`.
+
+## Befristete lokale Admin-Aufgaben (DE)
+
+Ab Server-Manager-Profil 2016 das Feature **Befristete Administration
+(lokal)** hinzufügen. Im Admin Center auf dem ausgewählten Server unter
+**Lokale Benutzer und Gruppen → Zeitlich begrenzte Rechte** sudo/visudo
+bei Bedarf nach APT-Vorschau installieren. Lokales interaktives Konto,
+einen vordefinierten Dienst, Aufgabe (Status, letzte 100 Journal-Einträge,
+Neustart) und 5–120 Minuten wählen, Vorschau und exakten Kontonamen
+bestätigen. Der Administrator bestätigt auch Log-Vertraulichkeit, vertrauens-
+würdige Dienstkonfiguration und Auswirkungen. Nur diese Aufgabe kann der
+Benutzer anschließend unter **Meine Admin-Aufgaben** per sudo ohne erneute
+Kennwortabfrage ausführen; kein allgemeiner Root-Shell-Zugriff. Neustarts auf
+HA-konfigurierten Hosts werden blockiert. Das sudoers-Drop-in wird mit visudo
+geprüft, Ablauf in UTC durch NOTBEFORE/NOTAFTER sowie im Worker erzwungen.
+Accountname, UID, lokaler Shadow-Status, Regel und Frist werden bei jeder
+Ausführung geprüft. Entzug nach ID; ein bereits gestarteter Prozess läuft
+ggf. weiter. Rechnerzeit/NTP und Audit-Journal (ice2k-jit) überwachen.
+Die minimale Lease-Metadatei (Konto, UID, Aufgabe, Zeit, ID, keine
+Kennwörter oder Gründe) unter /var/lib/ice2k-jit ist für lokale Benutzer
+lesbar. Abgelaufene Einträge explizit entfernen. Vor Konto-Löschung oder
+Wiederverwendung von Name/UID Rechte entziehen. Kein AD-TTL, Bastion-Forest,
+MIM, MFA- oder zentrale Genehmigungsworkflow-Integration; keine bestehenden
+Rechte entziehen. Echter sudo/visudo-/Cockpit-Test steht aus.
+
+## Time-limited local admin tasks (EN)
+
+From Server Manager profile 2016 add **Time-limited administration (local)**.
+In Admin Center on the selected server, **Local users and groups → Zeitlich
+begrenzte Rechte**, install sudo/visudo if needed after APT preview. Choose
+a local interactive account, predefined service, task (status, last 100
+journal entries, restart) and 5–120 minutes; review the plan and type exact
+account name. Administrator attests log confidentiality, trusted service
+configuration and impact. The grantee runs only that task under **Meine
+Admin-Aufgaben** using sudo without another password prompt, not a general
+root shell. Restarts are blocked on HA-configured hosts. The sudoers drop-in
+is validated with visudo; UTC NOTBEFORE/NOTAFTER and worker enforce expiry.
+Account name, UID, local shadow status, rule and expiry are checked per
+execution. Revoke by ID; already started tasks may continue. Monitor host
+time/NTP and audit journal tag ice2k-jit. Minimal lease metadata (account,
+UID, task, time, ID, no passwords or reasons) in /var/lib/ice2k-jit is
+readable locally. Remove expired entries explicitly; revoke before deleting
+or recycling an account name/UID. No AD TTL membership, bastion forest,
+MIM, MFA or centralized approval workflow integration; existing grants
+are unchanged. Live sudo/visudo and Cockpit tests outstanding.

@@ -80,6 +80,15 @@ Review target and impact before changes. Real multi-host, failover and service a
 \end{enumerate}
 No arbitrary YAML, host binds, privileged containers, other users' rootless containers, exposed Docker socket, orchestration or LXC. Podman Compose provider can be installed; managed Compose projects use Docker only. Live engine and multi-host tests remain outstanding.
 
+\subsection{Time-limited local admin tasks}
+From Server Manager profile 2016 add the Time-limited administration (local) feature. On the chosen target server in Admin Center, \ui{Lokale Benutzer und Gruppen} (Local users and groups) -- \ui{Zeitlich begrenzte Rechte}, install sudo/visudo if needed after APT preview.
+\begin{enumerate}
+\item Choose local interactive account, predefined service and task (status, last 100 journal entries or restart) and 5--120 minutes. Check log confidentiality, trusted service configuration and impact; review plan and type account name.
+\item The user opens \ui{Meine Admin-Aufgaben} on the same server and runs only the approved task without another sudo password prompt. No root shell; restart blocked on HA-configured hosts.
+\item Revoke by lease ID; remove expired entries. Existing processes are not terminated. Revoke before deleting or recycling account name/UID.
+\end{enumerate}
+UTC expiry enforced by sudoers NOTBEFORE/NOTAFTER and worker, checking local identity, shadow state and rule. Monitor NTP and journal tag ice2k-jit. Minimal lease metadata is readable locally (name, UID, task, time, ID, no passwords). No AD TTL, bastion forest, MIM, MFA or centralized approval workflow; existing rights unchanged. Live sudo/visudo and Cockpit tests outstanding.
+
 \needspace{50mm}
 \section{When the connection fails}
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Finding} & \textbf{Cause}}
