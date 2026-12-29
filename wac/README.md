@@ -33,18 +33,59 @@ und virtuelle Computer dazu `ice2k-cli`.
 | Geplante Aufgaben | systemd-Timer: ausführen, deaktivieren |
 | Installierte Apps, Updates | Pakete entfernen mit Vorschau, Updates suchen und installieren; läuft weiter, wenn der Browser geschlossen wird |
 | Netzwerke, Prozesse, Speicher | ansehen, Task beenden |
+| Failover-Cluster | Quorum, Zeuge, Knoten, Ressourcen, Fencing, Constraints; Standby / Unstandby, Aktivieren / Deaktivieren einfacher Ressourcen |
+| SMB3 und Dateiserver-HA | Samba-Version, effektive Policy, Freigaben, CTDB/IP, OCFS2/O2CB; lokaler CTDB-Start / SMB-CTDB-Stopp nur für Assistent-Konfiguration |
+| DRBD Speicherreplikation | Kernel-/Utilities-Version, Disk-State, Quorum, Replikation und Out-of-sync (nur Status) |
+| Container | Systemweite Docker- und rootful Podman-Container starten/stoppen; Compose-Projektinventar |
+| RemoteApp / RD-Gateway | xrdp/Weston-Systemdienste, Broker-Benutzerdienste des angemeldeten Benutzers, Gateway-Containerinventar |
 | Terminal | Cockpits Terminal, auch für andere Server |
+
+## Cluster, Dateiserver, Speicher und Container (DE)
+
+Auf **dem jeweils ausgewählten Server** die Fachpakete `ice2k-clustermgr`,
+`ice2k-smbmgr` und `ice2k-drbdmgr` installieren. Die neuen Seiten verwenden
+deren installierte Worker über Cockpit mit zwingendem Administratorzugriff,
+nicht eine eigene API oder Shell. Fehlende Pakete, Rechte oder unbekannte
+Antworten werden als nicht verfügbar angezeigt. Kein automatischer Verbindungs-
+oder Installationsversuch. Clusteraktionen erfordern real getestetes Fencing,
+Quorum, bestätigte Abhängigkeiten und Eingabe der ID; die Backend-Prüfungen
+bleiben maßgeblich. CTDB-Start/-Stopp ist auf Assistent-Konfigurationen
+beschränkt und bestätigt den Zielserver. Keine Browser-Promotion von DRBD,
+keine automatische Initial-Synchronisation, Mounts oder LUN-Änderung.
+Docker/Podman: nur vorhandene systemweite Container, genaue Namensbestätigung
+vor Start/Stopp, keine Rootless-Verwaltung fremder Benutzer, kein Compose-Up/
+Down oder Deployment. Docker-Status benötigt Administratorrechte, keine
+Docker-Socket-Freigabe. RemoteApp/RD-Gateway: Inventar, keine RDP-, TLS-,
+OIDC- oder Broker-Ende-zu-Ende-Prüfung. Browseroberfläche weiterhin Deutsch.
+
+## Cluster, file server, storage and containers (EN)
+
+Install `ice2k-clustermgr`, `ice2k-smbmgr` and `ice2k-drbdmgr` on the
+**currently selected server**. The new pages call their installed workers
+via Cockpit with required administrator authorization, not a separate API
+or shell. Missing packages, authorization or unknown responses are shown as
+unavailable. No automatic connection or installation. Cluster actions
+require actual fence tests, quorum, confirmed dependencies and typed ID;
+backend checks remain authoritative. CTDB start/stop is restricted to
+wizard-managed configurations and typed target server. No browser DRBD
+promotion, initial synchronization, mount or LUN modification. Container
+inventory/start/stop applies to existing system-wide Docker and rootful
+Podman only, typed name confirmation, no other users' rootless containers or
+Compose up/down/deployment. Docker requires administrator access; do not
+expose its socket. RemoteApp/RD Gateway is inventory only, not an end-to-end
+RDP/TLS/OIDC/broker test. Interface remains German. Real multi-host
+Cockpit + cluster/storage/service integration acceptance still outstanding.
 
 ## Aufbau
 
-- `ice2k-wac/core.js`: wertet Befehlsausgaben aus, ohne Oberfläche; Tests mit `make check`
-- `ui.js`: Listen, Bereiche, Diagramme; `tools.js`: die Werkzeuge; `app.js`: Rahmen
+- `ice2k-wac/core.js`: wertet Befehlsausgaben aus, ohne Oberfläche; Tests mit `make check` (Parser und HA-Worker/UI-Mocks)
+- `ui.js`: Listen, Bereiche, Diagramme; `tools.js`: die Werkzeuge; `ha.js`: HA/Container/RemoteApp; `app.js`: Rahmen
 - `remote.js`: andere Server. Seiten im Rahmen stammen immer von hier, nie vom
   anderen Server. Ein übernommener Server kann so keinen Code im Browser ausführen.
 
 ## Was noch fehlt
 
-- RemoteApp; DNS: Weiterleitungen, sekundäre Zonen, Alterung; DHCP: Ausschlüsse
+- RemoteApp-/RD-Gateway-Einrichtungsassistent im Browser; DNS: Weiterleitungen, sekundäre Zonen, Alterung; DHCP: Ausschlüsse
 - Active Directory: Organisationseinheiten anlegen, Objekte verschieben, weitere
   Angaben zum Benutzer
 - Virtuelle Computer: Einstellungen, neue Computer, Bildschirm

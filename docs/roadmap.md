@@ -25,7 +25,7 @@ implementiert, aber der reale Zwei-DC-Test steht weiterhin aus.
 | 5 | 34 | DRBD | Status, Synchronisation, Single-Primary, Quorum/Fencing, Cluster-Ressourcen; kein Dual-Primary  **Implementiert:** drbdmgr, Versions-/Quorum-Prüfung, lokale LV-Konfiguration, Metadaten, Secondary und deaktivierter Pacemaker-Clone; Initial-Sync, Mount-/Dienstkette und Live-Abnahme offen |
 | 6 | 38 | Rolling Cluster Upgrades | Vorprüfungen, Drain, Update eines Knotens, Rejoin, Zustand prüfen, ggf. Stopp; keine Zusage unterbrechungsfreier Upgrades |
 | 7 | 39 | JIT/PAM | Befristete Administratorrechte, Genehmigung, Audit, Entzug; sudo/SSH oder geeignete Identitätsdienste; AD-TTL nur bei nachgewiesener Unterstützung |
-| 8 | 40 | Admin Center | Vorhandenes Cockpit-basiertes WAC-Unterprojekt erweitern; gemeinsame APIs für Cluster, RemoteApp, Container, Speicher und Mehrserver-Administration |
+| 8 | 40 | Admin Center | Vorhandenes Cockpit-basiertes WAC-Unterprojekt erweitern; gemeinsame APIs für Cluster, RemoteApp, Container, Speicher und Mehrserver-Administration  **Implementiert:** ausgewählter Server, Cluster/SMB-Worker mit Bestätigung, DRBD-Status, Docker/Podman Start/Stopp, Compose- und RD-Gateway/Broker-Inventar; echte Mehrserver-Abnahme offen |
 | 9 | 41 | Storage Migration | Inventar, initiale Übertragung, Delta, ACL/UID/GID/xattr-Prüfung, kontrollierter Cutover und Rückfall; bestehende SAN-/Dateiverwaltung integrieren |
 | 10 | 57 | NVMe/NVMe-oF und SAN | Bestehendes FC/iSCSI/DM-Multipath-Inventar erweitern: NVMe-TCP/RDMA/FC nach Backend, native Multipath/ANA, Controller/Namespaces, Verbindungen und Health |
 

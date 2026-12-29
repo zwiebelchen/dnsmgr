@@ -40,5 +40,15 @@ eq("Freigabe ändern", c.editShare(smb, "daten", { name: "Daten2", path: "/srv/e
 eq("Freigabe löschen", [c.editShare(smb, "z", null).includes("/z"), c.editShare(smb, "z", null).includes("valid users"), c.editShare(smb, "fehlt", null)], [false, true, null]);
 eq("Freigabe neu", c.editShare("[global]\n", "", { name: "n", path: "/n", comment: "", readonly: false }), "[global]\n\n[n]\n\tpath = /n\n\tread only = no\n");
 eq("Freigabename", [["a b", "/x"], ["global", "/x"], ["a]", "/x"], ["Daten", "/x"], ["b", "x"], ["b", "/a/../etc"]].map(x => !c.shareProblem({ name: x[0], path: x[1], comment: "" }, ["daten"])), [true, false, false, false, false, false]);
+eq("HA vorgeschriebener Worker",c.haRequest("cluster","standby",{node:"node-a",fencing_tested:true}),{args:["/usr/bin/python3","-I","/usr/lib/ice2k/clustermgr/worker.py"],options:{admin:true,input:'{"action":"standby","data":{"node":"node-a","fencing_tested":true}}'}});
+const rejects = fn => {try {fn();return false;}catch(_){return true;}};
+eq("HA verwirft nicht erlaubte Aktionen",[rejects(()=>c.haRequest("drbd","promote")),rejects(()=>c.haRequest("../x","status")),rejects(()=>c.haRequest("constructor","status")),rejects(()=>c.haReply('{ "ok": false }')),rejects(()=>c.haReply("not JSON"))],[true,true,true,true,true]);
+eq("HA gültiger Status",c.haReply('{"ok":true,"result":{"cluster":null}}'),{cluster:null});
+const good = {quorate:true,stonith_enabled:true,quorum_policy_safe:true,maintenance:false,nodes:[{unclean:false},{unclean:false}],fence_devices:["ipmi"],resources:[{id:"ipmi",active:true,failed:false}]};
+eq("HA keine implizite Gesundheit",[c.haReady(good),c.haReady({...good,quorate:null}),c.haReady({...good,resources:[]}),c.haReady({...good,nodes:[{unclean:true},{unclean:false}]}),c.haReady(null)],[true,false,false,false,false]);
+const id = "a".repeat(64);
+eq("Docker JSONL",c.containerRows("docker",JSON.stringify({ID:id,Names:"abc",Image:"foo",State:"running",Ports:"80/tcp"})).map(r=>[r.engine,r.id,r.name,r.state,r.ports]),[["docker",id,"abc","running","80/tcp"]]);
+eq("Podman JSON",c.containerRows("podman",JSON.stringify([{Id:id,Names:["abc"],Image:"foo",State:"exited",Ports:[{host_port:80,container_port:8080,protocol:"tcp"}]}])).map(r=>[r.engine,r.name,r.state,r.ports]),[["podman","abc","exited","80:8080:tcp"]]);
+eq("Container feste argv",[c.containerCommand("docker","stop",id),rejects(()=>c.containerCommand("docker","rm",id)),rejects(()=>c.containerCommand("podman","start","--all")),rejects(()=>c.containerRows("docker",'{"ID":"--all"}'))],[["docker","stop",id],true,true,true]);
 console.log((n - bad) + " von " + n + " Prüfungen bestanden");
 process.exit(bad ? 1 : 0);

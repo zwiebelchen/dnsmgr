@@ -14,7 +14,7 @@ implemented with real two-DC testing outstanding.
 | 5 | 34 | DRBD status, synchronization, single-primary, quorum/fencing and cluster resources; no dual-primary  **Implemented:** drbdmgr, version/quorum checks, local LV config, metadata, Secondary and disabled Pacemaker clone; initial sync, mount/service chain and live acceptance outstanding |
 | 6 | 38 | Rolling cluster upgrades: checks, drain, update one node, rejoin, validate and stop on failure |
 | 7 | 39 | JIT/PAM: time-limited administrative access, approval, audit, revocation; AD TTL only if supported |
-| 8 | 40 | Extend the existing Cockpit-based Admin Center for clusters, RemoteApp, containers, storage and multi-server administration |
+| 8 | 40 | Extend the existing Cockpit-based Admin Center for clusters, RemoteApp, containers, storage and multi-server administration  **Implemented:** selected-host cluster/SMB workers with confirmation, DRBD status, Docker/Podman start/stop, Compose and gateway/broker inventory; live multi-host acceptance outstanding |
 | 9 | 41 | Storage migration: inventory, initial transfer, delta, ACL/UID/GID/xattr verification, controlled cutover and fallback |
 | 10 | 57 | Extend FC/iSCSI/DM-multipath management with NVMe-oF, NVMe native multipath/ANA, controller/namespace health and connections |
 

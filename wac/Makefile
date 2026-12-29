@@ -8,6 +8,7 @@ all:
 
 check:
 	node tests/test_core.js
+	node tests/test_ha.js
 
 install:
 	install -d $(DEST) $(DESTDIR)$(PREFIX)/sbin

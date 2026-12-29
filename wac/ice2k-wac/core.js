@@ -312,6 +312,41 @@
     // DN ohne den Teil der Domäne, für --userou
     core.relativeDn = dn => dn.split(/(?<!\\),/).filter(p => !/^DC=/i.test(p)).join(",");
 
+    // Fixed application protocol for the installed root workers. No shell,
+    // paths or actions supplied by the remote server.
+    const WORKERS = { cluster: ["clustermgr", ["status","standby","unstandby","enable","disable"]],
+                      smb: ["smbmgr", ["status","start","stop"]], drbd: ["drbdmgr", ["status"]] };
+    core.haRequest = (kind, action, data = {}) => {
+        if (!Object.hasOwn(WORKERS,kind) || !WORKERS[kind][1].includes(action)) throw new Error("Unbekannte Aktion.");
+        return {args: ["/usr/bin/python3","-I","/usr/lib/ice2k/"+WORKERS[kind][0]+"/worker.py"], options: {admin:true,input:JSON.stringify({action,data})}};
+    };
+    core.haReply = text => {
+        let v;
+        try { v=JSON.parse(text); } catch (_) { throw new Error("Unbekannte Antwort des Verwaltungsdienstes."); }
+        if (!v || v.ok !== true || !v.result || typeof v.result !== "object" || Array.isArray(v.result)) throw new Error("Status nicht verfügbar.");
+        return v.result;
+    };
+    core.haReady = c => !!c && c.quorate === true && c.stonith_enabled === true && c.quorum_policy_safe === true && c.maintenance === false &&
+        Array.isArray(c.nodes) && c.nodes.length >= 2 && c.nodes.every(n => n.unclean === false) &&
+        Array.isArray(c.fence_devices) && Array.isArray(c.resources) &&
+        c.resources.some(r => c.fence_devices.includes(r.id) && r.active === true && r.failed === false);
+    core.containerRows = (engine,text) => {
+        if (!["docker","podman"].includes(engine)) throw new Error("Unbekannte Container-Engine.");
+        const data = engine === "docker" ? text.trim().split(/\n/).filter(Boolean).map(s => JSON.parse(s)) : JSON.parse(text);
+        if (!Array.isArray(data)) throw new Error("Ungültige Container-Liste.");
+        return data.map(r => {
+            const id = String(r.ID || r.Id || r.id || "");
+            if (!/^[a-f0-9]{12,64}$/.test(id)) throw new Error("Ungültige Container-ID.");
+            const name = r.Names || r.Name || r.name;
+            return {engine,id,name:Array.isArray(name) ? name.join(", ") : String(name || id),
+                image:String(r.Image || r.ImageName || ""),state:String(r.State || "").toLowerCase(),status:String(r.Status || ""),ports:Array.isArray(r.Ports) ? r.Ports.map(p => [p.host_ip,p.host_port,p.container_port,p.protocol].filter(v=>v!==undefined&&v!==null&&v!=="").join(":")).join(", ") : String(r.Ports || "")};
+        });
+    };
+    core.containerCommand = (engine,action,id) => {
+        if (!["docker","podman"].includes(engine) || !["start","stop"].includes(action) || !/^[a-f0-9]{12,64}$/.test(id)) throw new Error("Ungültige Container-Aktion.");
+        return [engine,action,id];
+    };
+
     if (typeof module !== "undefined" && module.exports) module.exports = core;
     else root.core = core;
 })(this);
