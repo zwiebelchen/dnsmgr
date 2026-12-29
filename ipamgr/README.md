@@ -21,8 +21,9 @@ See also the German/English handbook.
   IPA server), install `ice2k-ipamgr` or build this directory with
   `make && make test && sudo make install`. For a new dedicated client follow
   the distribution's FreeIPA client-enrollment documentation first.
-  This program and its package do not install the IPA server, enroll
-  the host, create a trust or modify existing system identity settings.
+  Installing the management package alone does not provision any server,
+  enroll a host or change existing system identity settings. Use the explicit
+  Setup / Trust assistant below.
 - Replace the example principal in `kinit ipaoperator@IPA.EXAMPLE.ORG`
   with an authorized native IPA administration account. Use `klist`
   to check the ticket and run `ipamgr --lang de` or `ipamgr --lang en`
@@ -38,6 +39,59 @@ See also the German/English handbook.
   available independently of Windows version; the menu entry installs
   only the console. Use the existing IPA web console for advanced work.
 
+## Setup / Trust assistant / Einrichtungs- und Trust-Assistent
+
+Open **Einrichtung / Trust (Setup / Trust)** without an existing IPA login.
+Select a dedicated fresh RPM-based IPA server (check the distribution's
+current IPA server packages, e.g. RHEL-compatible supported release), and the
+Samba AD **forest root** DC (4.25 test baseline). Enter distinct, non-overlapping
+DNS domains, both FQDNs, an ordinary SSH account with sudo on the selected
+host, and an authorized native IPA trust administrator. The terminal must be
+available via x-terminal-emulator. Verify each SSH host key out of band and
+add it to known_hosts before proceeding; unknown/changed keys are refused.
+
+1. Inspect the fresh server, OS, DNS and time. Confirm dedicated VM, static
+   network, DNS A/PTR records, NTP, backup/snapshot, firewall plan, no
+   existing AD membership/IPA/SSSD/Samba or directory data.
+2. Install: the preview shows native interactive dnf and ipa-server-install
+   (integrated DNS optional); type the target FQDN to start. Enter secrets
+   only at the remote terminal's hidden prompts. Review the native installer
+   questions; do not install on a Samba DC or existing identity server.
+3. Prepare the IPA trust controller with ipa-server-trust-ad/samba-client
+   and ipa-adtrust-install. This is a separate confirmation and can change
+   IPA services. Check status and the native installer's DNS instructions.
+4. Configure **bidirectional DNS conditional forwarding or delegation**
+   and required firewall ports separately, including Kerberos, LDAP/CLDAP,
+   DNS, SMB/RPC and time. Restrict to required peers; do not expose DC/IPA
+   to the Internet. Check DNS on both hosts using the two preflight steps
+   (IPv4 A and SRV records); check PTR, IPv6 where used, connectivity, time,
+   NetBIOS uniqueness, forest root, AD/Samba version and compatible ID ranges
+   manually. The assistant does not touch either DNS server or firewall.
+5. On the Samba forest-root DC, preview and confirm the one-way forest trust
+   (incoming from Samba, IPA trusts AD, AD users can access IPA resources).
+   Uses samba-tool domain trust create with --type=forest, --direction=incoming,
+   --create-location=both and native IPA credentials prompted by Samba.
+   FreeIPA 4.8 release notes document Samba-initiated trusts; actual Samba
+   4.25 and target IPA versions, functional levels, credentials, ID ranges,
+   SID filtering and authorization need lab qualification before production.
+   No automatic retry or alternative weaker trust. If creation only partially
+   succeeds, inspect both sides; do not rerun or delete blindly.
+6. If needed, separately fetch IPA trusted domains using the native command.
+   Verify trust/ranges on IPA, check Samba trust list/show, test id/getent for
+   an AD pilot user, then restricted access to an enrolled Linux test host.
+   Check denial for unauthorized users. Configure external group mapping and
+   HBAC separately; no blanket access rule, no automatic POSIX ID conversion.
+   IPA verify uses a temporary remote Kerberos cache removed on exit.
+   End SSH session and refresh trust inventory in ipamgr.
+
+The wizard executes reviewed steps in a visible SSH terminal with strict host
+key checking, no agent/X11 forwarding or password storage. It stops on
+command failure; it cannot detect all partial remote changes, validate
+network policy, create/remove DNS delegations, or certify interoperability.
+There is no automatic trust removal, rollback, or client enrollment: use
+native tools with backup and a recovery plan. Do not copy passwords into
+command arguments. The ordinary GUI is unchanged and remains unprivileged.
+
 ## Functions / Funktionen
 
 - Native IPA users: list/search, create without initial password
@@ -47,9 +101,9 @@ See also the German/English handbook.
   administrators are protected against selected operations; this is not
   a complete privilege analysis of arbitrary custom groups.
 - Hosts, HBAC, sudo rules and existing forest trusts: inventory/search.
-  These lists are read-only; advanced editing, trust establishment,
-  replicas, host enrollment and certificate/DNS administration stay in
-  the IPA tools. Empty results may reflect RBAC; truncation is displayed.
+  These lists are read-only; trust creation uses the separate Setup / Trust
+  assistant. Advanced editing, replicas, host enrollment and certificate/DNS
+  administration stay in the IPA tools. Empty results may reflect RBAC; truncation is displayed.
   Verify actual trust compatibility with Samba AD and Windows AD in a lab.
 - OTP inventory by native username: metadata and effective configured
   authentication types; never shows raw OTP secrets, keys or provisioning
@@ -95,9 +149,11 @@ with a read-only LDAPS provider can require OTP or WebAuthn in their
 browser authentication flow; enforce the flow, pre-enroll factors
 securely, test bypasses, recovery and direct backend access. Keycloak
 does not enforce MFA on unrelated Kerberos, LDAP, SMB or Windows logon.
-For native Windows sign-in, smart card/PKINIT with validated certificate
-mapping and trusted CA/DC certificates is the separate candidate
-(require smartcard for pilot users only after recovery tests).
+For Windows sign-in without smart cards, evaluate a separate on-premises
+privacyIDEA service with Windows Credential Provider (TOTP/FIDO2) and
+read-only AD LDAP resolver. Not implemented here. Client-side MFA does not
+change the AD KDC or protect independent LDAP/SMB/Kerberos paths. Test
+provider filtering, recovery, offline and RDP behavior, and licensing.
 Samba 4.25 is the intended stable test series. Do not claim Windows
 Hello for Business or Entra ID protocol parity. VPN/RADIUS and SSH
 require their corresponding MFA mechanism at their own entry points.
@@ -120,3 +176,7 @@ References:
 - https://wiki.samba.org/index.php/Samba_AD_Smart_Card_Login
 - https://www.keycloak.org/docs/latest/server_admin/
 - https://learn.microsoft.com/en-us/troubleshoot/windows-server/windows-security/enabling-smart-card-logon-third-party-certification-authorities
+
+- https://www.freeipa.org/page/Releases/4.8.0
+- https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/installing_trust_between_idm_and_ad/setting-up-a-trust
+- https://github.com/privacyidea/privacyidea-credential-provider

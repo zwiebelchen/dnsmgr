@@ -28,7 +28,8 @@ See the [HA target architecture and service-specific acceptance criteria](ha-pla
 
 Additional early item: [ipamgr](../ipamgr/README.md) manages an existing
 separate FreeIPA realm with Kerberos/RPC, native users/groups, host/HBAC/
-sudo/trust inventory and a guarded OTP pilot. Real IPA testing pending.
-Keycloak application MFA and AD smart-card/PKINIT validation are separate
-follow-ups; no claim that an IPA trust or web MFA secures native AD logon.
+sudo/trust inventory, guarded OTP pilot, SSH setup wizard for dedicated IPA
+servers and Samba-initiated one-way forest trusts. Real IPA testing pending.
+Keycloak application MFA is next; evaluate privacyIDEA Windows Credential
+Provider (TOTP/FIDO2) for Windows logon separately. Smart cards deferred; no claim that an IPA trust or web MFA secures native AD logon.
 The agreed numbered sequence is unchanged.

@@ -49,10 +49,12 @@ vorgezogen und ausdrücklich dokumentiert.
   Ersatz für Samba AD oder als zusätzlicher DC. Neues Unterprojekt
   [ipamgr](../ipamgr/README.md): Kerberos/RPC-Verwaltung nativer IPA-Konten,
   Gruppen, Host-/HBAC-/sudo-/Trust-Inventar und kontrollierter OTP-Pilot;
-  echter IPA-Integrationstest noch offen.
+  SSH-Einrichtungsassistent für dedizierte IPA-Server und Samba-initiierte,
+  einseitige Forest-Trusts; echter IPA-/Samba-Integrationstest offen.
 - Als nächste MFA-Ausbaustufe Keycloak-MFA für AD-föderierte Anwendungen
-  (OTP/WebAuthn); für native Windows-Anmeldung Smartcard/PKINIT und CA/
-  Zertifikatzuordnung separat im Labor prüfen. Keine Behauptung, dass IPA
+  (OTP/WebAuthn); Windows-Domänenanmeldung ohne Smartcard als eigenes
+  Arbeitspaket (privacyIDEA Credential Provider, TOTP/FIDO2) prüfen.
+  Smartcard/PKINIT ausdrücklich zurückgestellt. Keine Behauptung, dass IPA
   Trust-OTP oder Keycloak allein Windows-Logon/SMB absichert. Geplante
   Prioritäten 16, 17, 31 usw. bleiben bestehen.
 

@@ -120,7 +120,7 @@ trap 'rm -rf "$WORK"' EXIT
 # Programm | Paketbeschreibung | Recommends
 PROGRAMS='
 adfs|Verbunddienste mit Keycloak (LDAP, OIDC, SAML)|
-ipamgr|Linux-Identitätsverwaltung mit FreeIPA (Benutzer, Gruppen, OTP)|
+ipamgr|Linux-Identitätsverwaltung mit FreeIPA (Benutzer, Gruppen, OTP, Setup und Trust)|x-terminal-emulator
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
 compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
 dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec, ice2k-sysvol, python3-samba
@@ -294,9 +294,9 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		make -C "$ROOT/ipamgr" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
 		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=ipamgr >/dev/null
 		install -D -m 644 "$ROOT/ipamgr/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-ipalib, python3-ipaclient, python3-gssapi, krb5-user, ca-certificates" "$recommends" all
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-ipalib, python3-ipaclient, python3-gssapi, krb5-user, ca-certificates, openssh-client" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " FreeIPA-Verwaltung über Kerberos/RPC; keine automatische Client- oder Server-Einrichtung." >> "$stage/DEBIAN/control"
+		echo " FreeIPA-Verwaltung über Kerberos/RPC; expliziter SSH-Assistent für Server und Trust." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = adfs ]; then
 		pkg=ice2k-adfs
 		debarch=all
