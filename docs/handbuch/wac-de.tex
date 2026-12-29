@@ -89,6 +89,17 @@ Ab Server-Manager-Profil 2016 das Feature \ui{Befristete Administration (lokal)}
 \end{enumerate}
 Ablauf in UTC durch sudoers NOTBEFORE/NOTAFTER und Worker erzwungen; lokale Kontoidentität, Shadow-Zustand und Regel geprüft. NTP und Journal (Tag ice2k-jit) überwachen. Minimale Lease-Metadaten sind lokal lesbar (Name, UID, Aufgabe, Zeit, ID, keine Kennwörter). Kein AD-TTL, Bastion-Forest, MIM, MFA oder zentraler Genehmigungsworkflow; bestehende Rechte werden nicht verändert. Live-Tests von sudo/visudo und Cockpit offen.
 
+\subsection{Speichermigration}
+Ab Server-Manager-Profil 2019 Speichermigrationsdienst hinzufügen. Im bestehenden Admin Center unter \ui{Dateien und Dateifreigabe} -- \ui{Speichermigration} Quelle und Ziel nacheinander verwalten.
+\begin{enumerate}
+\item Jeweils passende rsync-/SSH-Pakete nach APT-Vorschau installieren; SSH-Start, Firewall und Root-SSH-Policy prüfen. Am Ziel dedizierten Ed25519-Schlüssel erzeugen und öffentlichen Schlüssel/Fingerabdruck übernehmen.
+\item An der Quelle Freigabepfad prüfen, ausschließlich den geprüften Zielschlüssel mit rrsync -ro auf gewähltes Daten-Unterverzeichnis autorisieren (restrict, erzwungener Befehl, keine Shell). SSH muss diese Root-Anmeldung erlauben; SSH-Konfiguration wird nicht geändert. Quell-Hostkey/Fingerabdruck anzeigen und verifizieren.
+\item Am Ziel Jobname, Quellhost/Port, verifizierten Hostkey/Fingerabdruck und vorhandenes root-geschütztes Elternverzeichnis angeben. Dry-run-Vorschau prüfen, Kapazität, UID/GID/ACL-Zuordnung bestätigen, Jobname eingeben. Nur in privates Job-Staging ice2k-migrate-JOB/data übertragen.
+\item Wiederholbare Übertragung; Hardlinks, ACLs und xattrs soweit unterstützt. Unsichere Links, Geräte/Specials übersprungen, Datei-setuid/setgid und security.capability nicht übernommen. Keine echte Löschung, keine Quelländerung.
+\item Quellschreibzugriffe für finalen Transfer und Checksum-Vergleich anhalten. Zusätzliche Zieldateien nur angezeigt, nie gelöscht. ACLs/NTACL, Eigentümer, IDs und ausgelassene Dateien prüfen. Quellschlüssel entziehen. Freigaben, Identität, DNS und Servername erst nach Prüfung separat umstellen.
+\end{enumerate}
+Kein automatischer Cutover, keine direkte SMB-Migration von Windows-Servern und keine garantierte Anwendungskonsistenz. Reale SSH-, rrsync-, ACL- und große Transfers noch testen.
+
 \needspace{50mm}
 \section{Wenn die Verbindung scheitert}
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Befund} & \textbf{Ursache}}

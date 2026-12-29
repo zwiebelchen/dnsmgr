@@ -115,3 +115,5 @@ Debian 13/ice2k test machine with a configured repository and i2ksudo.
 **Container / Admin Center (DE/EN):** Container ab Profil 2016, Admin Center ab 2019. Der Rollen-/Feature-Assistent installiert die Verwaltungsprogramme und fragt nach Cockpit-Aktivierung; Engine-Pakete und Docker-Dienststart werden separat im vorhandenen Admin Center bestätigt. / From profile 2016 (Containers) or 2019 (Admin Center), install management tools, confirm Cockpit activation, approve engine packages and Docker startup separately in the existing Admin Center.
 
 **Befristete Administration (lokal) / Time-limited administration (local):** ab Profil 2016 im vorhandenen Admin Center; sudo-Installation separat nach Vorschau. / From profile 2016 in the existing Admin Center; sudo installation separately after preview. No AD PAM.
+
+**Speichermigrationsdienst / Storage Migration Service:** ab Profil 2019 im bestehenden Admin Center unter Dateien/Dateifreigaben; rsync/SSH-Pakete separat nach Vorschau. / From profile 2019 under Files/shares in existing Admin Center, rsync/SSH package approval separately.

@@ -274,7 +274,7 @@
             const go = load(S, list, () => S.script("command -v testparm >/dev/null || exit 0; testparm -s 2>/dev/null").then(t => all = core.shares(t)));
             return list.el;
         };
-        return [TITLE("Dateien und Dateifreigabe"), ui.tabs([["Dateien", browse], ["Dateifreigaben", shares], ["SMB3 / Datei-HA", () => window.haViews.smb(S)]])];
+        return [TITLE("Dateien und Dateifreigabe"), ui.tabs([["Dateien", browse], ["Dateifreigaben", shares], ["SMB3 / Datei-HA", () => window.haViews.smb(S)], ["Speichermigration", () => window.haViews.migration(S)]])];
     } });
 
     // ---- Lokale Benutzer und Gruppen -------------------------------------------------------

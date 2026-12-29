@@ -27,3 +27,5 @@ Shared SMB and DRBD worker documentation: [SMB](../common/haops/SMB.md), [DRBD](
 Container-Worker: dieselbe feste lokale JSON-Schnittstelle für Docker/Podman und verwaltete Compose-Projekte im Admin Center. Keine zusätzliche GUI; siehe [WAC](../wac/README.md). / Container worker: fixed local JSON protocol for Docker/Podman and managed Compose projects in Admin Center; no additional GUI.
 
 JIT-Worker: feste Aufgaben mit sudoers-Zeitgrenze und lokaler Konto-Prüfung; Verwaltung in Admin Center. / Scoped time-limited local sudo tasks managed in Admin Center. See [WAC](../wac/README.md).
+
+Migration-Worker: lesende SSH/rrsync-Quelle, privates Job-Staging und Dry-run-Vergleich; keine automatische Übernahme von Serveridentität. / Read-only SSH/rrsync source, private job staging and dry-run compare; no automatic server identity cutover. See [WAC](../wac/README.md).

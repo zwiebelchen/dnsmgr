@@ -169,3 +169,80 @@ readable locally. Remove expired entries explicitly; revoke before deleting
 or recycling an account name/UID. No AD TTL membership, bastion forest,
 MIM, MFA or centralized approval workflow integration; existing grants
 are unchanged. Live sudo/visudo and Cockpit tests outstanding.
+
+## Speichermigration (DE)
+
+Ab Server-Manager-Profil 2019 Speichermigrationsdienst hinzufügen; im
+bestehenden Admin Center **Dateien und Dateifreigabe → Speichermigration**
+verwenden. Ziel- und Quellserver nacheinander auswählen. Auf beiden mit
+APT-Vorschau die entsprechenden Pakete installieren (rsync, OpenSSH).
+Installation von openssh-server kann SSH starten; Firewall und Root-SSH-
+Policy vorher prüfen, keine automatische Änderung der SSH-Konfiguration.
+1. Am Ziel dedizierten Ed25519-Schlüssel erzeugen, öffentlichen Schlüssel
+   inklusive Fingerabdruck übernehmen. Privater Schlüssel bleibt root-
+   geschützt auf Zielserver.
+2. Quelle auswählen, Freigabepfad im vorhandenen Dateifreigaben-Register
+   prüfen. Auf der Quelle ausschließlich den geprüften Zielschlüssel mit
+   rrsync -ro für genau dieses Daten-Unterverzeichnis autorisieren.
+   Der Root-Key ist auf lesendes rsync eingeschränkt (SSH restrict, forced
+   command); kein Shell-Zugriff. SSH muss die Anmeldung mit erzwungenem
+   Befehl für root erlauben. Quell-Hostkey und Fingerabdruck am Quellserver
+   anzeigen/prüfen, übernehmen. Kein Abschalten der Hostkey-Prüfung.
+3. Am Ziel Jobname, Quellhost/Port, geprüften Hostkey und Fingerabdruck
+   sowie ein vorhandenes root-geschütztes Daten-Elternverzeichnis angeben.
+   Vorschau inventarisiert die Änderung per rsync dry-run; privater Hostkey
+   wird pro Job gepinnt. Kapazität, identische UID/GID-/ACL-Zuordnung und
+   Quelldaten prüfen. Jobname bestätigen. Übertragung ausschließlich in
+   neues bzw. diesem Job zugeordnetes privates ice2k-migrate-JOB/data.
+4. Übertragung kann wiederholt werden. Daten, Hardlinks, ACLs und xattrs
+   werden soweit Dateisystem und Rechte dies zulassen übertragen, unsichere
+   Symlinks/Geräte/Specials übersprungen; Datei-setuid/setgid und
+   security.capability nicht übernommen. Kein echtes --delete. Quelle
+   bleibt unverändert. Root-geschütztes Staging nicht gleichzeitig freigeben.
+5. Schreibzugriff auf Quelle für finalen Vergleich quiescen; erneute
+   Übertragung und Checksum-Vergleich (dry-run mit Anzeige zusätzlicher
+   Zieldateien, keine Löschung) ausführen. Abweichungen, ACLs/NTACL, IDs,
+   Eigentümer und ausgelassene Dateien prüfen. Anschließend Quellschlüssel
+   im Assistenten entziehen. Freigabekonfiguration, DNS, Servername und
+   Identität getrennt nach Datenprüfung manuell umstellen.
+
+Laufende Transfers können bei Verbindungsfehler abbrechen; Staging und
+Job bleiben wiederverwendbar. Kein automatischer Cutover, keine Kopie eines
+Windows-Servers per SMB, kein garantierter Anwendungs-konsistenter Snapshot.
+Echte SSH-/rrsync-/ACL- und große Transfers im Testnetz abnehmen.
+
+## Storage migration (EN)
+
+From Server Manager profile 2019 add Storage Migration Service; use the
+existing Admin Center **Files and file sharing → Speichermigration**.
+Select target and source servers in turn. Install matching packages on
+each after APT preview (rsync, OpenSSH). Installing openssh-server may
+start SSH; verify firewall and root SSH policy first; SSH configuration
+is not changed automatically.
+1. On target generate a dedicated Ed25519 key; copy public key and
+   fingerprint. Private key remains root-protected on target.
+2. Select source and review shared directory in the existing shares tab.
+   Authorize only the verified target key with rrsync -ro for the chosen
+   data subtree. Root SSH key is restricted to read-only rsync with
+   restrict/forced command; no shell. SSH must allow forced-command root
+   authentication. Display and verify source SSH host key/fingerprint
+   on source; copy to target. Host-key verification is never disabled.
+3. On target enter job name, source host/port, verified public host key
+   and fingerprint, and an existing root-protected data parent. Dry-run
+   inventories changes; host key pinned per job. Check capacity, numeric
+   UID/GID and ACL mapping, data and scope. Type job name to transfer to
+   the new or job-associated private ice2k-migrate-JOB/data staging only.
+4. Transfers may be repeated. Data, hard links, ACLs and xattrs preserved
+   where rights/filesystem allow; unsafe symlinks, devices/specials
+   skipped, file setuid/setgid and security.capability not copied. No
+   real --delete. Source unchanged. Do not publish private staging yet.
+5. Quiesce source writes for final pass and checksum compare (dry-run
+   reports extra destination files; no deletion). Inspect differences,
+   ACLs/NTACL, numeric IDs, owners and skipped files. Revoke source key
+   via wizard. Share configuration, DNS, server name and identity are
+   switched separately by administrator after validation.
+
+Interrupted transfers retain staging and job for retry. No automatic
+cutover, native SMB transfer from Windows server or guaranteed
+application-consistent snapshot. Live SSH/rrsync/ACL and large transfer
+acceptance outstanding.

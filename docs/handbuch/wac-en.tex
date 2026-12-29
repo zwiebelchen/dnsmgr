@@ -89,6 +89,17 @@ From Server Manager profile 2016 add the Time-limited administration (local) fea
 \end{enumerate}
 UTC expiry enforced by sudoers NOTBEFORE/NOTAFTER and worker, checking local identity, shadow state and rule. Monitor NTP and journal tag ice2k-jit. Minimal lease metadata is readable locally (name, UID, task, time, ID, no passwords). No AD TTL, bastion forest, MIM, MFA or centralized approval workflow; existing rights unchanged. Live sudo/visudo and Cockpit tests outstanding.
 
+\subsection{Storage migration}
+From Server Manager profile 2019 add Storage Migration Service. In the existing Admin Center choose \ui{Dateien und Dateifreigabe} (Files and file sharing) -- \ui{Speichermigration} and manage source and target in turn.
+\begin{enumerate}
+\item Install appropriate rsync/SSH packages after APT preview; verify SSH startup, firewall and root SSH policy. Generate dedicated Ed25519 key on target; copy public key/fingerprint.
+\item At source check share path, authorize only verified target key using rrsync -ro for chosen data subtree (restrict, forced command, no shell). SSH must allow this root login; configuration unchanged. View and verify source host key/fingerprint.
+\item At target enter job name, source host/port, verified host key/fingerprint and existing root-protected parent. Review dry-run, confirm capacity, numeric UID/GID/ACL mapping and exact job name. Transfer only to private job staging ice2k-migrate-JOB/data.
+\item Repeatable transfer; hard links, ACLs and xattrs where supported. Unsafe links, devices/specials skipped, file setuid/setgid and security.capability not copied. No actual deletion or source modification.
+\item Quiesce source writes for final transfer and checksum compare. Extra destination files reported only, never deleted. Inspect ACLs/NTACL, owners, IDs and skipped files. Revoke source key. Switch shares, identity, DNS and server name separately after validation.
+\end{enumerate}
+No automatic cutover, direct SMB migration from Windows servers or guaranteed application consistency. Live SSH, rrsync, ACL and large transfer tests outstanding.
+
 \needspace{50mm}
 \section{When the connection fails}
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Finding} & \textbf{Cause}}

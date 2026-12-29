@@ -88,6 +88,49 @@
             ...section("Replikation",table(["Ressource","Peer","Verbindung","Peer-Rolle","Replikation","Peer-Disk","Out of sync"],arr(d.resources).flatMap(r=>arr(r.connections).flatMap(c=>arr(c.peer_devices).map(x=>[r.name,c.name||c["peer-node-id"],c["connection-state"],c["peer-role"],x["replication-state"],x["peer-disk-state"],x["out-of-sync"]]))))),
             d.legacy ? block(d.legacy) : null]);
     };
+    haViews.migration=function(S){
+        const out=h("div",null,"Wird abgefragt …"),field=(name,label,value="")=>({name,label,value});
+        const perform=(a,d)=>{if(!S.alive())throw new Error("Serveransicht gewechselt.");return S.busy(query(S,"migration",a,d));};
+        const refresh=()=>perform("status",{}).then(d=>{
+            if(!S.alive())return;
+            const install=g=>perform("package-plan",{group:g}).then(p=>ui.panel({title:"Migrationspakete installieren",ok:"Installieren",danger:true,
+                text:[h("p",null,"Zielserver: "+S.label+" · SSH-Dienst kann bei Paketinstallation starten. Firewall und Zugang prüfen."),block(p.plan)],
+                fields:[field("confirm","Exakt eingeben: "+g),{name:"maintenance",type:"check",label:"Wartungsfenster / SSH-Start bestätigt"}],run:v=>perform("package-apply",{...v,group:g,hash:p.hash})}).then(ok=>{if(ok)refresh();}),ui.fail);
+            const generate=()=>ui.panel({title:"Dedizierten SSH-Schlüssel erzeugen",ok:"Erzeugen",text:"Nur privater Migrationsschlüssel dieses Zielservers; kein bestehender Schlüssel überschrieben.",
+                fields:[field("confirm","Exakt eingeben: generate")],run:v=>perform("generate",v)}).then(ok=>{if(ok)refresh();});
+            const auth=(revoke=false)=>ui.panel({title:revoke?"Quellschlüssel entziehen":"Quellverzeichnis lesend freigeben",danger:true,ok:revoke?"Entziehen":"Autorisieren",
+                text:"Quellserver: "+S.label+". "+(revoke?"Nur verwalteter Schlüssel wird entfernt.":"Root-SSH-Schlüssel ausschließlich mit rrsync -ro für das gewählte Daten-Unterverzeichnis; kein Shell-Zugriff. Quell-SSH muss dies erlauben. Schlüssel nach Migration entziehen."),
+                fields:[...(revoke?[]:[field("source","Quellpfad, z.B. /srv/share")]),field("key","Öffentlicher Ziel-Ed25519-Schlüssel"),field("confirm","Fingerabdruck des Zielschlüssels"),
+                    ...(revoke?[]:[{name:"read_verified",type:"check",label:"Quellverzeichnis und Root-Lesezugriff für diesen Zielschlüssel geprüft"}])],
+                run:v=>perform(revoke?"revoke":"authorize",v)}).then(ok=>{if(ok)refresh();});
+            const migrate=(cfg={},verify=false)=>{
+                let req,plan;
+                return ui.panel({title:verify?"Staging prüfen (Checksumme)":"Migration inventarisieren / Vorschau",ok:"Prüfen",text:"Zielserver: "+S.label+". Kein Live-Share überschreiben. Quellschlüssel muss für genau das gewünschte Verzeichnis autorisiert sein.",
+                    fields:[field("job","Jobname",cfg.job||""),field("host","Quellhostname / IPv4",cfg.host||""),field("port","SSH-Port",String(cfg.port||22)),field("host_key","Ed25519-Hostkey des Quellservers",cfg.host_key||""),
+                        field("fingerprint","Hostkey-Fingerabdruck (am Quellserver prüfen)",cfg.fingerprint||""),field("parent","Vorhandenes root-geschütztes Ziel-Elternverzeichnis",cfg.parent||"/srv/migration")],
+                    run:async v=>{req=v;plan=await perform(verify?"verify":"preview",v);}}).then(ok=>{
+                    if(!ok||!S.alive())return;
+                    if(verify)return ui.panel({title:"Checksum-Vergleich (nur Vorschau, keine Löschung)",text:[h("p",null,"Änderungen und zusätzliche Zieldateien prüfen. Unsichere Links, Geräte und besondere Rechte werden übersprungen/geändert."),block(plan.preview)],ok:"Schließen",run:()=>{}});
+                    return ui.panel({title:"In privates Staging übertragen",ok:"Übertragen",danger:true,
+                        text:[h("p",null,"Ziel: "+plan.config.directory+"/data. Quelle bleibt unverändert. Kein Entfernen zusätzlicher Dateien; bei erneutem Lauf nur dieses Staging aktualisieren. Lange Übertragungen können dauern."),block(plan.preview)],
+                        fields:[field("confirm","Exakt eingeben: "+plan.config.job),{name:"ids_verified",type:"check",label:"Quellschlüssel, Zielkapazität, UID/GID/ACL-Zuordnung und isoliertes Staging geprüft"}],
+                        run:async v=>{const r=await perform("transfer",{...req,...v,hash:plan.hash});if(S.alive())ui.panel({title:"Übertragung beendet",text:block(r.summary),ok:"Schließen",run:()=>{}});}}).then(ok2=>{if(ok2)refresh();});
+                });
+            };
+            const keyBlock=(name,v)=>v?[h("p",null,name+": "+v.fingerprint),block(v.key)]:h("p",{class:"note"},name+" nicht verfügbar.");
+            ui.fill(out,[
+                h("p",{class:"note"},"Samba/Linux-Dateimigration: Quelle und Ziel nacheinander in diesem Register auswählen. Freigabepfade im bestehenden Register Dateifreigaben inventarisieren. Kein Identitäts-/DNS-Cutover, keine automatische Freigabe."),
+                h("div",{class:"commands"},button("Zielpakete installieren",()=>install("target")),button("Quellpakete installieren",()=>install("source"))),
+                ...section("Zielserver",keyBlock("Öffentlicher Zielschlüssel",d.target_key)),
+                !d.target_key?button("Zielschlüssel erzeugen",generate):button("Migration vorbereiten",()=>migrate()),
+                ...section("Quellserver",keyBlock("Öffentlicher SSH-Hostkey",d.host_key)),
+                h("p",null,"SSH-Dienst: "+d.sshd+" · rrsync: "+text(d.rrsync)),
+                h("div",{class:"commands"},button("Lesenden Zielschlüssel autorisieren",()=>auth()),button("Zielschlüssel entziehen",()=>auth(true))),
+                ...section("Staging-Aufträge",table(["Job","Quelle","Ziel","Aktion"],arr(d.jobs).filter(x=>x.config).map(x=>[x.config.job,x.config.host,x.config.directory,h("div",{class:"commands"},
+                    button("Erneute Vorschau / Transfer",()=>migrate(x.config)),button("Checksum-Vergleich",()=>migrate(x.config,true)))])))]);
+        },ex=>{if(S.alive())ui.fill(out,h("p",{class:"error"},"Speichermigration nicht verfügbar: "+ui.message(ex)));});
+        refresh();return [h("div",{class:"commands"},button("Aktualisieren",refresh)),out];
+    };
     const JIT_WORKER="/usr/lib/ice2k/haops/jit_worker.py";
     const jitTime=t=>Number.isFinite(t)?new Date(t*1000).toLocaleString():"–";
     const jitId=x=>typeof x==="string"&&/^[a-f0-9]{24}$/.test(x);

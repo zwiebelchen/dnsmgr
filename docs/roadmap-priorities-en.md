@@ -15,7 +15,7 @@ implemented with real two-DC testing outstanding.
 | 6 | 38 | Rolling cluster upgrades **implemented (base):** clustermgr local node, persistent standby, projected quorum/drain checks, APT preview/update, explicit reboot and rejoin; no distribution upgrade, automatic continuation or live acceptance |
 | 7 | 39 | JIT/PAM **local pilot implemented:** Admin Center local users, scoped sudo tasks 5–120 minutes, validation/approval/audit/revocation; AD TTL/bastion forest, central workflow and live acceptance outstanding |
 | 8 | 40 | Extend the existing Cockpit-based Admin Center for clusters, RemoteApp, containers, storage and multi-server administration  **Implemented:** selected-host cluster/SMB workers with confirmation, DRBD status, Docker/Podman start/stop, Compose and gateway/broker inventory; live multi-host acceptance outstanding |
-| 9 | 41 | Storage migration: inventory, initial transfer, delta, ACL/UID/GID/xattr verification, controlled cutover and fallback |
+| 9 | 41 | Storage Migration Service **Linux/Samba pilot implemented:** Admin Center files/shares, read-only SSH/rrsync authorization, pinned host key, inventory/preview, private staging, ACL/xattr/IDs, comparison; no automatic cutover/native Windows SMB transfer, live acceptance outstanding |
 | 10 | 57 | Extend FC/iSCSI/DM-multipath management with NVMe-oF, NVMe native multipath/ANA, controller/namespace health and connections |
 
 Other packages remain in the backlog, including item 2 (enterprise CA

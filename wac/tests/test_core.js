@@ -54,5 +54,7 @@ eq("Container worker fixed argv",c.haRequest("container","run-plan",{engine:"doc
 eq("Container worker no arbitrary execution",[rejects(()=>c.haRequest("container","exec")),rejects(()=>c.haRequest("container","shell")),rejects(()=>c.haRequest("container","compose-raw"))],[true,true,true]);
 eq("JIT fixed worker",c.haRequest("jit","grant",{user:"alice"}),{args:["/usr/bin/python3","-I","/usr/lib/ice2k/haops/jit_worker.py"],options:{admin:true,input:'{"action":"grant","data":{"user":"alice"}}'}});
 eq("JIT no arbitrary exec",rejects(()=>c.haRequest("jit","exec")),true);
+eq("Migration fixed worker",c.haRequest("migration","preview",{job:"a"}),{args:["/usr/bin/python3","-I","/usr/lib/ice2k/haops/migration_worker.py"],options:{admin:true,input:'{"action":"preview","data":{"job":"a"}}'}});
+eq("Migration no destructive cutover",rejects(()=>c.haRequest("migration","cutover")),true);
 console.log((n - bad) + " von " + n + " Prüfungen bestanden");
 process.exit(bad ? 1 : 0);
