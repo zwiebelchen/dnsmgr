@@ -34,3 +34,5 @@ Keycloak application MFA (TOTP, WebAuthn or either, per-client verified flow)
 is implemented; real login tests pending. Evaluate privacyIDEA Windows Credential
 Provider (TOTP/FIDO2) for Windows logon separately. Smart cards deferred; no claim that an IPA trust or web MFA secures native AD logon.
 The agreed numbered sequence is unchanged.
+
+Next round: item 22 begins with native IPv4 ping-check in DHCP Management (Kea 3.x; live acceptance pending), followed by HA and DHCPv6.

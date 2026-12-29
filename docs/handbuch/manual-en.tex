@@ -501,6 +501,15 @@ With \prog{tools=srv03} or later, \ui{Vorgang\then Sichern...} \en{Action, Backu
 Only one DHCP server may assign addresses on a network. Turn off the DHCP server in your router first.
 \end{achtung}
 
+\subsection*{IPv4 address conflict detection}
+Right-click the DHCP server, \ui{Adresskonfliktprüfung (IPv4)...} \en{IPv4 conflict detection}. Kea~3.x loads the native ping-check hook from \prog{kea-common}. If absent, the assistant can preview and, after confirmation, apply an APT plan from existing Trixie backports. Use a maintenance window; no sources are added and no packages removed. Do not upgrade HA members using this assistant.
+\begin{enumerate}
+\item Enable ping check, enter 1--5 probes and 50--2000 milliseconds per probe.
+\item Existing scope overrides take precedence and are preserved; global disabling is blocked while overrides exist.
+\item Confirm: \prog{kea-dhcp4 -T} validates the hook, the old configuration is backed up privately under \prog{/var/lib/ice2k/dhcp-config-backups/}. Only a running service is restarted; its previous file is restored if restart fails.
+\end{enumerate}
+No reply does not prove availability. Exclude statically assigned addresses. IPv4 only, eligible non-active and non-reserved addresses; no guarantee with ICMP filtering or network errors. Package upgrades are not automatically reverted. Live acceptance pending. Opening the console no longer creates demo scopes or overwrites unreadable configuration.
+
 \section{Routing, VPN and packet filters (rras)}\label{sec:rras}
 \shot{rras}{Routing and Remote Access}
 Right-click the server\then \ui{Routing und RAS konfigurieren und aktivieren} \en{Configure and Enable Routing and Remote Access}. Choose a role there, such as network router or VPN server.

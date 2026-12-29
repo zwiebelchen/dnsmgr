@@ -12,9 +12,10 @@ FOX-Toolkit-Muster wie `dnsmgr` in diesem Repo. Backend: **Kea DHCPv4**
 - Baumansicht wie im Original: DHCP -> Hostname -> Bereich -> **Adresspool**
   / **Adressleases** / **Reservierungen** / **Bereichsoptionen**
 - Root-Rechte beim Start über `i2ksudo` (identisches Muster wie `dnsmgr`)
-- Legt automatisch einen Demo-Bereich (`10.10.10.0/24`, Pool
-  `.100`-`.200`, Router- und DNS-Server-Option) an, falls
-  `/etc/kea/kea-dhcp4.conf` fehlt oder keinen Bereich enthält
+- Legt beim Öffnen keinen Demo-Bereich mehr an. Fehlende, nicht lesbare oder
+  nicht unterstützte Konfigurationen werden nicht automatisch überschrieben.
+  Geschützte Konfigurationen werden nach Root-Freigabe gelesen; Verzeichnisrechte
+  werden nicht gelockert.
 - **Neuer Bereich...** (Assistent): Bereichsname, Beschreibung,
   Start-/End-IP-Adresse, Subnetzmaske -- Netz-CIDR wird automatisch
   berechnet. Validiert die Eingaben (keine 0.0.0.0-Adressen, Start ≤
@@ -93,3 +94,50 @@ Boost-Header-Metapaket `libboost1.83-dev`) installiert.
   einem vollen `systemctl restart kea-dhcp4-server` (wird automatisch
   ausgeführt, siehe oben).
 - Kein Server-Eigenschaften-Dialog (globale Optionen).
+
+
+## Adresskonfliktprüfung (IPv4) / IPv4 conflict detection
+
+**DE:** Rechtsklick auf den Server → **Adresskonfliktprüfung (IPv4)...**.
+Der Assistent prüft die installierte Kea-Version und den Debian-Hook
+`libdhcp_ping_check.so` aus `kea-common`. Ist Kea 3.x nicht verfügbar,
+bietet er eine APT-Vorschau aus den bereits konfigurierten Trixie-Backports
+an. Es werden keine Quellen hinzugefügt und keine Pakete entfernt.
+Alle vorhandenen Kea-Komponenten werden im Plan berücksichtigt. Die
+Installation erfolgt erst nach Bestätigung im Wartungsfenster; bei
+bestehender HA-Konfiguration wird dieses Upgrade verweigert.
+
+Ping-Check aktivieren, 1–5 Versuche und 50–2000 ms Wartezeit je Versuch
+angeben. Kea prüft geeignete, nicht aktive und nicht reservierte IPv4-Adressen
+vor einem Angebot. Bereichsüberschreibungen (`user-context.ping-check`)
+werden nicht geändert; bei vorhandenen Überschreibungen wird die globale
+Deaktivierung verweigert. Andere Hooks und Parameter bleiben erhalten.
+Die intern verwendete Datei wird mit `kea-dhcp4 -T` geprüft. Der Worker
+speichert die bisherige Datei geschützt unter
+`/var/lib/ice2k/dhcp-config-backups/`, übernimmt atomar, startet nur einen
+vorher aktiven Dienst neu und stellt bei Neustartfehler die alte Datei wieder her.
+Kea-Konfigurationen mit Includes oder doppelten Schlüsseln werden abgelehnt.
+Kein Ping ist kein Beweis für eine freie Adresse (ICMP-Filter, Routing,
+ausgeschaltete Geräte); feste Adressen weiterhin ausschließen.
+Der Hook ist IPv4-spezifisch; keine IPv6-Konfliktprüfung. Das Upgrade auf
+3.x selbst wird nicht automatisch zurückgerollt. Realtests noch offen.
+
+**EN:** Right-click the DHCP server → **Adresskonfliktprüfung (IPv4)...**
+(IPv4 conflict detection). The assistant discovers the Kea version and
+the Debian `kea-common` ping-check hook. When necessary it previews a Kea 3.x
+upgrade from already configured Trixie backports; no sources are added, no
+packages removed, existing Kea components are included and the APT plan
+requires confirmation in a maintenance window. Upgrades of HA members
+through this assistant are refused. Enable ping checking, choose 1–5 probes
+and 50–2000 ms per probe. Kea checks eligible non-active, non-reserved IPv4
+addresses before offering them. Other hooks and subnet overrides are preserved;
+global disabling is refused when overrides exist. The worker validates with
+`kea-dhcp4 -T`, saves the previous config in a private backup directory,
+replaces it atomically, restarts only a previously running service and
+restores the original on restart failure. Includes and duplicate keys are
+not accepted. No reply is not proof of availability: use exclusions for
+static addresses. IPv6 and automatic package downgrade are not implemented.
+No live acceptance test yet.
+
+References: [Kea 3.0.3 hooks](https://kea.readthedocs.io/en/kea-3.0.3/arm/hooks.html),
+[Debian Trixie backports](https://packages.debian.org/trixie-backports/kea-common).

@@ -109,7 +109,6 @@ static bool writeFileAsRoot(const FXString& path, const std::string& content) {
 	if (remote::active()) {
 		std::string err;
 		if (!remote::writeFile(path.text(), content, err)) return false;
-		runAsRoot({ FXString("chmod"), FXString("644"), path });
 		return true;
 	}
 	char tmpname[] = "/tmp/dhcpmgr_XXXXXX";
@@ -122,9 +121,7 @@ static bool writeFileAsRoot(const FXString& path, const std::string& content) {
 
 	int rc = runAsRoot({ FXString("cp"), FXString(tmpname), path });
 	unlink(tmpname);
-	if (rc != 0) return false;
-	runAsRoot({ FXString("chmod"), FXString("644"), path });
-	return true;
+	return rc == 0;
 }
 
 // ---------------------------------------------------------------------
@@ -153,10 +150,14 @@ static std::string stripJsonComments(const std::string& in) {
 // Laedt die Kea-Konfiguration. Gibt bei Parse-Fehlern/leerer Config ein
 // leeres json::object zurueck (Aufrufer prueft ueber isValidConfig()).
 static json::value loadKeaConfig() {
-	remote::ifstream in(KEA_CONF);
-	if (!in.is_open()) return json::object();
-	std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-	in.close();
+	std::string content;
+	if (g_haveRoot) {
+		if (runAsRootCaptured({ "cat", KEA_CONF }, content) != 0) return json::object();
+	} else {
+		remote::ifstream in(KEA_CONF);
+		if (!in.is_open()) return json::object();
+		content.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+	}
 	content = stripJsonComments(content);
 	try {
 		return json::parse(content);
@@ -165,14 +166,13 @@ static json::value loadKeaConfig() {
 	}
 }
 
-// Eine Kea-Config gilt fuer uns als "vorhanden", wenn sie mindestens
-// eine subnet4-Zone (einen Bereich) definiert.
+// An empty scope list is valid. Never treat unsupported syntax as a new server.
 static bool isValidConfig(const json::value& v) {
 	if (!v.is_object()) return false;
 	auto* dhcp4 = v.as_object().if_contains("Dhcp4");
 	if (!dhcp4 || !dhcp4->is_object()) return false;
 	auto* subnets = dhcp4->as_object().if_contains("subnet4");
-	return subnets && subnets->is_array() && !subnets->as_array().empty();
+	return subnets && subnets->is_array();
 }
 
 // Vor dem Überschreiben von Kea selbst prüfen lassen: Mit einer fehlerhaften
@@ -477,33 +477,6 @@ static int nextFreeSubnetId(const json::value& conf) {
 		}
 	}
 	return maxId + 1;
-}
-
-// Legt bei fehlender/ungueltiger Konfiguration automatisch einen
-// Demo-Bereich an -- Netz basierend auf der aktuellen Maschine
-// (analog zur Demo-Zone im DNS-Manager).
-static bool seedDemoScopeOnDisk() {
-	json::value conf = buildSkeletonConfig();
-
-	json::object subnet;
-	subnet["id"] = 1;
-	subnet["subnet"] = "10.10.10.0/24";
-	subnet["pools"] = json::array{ json::object{ {"pool", "10.10.10.100 - 10.10.10.200"} } };
-	subnet["valid-lifetime"] = 86400;
-	subnet["option-data"] = json::array{
-		json::object{ {"name", "routers"}, {"data", "10.10.10.1"} },
-		json::object{ {"name", "domain-name-servers"}, {"data", "10.10.10.91"} }
-	};
-	subnet["user-context"] = json::object{
-		{"name", "Standardbereich"}, {"description", "Automatisch angelegter Demo-Bereich"}
-	};
-	subnet["reservations"] = json::array{};
-
-	conf.as_object()["Dhcp4"].as_object()["subnet4"].as_array().push_back(subnet);
-
-	bool ok = saveKeaConfig(conf);
-	if (ok) restartKeaService();
-	return ok;
 }
 
 // ---------------------------------------------------------------------
@@ -1000,7 +973,7 @@ public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT, ID_NEWSCOPE,
 	       ID_NEWRESERVATION, ID_CONFIGOPTIONS, ID_DELETESCOPE, ID_SCOPEPROPS, ID_NEWEXCLUSION,
 	       ID_DELETEEXCLUSION, ID_RESPROPS, ID_DELETERESERVATION, ID_SERVEROPTIONS , ID_SERVICECHECK,
-	       ID_ACTIVATE, ID_DEACTIVATE, ID_SCOPESTATS, ID_SERVERSTATS, ID_DELETELEASE, ID_RESOPTIONS, ID_SVCSTART, ID_SVCSTOP, ID_SVCRESTART, ID_BACKUP, ID_RESTORE };
+	       ID_ACTIVATE, ID_DEACTIVATE, ID_SCOPESTATS, ID_SERVERSTATS, ID_DELETELEASE, ID_RESOPTIONS, ID_SVCSTART, ID_SVCSTOP, ID_SVCRESTART, ID_BACKUP, ID_RESTORE, ID_PINGCHECK };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -1016,6 +989,7 @@ public:
 	long onDeleteReservation(FXObject*, FXSelector, void*);
 	long onConfigureOptions(FXObject*, FXSelector, void*);
 	long onServerOptions(FXObject*, FXSelector, void*);
+	long onPingCheck(FXObject*, FXSelector, void*);
 	long onActivate(FXObject*, FXSelector, void*);
 	long onStatistics(FXObject*, FXSelector, void*);
 	long onDeleteLease(FXObject*, FXSelector, void*);
@@ -1056,6 +1030,7 @@ FXDEFMAP(DhcpManager) DhcpManagerMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_DELETERESERVATION, DhcpManager::onDeleteReservation),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_CONFIGOPTIONS, DhcpManager::onConfigureOptions),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_SERVEROPTIONS, DhcpManager::onServerOptions),
+	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_PINGCHECK, DhcpManager::onPingCheck),
 	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_ACTIVATE, DhcpManager::ID_DEACTIVATE, DhcpManager::onActivate),
 	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_SCOPESTATS, DhcpManager::ID_SERVERSTATS, DhcpManager::onStatistics),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_DELETELEASE, DhcpManager::onDeleteLease),
@@ -1156,14 +1131,8 @@ void DhcpManager::loadScopes() {
 	while (loop) { FXTreeItem* n = loop->getNext(); tree->removeItem(loop); loop = n; }
 
 	json::value conf = loadKeaConfig();
-	if (g_haveRoot && !isValidConfig(conf)) {
-		if (seedDemoScopeOnDisk()) {
-			statuslbl->setText("Keine Konfiguration gefunden -- Demo-Bereich nach /etc/kea/ geschrieben.");
-			conf = loadKeaConfig();
-		} else {
-			statuslbl->setText("Demo-Bereich konnte nicht nach /etc/kea/ geschrieben werden.");
-		}
-	}
+	if (!isValidConfig(conf))
+		statuslbl->setText("Keine lesbare DHCPv4-Konfiguration; vorhandene Dateien bleiben unverändert.");
 
 	scopes = parseScopes(conf);
 	scopeItems.clear(); poolItems.clear(); leaseItems.clear(); resItems.clear(); optItems.clear();
@@ -1301,6 +1270,7 @@ void DhcpManager::treeMenu(FXMenuPane* menu) {
 		new FXMenuCommand(menu, "&Statistik anzeigen...", NULL, this, ID_SERVERSTATS);
 		new FXMenuSeparator(menu);
 		new FXMenuCommand(menu, "Neuer B&ereich...", NULL, this, ID_NEWSCOPE);
+		new FXMenuCommand(menu, "Adresskonfliktprüfung (IPv4)...", NULL, this, ID_PINGCHECK);
 		if (ice2kedition::tools() >= ice2kedition::Srv03) {
 			new FXMenuSeparator(menu);
 			new FXMenuCommand(menu, "Si&chern...", NULL, this, ID_BACKUP);
@@ -1433,7 +1403,21 @@ long DhcpManager::onNewScope(FXObject*, FXSelector, void*) {
 	FXString cidr = computeSubnetCidr(startIp, mask);
 
 	json::value conf = loadKeaConfig();
-	if (!isValidConfig(conf)) conf = buildSkeletonConfig();
+	if (!isValidConfig(conf)) {
+		// If the configuration exists, failure to parse is not permission to replace it.
+		if (runAsRoot({ "test", "-e", KEA_CONF }) != 1 ||
+		    runAsRoot({ "test", "-L", KEA_CONF }) != 1) {
+			if (conf.is_object() && conf.as_object().if_contains("Dhcp4") &&
+			    conf.as_object().at("Dhcp4").is_object() &&
+			    !conf.as_object().at("Dhcp4").as_object().if_contains("subnet4") &&
+			    !conf.as_object().at("Dhcp4").as_object().if_contains("shared-networks"))
+				conf.as_object().at("Dhcp4").as_object()["subnet4"] = json::array();
+			else {
+				ice2kui::error(this, MBOX_OK, "DHCP", "Vorhandene Konfiguration nicht unterstützt. Sie bleibt unverändert.");
+				return 1;
+			}
+		} else conf = buildSkeletonConfig();
+	}
 
 	for (auto& sv : conf.as_object().at("Dhcp4").as_object().at("subnet4").as_array()) {
 		if (sv.is_object() && jsonStr(sv.as_object(), "subnet") == cidr) {
@@ -1833,6 +1817,77 @@ long DhcpManager::onServiceControl(FXObject*, FXSelector sel, void*) {
 	return 1;
 }
 
+// The packaged worker operates on the selected server, never the console PC.
+static bool keaWorker(FXWindow* owner, const std::vector<FXString>& args, json::object& result) {
+	std::vector<FXString> cmd{"/usr/lib/ice2k/dhcpmgr-keaops"};
+	if (remote::access(cmd[0].text(), X_OK) != 0 &&
+	    remote::access("/usr/local/lib/ice2k/dhcpmgr-keaops", X_OK) == 0)
+		cmd[0] = "/usr/local/lib/ice2k/dhcpmgr-keaops";
+	cmd.insert(cmd.end(), args.begin(), args.end());
+	std::string output;
+	int rc = runAsRootCaptured(cmd, output);
+	try {
+		if (rc == 0) { result = json::parse(output).as_object(); return true; }
+	} catch (...) {}
+	ice2kui::error(owner, MBOX_OK, "DHCP – Kea", "%s", output.empty()
+		? "Worker nicht verfügbar. ice2k-dhcpmgr auf dem Zielserver aktualisieren." : output.c_str());
+	return false;
+}
+
+long DhcpManager::onPingCheck(FXObject*, FXSelector, void*) {
+	using namespace ice2kui;
+	if (!g_haveRoot) {
+		error(this, MBOX_OK, "DHCP", "Administratorrechte auf dem Zielserver erforderlich.");
+		return 1;
+	}
+	json::object state;
+	if (!keaWorker(this, {"ping-status"}, state)) return 1;
+	if (dhcp::str(state, "library").empty() ||
+	    dhcp::str(state, "version").rfind("3.", 0) != 0) {
+		if (question(this, MBOX_YES_NO, "Kea – Adresskonfliktprüfung",
+		    "Kea 3.x mit Ping-Check aus Debian Trixie-Backports wird benötigt.\n"
+		    "APT-Plan anzeigen? Bestehende Dienste können beim Upgrade neu starten.") != MBOX_CLICKED_YES) return 1;
+		json::object plan;
+		if (!keaWorker(this, {"ping-install-plan"}, plan)) return 1;
+		Dlg preview(this, "APT-Vorschau – Kea 3.x");
+		text(&preview, "Wartungsfenster: Paketänderungen prüfen. Keine Paketquelle wird automatisch hinzugefügt.");
+		FXText* report = new FXText(&preview, NULL, 0, TEXT_READONLY | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,650,260);
+		report->setText(fx(dhcp::str(plan, "preview")));
+		preview.okCancel([] { return true; });
+		if (!preview.execute(PLACEMENT_OWNER)) return 1;
+		if (question(this, MBOX_YES_NO, "Kea aktualisieren",
+		    "Geprüften APT-Plan jetzt ausführen? Die DHCP-Dienste können vorübergehend ausfallen.") != MBOX_CLICKED_YES) return 1;
+		json::object installed;
+		if (!keaWorker(this, {"ping-install", fx(dhcp::str(plan,"revision"))}, installed)) return 1;
+		if (!keaWorker(this, {"ping-status"}, state)) return 1;
+	}
+	Dlg dlg(this, "DHCP – Adresskonfliktprüfung (IPv4)");
+	text(&dlg, fx("Server: " + remote::hostname() + "  |  Kea " + dhcp::str(state, "version")));
+	text(&dlg, "Kea prüft geeignete IPv4-Adressen vor dem Angebot.\nFehlende Ping-Antworten beweisen nicht, dass die Adresse frei ist.");
+	FXCheckButton* enabled = new FXCheckButton(&dlg, "Ping-Check aktivieren");
+	enabled->setCheck(state.at("enabled").is_bool() && state.at("enabled").as_bool());
+	FXHorizontalFrame* r = row(&dlg);
+	label(r, "Ping-Versuche (1–5):");
+	FXTextField* count = field(r, json::serialize(state.at("requests")), 6);
+	r = row(&dlg);
+	label(r, "Wartezeit je Versuch (50–2000 ms):");
+	FXTextField* timeout = field(r, json::serialize(state.at("timeout")), 8);
+	if (!state.at("overrides").as_array().empty())
+		text(&dlg, "Hinweis: Bereichsspezifische Ping-Check-Einstellungen haben Vorrang. Sie werden nicht überschrieben.");
+	if (state.at("ha").as_bool())
+		text(&dlg, "HA: Änderungen auf beiden Servern separat und nacheinander durchführen.");
+	dlg.okCancel([] { return true; });
+	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+	if (question(this, MBOX_YES_NO, "DHCP", "Konfiguration sichern, Hook prüfen und bei laufendem Dienst neu starten?") != MBOX_CLICKED_YES) return 1;
+	json::object result;
+	if (keaWorker(this, {"ping-apply", fx(dhcp::str(state,"revision")), enabled->getCheck() ? "on" : "off",
+	                      count->getText().trim(), timeout->getText().trim()}, result)) {
+		information(this, MBOX_OK, "DHCP", "Adresskonfliktprüfung gespeichert.\nSicherung: %s", dhcp::str(result,"backup").c_str());
+		loadScopes();
+	}
+	return 1;
+}
+
 long DhcpManager::onServerOptions(FXObject*, FXSelector, void*) {
 	if (!g_haveRoot) {
 		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte können keine Optionen gesetzt werden.");
@@ -1852,7 +1907,10 @@ long DhcpManager::onServerOptions(FXObject*, FXSelector, void*) {
 	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
 
 	json::value conf = loadKeaConfig();
-	if (!isValidConfig(conf)) conf = buildSkeletonConfig();
+	if (!isValidConfig(conf)) {
+		ice2kui::error(this, MBOX_OK, "DHCP", "Keine unterstützte Konfiguration. Erst einen Bereich anlegen.");
+		return 1;
+	}
 	auto& dhcp4 = conf.as_object().at("Dhcp4").as_object();
 
 	dhcp::setOptions(dhcp4, dlg.options());
@@ -2201,19 +2259,8 @@ int main(int argc, char* argv[]) {
 	// bei dnsmgr: i2ksudo zeigt die GUI-Passwortabfrage im Win2k-Stil.
 	g_haveRoot = (runAsRoot({ FXString("true") }) == 0);
 
-	// Debian/Kea legt /etc/kea standardmaessig mit Modus 750 an (nur root
-	// + Gruppe duerfen das Verzeichnis betreten) -- anders als /etc/bind
-	// beim DNS-Manager, das i.d.R. 755 ist. Ohne diese Korrektur kann der
-	// normale Benutzer die Konfigurationsdatei nie lesen (selbst wenn sie
-	// selbst 644 ist), das Programm haelt die Config bei jedem Neuladen
-	// faelschlich fuer ungueltig und schreibt den Demo-Bereich erneut --
-	// und ueberschreibt damit alles, was der Benutzer gerade erst angelegt
-	// hat. Einmalig beim Start beheben, dann funktioniert das ganz normale
-	// unprivilegierte Lesen in loadKeaConfig().
-	if (g_haveRoot) {
-		runAsRoot({ FXString("mkdir"), FXString("-p"), FXString("/etc/kea") });
-		runAsRoot({ FXString("chmod"), FXString("755"), FXString("/etc/kea") });
-	}
+	// Never weaken /etc/kea permissions. Read protected configuration via
+	// the explicitly authorized root runner instead.
 
 	DhcpManager* win = new DhcpManager(&application);
 	application.create();
@@ -2223,7 +2270,7 @@ int main(int argc, char* argv[]) {
 		ice2kui::warning(win, MBOX_OK, "Keine Root-Rechte",
 			"Es wurden keine Root-Rechte erlangt.\n\n"
 			"Der DHCP-Manager kann bestehende Bereiche weiterhin anzeigen, aber keine\n"
-			"neuen Bereiche/Reservierungen anlegen und keine Demo-Konfiguration\n"
+			"neuen Bereiche/Reservierungen anlegen und keine Konfiguration\n"
 			"nach /etc/kea/ schreiben.");
 	}
 

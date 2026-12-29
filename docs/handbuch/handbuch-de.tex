@@ -501,6 +501,15 @@ Ab \prog{tools=srv03} speichert \ui{Vorgang\then Sichern...} am Server Bereiche,
 In einem Netz darf nur ein DHCP-Server Adressen vergeben. Schalten Sie den DHCP-Server des Routers vorher ab.
 \end{achtung}
 
+\subsection*{Adresskonfliktprüfung (IPv4)}
+Rechtsklick auf den DHCP-Server, \ui{Adresskonfliktprüfung (IPv4)...}. Kea~3.x lädt den nativen Ping-Check-Hook aus \prog{kea-common}; falls er fehlt, kann der Assistent einen geprüften APT-Plan aus bereits eingerichteten Trixie-Backports anzeigen und nach Bestätigung ausführen. Wartungsfenster einplanen; keine Quellen werden hinzugefügt, keine Pakete entfernt. HA-Mitglieder nicht über diesen Assistenten aktualisieren.
+\begin{enumerate}
+\item Ping-Check aktivieren, 1--5 Versuche und 50--2000 Millisekunden je Versuch eingeben.
+\item Bestehende Bereichsüberschreibungen haben Vorrang. Sie werden nicht geändert; bei solchen Einträgen ist eine globale Deaktivierung gesperrt.
+\item Bestätigen: \prog{kea-dhcp4 -T} prüft den Hook, die alte Konfiguration wird geschützt unter \prog{/var/lib/ice2k/dhcp-config-backups/} gesichert. Nur ein laufender Dienst wird neu gestartet; bei Fehler wird die vorherige Datei zurückgespielt.
+\end{enumerate}
+Keine Ping-Antwort beweist keine freie Adresse. Statisch vergebene Adressen weiterhin ausschließen. Nur IPv4, geeignete nicht aktive und nicht reservierte Adressen; keine Garantie bei ICMP-Filter oder Netzfehler. Keine automatische Rücknahme eines Paketupgrades. Praxisprüfung noch offen. Keine Demo-Bereiche mehr beim Öffnen; unlesbare bestehende Konfigurationen bleiben unangetastet.
+
 \section{Routing, VPN und Paketfilter (rras)}\label{sec:rras}
 \shot{rras}{Routing und RAS}
 Rechtsklick auf den Server\then \ui{Routing und RAS konfigurieren und aktivieren}. Wählen Sie dort die Rolle, etwa Netzwerkrouter oder VPN-Server.

@@ -37,15 +37,17 @@ $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
 
 test:
+	python3 -m unittest -v test_keaops.py
 	$(CC) -std=c++17 -Wall test_dhcpcore.cpp -lboost_json -o test_dhcpcore && ./test_dhcpcore
 
 clean:
 	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_dhcpcore
 
 install:
-	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)
+	install -D -m 755 $(EXECUTABLE) $(DESTDIR)$(PREFIX)/bin/$(EXECUTABLE)
+	install -D -m 755 keaops.py $(DESTDIR)$(PREFIX)/lib/ice2k/dhcpmgr-keaops
 
 uninstall:
-	rm -f $(PREFIX)/bin/$(EXECUTABLE)
+	rm -f $(DESTDIR)$(PREFIX)/bin/$(EXECUTABLE) $(DESTDIR)$(PREFIX)/lib/ice2k/dhcpmgr-keaops
 
 -include $(DEPS)

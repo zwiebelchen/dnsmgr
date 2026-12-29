@@ -406,6 +406,9 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 				SYSTEMDDIR=/usr/lib/systemd/system >/dev/null
 			make -C "$ROOT/dcpromo" -s install-demotion DESTDIR="$stage" PREFIX=/usr >/dev/null
 		fi
+		if [ "$prog" = dhcpmgr ]; then
+			install -D -m 755 "$ROOT/dhcpmgr/keaops.py" "$stage/usr/lib/ice2k/dhcpmgr-keaops"
+		fi
 		if [ "$prog" = perfmon ]; then
 			# Dienst für Protokolle und Warnungen
 			install -D -m 755 "$ROOT/perfmon/perflogd" "$stage/usr/lib/ice2k/perflogd"
@@ -424,6 +427,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		fi
 		deps=$(shlibdeps "$stage")
         case "$prog" in
+            dhcpmgr) deps="${deps:+$deps, }python3, apt, dpkg" ;;
             compmgmt|diskmgmt) deps="${deps:+$deps, }ice2k-cli (>= $VERSION), python3-tk" ;;
         esac
 		write_control "$stage" "$pkg" "$desc" "$deps" "$recommends"
