@@ -39,7 +39,7 @@ mechanisms, not reimplement cluster decision-making.
 | AD/Kerberos, SYSVOL | Multiple writable Samba DCs using DRS, DNS SRV/DC Locator; existing SYSVOL synchronization separately | No VIP for DC identity; unique names/IPs and time service; PDC SYSVOL source, ACLs, GPOs and FSMO transfer. Test DC loss, client authentication, DNS and replication after recovery. No automatic FSMO seizure or copying live AD databases. |
 | DNS | AD-integrated: multiple DCs; BIND file zones: primary/secondary via NOTIFY and IXFR/AXFR with TSIG; redundant resolvers as needed | Multiple client DNS servers; distinguish authoritative/cache roles, SOA serials, DNSSEC/keys and split DNS. Test zone changes, replication and primary outage. Do not rsync live AD zone files. |
 | DHCP (Kea) | Native Kea HA (hot standby or load balancing) | Leases, configuration, reservations, relay targets, DDNS and secrets; check DHCPv4/v6 support separately in the installed version. Test peer loss, renew/rebind, partition and resync; no duplicate address allocations. A VIP alone is insufficient. |
-| Samba file server | CTDB active/active with OCFS2/O2CB or GFS2 on suitable shared storage; alternatively Pacemaker active/passive with fenced storage | Consistent AD membership/identity, SID/idmap, ACL/xattr, locks, shares, SPN, DNS and CTDB cluster lock. Test open files, concurrent locks, SMB3 client reconnection and network partition. CTDB does not replicate file contents. |
+| Samba file server | CTDB active/active with OCFS2/O2CB on suitable shared storage; alternatively Pacemaker active/passive with fenced storage | Consistent AD membership/identity, SID/idmap, ACL/xattr, locks, shares, SPN, DNS and CTDB cluster lock. Test open files, concurrent locks, SMB3 client reconnection and network partition. CTDB does not replicate file contents. |
 | SMB3 Continuous Availability | Version check and isolated SMB-only test share | Samba 4.25 has experimental persistent handles; do not promise production parity. Separate options for encryption, multichannel and CA. No local/POSIX/NFS writers on a CA share; test open files/fsync during node and path failures. |
 | NFS | Pacemaker active/passive: storage, mount, NFS, export and VIP in ordered dependencies | Stable fsid, NFSv4 server identity and recovery state, locks/grace, idmap/Kerberos; test hard-mounted clients, failover and lock reclaim. Consider CTDB/Ganesha only after backend validation. |
 | iSCSI target / NVMe-oF | Backend-native controller HA or coordinated active/passive target; initiator multipath | Stable LUN WWID or namespace identity/NQN, ACL/auth, SCSI PR/ANA when supported, no independent double writers. Test path/controller loss, reconnect, reservations and integrity. No automatic formatting. |
@@ -67,7 +67,6 @@ These are alternative profiles, not competing mechanisms on one resource.
 | Profile | Use and limits |
 |---|---|
 | CTDB + OCFS2/O2CB | Two or more Samba file servers on the same dedicated SAN LUN. OCFS2 coordinates file access via O2CB; CTDB coordinates SMB state and public IPs. No built-in file replication or array HA. Debian 13 supplies ocfs2-tools; check kernel module, tools, version and support on each target platform. |
-| CTDB + GFS2/DLM | Alternative particularly for RHEL/AlmaLinux-like environments. Corosync/Pacemaker, DLM, lvmlockd if applicable, quorum and fencing according to the actual supported distribution. No separate O2CB stack for this filesystem. |
 | Pacemaker + DRBD single-primary | Preferred first solution for two VMs each with its own disk and no shared SAN. Synchronous DRBD mirror, exclusive storage activation/mount, Samba and VIP in ordered dependencies. Quorum with independent witness and tested fencing. Not active/active Samba; no guarantee of open SMB handle survival. |
 | CTDB + DRBD dual-primary + cluster FS | Advanced active/active profile to be validated separately. Only after vendor/version checks and tested fencing, quorum and locking; not the default for two VMs. Do not mount ext4/XFS/Btrfs read/write on both primaries simultaneously. |
 | CephFS + Ceph SMB/CTDB | Later option for an existing redundant Ceph cluster; use its SMB manager. Do not impose Ceph as a requirement for a simple two-server solution. |
@@ -79,8 +78,7 @@ These are alternative profiles, not competing mechanisms on one resource.
   verify hypervisor shared-disk/cache semantics. Do not reformat or mount
   an in-use Proxmox VM LUN as a filesystem. Shared LVM needs suitable locking.
 - O2CB membership, consistent `cluster.conf`, local/global heartbeat
-  according to storage topology, DLM and actual self-fencing tests or
-  suitable fencing of the selected GFS2 stack. Do not arbitrarily change
+  according to storage topology, DLM and actual self-fencing tests. Do not arbitrarily change
   heartbeat timeouts. An independent Pacemaker witness does not replace
   OCFS2 heartbeat/fencing rules.
 - CTDB cluster mutex on lock-coherent shared storage, with stable mountpoint
@@ -137,7 +135,7 @@ rejoin/resync, check quorum/service/data integrity, then move to the next.
 - [CTDB](https://ctdb.samba.org/) and [Samba 4.25 release](https://lists.samba.org/archive/samba-announce/2026/000735.html)
 - [OCFS2 planning](https://docs.oracle.com/en/operating-systems/oracle-linux/8/ocfs2/planning-ocfs2-cluster_concept.html), [O2CB self-fencing](https://docs.oracle.com/en/operating-systems/oracle-linux/8/ocfs2/configure-fenced-node-behavior_task.html), [Debian ocfs2-tools](https://packages.debian.org/trixie/admin/ocfs2-tools)
 - [CTDB lock-coherence test](https://ctdb.samba.org/manpages/ping_pong.1.html), [CTDB cluster mutex](https://ctdb.samba.org/manpages/ctdb.7.html)
-- [GFS2 in RHEL 9](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_gfs2_file_systems/assembly_gfs2-usage-considerations-configuring-gfs2-file-systems), [Ceph SMB](https://docs.ceph.com/en/tentacle/mgr/smb/)
+- [Ceph SMB](https://docs.ceph.com/en/tentacle/mgr/smb/)
 - [DRBD 9](https://linbit.com/drbd-user-guide/drbd-guide-9_0-en/)
 - [NFS active/passive](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html/system_design_guide/assembly_configuring-active-passive-nfs-server-in-a-cluster-system-design-guide)
 - [Linux NVMe multipath](https://docs.kernel.org/admin-guide/nvme-multipath.html)
