@@ -43,7 +43,7 @@ Nachschlagen:
 | [`ntbackup/`](ntbackup/README.md) | Sicherung | restic, Relax-and-Recover, btrfs/LVM-Snapshots, samba-tool | Sichern und Wiederherstellen mit Assistenten, Zeitplan, Systemstatus samt Active Directory, Ziele Ordner, Windows-Freigabe, SFTP und S3, Automatische Systemwiederherstellung mit Startabbild |
 | [`owa/`](owa/README.md) | Outlook Web Access 2000 und 2003 | IMAP/SMTP (Dovecot, Postfix), CalDAV/CardDAV (SOGo), LDAP | Weboberfläche im Look des Originals: Mail, Kalender, Kontakte, globales Adressbuch, Optionen |
 | [`cli/`](cli/README.md) | (Zusatz) | BIND, Samba, Kea, libvirt, Proxmox | `ice2k-dns`, `ice2k-dhcp`, `ice2k-hv`: dieselben Kerne ohne Oberfläche, Ausgabe als JSON |
-| [`wac/`](wac/README.md) | Admin Center (ab 2018) | Cockpit | Server im Browser verwalten, mehrere Server: Übersicht, Dateien, Dienste, Ereignisse, Updates, AD, Cluster, SMB/CTDB, DRBD, Container, RemoteApp-Inventar, Terminal |
+| [`wac/`](wac/README.md) | Admin Center (ab 2018) | Cockpit | Server im Browser verwalten, mehrere Server: Übersicht, Dateien, Dienste, Ereignisse, Updates, AD, Cluster, SMB/CTDB, DRBD, Container-Engine/Verwaltung und Docker Compose, RemoteApp-Inventar, Terminal |
 | [`inetmgr/`](inetmgr/README.md) | Internetdienste-Manager | Apache, ProFTPD | Websites und FTP-Sites, virtuelle Verzeichnisse, SSL, Zugriff, Sicherungskopien |
 | [`ias/`](ias/README.md) | Internetauthentifizierungsdienst (RADIUS) | FreeRADIUS, winbind | Clients, RAS-Richtlinien, Profile, Protokollierung |
 | [`printmgr/`](printmgr/README.md) | Druckserver | CUPS, Samba | Ordner "Drucker" mit Assistent, Warteschlangen, Freigaben; ab 2003 R2 "Druckverwaltung" |

@@ -66,10 +66,19 @@ On the currently selected target server install \prog{ice2k-clustermgr} and \pro
 \item \ui{Failover-Cluster} (failover cluster): quorum, STONITH, witness, members, resources and constraints. Standby/unstandby, enable/disable simple VIP and web service resources; type name/ID and confirm fencing/dependencies. Backend rechecks; no automatic recovery.
 \item \ui{Dateien und Dateifreigabe} -- \ui{SMB3 / Datei-HA}: effective Samba settings, shares, CTDB/IP and OCFS2/O2CB. Start wizard-managed CTDB or stop local SMB/CTDB, confirm target server. Do not assume production-ready experimental CA.
 \item \ui{Speicher} -- \ui{Speicherreplikat}: kernel/utilities, roles, quorum, disk and replication states. Inventory only, no promotion, mounts or initial synchronization in browser.
-\item \ui{Container}: system-wide Docker and rootful Podman inventory, start/stop existing containers after typing name; Docker Compose project inventory. No exposed Docker socket, other users' rootless containers or Compose deployment.
+\item \ui{Container}: engine setup, system-wide Docker/rootful Podman containers, images, volumes, networks and managed Docker Compose projects.
 \item \ui{RemoteApp / RD-Gateway}: xrdp/Weston system services, signed-in user's connection broker user services and matching gateway containers. No end-to-end TLS/OIDC/RDP login test; configure in specialist consoles.
 \end{itemize}
 Review target and impact before changes. Real multi-host, failover and service acceptance tests remain outstanding; interface remains German.
+
+\subsection{Setting up a container host and Compose}
+\begin{enumerate}
+\item In Server Manager (Server 2016 profile or later), add the Containers feature. The wizard installs management tools and asks to open Admin Center and enable Cockpit if necessary (HTTPS port 9090). Check firewall and certificate first.
+\item Select target server, \ui{Container} -- \ui{Container-Host}. Install Docker/Compose or Podman: review APT plan, type package group and confirm maintenance window. Package installation may start services. Start Docker separately if needed.
+\item In Docker or Podman, pull an explicit registry image; optionally create a local named volume or bridge network. Create a container from an existing local image, optional volume and IPv4 port. Default loopback; explicitly confirm LAN exposure. Review plan and type name. Logs, start/stop, restart and removal of stopped containers without volume deletion are available.
+\item In \ui{Docker Compose}, create project/service, review configuration and type project name. Add further services with the same project name while no project containers exist. Up starts without build/pull/forced recreation; Stop halts, Down removes project containers/network without deleting volumes. Down before adding a service. Other projects are inventory only.
+\end{enumerate}
+No arbitrary YAML, host binds, privileged containers, other users' rootless containers, exposed Docker socket, orchestration or LXC. Podman Compose provider can be installed; managed Compose projects use Docker only. Live engine and multi-host tests remain outstanding.
 
 \needspace{50mm}
 \section{When the connection fails}

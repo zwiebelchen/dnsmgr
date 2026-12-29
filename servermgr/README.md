@@ -111,3 +111,5 @@ edition precedence, dpkg/systemd parsing, configuration vs. package state,
 sensitive role delegation, dependency/removal checks, APT simulation and
 privilege handling. Run the GUI and actual package installation on a normal
 Debian 13/ice2k test machine with a configured repository and i2ksudo.
+
+**Container / Admin Center (DE/EN):** Container ab Profil 2016, Admin Center ab 2019. Der Rollen-/Feature-Assistent installiert die Verwaltungsprogramme und fragt nach Cockpit-Aktivierung; Engine-Pakete und Docker-Dienststart werden separat im vorhandenen Admin Center bestätigt. / From profile 2016 (Containers) or 2019 (Admin Center), install management tools, confirm Cockpit activation, approve engine packages and Docker startup separately in the existing Admin Center.

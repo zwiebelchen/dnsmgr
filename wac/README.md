@@ -36,7 +36,7 @@ und virtuelle Computer dazu `ice2k-cli`.
 | Failover-Cluster | Quorum, Zeuge, Knoten, Ressourcen, Fencing, Constraints; Standby / Unstandby, Aktivieren / Deaktivieren einfacher Ressourcen |
 | Dateien und Dateifreigabe → SMB3 / Datei-HA | Samba-Version, effektive Policy, Freigaben, CTDB/IP, OCFS2/O2CB; lokaler CTDB-Start / SMB-CTDB-Stopp nur für Assistent-Konfiguration |
 | Speicher → Speicherreplikat | Kernel-/Utilities-Version, Disk-State, Quorum, Replikation und Out-of-sync (nur Status) |
-| Container | Systemweite Docker- und rootful Podman-Container starten/stoppen; Compose-Projektinventar |
+| Container | Engine installieren, Docker/Podman-Container, Images, Volumes, Netzwerke und verwaltete Docker-Compose-Projekte |
 | RemoteApp / RD-Gateway | xrdp/Weston-Systemdienste, Broker-Benutzerdienste des angemeldeten Benutzers, Gateway-Containerinventar |
 | Terminal | Cockpits Terminal, auch für andere Server |
 
@@ -52,10 +52,24 @@ Quorum, bestätigte Abhängigkeiten und Eingabe der ID; die Backend-Prüfungen
 bleiben maßgeblich. CTDB-Start/-Stopp ist auf Assistent-Konfigurationen
 beschränkt und bestätigt den Zielserver. Keine Browser-Promotion von DRBD,
 keine automatische Initial-Synchronisation, Mounts oder LUN-Änderung.
-Docker/Podman: nur vorhandene systemweite Container, genaue Namensbestätigung
-vor Start/Stopp, keine Rootless-Verwaltung fremder Benutzer, kein Compose-Up/
-Down oder Deployment. Docker-Status benötigt Administratorrechte, keine
-Docker-Socket-Freigabe. RemoteApp/RD-Gateway: Inventar, keine RDP-, TLS-,
+Container: Im Server-Manager ab Profil 2016 das Feature Container hinzufügen
+und Admin Center nach Rückfrage öffnen. Auf dem Zielserver unter Container >
+Container-Host Docker/Compose bzw. Podman aus Debian-APT-Quellen installieren:
+Vorschau, exakte Gruppenbestätigung, Wartungsfenster; Docker-Dienst separat
+starten, falls nötig. Docker und Podman sind lokal/systemweit (rootful).
+Images aus explizitem Registry-Pfad laden; benannte lokale Volumes oder
+Bridge-Netzwerke anlegen. Container erstellen mit lokalem Image, optional
+Volume und expliziter IPv4-Portbindung (Standard Loopback), Vorschau und
+Namensbestätigung. LAN-Freigabe ausdrücklich bestätigen. Protokoll,
+Start/Stopp/Neustart und Entfernen beendeter Container ohne Volumelöschung.
+Docker Compose: vorhandene Projekte nur als Inventar; verwaltete Projekte aus
+Formularen (gleicher Projektname für mehrere Dienste), Vorschau und Namens-
+bestätigung. Up ohne Build/Pull/erzwungene Neuerstellung, Stop und Down ohne
+Volumelöschung; vor Dienst-Ergänzung Down. Keine beliebige Compose-YAML,
+privilegierten Container, Host-Bind-Mounts, Rootless-Verwaltung oder
+Socket-Freigabe. Podman Compose installierbar, verwaltete Compose-Projekte
+nur mit Docker. Keine Orchestrierung, kein LXC. Änderungen und Images zuerst
+im Testnetz prüfen. RemoteApp/RD-Gateway: Inventar, keine RDP-, TLS-,
 OIDC- oder Broker-Ende-zu-Ende-Prüfung. Browseroberfläche weiterhin Deutsch.
 
 ## Cluster, file server, storage and containers (EN)
@@ -69,10 +83,22 @@ require actual fence tests, quorum, confirmed dependencies and typed ID;
 backend checks remain authoritative. CTDB start/stop is restricted to
 wizard-managed configurations and typed target server. No browser DRBD
 promotion, initial synchronization, mount or LUN modification. Container
-inventory/start/stop applies to existing system-wide Docker and rootful
-Podman only, typed name confirmation, no other users' rootless containers or
-Compose up/down/deployment. Docker requires administrator access; do not
-expose its socket. RemoteApp/RD Gateway is inventory only, not an end-to-end
+management: from Server Manager profile 2016 add the Containers feature
+and open Admin Center after confirmation. On the selected server, Container >
+Container-Host installs Docker/Compose or Podman from Debian APT sources:
+review plan, enter group and confirm maintenance window; explicitly start
+Docker if needed. Local system-wide/rootful engines only. Pull explicit
+registry images; create named local volumes and bridge networks. Create
+containers from local images, optional named volume and explicit IPv4 port
+binding (loopback by default); review plan, confirm name and LAN exposure.
+View logs, start/stop/restart or remove stopped containers without deleting
+volumes. Compose lists existing projects; managed projects are built from
+forms (same project name for multiple services), review and type name.
+Up without build/pull/forced recreation, Stop, Down without deleting volumes;
+Down before adding a service. No arbitrary Compose YAML, privileged
+containers, host binds, rootless management or exposed Docker socket.
+Podman Compose provider installation only; managed projects use Docker.
+No orchestration or LXC. Test images and changes in a lab first. RemoteApp/RD Gateway is inventory only, not an end-to-end
 RDP/TLS/OIDC/broker test. Interface remains German. Real multi-host
 Cockpit + cluster/storage/service integration acceptance still outstanding.
 

@@ -66,10 +66,19 @@ Auf dem jeweils ausgewählten Zielserver die Fachpakete \prog{ice2k-clustermgr} 
 \item \ui{Failover-Cluster}: Quorum, STONITH, Zeuge, Knoten, Ressourcen und Constraints. Standby beenden/setzen, einfache VIP-/Webdienst-Ressourcen aktivieren/deaktivieren; Name bzw. ID eingeben, Fencing und Abhängigkeiten bestätigen. Backend prüft erneut; keine automatische Recovery.
 \item \ui{Dateien und Dateifreigabe} -- \ui{SMB3 / Datei-HA}: effektive Samba-Einstellungen, Freigaben, CTDB/IP und OCFS2/O2CB. Nur Assistent-CTDB starten oder lokal SMB/CTDB stoppen, Zielserver bestätigen. Experimentelle CA nicht produktiv voraussetzen.
 \item \ui{Speicher} -- \ui{Speicherreplikat}: Kernel/Utilities, Rollen, Quorum, Disk- und Replikationszustand. Nur Inventar, keine Promotion, Mounts oder Initial-Synchronisation im Browser.
-\item \ui{Container}: systemweite Docker- und rootful Podman-Inventare, Start/Stopp einzelner vorhandener Container nach Namensbestätigung; Docker-Compose-Projektliste. Keine Docker-Socket-Freigabe, keine fremden Rootless-Container, kein Compose-Deployment.
+\item \ui{Container}: Engine-Einrichtung, systemweite Docker-/rootful Podman-Container, Images, Volumes, Netzwerke und verwaltete Docker-Compose-Projekte.
 \item \ui{RemoteApp / RD-Gateway}: xrdp/Weston-Systemdienste, Connection-Broker-Userdienste des angemeldeten Benutzers und passende Gateway-Container. Kein Ende-zu-Ende-Test der TLS-/OIDC-/RDP-Anmeldung; Einrichtung in den Fachprogrammen.
 \end{itemize}
 Vor Aktionen Zielserver und Auswirkung prüfen. Die echten Mehrserver-, Failover- und Dienste-Abnahmetests bleiben offen; Oberfläche weiterhin Deutsch.
+
+\subsection{Container-Host und Compose einrichten}
+\begin{enumerate}
+\item Im Server-Manager (Profil Server 2016 oder neuer) das Feature \ui{Container} hinzufügen. Der Assistent installiert die Verwaltung, fragt nach dem Öffnen des Admin Centers und ggf. der Cockpit-Aktivierung (HTTPS-Port 9090). Firewall und Zertifikat vorher prüfen.
+\item Zielserver wählen, \ui{Container} -- \ui{Container-Host}. Docker/Compose oder Podman installieren: APT-Vorschau, Paketgruppenname und Wartungsfenster bestätigen. Paketinstallation kann Dienste starten. Docker bei Bedarf separat starten.
+\item Unter Docker bzw. Podman Image mit expliziter Registry laden; optional benanntes lokales Volume oder Bridge-Netzwerk anlegen. Container aus vorhandenem lokalem Image erstellen, ggf. Volume und IPv4-Port wählen. Standard Loopback; LAN-Freigabe bewusst bestätigen. Vorschau und Namen bestätigen. Protokoll, Start/Stopp, Neustart und Entfernen gestoppter Container ohne Volumelöschung sind möglich.
+\item Unter \ui{Docker Compose} Projekt/Dienst anlegen, Vorschau prüfen, Projektnamen bestätigen. Weitere Dienste mit gleichem Projektnamen hinzufügen, solange keine Projektcontainer vorhanden sind. Up startet ohne Build/Pull/erzwungene Neuerstellung; Stop hält an, Down entfernt Projektcontainer/Netz ohne Volumelöschung. Vor Dienst-Ergänzung Down. Fremde Projekte nur Inventar.
+\end{enumerate}
+Keine beliebige YAML, Host-Bind-Mounts, privilegierten Container, fremde Rootless-Container, Docker-Socket-Freigabe, Orchestrierung oder LXC. Podman-Compose-Provider installierbar; verwaltete Compose-Projekte nur Docker. Echte Engine- und Mehrserver-Tests stehen aus.
 
 \needspace{50mm}
 \section{Wenn die Verbindung scheitert}

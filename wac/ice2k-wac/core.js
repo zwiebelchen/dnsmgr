@@ -315,7 +315,7 @@
     // Fixed application protocol for the installed root workers. No shell,
     // paths or actions supplied by the remote server.
     const WORKERS = { cluster: ["clustermgr/worker.py", ["status","standby","unstandby","enable","disable"]],
-                      smb: ["haops/smb_worker.py", ["status","start","stop"]], drbd: ["haops/drbd_worker.py", ["status"]] };
+                      smb: ["haops/smb_worker.py", ["status","start","stop"]], drbd: ["haops/drbd_worker.py", ["status"]], container: ["haops/container_worker.py", ["status","packages-plan","packages-apply","docker-start","containers","images","volumes","networks","pull","container-action","resource-create","run-plan","run-apply","compose-list","projects","project-plan","project-apply","project-action"]] };
     core.haRequest = (kind, action, data = {}) => {
         if (!Object.hasOwn(WORKERS,kind) || !WORKERS[kind][1].includes(action)) throw new Error("Unbekannte Aktion.");
         return {args: ["/usr/bin/python3","-I","/usr/lib/ice2k/"+WORKERS[kind][0]], options: {admin:true,input:JSON.stringify({action,data})}};

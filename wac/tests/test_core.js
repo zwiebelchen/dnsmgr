@@ -50,5 +50,7 @@ const id = "a".repeat(64);
 eq("Docker JSONL",c.containerRows("docker",JSON.stringify({ID:id,Names:"abc",Image:"foo",State:"running",Ports:"80/tcp"})).map(r=>[r.engine,r.id,r.name,r.state,r.ports]),[["docker",id,"abc","running","80/tcp"]]);
 eq("Podman JSON",c.containerRows("podman",JSON.stringify([{Id:id,Names:["abc"],Image:"foo",State:"exited",Ports:[{host_port:80,container_port:8080,protocol:"tcp"}]}])).map(r=>[r.engine,r.name,r.state,r.ports]),[["podman","abc","exited","80:8080:tcp"]]);
 eq("Container feste argv",[c.containerCommand("docker","stop",id),rejects(()=>c.containerCommand("docker","rm",id)),rejects(()=>c.containerCommand("podman","start","--all")),rejects(()=>c.containerRows("docker",'{"ID":"--all"}'))],[["docker","stop",id],true,true,true]);
+eq("Container worker fixed argv",c.haRequest("container","run-plan",{engine:"docker"}),{args:["/usr/bin/python3","-I","/usr/lib/ice2k/haops/container_worker.py"],options:{admin:true,input:'{"action":"run-plan","data":{"engine":"docker"}}'}});
+eq("Container worker no arbitrary execution",[rejects(()=>c.haRequest("container","exec")),rejects(()=>c.haRequest("container","shell")),rejects(()=>c.haRequest("container","compose-raw"))],[true,true,true]);
 console.log((n - bad) + " von " + n + " Prüfungen bestanden");
 process.exit(bad ? 1 : 0);

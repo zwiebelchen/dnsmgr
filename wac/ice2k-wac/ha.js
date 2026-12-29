@@ -88,38 +88,88 @@
             ...section("Replikation",table(["Ressource","Peer","Verbindung","Peer-Rolle","Replikation","Peer-Disk","Out of sync"],arr(d.resources).flatMap(r=>arr(r.connections).flatMap(c=>arr(c.peer_devices).map(x=>[r.name,c.name||c["peer-node-id"],c["connection-state"],c["peer-role"],x["replication-state"],x["peer-disk-state"],x["out-of-sync"]]))))),
             d.legacy ? block(d.legacy) : null]);
     };
-    function containers(S,engine) {
-        return S.run(engine==="docker"?["docker","ps","-a","--no-trunc","--format","{{json .}}"]:["podman","ps","-a","--no-trunc","--format","json"],{admin:true}).then(t=>core.containerRows(engine,t));
-    }
-    tools.push({id:"containers",title:"Container",icon:"apps",open(S){
-        const body=h("div");
-        const edit=(r,action)=>ui.panel({title:(action==="start"?"Starten: ":"Stoppen: ")+r.name,ok:"Ausführen",danger:true,
-            text:"Ziel: "+S.label+" · "+r.engine+". Bestehender Container; kein Image-Download oder Löschen.",
-            fields:[{name:"confirm",label:"Zur Bestätigung den Containernamen eingeben: "+r.name}],run:v=>{
-                if(!S.alive()||v.confirm!==r.name)throw new Error("Bestätigung fehlt.");
-                return S.busy(S.run(core.containerCommand(r.engine,action,r.id),{admin:true}));
-            }}).then(ok=>{if(ok&&S.alive())S.reload();});
-        for(const engine of ["docker","podman"]){
-            const dest=h("div",null,"Wird abgefragt …");
-            ui.put(body,section(engine==="docker"?"Docker":"Podman (rootful)",dest));
-            S.busy(containers(S,engine)).then(rows=>{if(S.alive())ui.fill(dest,table(["Name","Image","Status","Ports","Aktion"],rows.map(r=>[r.name,r.image,r.status||r.state,r.ports,
-                ["running","exited","created","stopped","configured"].includes(r.state)?button(r.state==="running"?"Stoppen":"Starten",()=>edit(r,r.state==="running"?"stop":"start")):"–"])));},
-                ex=>{if(S.alive())ui.fill(dest,h("p",{class:"note"},engine+" nicht verfügbar: "+ui.message(ex)));});
+    const cquery=(S,action,data={})=>query(S,"container",action,data).then(r=>{
+        if(!Object.hasOwn(r,"value"))throw new Error("Unbekannte Container-Antwort.");
+        return r.value;
+    });
+    function containers(S,engine){return cquery(S,"containers",{engine});}
+    const portText=p=>Array.isArray(p)?p.map(x=>typeof x==="object"?[x.host_ip,x.host_port,x.container_port,x.protocol].filter(v=>v!=null).join(":"):String(x)).join(", "):p;
+    const input=(name,label,value="")=>({name,label,value});
+    const check=(name,label)=>({name,label,type:"check",value:false});
+    function containerPage(S){
+        const reload=()=>{if(S.alive())S.reload();};
+        const refresh=(dest,p,render)=>S.busy(p).then(v=>{if(S.alive())ui.fill(dest,render(v));},
+            ex=>{if(S.alive())ui.fill(dest,h("p",{class:"error",role:"alert"},"Nicht verfügbar: "+ui.message(ex)+" (ice2k-cli auf Zielserver prüfen)."));});
+        const perform=(a,d)=>{if(!S.alive())throw new Error("Serveransicht gewechselt.");return S.busy(cquery(S,a,d));};
+        const confirm=(label,ident,action,data,description="")=>ui.panel({title:label,ok:"Ausführen",danger:true,
+            text:"Zielserver: "+S.label+". "+description,fields:[input("confirm","Exakt eingeben: "+ident)],
+            run:v=>{if(v.confirm!==ident)throw new Error("Bestätigung fehlt.");return perform(action,{...data,confirm:v.confirm});}}).then(ok=>{if(ok)reload();});
+        const preview=(label,fields,planAction,applyAction,data,target,render,extra={})=>{
+            let p,d;
+            return ui.panel({title:label,ok:"Vorschau",text:"Zielserver: "+S.label,fields,run:async v=>{d={...data,...v};p=await perform(planAction,d);}})
+                .then(ok=>{if(!ok||!S.alive())return;const ident=target(p,d);
+                    return ui.panel({title:label+" – bestätigen",danger:true,ok:"Anwenden",text:[h("p",{class:"note"},"Zielserver: "+S.label),block(render(p))],
+                    fields:[input("confirm","Exakt eingeben: "+ident),...(extra.maintenance?[check("maintenance","Wartungsfenster und möglichen Dienststart bestätigen")]:[])],run:v=>{if(v.confirm!==ident||(extra.maintenance&&!v.maintenance))throw new Error("Bestätigung fehlt.");return perform(applyAction,{...d,...extra,...v,hash:p.hash,confirm:v.confirm});}}).then(ok2=>{if(ok2)reload();});
+                });
+        };
+        function install(group){
+            return preview("Pakete installieren",[],"packages-plan","packages-apply",{group},()=>group,p=>p.plan,{maintenance:true});
         }
-        const compose=h("div",null,"Wird abgefragt …");
-        S.busy(S.run(["docker","compose","ls","--all","--format","json"],{admin:true})).then(t=>{
-            const rows=JSON.parse(t);
-            if(!Array.isArray(rows))throw new Error("Compose-Status unbekannt.");
-            if(S.alive())ui.fill(compose,table(["Projekt","Status","Dateien"],rows.map(r=>[r.Name,r.Status,r.ConfigFiles])));
-        }).catch(ex=>{if(S.alive())ui.fill(compose,h("p",{class:"note"},"Compose nicht verfügbar: "+ui.message(ex)));});
-        return [title("Container"),h("div",{class:"commands"},button("Aktualisieren",S.reload)),h("p",{class:"note"},"Nur bestehende systemweite Docker- und rootful Podman-Container. Rootless-Container anderer Benutzer und Erstellung/Deployment sind nicht enthalten."),body,...section("Docker Compose",compose)];
-    }});
+        const formFields=(compose=false)=>[
+            ...(compose?[input("project","Projektname (klein geschrieben)")]:[]),
+            input("name",compose?"Dienstname (klein geschrieben)":"Containername"),
+            input("image","Vollständiges lokales Image","docker.io/library/nginx:stable"),
+            input("host_ip","Bind-Adresse (kein Wildcard)","127.0.0.1"),input("host_port","Host-Port (optional)"),input("container_port","Container-Port (optional)"),
+            {name:"protocol",label:"Protokoll",type:"select",value:"tcp",options:[["tcp","TCP"],["udp","UDP"]]},
+            check("expose","LAN-Freigabe an gewählter lokaler IP ausdrücklich erlauben"),
+            input("volume","Vorhandenes benanntes lokales Volume (optional)"),input("target","Pfad im Container (optional)"),
+            {name:"restart",label:"Neustartregel",type:"select",value:"no",options:[["no","Nein"],["unless-stopped","Unless stopped"],["on-failure","On failure"]]}];
+        function host(){
+            const dest=h("div",null,"Wird abgefragt …");
+            refresh(dest,cquery(S,"status"),r=>[
+                table(["Engine","Installiert","Bereit","Dienst","Compose"],Object.entries(r).map(([k,v])=>[k,v.installed?"Ja":"Nein",v.ready?"Ja":"Nein",v.service,v.compose?"Ja":"Nein"])),
+                h("div",{class:"commands"},button("Docker / Compose installieren",()=>install("docker")),button("Podman installieren",()=>install("podman")),
+                    button("Podman Compose installieren",()=>install("podman-compose")),
+                    r.docker&&r.docker.installed&&!r.docker.ready?button("Docker-Dienst starten",()=>confirm("Docker starten","docker","docker-start",{},"Nur lokaler Docker-Service, kein Socket im Netzwerk.")):null),
+                h("p",{class:"note"},"APT-Vorschau ohne Paketentfernung. Paketinstallationen können Dienste starten. Podman ist hier daemonless/rootful; keine fremden Rootless-Container.")]);
+            return dest;
+        }
+        function enginePage(e){
+            const dest=h("div"),list=h("div",null,"Wird abgefragt …"),imgs=h("div",null,"Wird abgefragt …"),vols=h("div",null,"Wird abgefragt …"),nets=h("div",null,"Wird abgefragt …");
+            const action=(r,a,label)=>confirm(label,r.name,"container-action",{engine:e,id:r.id,operation:a},a==="rm"?"Nur beendeter Container, keine Volumes löschen.":"Verbindungen können unterbrochen werden.");
+            const logs=r=>perform("container-action",{engine:e,id:r.id,operation:"logs"}).then(x=>{if(S.alive())ui.panel({title:"Letzte Meldungen: "+r.name,text:block(x.logs),ok:"Schließen",run:()=>{}});},ui.fail);
+            refresh(list,containers(S,e),rows=>table(["Name","Image","Status","Ports","Aktionen"],rows.map(r=>[r.name,r.image,r.status||r.state,portText(r.ports),h("div",{class:"commands"},
+                r.state==="running"?button("Stoppen",()=>action(r,"stop","Container stoppen")):button("Starten",()=>action(r,"start","Container starten")),
+                r.state==="running"?button("Neustart",()=>action(r,"restart","Container neu starten")):button("Entfernen",()=>action(r,"rm","Beendeten Container entfernen")),
+                button("Protokoll",()=>logs(r)))])));
+            refresh(imgs,cquery(S,"images",{engine:e}),rows=>table(["Image","ID","Größe"],rows.map(r=>[arr(r.names).join(", "),r.id,r.size])));
+            refresh(vols,cquery(S,"volumes",{engine:e}),rows=>table(["Name","Treiber"],rows.map(r=>[r.name,r.driver])));
+            refresh(nets,cquery(S,"networks",{engine:e}),rows=>table(["Name","Treiber"],rows.map(r=>[r.name,r.driver])));
+            const pull=()=>ui.panel({title:"Image herunterladen",text:"Ziel: "+S.label+" · "+e+". Nur vertrauenswürdige Images auswählen; keine Anmeldung an privaten Registries im Browser.",ok:"Herunterladen",fields:[input("image","Image-Referenz","docker.io/library/nginx:stable"),input("confirm","Image-Referenz erneut eingeben")],run:v=>perform("pull",{engine:e,...v})}).then(ok=>{if(ok)reload();});
+            const resource=kind=>ui.panel({title:kind==="volume"?"Lokales Volume anlegen":"Bridge-Netzwerk anlegen",text:"Ziel: "+S.label+" · "+e,fields:[input("name","Name"),input("confirm","Name erneut eingeben")],run:v=>perform("resource-create",{engine:e,kind,...v})}).then(ok=>{if(ok)reload();});
+            ui.put(dest,h("div",{class:"commands"},button("Container erstellen",()=>preview("Container erstellen",formFields(),"run-plan","run-apply",{engine:e},p=>p.name,p=>JSON.stringify(p.args,null,2))),button("Image herunterladen",pull)));
+            ui.put(dest,section("Container",list));ui.put(dest,section("Images",imgs));ui.put(dest,section("Volumes",[button("Volume anlegen",()=>resource("volume")),vols]));
+            ui.put(dest,section("Netzwerke",[button("Bridge-Netzwerk anlegen",()=>resource("network")),nets]));return dest;
+        }
+        function compose(){
+            const dest=h("div"),all=h("div",null,"Wird abgefragt …"),managed=h("div",null,"Wird abgefragt …");
+            refresh(all,cquery(S,"compose-list"),rows=>table(["Projekt","Status","Dateien"],rows.map(r=>[r.Name,r.Status,r.ConfigFiles])));
+            const act=(r,a,label)=>confirm(label,r.project,"project-action",{project:r.project,operation:a},a==="down"?"Entfernt nur Projektcontainer/Netzwerk, keine benannten Volumes.":"Keine Build-/Pull-Automatik; vorhandene Container werden nicht erzwungen neu erstellt.");
+            refresh(managed,cquery(S,"projects"),rows=>table(["Projekt","Dienste","Aktionen"],rows.map(r=>[r.project,arr(r.services).join(", "),r.valid?h("div",{class:"commands"},
+                button("Up",()=>act(r,"up","Projekt starten")),button("Stop",()=>act(r,"stop","Projekt stoppen")),button("Down",()=>act(r,"down","Projektcontainer entfernen"))):"Dateien geändert/ungültig"])));
+            ui.put(dest,h("p",{class:"note"},"Docker Compose: vorhandene Projekte als Inventar. Eigene Projekte aus Formularen, gleiche Projektnamen für weitere Dienste (nur ohne vorhandene Projektcontainer). Nur lokale Images und vorhandene benannte Volumes; keine Bind-Mounts oder privilegierten Container."));
+            ui.put(dest,button("Projekt erstellen / Dienst hinzufügen",()=>preview("Compose-Dienst hinzufügen",formFields(true),"project-plan","project-apply",{},p=>p.project,p=>p.config)));
+            ui.put(dest,section("Verwaltete Projekte",managed));ui.put(dest,section("Alle Docker-Compose-Projekte",all));return dest;
+        }
+        return [title("Container"),h("div",{class:"commands"},button("Aktualisieren",reload)),ui.tabs([["Container-Host",host],["Docker",()=>enginePage("docker")],["Podman",()=>enginePage("podman")],["Docker Compose",compose]])];
+    }
+    tools.push({id:"containers",title:"Container",icon:"apps",open:containerPage});
     tools.push({id:"remoteapp",title:"RemoteApp / RD-Gateway",icon:"server",open(S){
         const dest=h("div"),svc=h("div",null,"Wird abgefragt …"),broker=h("div",null,"Wird abgefragt …"),gateway=h("div",null,"Wird abgefragt …");
         const queryUnits=(args,el)=>S.busy(S.run(args,{admin:false})).then(t=>{if(S.alive())ui.fill(el,block(t.trim()||"Keine passenden Dienste."));},ex=>{if(S.alive())ui.fill(el,h("p",{class:"note"},"Status nicht verfügbar: "+ui.message(ex)));});
         queryUnits(["systemctl","list-units","--all","--type=service","--no-legend","--plain","--no-pager","xrdp*.service","weston*.service"],svc);
         queryUnits(["systemctl","--user","list-units","--all","--type=service","--no-legend","--plain","--no-pager","ice2k-rdbroker@*.service"],broker);
-        S.busy(containers(S,"docker")).then(rows=>{if(S.alive())ui.fill(gateway,table(["Container","Image","Status","Ports"],rows.filter(r=>/rdpgw|rdgateway/.test(r.image.toLowerCase()+" "+r.name.toLowerCase())).map(r=>[r.name,r.image,r.status||r.state,r.ports])));},
+        S.busy(containers(S,"docker")).then(rows=>{if(S.alive())ui.fill(gateway,table(["Container","Image","Status","Ports"],rows.filter(r=>/rdpgw|rdgateway/.test(r.image.toLowerCase()+" "+r.name.toLowerCase())).map(r=>[r.name,r.image,r.status||r.state,portText(r.ports)])));},
             ex=>{if(S.alive())ui.fill(gateway,h("p",{class:"note"},"Docker-Status nicht verfügbar: "+ui.message(ex)));});
         ui.put(dest,section("xrdp / Weston – Systemdienste",svc));ui.put(dest,section("Connection Broker – angemeldeter Benutzer",broker));ui.put(dest,section("RD-Gateway – passende Docker-Container",gateway));
         return [title("RemoteApp / RD-Gateway"),h("div",{class:"commands"},button("Aktualisieren",S.reload)),

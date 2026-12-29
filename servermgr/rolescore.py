@@ -156,7 +156,7 @@ def plan(version, ids, inv, action="add"):
             continue
         if item.tool and (item.mode == "wizard" or item.kind in ("role", "service")):
             setups.append(item.id)
-        if item.id in ("smb3","replica") and "ice2k-cli" not in inv.packages:
+        if item.id in ("smb3","replica","containers","wac") and "ice2k-cli" not in inv.packages:
             packages.add("ice2k-cli")
         if item.mode != "wizard":
             packages.update(set(item.packages) - inv.packages)

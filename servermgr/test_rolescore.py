@@ -57,6 +57,12 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(c.parse_units(raw), {"named.service":"active","bind9.service":"active"})
 
 class PlanTests(unittest.TestCase):
+    def test_container_engine_install_is_separate(self):
+        for version,role in (("srv16","containers"),("srv19","wac")):
+            p=c.plan(version,[role],inv())
+            self.assertEqual(set(p.packages),{"ice2k-cli","ice2k-wac"})
+            self.assertEqual(p.setups,(role,))
+
     def test_add_packages_and_parent(self):
         p = c.plan("srv12", ["ftp", "print"], inv())
         self.assertEqual(set(p.items), {"ftp","web","print"})
