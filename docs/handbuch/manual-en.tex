@@ -921,6 +921,16 @@ From Server 2008, Server Manager lists Failover Clustering. The \prog{clustermgr
 \end{enumerate}
 DNS/AD/Kea native replication, CTDB/OCFS2 for Samba file servers, DRBD and Pacemaker for exclusive storage, Keycloak with redundant DB, Proxmox for VMs. See \file{docs/ha-plan-en.md}. Real QNetd, IPMI, Pacemaker and VRRP tests are outstanding; not production-certified.
 
+\subsection{Rolling node maintenance}
+From Server Manager profile 2012, select \ui{Rollierende Updates} (Rolling updates) in the existing Failover Cluster Manager. This is a manual, guarded package-update workflow, not a distribution or fully automatic cluster OS upgrade. Maintain one node at a time. Test fencing, quorum/witness, backups, capacity, independent HA services (CTDB, DRBD, Kea, AD, Keepalived), replication and mixed-version compatibility in staging.
+\begin{enumerate}
+\item Check local node. All members online, clean, no other node under maintenance. Drain sets persistent Pacemaker standby; refresh and wait for all resources to move and active peer fencing.
+\item Refresh package lists, review APT simulation; type exact node name and attest tested mixed-version operation. No removals, new packages or major changes to core cluster packages. Plan hash, vote count, projected quorum and resource placement are rechecked.
+\item Explicitly reboot if needed; standby persists across reboot. Log in again and validate services/status. End standby only after confirmed health check, without incomplete dpkg transaction/reboot marker.
+\item Maintain the next node only after successful rejoin.
+\end{enumerate}
+Independent HA services are not drained automatically. Package scripts may restart services. On failure no automatic continuation/recovery; leave node in standby. No zero-downtime guarantee; live multi-node acceptance outstanding.
+
 \section{Hyper-V Manager (hvmgr)}
 \shot[0.85]{hyperv}{Hyper-V Manager with the connection window of a virtual machine}
 Windows Server has included Hyper-V Manager since 2008; here it is available in every edition. The virtual machines run on QEMU/KVM. The processor must support virtualization, and it must be enabled in the BIOS. Without it everything is very slow; the wizard warns you in that case.

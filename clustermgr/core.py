@@ -1,5 +1,7 @@
 """Conservative local Pacemaker/Corosync management; no forced recovery."""
 import ipaddress
+import hashlib
+import fcntl
 import os
 import shlex
 import tempfile
@@ -129,6 +131,8 @@ def parse_status(monitor,cib):
     for r in root.findall("./resources//resource"):
         resources.append({"id":r.get("id",""),"agent":r.get("resource_agent",""),"role":r.get("role",""),
                           "active":yes(r.get("active")),"failed":yes(r.get("failed")),
+                          "pending":bool(r.get("pending")) and r.get("pending") not in ("false","none",""),
+                          "managed":yes(r.get("managed","true")),"blocked":yes(r.get("blocked")),
                           "nodes":", ".join(n.get("name","") for n in r.findall("node"))})
     props={}
     for n in conf.findall("./configuration/crm_config/cluster_property_set/nvpair"):
@@ -152,7 +156,7 @@ def parse_status(monitor,cib):
             "quorate":dc is not None and yes(dc.get("with_quorum")) and yes(dc.get("present")),
             "stonith_enabled":stonith,"fence_devices":[r.get("id","") for r in fence],
             "quorum_policy_safe":quorum_policy,"maintenance":maintenance,
-            "nodes":ns,"resources":resources}
+            "nodes":ns,"resources":resources,"failures":bool(root.findall("./failures/failure"))}
 
 def status():
     env=prereqs()
@@ -458,3 +462,129 @@ def vrrp_action(action,data):
         run(["keepalived","--config-test","--use-file",str(VRRP_FILE)])
     run(["systemctl",action,"keepalived.service"],timeout=180)
     return status()
+
+
+# Rolling node maintenance: only the local cluster member, one at a time.
+# Never change cluster quorum/fencing policy, perform a distribution upgrade,
+# automatically advance to a second node, or implicitly rejoin after an error.
+UPGRADE_ARGS=["apt-get","--no-remove","-o","APT::Get::Upgrade-Allow-New=false","upgrade"]
+REBOOT_REQUIRED=Path("/run/reboot-required")
+
+def rolling_node():
+    return name(run(["crm_node","-n"]).stdout.strip(),253)
+
+def rolling_votes(c):
+    q=run(["corosync-quorumtool","-s"]).stdout
+    def number(key):
+        m=re.search(r"^"+re.escape(key)+r":\s*(\d+)\s*$",q,re.M)
+        if not m:raise Error("Cannot verify projected quorum votes.")
+        return int(m.group(1))
+    flags=re.search(r"^Flags:\s*(.*)$",q,re.M)
+    if not flags or "2Node" in flags.group(1).split():raise Error("Nonstandard or unknown quorum mode.")
+    expected=number("Expected votes"); total=number("Total votes"); quorum=number("Quorum")
+    witness=c.get("witness",{}).get("connected") is True
+    # Support standard one-vote data nodes only; membership listing verifies
+    # vote weights independently rather than inferring them from node count.
+    membership=run(["corosync-quorumtool","-l"]).stdout
+    votes=[int(m.group(1)) for m in re.finditer(r"^\s*(?:0x[0-9a-fA-F]+|\d+)\s+(\d+)\s+.+$",membership,re.M)]
+    count=len(c["nodes"])+(1 if witness else 0)
+    if expected!=count or total!=count or len(votes)!=count or any(v!=1 for v in votes) or total-1<quorum:
+        raise Error("Projected quorum or standard one-vote membership could not be verified. No update.")
+
+def rolling_check(data,drained):
+    c=safe_cluster(data);n=rolling_node()
+    if data.get("node")!=n or data.get("workloads_verified") is not True:
+        raise Error("Confirm local node and verify independent HA services, capacity and backups.")
+    local=next((x for x in c["nodes"] if x["name"]==n),None)
+    if not local or local["standby"] is not drained or any(not x["online"] or x["unclean"] or x["maintenance"] or (x["name"]!=n and x["standby"]) for x in c["nodes"]):
+        raise Error("All members must be online and clean; only the selected local node may be in standby.")
+    if c.get("failures") or any(r["failed"] or r.get("pending") or r.get("blocked") or (r["active"] and not r.get("managed",True)) for r in c["resources"]):
+        raise Error("Resource failures, pending operations or unmanaged/blocked resources require investigation.")
+    rolling_votes(c)
+    if drained:
+        active=[r for r in c["resources"] if r["active"]]
+        if any(not r["nodes"] or n in r["nodes"].split(", ") for r in active):
+            raise Error("Drain incomplete or active resource placement unknown.")
+        if not any(r["id"] in c["fence_devices"] for r in active):
+            raise Error("No active peer fencing resource.")
+    return n
+
+def rolling_status():
+    env=status()
+    try:local=rolling_node()
+    except Error:local=""
+    env["rolling"]={"node":local,"reboot_required":REBOOT_REQUIRED.exists()}
+    return env
+
+def rolling_drain(data):
+    n=rolling_check(data,False)
+    run(["crm_standby","--node",n,"--lifetime","forever","--update","on"],timeout=180)
+    return rolling_status()
+
+def rolling_plan(data):
+    n=rolling_check(data,True)
+    p=run([UPGRADE_ARGS[0],"-s",*UPGRADE_ARGS[1:]],timeout=180)
+    if re.search(r"^(Remv|Purg)\s",p.stdout,re.M):
+        raise Error("APT would remove packages.")
+    # Do not silently allow cluster-stack major upgrades. Check exact version
+    # pairs for currently installed core packages; routine same-major updates
+    # still require separately attested upstream mixed-version compatibility.
+    for line in p.stdout.splitlines():
+        if line.startswith("Inst "):
+            pkg=line.split()[1].split(":")[0]
+            m=re.match(r"^Inst\s+\S+\s+\[([^\]]+)\]\s+\((\S+)",line)
+            if not m:raise Error("Plan contains a new package or unknown version pair.")
+            if re.match(r"^(?:pacemaker|corosync|pcs$|resource-agents|fence-agents|libpacemaker|libcrm|libcib|libpe-|libstonith|libqb|libknet|libcmap|libcpg|libvotequorum|libquorum)",pkg):
+                def major(v):
+                    m=re.match(r"^(?:\d+:)?(\d+)",v)
+                    return m.group(1) if m else None
+                old,new=map(major,m.groups())
+                if not old or old!=new:raise Error("Cluster-stack major version change blocked; use a separately tested migration procedure.")
+    env=rolling_status()
+    env["rolling"].update({"node":n,"plan":p.stdout,"hash":hashlib.sha256(p.stdout.encode()).hexdigest()})
+    return env
+
+def rolling_upgrade(data):
+    n=rolling_check(data,True)
+    if data.get("confirm")!=n or data.get("compatibility_verified") is not True:
+        raise Error("Review compatibility of mixed package versions, test on staging and type exact local node.")
+    p=rolling_plan(data)["rolling"]
+    if data.get("hash")!=p["hash"]:raise Error("APT plan changed. Review again.")
+    # Recheck cluster after the simulation, immediately before starting APT.
+    rolling_check(data,True)
+    run([UPGRADE_ARGS[0],"-y","-o","Dpkg::Options::=--force-confdef","-o","Dpkg::Options::=--force-confold",*UPGRADE_ARGS[1:]],timeout=None)
+    return rolling_status()
+
+def rolling_refresh(data):
+    rolling_check(data,True)
+    run(["apt-get","update"],timeout=None)
+    return rolling_status()
+
+def rolling_reboot(data):
+    n=rolling_check(data,True)
+    if data.get("confirm")!=n:raise Error("Type exact local node to reboot.")
+    result=rolling_status()
+    run(["systemctl","--no-block","reboot"],timeout=15)
+    return result
+
+def rolling_rejoin(data):
+    n=rolling_check(data,True)
+    if data.get("confirm")!=n or data.get("health_verified") is not True or REBOOT_REQUIRED.exists():
+        raise Error("Complete required reboot and validate updated services, storage and cluster before rejoin.")
+    if run(["dpkg","--audit"]).stdout.strip():raise Error("Incomplete package transactions; resolve before rejoin.")
+    run(["crm_standby","--node",n,"--lifetime","forever","--update","off"],timeout=180)
+    return rolling_status()
+
+def rolling_action(action,data):
+    if action=="rolling-status":return rolling_status()
+    actions={"rolling-drain":rolling_drain,"rolling-refresh":rolling_refresh,
+             "rolling-plan":rolling_plan,"rolling-upgrade":rolling_upgrade,
+             "rolling-reboot":rolling_reboot,"rolling-rejoin":rolling_rejoin}
+    if action not in actions:raise Error("Unknown rolling action.")
+    p=Path("/run/ice2k-cluster/rolling.lock");root_dir(p.parent)
+    fd=os.open(p,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    try:
+        try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:raise Error("Another local rolling maintenance action is running.") from None
+        return actions[action](data)
+    finally:os.close(fd)

@@ -97,3 +97,64 @@ IPMI, QNetd or VRRP test has been performed here; not production-certified.
 No automatic updates of existing configuration, no generic storage/VM resource
 activation, no arbitrary fence agent or credential synchronization. Other
 profiles and deeper events/storage/network diagnostics remain separate.
+
+
+## Rollierende Knotenwartung (DE)
+
+Im vorhandenen Failover-Clustermanager ab Server-Manager-Profil 2012 unter
+**Rollierende Updates**: jeweils lokal auf genau einem Knoten arbeiten.
+Vorher getestetes Fencing, unabhängigen Zeugen bei zwei Datenknoten, Sicherung,
+Kapazität, Replikation und separate HA-Dienste (CTDB/OCFS2, DRBD, Keepalived,
+Kea, AD etc.) überprüfen; diese werden nicht automatisch drainiert. In einem
+separaten Testcluster Paket- und Mischversionskompatibilität überprüfen.
+1. Lokalen Knoten prüfen; alle Mitglieder müssen online/sauber sein.
+2. Drain: dauerhaften Pacemaker-Standby setzen. Auf vollständige Verschiebung
+   aller Ressourcen und aktive Fence-Ressource auf einem Peer warten.
+3. Paketlisten aktualisieren; APT-Vorschau prüfen. Kein Paketentfernen, keine
+   neuen Pakete, keine Cluster-Stack-Major-Wechsel, kein Distributionsupgrade.
+   Exakten Knotennamen und Mischbetrieb bestätigen. Vor Ausführung prüft der
+   Worker Plan-Hash, Quorum und Ressourcen erneut. Konfigurationsdateien werden
+   bei Konflikt beibehalten; Paket-Skripte können Dienste neu starten.
+4. Bei Bedarf ausdrücklich lokalen Knoten neu starten. Standby bleibt
+   über Neustart erhalten. Neu anmelden und Status prüfen.
+5. Rejoin erst bei sauberem Cluster, ohne offene dpkg-Transaktion oder
+   Neustartmarkierung und nach bestätigtem Dienst-/Storage-/Replikationstest.
+   Erst nach erfolgreichem Rejoin den nächsten Knoten bearbeiten.
+
+Standardquorum mit einer Stimme pro Datenknoten wird zusätzlich anhand der
+Corosync-Mitgliederliste überprüft. Keine parallele lokale Wartungsaktion
+(im Worker gesperrt), keine automatische Fortsetzung, keine automatische
+Recovery/rollback. Verliert der Cluster eine weitere Stimme oder wird eine
+Ressource fehlerhaft, blockiert der nächste Schritt. Manuelle Schritte
+außerhalb des Assistenten können die Schutzvorkehrungen umgehen.
+Nicht garantiert unterbrechungsfrei; bei Fehlern Standby belassen und Ursache
+untersuchen. Live-Tests von APT, Reboot, Fencing und Anwendungsfailover offen.
+
+## Rolling node maintenance (EN)
+
+In the existing Failover Cluster Manager from Server Manager profile 2012,
+select **Rolling updates**. Work locally on exactly one node at a time.
+Verify tested fencing, independent witness for two-node clusters, backups,
+capacity, replication and separate HA services (CTDB/OCFS2, DRBD, Keepalived,
+Kea, AD etc.); they are not automatically drained. Test package and mixed
+version compatibility on a staging cluster.
+1. Check local node; all members must be online and clean.
+2. Drain into persistent Pacemaker standby. Wait for all resources to leave
+   the node and an active fencing resource on a peer.
+3. Refresh package lists and review APT simulation. No removals, new packages,
+   cluster-stack major version changes or distribution upgrades. Type node
+   name and attest mixed-version compatibility. Worker rechecks plan hash,
+   quorum and resource placement. Existing configuration is retained on
+   conflicts; package scripts may restart services.
+4. Explicitly reboot local node if required. Standby persists across reboot.
+   Log in again and check status.
+5. Rejoin only with clean cluster, no incomplete dpkg transaction or reboot
+   marker, and confirmed service/storage/replication tests. Proceed to the next
+   node only after successful rejoin.
+
+Standard one-vote membership and projected quorum verified from Corosync.
+Concurrent local maintenance operations are locked; no automatic continuation,
+recovery or rollback. The next step blocks on a failed resource or unsafe
+quorum. Actions outside the wizard can bypass its checks.
+No zero-downtime guarantee; leave a failed node in standby and investigate.
+Live APT, reboot, fencing and application failover tests outstanding.

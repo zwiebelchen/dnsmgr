@@ -26,6 +26,7 @@ def main():
     if action=="constraint": return core.constraint(params)
     if action=="vrrp-create": return core.create_vrrp(params)
     if action in ("vrrp-start","vrrp-stop"): return core.vrrp_action(action.split("-")[1],params)
+    if action.startswith("rolling-"): return core.rolling_action(action,params)
     raise core.Error("Unknown action.")
 if __name__=="__main__":
     try: print(json.dumps({"ok":True,"result":main()}))

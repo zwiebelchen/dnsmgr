@@ -1,5 +1,5 @@
 """Native desktop cluster manager, local node and cluster-wide PCS actions."""
-import argparse, json, locale, shutil, subprocess, threading
+import argparse, json, locale, os, shutil, subprocess, threading
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
@@ -36,11 +36,27 @@ class Console(tk.Tk):
         self.button(top,self.t("Cluster erstellen","Create cluster"),self.setup)
         tabs=ttk.Notebook(f); tabs.pack(fill="both",expand=True,pady=8)
         n=ttk.Frame(tabs,padding=8); r=ttk.Frame(tabs,padding=8); h=ttk.Frame(tabs,padding=10)
-        q=ttk.Frame(tabs,padding=10); v=ttk.Frame(tabs,padding=10)
+        q=ttk.Frame(tabs,padding=10); v=ttk.Frame(tabs,padding=10); u=ttk.Frame(tabs,padding=10)
         tabs.add(n,text=self.t("Knoten","Nodes")); tabs.add(r,text=self.t("Ressourcen","Resources"))
         tabs.add(q,text=self.t("Quorum / Fencing","Quorum / fencing"))
         tabs.add(v,text="Keepalived / VRRP")
         tabs.add(h,text=self.t("Dienstplanung","Service planning"))
+        # CAU style maintenance appeared in Server 2012. Preserve the older
+        # Server Manager profiles when it launches this existing console.
+        if os.environ.get("ICE2K_TOOLS") not in ("2k","srv03","srv03r2","srv08","srv08r2"):
+            tabs.add(u,text=self.t("Rollierende Updates","Rolling updates"))
+        ttk.Label(u,text=self.t("Nur lokaler Knoten. Erst Sicherung, getestetes Fencing, Kapazität und alle unabhängigen HA-Dienste (CTDB, DRBD, Keepalived usw.) prüfen. Jeweils nur einen Knoten warten; keine automatische Fortsetzung, keine Distributionsupdates.",
+                                 "Local node only. Verify backups, tested fencing, capacity and independent HA services (CTDB, DRBD, Keepalived etc.). Maintain one node at a time; no automatic continuation or distribution upgrade."),wraplength=790,justify="left").pack(anchor="w",pady=8)
+        self.rolling_label=ttk.Label(u,text="–",wraplength=790);self.rolling_label.pack(anchor="w",pady=4)
+        for label,cb in [(self.t("1. Lokalen Knoten prüfen","1. Check local node"),lambda:self.job("rolling-status")),
+                         (self.t("2. Rollen verschieben / Standby","2. Drain / standby"),lambda:self.rolling("drain")),
+                         (self.t("3a. Paketlisten aktualisieren","3a. Refresh package lists"),lambda:self.rolling("refresh")),
+                         (self.t("3b. APT-Vorschau / Update","3b. APT preview / upgrade"),lambda:self.rolling("plan")),
+                         (self.t("4. Lokalen Knoten neu starten","4. Reboot local node"),lambda:self.rolling("reboot")),
+                         (self.t("5. Prüfen und Standby beenden","5. Verify and rejoin"),lambda:self.rolling("rejoin"))]:
+            line=ttk.Frame(u);line.pack(fill="x");self.button(line,label,cb)
+        ttk.Label(u,text=self.t("Nach jedem Schritt aktualisieren und Dienste testen. Auf Fehler nie automatisch reagieren; Knoten im Standby lassen. Erst nach vollständigem Rejoin den nächsten Knoten öffnen.",
+                                 "Refresh and test services after each step. Never recover automatically on error; leave the node in standby. Open the next node only after a complete rejoin."),wraplength=790).pack(anchor="w",pady=8)
         for title,callback in [
             (self.t("QNetd-Pakete installieren","Install QNetd packages"),lambda:self.optional("witness")),
             (self.t("Unabhängigen Zeugen einrichten (auf Zeugenhost)","Prepare independent witness (on witness host)"),self.setup_witness),
@@ -87,22 +103,25 @@ class Console(tk.Tk):
         v=ttk.Treeview(f,columns=cols,show="headings",selectmode="browse")
         for c,w in zip(cols,widths): v.heading(c,text=c);v.column(c,width=w)
         v.pack(fill="both",expand=True);return v
-    def job(self,action,data=None):
+    def job(self,action,data=None,on_success=None):
         if self.busy:return
         self.busy=True
         for b in self.buttons:b.configure(state="disabled")
         self.summary.configure(text=self.t("Vorgang läuft …","Working …"))
         def run():
-            try: self.after(0,self.done,call(action,data or {}),None)
+            try: self.after(0,self.done,call(action,data or {}),None,on_success)
             except (OSError,Error) as e:self.after(0,self.done,None,str(e))
         threading.Thread(target=run,daemon=True).start()
-    def done(self,res,err):
+    def done(self,res,err,on_success=None):
         self.busy=False
         for b in self.buttons:b.configure(state="normal")
         if err:
             self.summary.configure(text=err);messagebox.showerror(self.title(),err,parent=self);return
         self.current=res
         c=res.get("cluster")
+        u=res.get("rolling",{})
+        self.rolling_label.configure(text=self.t("Lokaler Knoten: ","Local node: ")+(u.get("node") or "–")+
+            " | "+self.t("Neustartmarkierung: ","Reboot marker: ")+str(u.get("reboot_required","–")))
         self.summary.configure(text=self.t("Pakete fehlen: ","Missing packages: ")+(", ".join(res["missing"]) or "–")+"\n"+
             " · ".join(f"{k}: {v}" for k,v in res["services"].items())+"\n"+
             (f"Quorum: {c['quorate']} | STONITH: {c['stonith_enabled']} | Fence devices: {', '.join(c['fence_devices']) or '–'} | Safe quorum policy: {c['quorum_policy_safe']}" if c else res.get("message","")))
@@ -111,6 +130,33 @@ class Console(tk.Tk):
         for t,rows in ((self.nt,(c or {}).get("nodes",[])),(self.rt,(c or {}).get("resources",[]))):
             for i in t.get_children():t.delete(i)
             for row in rows:t.insert("","end",values=tuple(row.get(k,"") for k in t["columns"]))
+        if on_success:on_success(res)
+    def rolling(self,action):
+        n=self.current.get("rolling",{}).get("node")
+        if not n:
+            messagebox.showinfo(self.title(),self.t("Zuerst lokalen Knoten prüfen.","Check local node first."),parent=self);return
+        if not self.confirm_fencing() or not self.ask(
+            "Sicherung, Kapazität, unabhängige HA-Dienste (CTDB/DRBD/Kea/VRRP usw.), Datenintegrität und Wartungsfenster geprüft? Keine weiteren Knoten warten.",
+            "Verified backups, capacity, independent HA services (CTDB/DRBD/Kea/VRRP etc.), data integrity and maintenance window? No concurrent node maintenance."):return
+        d={"node":n,"fencing_tested":True,"workloads_verified":True}
+        if action=="plan":
+            def preview(res):
+                p=res["rolling"]
+                win=tk.Toplevel(self);win.title(self.t("APT-Vorschau","APT preview"));win.geometry("800x500");win.transient(self);win.grab_set()
+                text=tk.Text(win,wrap="none");text.pack(fill="both",expand=True);text.insert("1.0",p["plan"]);text.configure(state="disabled")
+                def apply():
+                    if not self.ask("Repos, Paketversionen und Mischbetrieb geprüft, Testcluster erfolgreich? Cluster bleibt im Standby. Konfigurationsdateien werden beibehalten.",
+                                    "Repositories, package versions and mixed-version compatibility checked, staging cluster passed? Node stays in standby. Existing configuration files retained."):return
+                    if self.field("Exakten lokalen Knotennamen eingeben: "+n,"Type exact local node name: "+n)!=n:return
+                    win.destroy();self.job("rolling-upgrade",d|{"hash":p["hash"],"confirm":n,"compatibility_verified":True})
+                ttk.Button(win,text=self.t("Update bestätigen …","Approve upgrade …"),command=apply).pack(side="left",padx=8,pady=8)
+                ttk.Button(win,text=self.t("Abbrechen","Cancel"),command=win.destroy).pack(side="right",padx=8,pady=8)
+            self.job("rolling-plan",d,preview);return
+        if action in ("reboot","rejoin"):
+            if action=="rejoin" and not self.ask("Alle Dienste, Storage, Replikation und Cluster nach Update/Neustart erfolgreich geprüft?","Verified services, storage, replication and cluster after update/reboot?"):return
+            if self.field("Exakten lokalen Knotennamen eingeben: "+n,"Type exact local node name: "+n)!=n:return
+            d.update(confirm=n,health_verified=action=="rejoin")
+        self.job("rolling-"+action,d)
     def ask(self,de,en):return messagebox.askyesno(self.title(),self.t(de,en),parent=self)
     def field(self,de,en,secret=False,initial=""):
         return simpledialog.askstring(self.title(),self.t(de,en),show="*" if secret else "",initialvalue=initial,parent=self)

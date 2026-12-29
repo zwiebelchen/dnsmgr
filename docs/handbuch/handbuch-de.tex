@@ -921,6 +921,16 @@ Ab Server 2008 erscheint das Feature Failover-Clustering im Server-Manager. Die 
 \end{enumerate}
 DNS/AD/Kea native Replikation, CTDB/OCFS2 für Samba-Dateiserver, DRBD und Pacemaker für exklusiven Storage, Keycloak mit redundanter Datenbank, Proxmox für VMs. Details in \file{docs/ha-plan-de.md}. Reale QNetd-, IPMI-, Pacemaker- und VRRP-Tests stehen aus; keine produktive Freigabe.
 
+\subsection{Rollierende Knotenwartung}
+Ab Server-Manager-Profil 2012 im vorhandenen Failover-Clustermanager \ui{Rollierende Updates} wählen. Dies ist ein manueller, geprüfter Ablauf für Paketupdates, kein Distributions- oder vollautomatisches Cluster-OS-Upgrade. Nur auf einem Knoten gleichzeitig arbeiten. Fencing real testen, Quorum/Zeuge, Sicherungen, Kapazität, getrennte HA-Dienste (CTDB, DRBD, Kea, AD, Keepalived), Replikation und Mischversionskompatibilität im Testcluster prüfen.
+\begin{enumerate}
+\item Lokalen Knoten prüfen. Alle Mitglieder online, sauber, keine Fremdwartung. Drain setzt dauerhaften Pacemaker-Standby; Status aktualisieren, warten bis alle Ressourcen verschoben und Fencing auf Peer aktiv ist.
+\item Paketlisten aktualisieren, APT-Vorschau prüfen; exakten Knotennamen sowie getesteten Mischbetrieb bestätigen. Keine Paketentfernung, neuen Pakete oder Major-Wechsel zentraler Clusterpakete. Plan-Hash, erwartete Stimmen, verbleibendes Quorum und Ressourcen werden erneut geprüft.
+\item Bei Bedarf separat neu starten; Standby überlebt den Neustart. Wieder anmelden, Status und Dienste prüfen. Standby erst nach bestätigtem Gesundheitscheck, ohne offene dpkg-Transaktion/Neustartmarkierung, beenden.
+\item Erst bei erfolgreichem Rejoin den nächsten Knoten warten.
+\end{enumerate}
+Unabhängige HA-Dienste werden nicht automatisch drainiert. Paket-Skripte können Dienste neu starten. Bei Fehlern keine Fortsetzung oder automatische Recovery; Knoten im Standby belassen. Keine Zusage unterbrechungsfreier Updates; reale Mehrknoten-Abnahme offen.
+
 \section{Hyper-V-Manager (hvmgr)}
 \shot[0.85]{hyperv}{Hyper-V-Manager mit dem Verbindungsfenster eines virtuellen Computers}
 Windows Server bringt den Hyper-V-Manager seit 2008 mit; hier gibt es ihn in jeder Version. Die virtuellen Computer laufen mit QEMU/KVM. Der Prozessor muss Virtualisierung unterstützen, und im BIOS muss sie eingeschaltet sein. Ohne sie wird alles sehr langsam; der Assistent warnt dann.
