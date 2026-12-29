@@ -219,5 +219,95 @@ class HATests(unittest.TestCase):
             k.maintenance({}, True)
             cmd.assert_called_once_with({}, "ha-maintenance-cancel")
 
+class IPv6Tests(unittest.TestCase):
+    def config(self):
+        return {"lease-database": {"type": "memfile"}, "subnet6": [],
+                "interfaces-config": {"interfaces": ["eth0"]}}
+
+    def add(self, d, prefix="2001:db8:1::/64", first="2001:db8:1::10", last="2001:db8:1::ff",
+            pd="2001:db8:1200::/48", delegated="56", dns="2001:db8::53", search="example.org"):
+        k.v6_add(d, prefix, first, last, pd, delegated, dns, search, "3600")
+
+    def test_parse_family_isolated(self):
+        self.assertIn("Dhcp6", k.parse(b'{"Dhcp6":{}}', "Dhcp6"))
+        with self.assertRaises(k.Error):
+            k.parse(b'{"Dhcp6":{}}')
+
+    def test_scope_and_pd(self):
+        d = self.config()
+        self.add(d)
+        s = d["subnet6"][0]
+        self.assertEqual(s["id"], 1)
+        self.assertEqual(s["pd-pools"], [{"prefix":"2001:db8:1200::", "prefix-len":48, "delegated-len":56}])
+        self.assertEqual(s["option-data"][0]["name"], "dns-servers")
+        self.assertEqual(s["preferred-lifetime"], 1800)
+        self.assertEqual(d["interfaces-config"]["interfaces"], ["eth0"])
+
+    def test_scope_invalid(self):
+        for args in ({"prefix":"fe80::/64"}, {"first":"2001:db8:2::1"},
+                     {"last":""}, {"pd":"2001:db8:1::/64"}, {"delegated":"47"},
+                     {"dns":"::"}, {"search":"a..b"}, {"prefix":"2001:db8:1::1/64"}):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.add(self.config(), **args)
+
+    def test_overlapping(self):
+        d = self.config()
+        self.add(d)
+        with self.assertRaises(k.Error):
+            self.add(d)
+        with self.assertRaises(k.Error):
+            self.add(d, "2001:db8:2::/64", "2001:db8:2::10", "2001:db8:2::ff")
+        self.assertEqual(len(d["subnet6"]), 1)
+
+    def test_advanced_readonly(self):
+        for key in ("shared-networks", "hooks-libraries", "hosts-database", "client-classes"):
+            d = self.config()
+            d[key] = [1]
+            with self.assertRaises(k.Error):
+                self.add(d)
+
+    def test_reservation(self):
+        d = self.config()
+        self.add(d)
+        k.v6_reserve(d, "1", "00:01:02", "2001:db8:1::100")
+        self.assertEqual(d["subnet6"][0]["reservations"][0]["ip-addresses"], ["2001:db8:1::100"])
+        for duid, addr in (("bad","2001:db8:1::101"), ("00:01:03", "2001:db8:1::20"),
+                           ("00:01:02", "2001:db8:1::101"), ("00:01:03", "2001:db8:1::100")):
+            with self.assertRaises(k.Error):
+                k.v6_reserve(d, "1", duid, addr)
+
+    def test_options_preserve_other_options(self):
+        d = self.config()
+        self.add(d)
+        s = d["subnet6"][0]
+        s["option-data"].append({"name": "ntp-server", "data": "example"})
+        k.v6_edit_options(d, "1", "2001:db8::54", "", "7200")
+        self.assertEqual(s["option-data"], [{"name":"ntp-server","data":"example"},
+                                             {"name":"dns-servers","data":"2001:db8::54"}])
+        self.assertEqual(s["valid-lifetime"],7200)
+
+    def test_apt_refuses_upgrades(self):
+        with patch.object(k, "v6_installed", return_value=False), patch.object(k, "run",
+            side_effect=[Mock(returncode=0, stdout="3.0.3"), Mock(stdout="Inst kea-common [3.0.3] (3.0.4)\nInst kea-dhcp6-server (3.0.4)")]):
+            with self.assertRaises(k.Error):
+                k.v6_install_plan()
+
+    def test_apt_same_version(self):
+        with patch.object(k, "v6_installed", return_value=False), patch.object(k, "run",
+            side_effect=[Mock(returncode=0, stdout="3.0.3"), Mock(stdout="Inst kea-dhcp6-server (3.0.3)")]):
+            args, _, rev = k.v6_install_plan()
+            self.assertIn("kea-dhcp6-server=3.0.3", args)
+            self.assertEqual(len(rev), 64)
+
+    def test_history_blocks_removal(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = pathlib.Path(t) / "leases.csv"
+            p.write_text("address,duid\n2001:db8::1,ab:cd:ef\n")
+            with patch.object(k, "v6_memfile", return_value=p):
+                with self.assertRaises(k.Error):
+                    k.v6_memfile_empty(self.config())
+                self.assertEqual(k.v6_history(self.config())["records"][0]["address"], "2001:db8::1")
+
+
 if __name__ == "__main__":
     unittest.main()

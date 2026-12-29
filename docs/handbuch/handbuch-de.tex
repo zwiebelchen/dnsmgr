@@ -520,6 +520,16 @@ Native Kea-HA statt VIP/Pacemaker. Zwei Kea~3.x-Server mit übereinstimmenden Be
 \end{enumerate}
 Keine erzwungene Partner-Down-Umschaltung. Netzwerkpartitionen benötigen verlässliche Isolation. Einzelserver-Schreiboperationen, Lease-Löschung und Sicherungsrückspielung für HA gesperrt; Ping-Check nur auf gestopptem Mitglied. Keine automatische Fernaktivierung, Zertifikats-, Firewall-, Relay- oder gemeinsame Bereichskonfiguration. Nur einfache Memfile-Konfigurationen; realer Zwei-Knoten-Test ausstehend.
 
+\subsection*{DHCPv6 (ab Server 2008)}
+Ab Server 2008 werden IPv4 und IPv6 in getrennten Zweigen der vorhandenen DHCP-Konsole angezeigt. Unter IPv6 \ui{IPv6 verwalten...} öffnen; alternativ über Rollen und Features zum DHCP-Programm wechseln.
+\begin{enumerate}
+\item Bei fehlendem DHCPv6 APT-Vorschau prüfen und bestätigen. Das Paket \prog{kea-dhcp6-server} wird passend zum vorhandenen \prog{kea-common} aus vorhandenen Quellen installiert, ohne Upgrades oder Entfernungen. Der Dienst bleibt gestoppt und deaktiviert. Bei Fehlern Paketstatus und Dienstmaske prüfen.
+\item Vorhandene Beispielbereiche überprüfen/löschen. Eindeutige vorhandene Schnittstellen als Kommaliste auswählen (kein Wildcard). IPv6-CIDR-Bereich, Adresspool und/oder getrennten Prefix-Delegation-Pool mit delegierter Länge anlegen. DNS-Server, Suchdomänen und Gültigkeitsdauer einstellen.
+\item Unter \ui{Neue Reservierung...} DUID und feste IPv6-Adresse außerhalb dynamischer Pools eingeben. Änderungen nur bei gestopptem Dienst. Löschen von Bereichen/Reservierungen nur ohne Lease-Historie. \prog{kea-dhcp6 -T} prüft Änderungen; vorige Konfiguration wird geschützt unter \file{/var/lib/ice2k/dhcp-config-backups/} gesichert.
+\item Erst nach Prüfung sämtlicher Bereiche und Schnittstellen den Dienst ausdrücklich starten. Router Advertisements (Standardgateway, M-/O-Flag) separat am Router einrichten; Firewall/Relay separat konfigurieren. Der Assistent aktiviert keinen automatischen Dienststart beim Booten.
+\end{enumerate}
+\ui{Lease-Historie...} zeigt bis zu 200 letzte Datensätze der aktuellen Memfile-Datei, keine vollständige aktuelle Lease-Liste. Erweiterte Konfigurationen (Shared Networks, Hooks/HA, externe Datenbanken, Client-Klassen) sind nur lesbar. Keine IPv6-HA-, DDNS- oder RA-Einrichtung. IPv4 bleibt unverändert. Praxistest mit echten Clients steht aus.
+
 \section{Routing, VPN und Paketfilter (rras)}\label{sec:rras}
 \shot{rras}{Routing und RAS}
 Rechtsklick auf den Server\then \ui{Routing und RAS konfigurieren und aktivieren}. Wählen Sie dort die Rolle, etwa Netzwerkrouter oder VPN-Server.

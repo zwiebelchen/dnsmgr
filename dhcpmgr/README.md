@@ -222,3 +222,41 @@ lease deletion and backup/restore are blocked for HA; ping changes
 require a stopped member. No automatic certificate provisioning, firewall
 or relay configuration, synchronized scope edits or multi-node upgrades.
 Live tests still required.
+
+## DHCPv6 (Server 2008 und neuer / Server 2008 and newer)
+
+Im IPv6-Zweig der vorhandenen DHCP-Konsole per Doppelklick oder Kontextmenü
+**IPv6 verwalten…** wählen. Bei fehlendem DHCPv6 erscheint ein APT-Plan;
+nach Bestätigung wird `kea-dhcp6-server` aus vorhandenen Quellen, passend zu
+installiertem `kea-common`, ohne Paket-Upgrades oder -Entfernungen installiert.
+Der Dienst bleibt gestoppt und deaktiviert; bei Installationsfehlern die
+Paketverwaltung und die Dienstmaske prüfen. Vorhandene Beispielbereiche
+prüfen/löschen. Explizite vorhandene Schnittstellen (Kommaliste, kein
+Wildcard) wählen, Bereich mit IPv6-CIDR und Adresspool und/oder PD-Pool
+anlegen. DNS-Server, Suchdomänen und Gültigkeitsdauer setzen; DUID-Reservierung
+außerhalb dynamischer Pools. Der Router muss Router Advertisements liefern.
+Konfiguration wird mit `kea-dhcp6 -T` geprüft und unter
+`/var/lib/ice2k/dhcp-config-backups/` gesichert. Änderungen nur bei gestopptem
+Dienst, Löschen nur ohne Lease-Historie. Start/Stop ausdrücklich bestätigen;
+kein automatisches Aktivieren beim Boot. Lease-Historie zeigt bis zu 200
+letzte Datensätze der aktuellen Memfile-Datei, keine vollständige Live-Liste
+(ältere Compaction-Dateien fehlen). IPv4 bleibt getrennt. Shared Networks,
+Hooks/HA, externe DBs und Client-Klassen nur lesend; keine IPv6-HA- oder
+DDNS-Einrichtung. Praxisprüfung mit echten Clients steht aus.
+
+Open **IPv6 verwalten…** in the IPv6 branch, available with Server 2008+
+profiles. If absent, preview and confirm installation from existing APT
+sources, matching installed kea-common, without upgrading/removing packages.
+The service remains stopped and disabled; inspect APT and the service mask
+if installation fails. Review/remove example scopes. Select explicit existing
+interfaces (comma-separated, no wildcard), add an IPv6 CIDR scope with an
+address pool and/or prefix delegation pool, DNS servers, search domains and
+valid lifetime. DUID reservations must be outside dynamic pools. Router
+Advertisements are provided separately by the router. Changes are checked by
+`kea-dhcp6 -T`, revision-checked and backed up to
+`/var/lib/ice2k/dhcp-config-backups/`; edits require a stopped service,
+deletions require an empty lease history. Start/stop explicitly, no automatic
+boot enablement. Lease history shows at most the latest 200 records from the
+current memfile, not a complete live lease list. IPv4 remains separate.
+Shared networks, hooks/HA, external DBs and client classes are read-only;
+no IPv6 HA or DDNS setup in this release. Real client testing is pending.

@@ -520,6 +520,16 @@ Native Kea HA rather than a VIP or Pacemaker. Two Kea~3.x hosts with matching sc
 \end{enumerate}
 No forced partner-down. Network partitions need reliable isolation. Single-server writes, lease deletion and backup/restore are blocked for HA; ping changes only on a stopped member. No automatic remote activation, certificate, firewall, relay or synchronized scope management. Simple memfile configs only; real two-node acceptance pending.
 
+\subsection*{DHCPv6 (Server 2008+)}
+Server 2008 and newer profiles show separate IPv4 and IPv6 branches in the existing DHCP console. Open \ui{IPv6 verwalten...} (Manage IPv6) in its IPv6 branch, or access the DHCP console from Roles and Features.
+\begin{enumerate}
+\item If DHCPv6 is missing, preview and confirm the APT plan. Install \prog{kea-dhcp6-server} matching installed \prog{kea-common}, from existing sources without upgrades or removals. The service remains stopped and disabled. On failure check package status and the service mask.
+\item Review/remove example scopes. Select explicit existing interfaces as a comma-separated list (no wildcard). Add an IPv6 CIDR scope, address pool and/or separate prefix delegation pool with delegated length. Set DNS servers, search domains and valid lifetime.
+\item Choose \ui{Neue Reservierung...} to enter a DUID and fixed IPv6 address outside dynamic pools. Edit only while stopped; scope/reservation deletion requires empty lease history. \prog{kea-dhcp6 -T} validates changes; the previous configuration is backed up securely at \file{/var/lib/ice2k/dhcp-config-backups/}.
+\item Review all scopes and interfaces before explicitly starting the service. Configure Router Advertisements (default gateway, M/O flags) separately on the router, as well as firewall/relay settings. The assistant does not enable automatic start at boot.
+\end{enumerate}
+\ui{Lease-Historie...} shows up to the latest 200 records of the current memfile, not a complete live lease list. Advanced configurations (shared networks, hooks/HA, external databases, client classes) are read-only. No DHCPv6 HA, DDNS or RA setup. IPv4 remains unchanged. Real client testing is pending.
+
 \section{Routing, VPN and packet filters (rras)}\label{sec:rras}
 \shot{rras}{Routing and Remote Access}
 Right-click the server\then \ui{Routing und RAS konfigurieren und aktivieren} \en{Configure and Enable Routing and Remote Access}. Choose a role there, such as network router or VPN server.

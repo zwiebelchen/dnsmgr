@@ -23,6 +23,7 @@ UNIT = "kea-dhcp4-server.service"
 BIN = "/usr/sbin/kea-dhcp4"
 BACKUPS = pathlib.Path("/var/lib/ice2k/dhcp-config-backups")
 PING = "libdhcp_ping_check.so"
+FAMILY = "Dhcp4"
 
 
 class Error(ValueError):
@@ -55,7 +56,7 @@ def unique(pairs):
     return obj
 
 
-def parse(raw):
+def parse(raw, family="Dhcp4"):
     # Remove Kea's //, # and /* */ comments only outside JSON strings.
     # Includes, malformed JSON and duplicate keys fail closed.
     s = raw.decode("utf-8")
@@ -65,8 +66,8 @@ def parse(raw):
         result = json.loads(s, object_pairs_hook=unique)
     except (ValueError, UnicodeError) as e:
         raise Error("Configuration is not a self-contained unambiguous JSON document.") from e
-    if not isinstance(result, dict) or not isinstance(result.get("Dhcp4"), dict):
-        raise Error("Dhcp4 object missing.")
+    if not isinstance(result, dict) or not isinstance(result.get(family), dict):
+        raise Error(f"{family} object missing.")
     return result
 
 
@@ -79,7 +80,7 @@ def read_config():
         raw = file.read(16 * 1024 * 1024 + 1)
         if len(raw) > 16 * 1024 * 1024:
             raise Error("Configuration too large.")
-    return raw, parse(raw), info
+    return raw, parse(raw, FAMILY), info
 
 
 def hooks(dhcp, name):
@@ -204,7 +205,7 @@ def backup(raw):
     st = BACKUPS.lstat()
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != 0 or stat.S_IMODE(st.st_mode) != 0o700:
         raise Error("Backup directory must be root-owned 0700.")
-    fd, filename = tempfile.mkstemp(prefix="kea-dhcp4-" + time.strftime("%Y%m%d-") + "-", suffix=".conf", dir=BACKUPS)
+    fd, filename = tempfile.mkstemp(prefix=CONF.stem + "-" + time.strftime("%Y%m%d-") + "-", suffix=".conf", dir=BACKUPS)
     with os.fdopen(fd, "wb") as f:
         f.write(raw)
         f.flush()
@@ -539,15 +540,336 @@ def apt_plan():
     return args, result.stdout, digest((digest(raw) + "\n" + result.stdout).encode())
 
 
+def v6_network(value):
+    net = ipaddress.IPv6Network(value, strict=True)
+    if (net.prefixlen == 0 or net.overlaps(ipaddress.IPv6Network("ff00::/8"))
+            or net.overlaps(ipaddress.IPv6Network("fe80::/10"))
+            or net.overlaps(ipaddress.IPv6Network("::/128"))
+            or net.overlaps(ipaddress.IPv6Network("::1/128"))):
+        raise Error("Use a non-link-local IPv6 unicast prefix.")
+    return net
+
+
+def v6_simple(d):
+    # No writes to configurations with a shared/external database, hooks,
+    # classification, or shared networks. Preserve unrelated JSON fields.
+    if any(d.get(key) for key in ("shared-networks", "hooks-libraries", "config-control",
+                                  "hosts-database", "hosts-databases", "client-classes")):
+        raise Error("Advanced DHCPv6 configuration: read-only in this assistant.")
+    db = d.get("lease-database", {})
+    if db.get("type", "memfile") != "memfile" or db.get("persist", True) is not True:
+        raise Error("A persistent local memfile database is required.")
+    scopes = d.setdefault("subnet6", [])
+    ids = set()
+    for sub in scopes:
+        sid = sub.get("id")
+        if type(sid) is not int or sid <= 0 or sid in ids:
+            raise Error("Existing scopes must have unique positive IDs.")
+        ids.add(sid)
+    return scopes
+
+
+def v6_add(d, prefix, first, last, pd, delegated, dns, search, lifetime):
+    scopes = v6_simple(d)
+    net = v6_network(prefix)
+    if any(net.overlaps(ipaddress.IPv6Network(s["subnet"])) for s in scopes):
+        raise Error("Subnet overlaps an existing scope.")
+    if bool(first) != bool(last) or (not first and not pd):
+        raise Error("Enter both address pool limits, and/or a delegated prefix pool.")
+    sid = max((s["id"] for s in scopes), default=0) + 1
+    if sid > 4294967294:
+        raise Error("No available subnet ID.")
+    sub = {"id": sid, "subnet": str(net)}
+    seconds = int(lifetime)
+    if not 60 <= seconds <= 31536000:
+        raise Error("Valid lifetime: 60–31536000 seconds.")
+    sub.update({"valid-lifetime": seconds, "preferred-lifetime": seconds // 2,
+                "renew-timer": seconds // 4, "rebind-timer": seconds * 2 // 5})
+    if first:
+        a, b = ipaddress.IPv6Address(first), ipaddress.IPv6Address(last)
+        if a not in net or b not in net or a > b or a == net.network_address:
+            raise Error("Invalid IPv6 address pool.")
+        sub["pools"] = [{"pool": f"{a} - {b}"}]
+    if pd:
+        pool = v6_network(pd)
+        length = int(delegated)
+        if not pool.prefixlen <= length <= 128:
+            raise Error("Delegated length must be at least the pool prefix length.")
+        if pool.overlaps(net) or any(pool.overlaps(ipaddress.IPv6Network(s["subnet"])) for s in scopes):
+            raise Error("Delegated prefix pool must not overlap a link subnet.")
+        for s in scopes:
+            for p in s.get("pd-pools", []):
+                if pool.overlaps(ipaddress.IPv6Network(f'{p["prefix"]}/{p["prefix-len"]}')):
+                    raise Error("Overlapping delegated prefix pools.")
+        sub["pd-pools"] = [{"prefix": str(pool.network_address), "prefix-len": pool.prefixlen,
+                            "delegated-len": length}]
+    elif delegated:
+        raise Error("Delegated length without a prefix pool.")
+    for s in scopes:
+        for p in s.get("pd-pools", []):
+            if net.overlaps(ipaddress.IPv6Network(f'{p["prefix"]}/{p["prefix-len"]}')):
+                raise Error("Link subnet overlaps an existing delegated prefix pool.")
+    opts = v6_options(dns, search)
+    if opts:
+        sub["option-data"] = opts
+    scopes.append(sub)
+
+
+def v6_options(dns, search):
+    opts = []
+    if dns:
+        servers = [ipaddress.IPv6Address(x.strip()) for x in dns.split(",")]
+        if any(a.is_unspecified or a.is_multicast or a.is_loopback for a in servers):
+            raise Error("Invalid DNS server address.")
+        opts.append({"name": "dns-servers", "data": ", ".join(map(str, servers))})
+    if search:
+        names = [x.strip().rstrip(".") for x in search.split(",")]
+        if any(len(n) > 253 or not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", l)
+                                        for l in n.split(".")) for n in names):
+            raise Error("Invalid DNS search domain.")
+        opts.append({"name": "domain-search", "data": ", ".join(names)})
+    return opts
+
+
+def v6_scope(d, sid):
+    return next((s for s in v6_simple(d) if s["id"] == int(sid)), None)
+
+
+def v6_edit_options(d, sid, dns, search, lifetime):
+    sub = v6_scope(d, sid)
+    if sub is None:
+        raise Error("Scope not found.")
+    seconds = int(lifetime)
+    if not 60 <= seconds <= 31536000:
+        raise Error("Valid lifetime: 60–31536000 seconds.")
+    opts = v6_options(dns, search)
+    names = {"dns-servers", "domain-search"}
+    existing = sub.get("option-data", [])
+    for o in existing:
+        if (o.get("code") in (23, 24) and o.get("name") not in names
+                and o.get("space", "dhcp6") == "dhcp6"):
+            raise Error("Numeric DNS option definitions require manual review.")
+        if o.get("name") in names and (o.get("space", "dhcp6") != "dhcp6" or
+                                      set(o) - {"name", "data", "space"}):
+            raise Error("Custom DNS option flags require manual review.")
+    sub["option-data"] = [o for o in existing if o.get("name") not in names] + opts
+    sub.update({"valid-lifetime": seconds, "preferred-lifetime": seconds // 2,
+                "renew-timer": seconds // 4, "rebind-timer": seconds * 2 // 5})
+
+
+def v6_reserve(d, sid, duid, address):
+    sub = v6_scope(d, sid)
+    if sub is None:
+        raise Error("Scope not found.")
+    if not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){2,127}[0-9a-fA-F]{2}", duid):
+        raise Error("Enter a hex DUID separated by colons (3–128 bytes).")
+    addr = ipaddress.IPv6Address(address)
+    net = ipaddress.IPv6Network(sub["subnet"])
+    if addr not in net or addr == net.network_address:
+        raise Error("Reservation address must be in the scope.")
+    # Keep reservations outside pools; avoids taking an existing dynamic lease.
+    for p in sub.get("pools", []):
+        v = p["pool"]
+        if "-" in v:
+            a, b = map(ipaddress.IPv6Address, (x.strip() for x in v.split("-", 1)))
+            inside = a <= addr <= b
+        else:
+            inside = addr in ipaddress.IPv6Network(v)
+        if inside:
+            raise Error("Use a reservation address outside the dynamic pool.")
+    for s in v6_simple(d):
+        for r in s.get("reservations", []):
+            if (s is sub and r.get("duid", "").lower() == duid.lower()) or any(
+                    ipaddress.IPv6Address(a) == addr for a in r.get("ip-addresses", [])):
+                raise Error("DUID or address already reserved.")
+    if d.get("reservations"):
+        raise Error("Global reservations require manual review.")
+    sub.setdefault("reservations", []).append({"duid": duid.lower(), "ip-addresses": [str(addr)]})
+
+
+def v6_interfaces(d, value):
+    v6_simple(d)
+    names = [x.strip() for x in value.split(",")]
+    actual = {i["ifname"] for i in json.loads(run(["ip", "-j", "link", "show"]).stdout)}
+    if not names or len(set(names)) != len(names) or any(x == "lo" or x not in actual for x in names):
+        raise Error("Enter explicit existing interface names, comma-separated (no wildcard).")
+    d.setdefault("interfaces-config", {})["interfaces"] = names
+
+
+def v6_memfile(d):
+    v6_simple(d)
+    db = d.get("lease-database", {})
+    p = pathlib.Path(db.get("name", "/var/lib/kea/kea-leases6.csv"))
+    if not p.is_absolute() or not p.resolve().is_relative_to("/var/lib/kea"):
+        raise Error("Custom memfile location outside /var/lib/kea is not supported.")
+    return p
+
+
+def v6_memfile_empty(d):
+    p = v6_memfile(d)
+    for candidate in p.parent.glob(p.name + "*"):
+        if candidate.name not in (p.name, p.name + ".1", p.name + ".2") or candidate.is_symlink() or not candidate.is_file():
+            raise Error("Unexpected lease artifact; review before deleting scopes.")
+        with candidate.open(newline="") as f:
+            if any(row and row[0] != "address" for row in csv.reader(f)):
+                raise Error("Lease history exists; scope deletion/reservation removal blocked.")
+
+
+def v6_history(d):
+    # Memfile is append-only between compactions, not a live lease API.
+    # Return the latest records in the current file only, with a size cap.
+    from collections import deque
+    p = v6_memfile(d)
+    if not p.exists():
+        return {"records": [], "file": str(p)}
+    fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, newline="") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 32 * 1024 * 1024:
+            raise Error("Current memfile exceeds the display limit or is not a regular file.")
+        reader = csv.DictReader(f)
+        records = deque(({k: row.get(k, "") for k in ("address", "duid", "subnet_id", "lease_type",
+                                                        "prefix_len", "expire", "valid_lifetime", "state")}
+                         for row in reader if row.get("address")), maxlen=200)
+    return {"records": list(records), "file": str(p)}
+
+
+
+def v6_installed():
+    p = run(["dpkg-query", "-W", "-f=${db:Status-Status}", "kea-dhcp6-server"], check=False)
+    return p.returncode == 0 and p.stdout.strip() == "installed"
+
+
+def v6_install_plan():
+    if v6_installed():
+        raise Error("DHCPv6 already installed.")
+    p = run(["dpkg-query", "-W", "-f=${Version}", "kea-common"], check=False)
+    package = "kea-dhcp6-server" + ("=" + p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else "")
+    args = ["apt-get", "--no-remove", "--no-install-recommends", "install", package]
+    preview = run([args[0], "-s", *args[1:]], timeout=90).stdout
+    if re.search(r"^Remv |^Inst \S+ \[", preview, re.M) or not re.search(r"^Inst kea-dhcp6-server(?: |:)", preview, re.M):
+        raise Error("APT would remove or upgrade installed packages, or DHCPv6 is unavailable.")
+    return args, preview, digest(preview.encode())
+
+
+def v6_install(token):
+    args, _, current = v6_install_plan()
+    if current != token:
+        raise Error("APT plan changed; reopen preview.")
+    # Do not let package installation start a factory/sample configuration.
+    mask = pathlib.Path("/etc/systemd/system") / UNIT
+    if mask.exists() or mask.is_symlink():
+        raise Error("Existing local unit/mask: review before installation.")
+    run(["systemctl", "mask", UNIT])
+    try:
+        run([args[0], "-y", *args[1:]], timeout=900)
+        run(["systemctl", "disable", UNIT])
+        run(["systemctl", "unmask", UNIT])
+    except Error as e:
+        raise Error("Installation incomplete: check APT and the service mask before retrying.") from e
+    if installed_and_running():
+        run(["systemctl", "stop", UNIT])
+        raise Error("Unexpected DHCPv6 start; service stopped. Review configuration.")
+
+
+def v6_status():
+    if not v6_installed():
+        return {"installed": False}
+    raw, config, _ = read_config()
+    d = config["Dhcp6"]
+    try:
+        v6_simple(copy.deepcopy(d))
+        writable = True
+    except Error:
+        writable = False
+    # Deliberately do not expose credentials or hook configuration.
+    scopes = list(d.get("subnet6", []))
+    for shared in d.get("shared-networks", []):
+        scopes.extend(shared.get("subnet6", []))
+    scopes = [{k: s[k] for k in ("id", "subnet", "pools", "pd-pools", "option-data",
+                                  "reservations", "valid-lifetime") if k in s} for s in scopes]
+    return {"installed": True, "running": installed_and_running(), "revision": digest(raw),
+            "version": version(), "writable": writable,
+            "interfaces": d.get("interfaces-config", {}).get("interfaces", []), "scopes": scopes}
+
+
+def v6_action(action, p):
+    global CONF, UNIT, BIN, FAMILY
+    CONF = pathlib.Path("/etc/kea/kea-dhcp6.conf")
+    UNIT, BIN, FAMILY = "kea-dhcp6-server.service", "/usr/sbin/kea-dhcp6", "Dhcp6"
+    if action == "v6-status" and not p:
+        return v6_status()
+    if action == "v6-history" and not p:
+        _, config, _ = read_config()
+        return v6_history(config["Dhcp6"])
+    if action == "v6-install-plan" and not p:
+        _, preview, token = v6_install_plan()
+        return {"preview": preview, "revision": token}
+    with lock():
+        if action == "v6-install" and len(p) == 1:
+            v6_install(p[0])
+            return v6_status()
+        raw, config, info = read_config()
+        if not p or digest(raw) != p[0]:
+            raise Error("Configuration changed; reopen the dialog.")
+        d = config["Dhcp6"]
+        if action == "v6-service" and len(p) == 2:
+            if p[1] == "start":
+                v6_simple(d)
+                interfaces = d.get("interfaces-config", {}).get("interfaces", [])
+                actual = {i["ifname"] for i in json.loads(run(["ip", "-j", "link", "show"]).stdout)}
+                if not interfaces or any(n == "lo" or n not in actual for n in interfaces) or not d.get("subnet6"):
+                    raise Error("Explicit interfaces and at least one scope required.")
+                run([BIN, "-T", str(CONF)])
+            elif p[1] != "stop":
+                raise Error("Unsupported service action.")
+            run(["systemctl", p[1], UNIT])
+            if installed_and_running() != (p[1] == "start"):
+                raise Error("Unexpected service state.")
+            return v6_status()
+        if installed_and_running():
+            raise Error("Stop DHCPv6 explicitly before editing its configuration.")
+        if action == "v6-add" and len(p) == 9:
+            v6_add(d, *p[1:])
+        elif action == "v6-interfaces" and len(p) == 2:
+            v6_interfaces(d, p[1])
+        elif action == "v6-options" and len(p) == 5:
+            v6_edit_options(d, *p[1:])
+        elif action == "v6-reserve" and len(p) == 4:
+            v6_reserve(d, *p[1:])
+        elif action == "v6-delete" and len(p) == 2:
+            sub = v6_scope(d, p[1])
+            if sub is None:
+                raise Error("Scope not found.")
+            v6_memfile_empty(d)
+            d["subnet6"].remove(sub)
+        elif action == "v6-unreserve" and len(p) == 3:
+            sub = v6_scope(d, p[1])
+            if sub is None:
+                raise Error("Scope not found.")
+            v6_memfile_empty(d)
+            r = next((r for r in sub.get("reservations", []) if r.get("duid", "").lower() == p[2].lower()), None)
+            if r is None or set(r) != {"duid", "ip-addresses"}:
+                raise Error("Simple DUID reservation not found.")
+            sub["reservations"].remove(r)
+        else:
+            raise Error("Invalid DHCPv6 action.")
+        return {**apply_config(raw, config, info, require_stopped=True), **v6_status()}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("ping-status", "ping-apply", "ping-install-plan", "ping-install",
-                                           "ha-status", "ha-stage", "ha-maintenance-start", "ha-maintenance-cancel"))
+                                           "ha-status", "ha-stage", "ha-maintenance-start", "ha-maintenance-cancel",
+                                           "v6-status", "v6-install-plan", "v6-install", "v6-add", "v6-delete",
+                                           "v6-interfaces", "v6-service", "v6-reserve", "v6-unreserve", "v6-options", "v6-history"))
     parser.add_argument("parameters", nargs="*")
     ns = parser.parse_args()
     if os.geteuid() != 0:
         raise Error("Root privileges required.")
     p = ns.parameters
+    if ns.action.startswith("v6-"):
+        return v6_action(ns.action, p)
     if ns.action == "ping-status" and not p:
         raw, config, _ = read_config()
         return ping_state(config, hook_path(PING), version(), raw)

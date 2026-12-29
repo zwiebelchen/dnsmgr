@@ -949,7 +949,7 @@ FXIMPLEMENT(NewExclusionDialog, FXDialogBox, NewExclusionDialogMap, ARRAYNUMBER(
 // Hauptfenster
 // ---------------------------------------------------------------------
 
-enum NodeKind { NK_NONE, NK_SCOPE, NK_POOL, NK_LEASES, NK_RESERVATIONS, NK_OPTIONS, NK_SERVEROPTIONS };
+enum NodeKind { NK_NONE, NK_SCOPE, NK_POOL, NK_LEASES, NK_RESERVATIONS, NK_OPTIONS, NK_SERVEROPTIONS, NK_IPV6 };
 
 class DhcpManager : public FXMainWindow {
 	FXDECLARE(DhcpManager)
@@ -972,7 +972,7 @@ private:
 	void treeMenu(FXMenuPane* menu);
 	void listMenu(FXMenuPane* menu);
 
-	FXTreeItem *rootItem, *serverItem, *serverOptionsItem;
+	FXTreeItem *rootItem, *serverItem, *serverOptionsItem, *ipv4Item = NULL, *ipv6Item = NULL;
 	std::vector<FXTreeItem*> scopeItems, poolItems, leaseItems, resItems, optItems;
 	std::vector<ScopeOption> serverOptions; // globale Optionen, unabhaengig von einem Bereich
 	std::vector<ScopeInfo> scopes;
@@ -994,7 +994,7 @@ public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT, ID_NEWSCOPE,
 	       ID_NEWRESERVATION, ID_CONFIGOPTIONS, ID_DELETESCOPE, ID_SCOPEPROPS, ID_NEWEXCLUSION,
 	       ID_DELETEEXCLUSION, ID_RESPROPS, ID_DELETERESERVATION, ID_SERVEROPTIONS , ID_SERVICECHECK,
-	       ID_ACTIVATE, ID_DEACTIVATE, ID_SCOPESTATS, ID_SERVERSTATS, ID_DELETELEASE, ID_RESOPTIONS, ID_SVCSTART, ID_SVCSTOP, ID_SVCRESTART, ID_BACKUP, ID_RESTORE, ID_PINGCHECK, ID_HA };
+	       ID_ACTIVATE, ID_DEACTIVATE, ID_SCOPESTATS, ID_SERVERSTATS, ID_DELETELEASE, ID_RESOPTIONS, ID_SVCSTART, ID_SVCSTOP, ID_SVCRESTART, ID_BACKUP, ID_RESTORE, ID_PINGCHECK, ID_HA, ID_IPV6 };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -1012,6 +1012,7 @@ public:
 	long onServerOptions(FXObject*, FXSelector, void*);
 	long onPingCheck(FXObject*, FXSelector, void*);
 	long onHA(FXObject*, FXSelector, void*);
+	long onIPv6(FXObject*, FXSelector, void*);
 	long onActivate(FXObject*, FXSelector, void*);
 	long onStatistics(FXObject*, FXSelector, void*);
 	long onDeleteLease(FXObject*, FXSelector, void*);
@@ -1054,6 +1055,7 @@ FXDEFMAP(DhcpManager) DhcpManagerMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_SERVEROPTIONS, DhcpManager::onServerOptions),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_PINGCHECK, DhcpManager::onPingCheck),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_HA, DhcpManager::onHA),
+	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_IPV6, DhcpManager::onIPv6),
 	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_ACTIVATE, DhcpManager::ID_DEACTIVATE, DhcpManager::onActivate),
 	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_SCOPESTATS, DhcpManager::ID_SERVERSTATS, DhcpManager::onStatistics),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_DELETELEASE, DhcpManager::onDeleteLease),
@@ -1153,6 +1155,12 @@ void DhcpManager::loadScopes() {
 	FXTreeItem* loop = serverItem->getFirst();
 	while (loop) { FXTreeItem* n = loop->getNext(); tree->removeItem(loop); loop = n; }
 
+	ipv4Item = serverItem; ipv6Item = NULL;
+	if (ice2kedition::tools() >= ice2kedition::Srv08) {
+		ipv4Item = tree->appendItem(serverItem, "IPv4", icoFolder, icoFolder);
+		ipv6Item = tree->appendItem(serverItem, "IPv6", icoFolder, icoFolder);
+	}
+
 	json::value conf = loadKeaConfig();
 	if (!isValidConfig(conf))
 		statuslbl->setText("Keine lesbare DHCPv4-Konfiguration; vorhandene Dateien bleiben unverändert.");
@@ -1167,7 +1175,7 @@ void DhcpManager::loadScopes() {
 	for (auto& sc : scopes) {
 		FXString label = "Bereich [" + sc.subnetCidr + "] " + sc.name;
 		FXIcon* ico = sc.active ? icoFolder : mmc::disabledIcon(getApp(), resico_folder);
-		FXTreeItem* scopeItem = tree->appendItem(serverItem, label, ico, ico);
+		FXTreeItem* scopeItem = tree->appendItem(ipv4Item, label, ico, ico);
 		FXTreeItem* poolItem = tree->appendItem(scopeItem, "Adresspool", icoFolder, icoFolder);
 		FXTreeItem* leaseItem = tree->appendItem(scopeItem, "Adressleases", icoClock, icoClock);
 		FXTreeItem* resItem = tree->appendItem(scopeItem, "Reservierungen", icoKey, icoKey);
@@ -1207,9 +1215,10 @@ void DhcpManager::loadScopes() {
 			}
 		}
 	}
-	serverOptionsItem = tree->appendItem(serverItem, "Serveroptionen", icoFolder, icoFolder);
+	serverOptionsItem = tree->appendItem(ipv4Item, "Serveroptionen", icoFolder, icoFolder);
 
 	tree->expandTree(serverItem);
+	tree->expandTree(ipv4Item);
 
 }
 
@@ -1270,6 +1279,12 @@ void DhcpManager::showListFor(NodeKind kind, int scopeIdx) {
 long DhcpManager::onTreeChanged(FXObject*, FXSelector, void*) {
 	FXTreeItem* cur = tree->getCurrentItem();
 	if (!cur) return 1;
+	if (ipv6Item && cur == ipv6Item) {
+		showListFor(NK_IPV6, -1);
+		setListColumns(list, {{"Aufgabe", 420}});
+		list->appendItem("IPv6-Bereiche, Reservierungen und Dienst verwalten...", icoFolder, icoFolder);
+		return 1;
+	}
 	if (cur == serverOptionsItem) { showListFor(NK_SERVEROPTIONS, -1); return 1; }
 	for (size_t i = 0; i < scopeItems.size(); ++i) {
 		if (poolItems[i] == cur) { showListFor(NK_POOL, (int)i); return 1; }
@@ -1289,7 +1304,15 @@ long DhcpManager::onTreeChanged(FXObject*, FXSelector, void*) {
 void DhcpManager::treeMenu(FXMenuPane* menu) {
 	FXTreeItem* item = tree->getCurrentItem();
 	contextScopeIdx = -1;
-	if (item == serverItem) {
+	if (ipv6Item && item == ipv6Item) {
+		new FXMenuCommand(menu, "IPv6 verwalten...", NULL, this, ID_IPV6);
+		return;
+	}
+	if (item == serverItem && ipv6Item) {
+		new FXMenuCommand(menu, "IPv6 verwalten...", NULL, this, ID_IPV6);
+		new FXMenuSeparator(menu);
+	}
+	if (item == serverItem || item == ipv4Item) {
 		new FXMenuCommand(menu, "&Statistik anzeigen...", NULL, this, ID_SERVERSTATS);
 		new FXMenuSeparator(menu);
 		new FXMenuCommand(menu, "Neuer B&ereich...", NULL, this, ID_NEWSCOPE);
@@ -1360,6 +1383,7 @@ long DhcpManager::onTreeRightClick(FXObject*, FXSelector, void* ptr) { return co
 long DhcpManager::onListRightClick(FXObject*, FXSelector, void* ptr) { return console->listRightClick(ptr); }
 // Doppelklick auf eine Reservierung: ihre Eigenschaften.
 long DhcpManager::onListDouble(FXObject*, FXSelector, void*) {
+	if (currentNodeKind == NK_IPV6) return onIPv6(NULL, 0, NULL);
 	if (currentNodeKind == NK_RESERVATIONS && list->currentRow() >= 0) return console->handle(this, FXSEL(SEL_COMMAND, mmc::Console::ID_PROPERTIES), NULL);
 	return 1;
 }
@@ -1885,6 +1909,152 @@ static bool keaWorker(FXWindow* owner, const std::vector<FXString>& args, json::
 		? "Worker nicht verfügbar. ice2k-dhcpmgr auf dem Zielserver aktualisieren." : output.c_str());
 	return false;
 }
+
+long DhcpManager::onIPv6(FXObject*, FXSelector, void*) {
+	using namespace ice2kui;
+	if (!needRoot(this)) return 1;
+	json::object state;
+	if (!keaWorker(this, {"v6-status"}, state)) return 1;
+	if (!state.at("installed").as_bool()) {
+		if (question(this, MBOX_YES_NO, "DHCPv6", "Kea DHCPv6 ist nicht installiert. APT-Installationsplan anzeigen?") != MBOX_CLICKED_YES) return 1;
+		json::object plan;
+		if (!keaWorker(this, {"v6-install-plan"}, plan)) return 1;
+		Dlg preview(this, "DHCPv6 – Paketinstallation");
+		text(&preview, "Keine Updates vorhandener Pakete. DHCPv6 bleibt nach Installation gestoppt.");
+		FXText* report = new FXText(&preview, NULL, 0, TEXT_READONLY | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,650,260);
+		report->setText(fx(dhcp::str(plan,"preview")));
+		preview.okCancel([] { return true; });
+		if (!preview.execute(PLACEMENT_OWNER) ||
+		    question(this, MBOX_YES_NO, "DHCPv6", "Geprüfte Paketinstallation ausführen?") != MBOX_CLICKED_YES ||
+		    !keaWorker(this, {"v6-install", fx(dhcp::str(plan,"revision"))}, state)) return 1;
+	}
+	Dlg dlg(this, "DHCP – IPv6 verwalten");
+	text(&dlg, fx("Server: " + remote::hostname() + " | Kea " + dhcp::str(state,"version")));
+	text(&dlg, "DHCPv6 vergibt kein Standardgateway. Router Advertisements separat einrichten.");
+	FXLabel* status = text(&dlg, "");
+	mmc::List* scopesList = listBox(&dlg, 145, {{"ID", 75}, {"IPv6-Präfix", 360}});
+	FXText* report = new FXText(&dlg, NULL, 0, TEXT_READONLY | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,640,210);
+	auto display = [&] {
+		status->setText(state.at("running").as_bool() ? "Dienst läuft – für Änderungen ausdrücklich stoppen." :
+			(state.at("writable").as_bool() ? "Dienst gestoppt – Konfiguration bearbeitbar." : "Erweiterte Konfiguration – nur Anzeige."));
+		scopesList->clearItems();
+		std::string out = "Schnittstellen: " + json::serialize(state.at("interfaces")) + "\n";
+		for (auto& v : state.at("scopes").as_array()) {
+			auto& sub = v.as_object();
+			FXString id = sub.if_contains("id") ? fx(json::serialize(sub.at("id"))) : "?";
+			scopesList->appendItem(id + "\t" + fx(dhcp::str(sub,"subnet")), icoFolder, icoFolder);
+			out += "\n" + json::serialize(v) + "\n";
+		}
+		report->setText(fx(out));
+	};
+	auto selected = [&]() -> FXString {
+		int i = scopesList->currentRow();
+		auto& a = state.at("scopes").as_array();
+		if (i < 0 || static_cast<size_t>(i) >= a.size() || !a[i].as_object().if_contains("id")) {
+			error(&dlg, MBOX_OK, "DHCPv6", "Bitte einen Bereich auswählen."); return "";
+		}
+		return fx(json::serialize(a[i].as_object().at("id")));
+	};
+	auto edit = [&](std::vector<FXString> args, const char* confirm) {
+		if (question(&dlg, MBOX_YES_NO, "DHCPv6", "%s", confirm) != MBOX_CLICKED_YES) return;
+		args.insert(args.begin()+1, fx(dhcp::str(state,"revision")));
+		json::object result;
+		if (keaWorker(&dlg, args, result)) { state = std::move(result); display(); }
+	};
+	display();
+	FXHorizontalFrame* buttons = row(&dlg);
+	dlg.button(buttons, "Aktualisieren", [&] { if (keaWorker(&dlg, {"v6-status"}, state)) display(); });
+	dlg.button(buttons, "Schnittstellen...", [&] {
+		Dlg d(&dlg, "IPv6 – Schnittstellen");
+		text(&d, "Existierende Schnittstellennamen, durch Komma getrennt; kein *.");
+		auto* f = field(&d, "", 42);
+		d.okCancel([] { return true; });
+		if (d.execute(PLACEMENT_OWNER)) edit({"v6-interfaces", f->getText().trim()}, "Schnittstellen speichern? IPv6-Dienst muss gestoppt sein.");
+	});
+	dlg.button(buttons, "Neuer Bereich...", [&] {
+		Dlg d(&dlg, "Neuer IPv6-Bereich");
+		text(&d, "Adresspool und/oder Prefix Delegation; PD-Präfix darf nicht im Link-Präfix liegen.");
+		auto input = [&](const char* l, const char* v) { auto* r = row(&d); label(r,l,190); return field(r,v,37); };
+		auto* prefix = input("IPv6-Präfix (CIDR):", "");
+		auto* first = input("Adresspool – Anfang:", "");
+		auto* last = input("Adresspool – Ende:", "");
+		auto* pd = input("PD-Pool (CIDR, optional):", "");
+		auto* delegated = input("Delegierte Präfixlänge:", "");
+		auto* dns = input("DNS-Server (Kommaliste):", "");
+		auto* search = input("DNS-Suchdomänen:", "");
+		auto* lifetime = input("Gültigkeitsdauer (Sekunden):", "86400");
+		d.okCancel([] { return true; });
+		if (d.execute(PLACEMENT_OWNER)) edit({"v6-add", prefix->getText().trim(), first->getText().trim(), last->getText().trim(),
+			pd->getText().trim(), delegated->getText().trim(), dns->getText().trim(), search->getText().trim(), lifetime->getText().trim()},
+			"Neuen Bereich prüfen und speichern? Der Dienst bleibt gestoppt.");
+	});
+	dlg.button(buttons, "Bereich löschen", [&] {
+		auto id = selected(); if (!id.empty()) edit({"v6-delete", id}, "Ausgewählten Bereich löschen? Nur ohne Lease-Historie zulässig.");
+	});
+	buttons = row(&dlg);
+	dlg.button(buttons, "Bereichsoptionen...", [&] {
+		auto id = selected(); if (id.empty()) return;
+		auto& sub = state.at("scopes").as_array()[scopesList->currentRow()].as_object();
+		std::string dns, search;
+		if (auto* options = sub.if_contains("option-data")) for (auto& v : options->as_array()) {
+			auto& o = v.as_object();
+			if (dhcp::str(o,"name") == "dns-servers") dns = dhcp::str(o,"data");
+			if (dhcp::str(o,"name") == "domain-search") search = dhcp::str(o,"data");
+		}
+		Dlg d(&dlg, "IPv6 – Bereichsoptionen");
+		text(&d,"DNS-Server (Kommaliste):"); auto* dnsField = field(&d,dns,48);
+		text(&d,"DNS-Suchdomänen:"); auto* searchField = field(&d,search,48);
+		text(&d,"Gültigkeitsdauer (Sekunden):");
+		auto* lifetime = field(&d,sub.if_contains("valid-lifetime") ? json::serialize(sub.at("valid-lifetime")) : "86400",12);
+		d.okCancel([] { return true; });
+		if (d.execute(PLACEMENT_OWNER)) edit({"v6-options",id,dnsField->getText().trim(),searchField->getText().trim(),lifetime->getText().trim()},
+			"DNS-Optionen und Gültigkeitsdauer für diesen Bereich speichern?");
+	});
+	dlg.button(buttons, "Lease-Historie...", [&] {
+		json::object result;
+		if (!keaWorker(&dlg, {"v6-history"}, result)) return;
+		Dlg d(&dlg, "IPv6 – Lease-Historie");
+		text(&d,"Letzte 200 Einträge der aktuellen Memfile-Datei; keine vollständige aktive Lease-Liste.");
+		text(&d,fx(dhcp::str(result,"file")));
+		auto* leases = listBox(&d, 280, {{"Adresse",220},{"DUID",240},{"Typ",40},{"Präfix",50},{"Ablauf (Unixzeit)",125},{"Status",60}});
+		for (auto& v : result.at("records").as_array()) {
+			auto& l = v.as_object();
+			std::string line;
+			for (const char* key : {"address","duid","lease_type","prefix_len","expire","state"}) {
+				if (!line.empty()) line += "\t";
+				line += dhcp::str(l,key);
+			}
+			leases->appendItem(fx(line),icoComputer,icoComputer);
+		}
+		d.button(d.buttons(),"Schließen",[&] { d.finish(true); });
+		d.execute(PLACEMENT_OWNER);
+	});
+	buttons = row(&dlg);
+
+	dlg.button(buttons, "Neue Reservierung...", [&] {
+		auto id = selected(); if (id.empty()) return;
+		Dlg d(&dlg, "IPv6 – DUID-Reservierung");
+		text(&d, "DUID (Hexadezimal, mit Doppelpunkten):"); auto* duid = field(&d,"",55);
+		text(&d, "IPv6-Adresse (außerhalb des dynamischen Pools):"); auto* addr = field(&d,"",42);
+		d.okCancel([] { return true; });
+		if (d.execute(PLACEMENT_OWNER)) edit({"v6-reserve",id,duid->getText().trim(),addr->getText().trim()}, "Reservierung speichern?");
+	});
+	dlg.button(buttons, "Reservierung löschen...", [&] {
+		auto id = selected(); if (id.empty()) return;
+		Dlg d(&dlg, "IPv6 – Reservierung löschen");
+		text(&d,"DUID der zu löschenden Reservierung:"); auto* f = field(&d,"",55);
+		d.okCancel([] { return true; });
+		if (d.execute(PLACEMENT_OWNER)) edit({"v6-unreserve",id,f->getText().trim()}, "Reservierung löschen? Nur ohne Lease-Historie zulässig.");
+	});
+	dlg.button(buttons, "Dienst starten", [&] {
+		edit({"v6-service", "start"}, "DHCPv6 jetzt starten? Alle Bereiche, Schnittstellen, Router Advertisements und andere DHCPv6-Server vorher prüfen.");
+	});
+	dlg.button(buttons, "Dienst stoppen", [&] { edit({"v6-service", "stop"}, "DHCPv6 jetzt stoppen? Clients können keine neuen Leases erhalten."); });
+	dlg.button(dlg.buttons(), "Schließen", [&] { dlg.finish(true); });
+	dlg.execute(PLACEMENT_OWNER);
+	return 1;
+}
+
 
 static bool offerKeaUpgrade(FXWindow* owner) {
 	using namespace ice2kui;
