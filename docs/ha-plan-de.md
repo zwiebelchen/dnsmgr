@@ -40,7 +40,7 @@ verwalten, nicht die Cluster-Entscheidung selbst neu implementieren.
 | AD/Kerberos, SYSVOL | Mehrere schreibbare Samba-DCs mit DRS; DNS-SRV, DC Locator; vorhandene SYSVOL-Lösung separat | Kein VIP für die DC-Identität, eigene Namen/IPs und Zeitdienst; SYSVOL-Quelle (PDC), ACLs, GPO, FSMO-Transfer; Ausfall eines DCs, Client-Login, DNS und Replikation nach Rückkehr. Keine automatische FSMO-Seizure oder Kopie der laufenden AD-DB. |
 | DNS | AD-integriert: mehrere DCs; BIND-Dateizonen: Primary/Secondary per NOTIFY und IXFR/AXFR mit TSIG, bei Bedarf redundanter Resolver | Clients mit mehreren DNS-Servern, getrennte authoritative/cache Rollen; SOA-Serial, DNSSEC/Schlüssel, Split-DNS; Zone ändern und replizieren, Primary-Ausfall und Auflösung prüfen. Kein Datei-rsync auf laufender AD-Zone. |
 | DHCP (Kea) | Native Kea-HA (Hot-Standby oder Load-Balancing) | Leases, Konfiguration, Reservierungen, Relay-Ziele, DDNS und Secrets; DHCPv4/v6 getrennt nach installierter Version prüfen. Peer-Ausfall, Renew/Rebind, Netzpartition, Resync; keine doppelten Zuweisungen. VIP allein reicht nicht. |
-| Samba-Dateiserver | Zunächst Active/Passive mit Pacemaker, gefencetem Storage und VIP; später CTDB Active/Active auf unterstützt gemeinsam genutztem Storage | Einheitliche AD-Mitgliedschaft/Identität, SID/idmap, ACL/xattr, Locks, Freigaben, SPN, DNS und CTDB-Cluster-Lock. Test: offene Dateien, konkurrierende Locks, Client-Reconnect/SMB3, Netzpartition. CTDB repliziert nicht die Dateiinhalte. |
+| Samba-Dateiserver | CTDB Active/Active mit OCFS2/O2CB oder GFS2 auf geeignetem Shared Storage; alternativ Pacemaker Active/Passive mit gefencetem Storage | Einheitliche AD-Mitgliedschaft/Identität, SID/idmap, ACL/xattr, Locks, Freigaben, SPN, DNS und CTDB-Cluster-Lock. Test: offene Dateien, konkurrierende Locks, Client-Reconnect/SMB3, Netzpartition. CTDB repliziert nicht die Dateiinhalte. |
 | SMB3 Continuous Availability | Versionsprüfung, isolierte SMB-only-Testfreigabe | Samba 4.25 hat experimentelle Persistent Handles; nicht als Produktionsparität versprechen. Separate Optionen für encryption, multichannel und CA. Keine lokalen/POSIX-/NFS-Schreiber auf einer CA-Freigabe; offene Datei/Fsync beim Knoten- und Pfadausfall testen. |
 | NFS | Pacemaker Active/Passive: Storage, mount, NFS, Export, VIP in geregelter Abhängigkeit | Stabile fsid, NFSv4-Serveridentität und Recovery-State, Locks/Grace, idmap/Kerberos; Hard-mount Clients, Failover und Lock-Reclaim testen. CTDB-/Ganesha-Alternative nur nach Backendprüfung. |
 | iSCSI-Target / NVMe-oF | Backend-native Controller-HA oder koordinierter Active/Passive-Target-Dienst; Initiator-Multipath | Stabile LUN-WWID bzw. Namespace-Identität/NQN, ACL/Auth, SCSI-PR/ANA soweit unterstützt, keine doppelten unabhängigen Writer. Pfadausfall, Controllerverlust, Reconnect, Reservierungen und Datenintegrität testen. Kein automatisches Formatieren. |
@@ -58,6 +58,63 @@ verwalten, nicht die Cluster-Entscheidung selbst neu implementieren.
 | Sicherung | Unabhängige Backupziele, getrennte Fehlerdomäne und definierte Wiederherstellung | Snapshot-Anwendungskonsistenz, RPO, Schlüssel, Retention und Restore-Test. Backupjobs bei HA nur einmal ausführen. |
 | VM / Container | Vorhandene Proxmox-HA für VMs/LXC; vorhandenes Orchestrator-Backend für verteilte Container; libvirt ggf. Pacemaker | Quorum, Fencing, Storage, VLAN, Placement, Volumes, Secrets, Healthchecks und Drain; Neustart/Reschedule nicht gleich Live-Migration. Lokales Compose allein ist kein Cluster. |
 | Monitoring, Ereignisse, WAC/Servermanager | Mehrere unabhängige Zielverbindungen; redundanter Collector/Proxy nach Bedarf | Historie zentral mit Retention, Alert-Deduplizierung, keine konkurrierenden Mutationen. Bei Ausfall der GUI muss der Cluster weiter autonom arbeiten. |
+
+## Samba: konkrete Storage- und HA-Profile (Punkt 31)
+
+CTDB + OCFS2/O2CB ist ein bevorzugtes Active/Active-Profil bei bereits
+redundantem, gemeinsamem SAN-Speicher; der Projektinhaber hat diese
+Kombination bereits eingesetzt. Die Profile sind Alternativen, keine
+gleichzeitig auf dieselbe Ressource anzuwendenden Mechanismen.
+
+| Profil | Einsatz und Grenzen |
+|---|---|
+| CTDB + OCFS2/O2CB | Zwei oder mehr Samba-Dateiserver auf derselben dedizierten SAN-LUN. OCFS2 koordiniert Dateizugriffe über O2CB; CTDB koordiniert SMB-Zustand und Public IPs. Keine eigene Datenreplikation/Array-HA. Debian 13 bietet ocfs2-tools; Kernelmodul, Tools, Version und Support auf jeder Zielplattform prüfen. |
+| CTDB + GFS2/DLM | Alternative insbesondere für RHEL-/AlmaLinux-nahe Umgebungen. Corosync/Pacemaker, DLM, ggf. lvmlockd, Quorum und Fencing entsprechend der tatsächlich unterstützten Distribution. Keine zusätzliche O2CB-Stack-Instanz für dieses Dateisystem. |
+| Pacemaker + DRBD Single-Primary | Bevorzugte erste Lösung für zwei VMs mit jeweils eigener Disk ohne Shared SAN. Synchroner DRBD-Spiegel, exklusiv aktivierter Storage/Mount, Samba und VIP in definierter Reihenfolge. Quorum mit unabhängigem Zeugen und getestetes Fencing. Kein Active/Active-Samba, keine Garantie für Erhalt offener SMB-Handles. |
+| CTDB + DRBD Dual-Primary + Cluster-FS | Fortgeschrittenes, gesondert zu validierendes Active/Active-Profil. Nur nach Hersteller-/Versionsprüfung, getestetem Fencing, Quorum und Locking; kein Standard für zwei VMs. ext4/XFS/Btrfs nicht gleichzeitig auf beiden Primaries beschreibbar mounten. |
+| CephFS + Ceph SMB/CTDB | Spätere Option für bereits vorhandenen, redundant betriebenen Ceph-Cluster; vorhandenen Ceph-SMB-Manager nutzen. Nicht zusätzlich als Voraussetzung für eine einfache Zwei-Server-Lösung erzwingen. |
+
+### Active/Active mit gemeinsamem SAN
+
+- Unterschiedliche Cluster- und Client-Netze, redundante SAN-Pfade, stabile
+  WWID/UUID und nachweislich dasselbe dedizierte Blockgerät auf allen Hosts.
+  Bei virtuellen Hosts Shared-Disk-/Cache-Semantik des Hypervisors prüfen.
+  Keine in Benutzung befindliche Proxmox-VM-LUN umformatieren oder als
+  Dateisystem mounten. Shared-LVM nur mit dafür geeignetem Locking.
+- O2CB-Mitgliedschaft, konsistente `cluster.conf`, Heartbeat (lokal/global
+  nach Storage-Topologie), DLM und tatsächlicher Self-Fencing-Test bzw.
+  passendes Fencing des gewählten GFS2-Stacks; keine Heartbeat-Timeouts
+  willkürlich ändern. Ein unabhängiger Zeuge bei Pacemaker ersetzt keine
+  OCFS2-Heartbeat-/Fencing-Regel.
+- CTDB-Cluster-Mutex auf lock-kohärentem Shared Storage, mit festem
+  Mountpoint und eigener Lock-Datei. CTDB und smbd erst bei belegbar
+  vorhandenem gemeinsamem Dateisystem starten; niemals auf darunter
+  liegenden lokalen Verzeichnissen weiterarbeiten. Lock-/I/O-Kohärenz
+  mit `ping_pong` auf einer isolierten Testdatei von beiden Hosts prüfen.
+- CTDB verwaltet die öffentlichen IPs selbst; keine zweite Verwaltung
+  derselben IPs durch Keepalived. Clustername/DNS, AD-Mitgliedschaft,
+  SPNs, idmap, SID, ACL/xattr und Freigabe-Konfiguration über das
+  unterstützte Cluster-Modell konsistent halten; keine beliebige Kopie
+  laufender Samba-TDBs. Nur Mitglieds-/Dateiserver, keine CTDB-AD-DCs.
+- Erst vorhandene Installationen inventarisieren: `ctdb status`,
+  Knoten, Public IPs, Mutex-Konfiguration, Datenträger, Mounts,
+  O2CB- oder DLM-Status, Versionen und Dienstzustände. Dann Assistenten
+  für validierte neue Installationen und kontrollierte Änderungen.
+  Bestehende Cluster nicht unaufgefordert migrieren oder modifizieren.
+
+### Abnahme für jedes Profil
+
+In einer isolierten Testumgebung: konkurrierende Datei-/Byte-Range-Locks,
+ACL/xattr und AD-Identitätskonsistenz, Datenintegrität nach hartem Node-Ausfall,
+Client-Reconnect, Ausfall von Clientnetz/Heartbeat/Storage-Pfad, vollständige
+Netzpartition (einschließlich weiter sichtbarer Storage-Pfade), Rückkehr eines
+alten Knotens und geplanter Neustart. Ausfallzeiten und RPO messen. VIP-Wechsel
+allein ist kein Nachweis für transparentes SMB-Failover; zusätzlich einen
+laufenden Schreib-/Lesevorgang mit offenem Handle prüfen. Bei Samba 4.25 ist
+Persistent Handles/Continuous Availability experimentell und nur für
+SMB-exklusive Freigaben geeignet; ältere Versionen nicht einfach durch ein
+gesetztes Capability-Bit als CA melden. Separate Tests für SMB3 encryption,
+Multichannel, normales CTDB-Failover und CA. Kein produktiver CA-Standard.
 
 ## Eigene Cluster-Verwaltung (Punkt 17)
 
@@ -84,6 +141,9 @@ Quorum-/Dienst-/Datenintegritätsprüfung, dann nächster Knoten.
 - [ClusterLabs: Pacemaker Explained](https://clusterlabs.org/projects/pacemaker/doc/3.0/Pacemaker_Explained/html/)
 - [Kea: HA hook](https://kea.readthedocs.io/en/stable/arm/hooks.html)
 - [CTDB](https://ctdb.samba.org/) und [Samba 4.25 Release](https://lists.samba.org/archive/samba-announce/2026/000735.html)
+- [OCFS2-Planung](https://docs.oracle.com/en/operating-systems/oracle-linux/8/ocfs2/planning-ocfs2-cluster_concept.html), [O2CB Self-Fencing](https://docs.oracle.com/en/operating-systems/oracle-linux/8/ocfs2/configure-fenced-node-behavior_task.html), [Debian ocfs2-tools](https://packages.debian.org/trixie/admin/ocfs2-tools)
+- [CTDB Lock-Kohärenz-Test](https://ctdb.samba.org/manpages/ping_pong.1.html), [CTDB-Cluster-Mutex](https://ctdb.samba.org/manpages/ctdb.7.html)
+- [GFS2 in RHEL 9](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/configuring_gfs2_file_systems/assembly_gfs2-usage-considerations-configuring-gfs2-file-systems), [Ceph SMB](https://docs.ceph.com/en/tentacle/mgr/smb/)
 - [DRBD 9](https://linbit.com/drbd-user-guide/drbd-guide-9_0-en/)
 - [NFS Active/Passive](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html/system_design_guide/assembly_configuring-active-passive-nfs-server-in-a-cluster-system-design-guide)
 - [Linux NVMe Multipath](https://docs.kernel.org/admin-guide/nvme-multipath.html)

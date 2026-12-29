@@ -20,7 +20,7 @@ implementiert, aber der reale Zwei-DC-Test steht weiterhin aus.
 |---:|---:|---|---|
 | 1 | 16 | RD-Gateway und Verbindungsbroker | Bestehendes RemoteApp/RAIL/Web Access erweitern; überprüfbares TLS, sichere Ziel-ACL, Sitzungsverzeichnis, Wiederverbindung, Farmen; native Windows-Clients testen |
 | 2 | 17 | Failover-Cluster-Verwaltung | Dienstspezifische HA, Keepalived für IP-Failover; Pacemaker/Corosync für Ressourcen und Fencing; vorhandene Proxmox-HA und native Dienstcluster nicht ersetzen |
-| 3 | 31 | SMB3 und Datei-HA | Verschlüsselung, Multichannel, CTDB-Integration, CA/Persistent Handles ausschließlich als versionsgeprüfte Backend-Funktion |
+| 3 | 31 | SMB3 und Datei-HA | Verschlüsselung, Multichannel, CTDB + OCFS2/O2CB oder GFS2 auf Shared Storage; alternativ Pacemaker/DRBD Single-Primary; CA/Persistent Handles ausschließlich als versionsgeprüfte Backend-Funktion |
 | 4 | 32 | Container-Verwaltung | Docker/Podman/Compose sowie ggf. Proxmox-LXC; Netzwerke, Volumes, Logs, Ressourcen, Updates; HA bewusst getrennt vom lokalen Betrieb |
 | 5 | 34 | DRBD | Status, Synchronisation, Single-Primary, Quorum/Fencing, Cluster-Ressourcen; Dual-Primary nur für ausdrücklich unterstützte Cluster-Dateisysteme |
 | 6 | 38 | Rolling Cluster Upgrades | Vorprüfungen, Drain, Update eines Knotens, Rejoin, Zustand prüfen, ggf. Stopp; keine Zusage unterbrechungsfreier Upgrades |
