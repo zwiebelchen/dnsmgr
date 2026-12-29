@@ -68,7 +68,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|ipamgr|rdgateway|servermgr|sysvol) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|ipamgr|rdgateway|servermgr|clustermgr|sysvol) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -121,6 +121,7 @@ trap 'rm -rf "$WORK"' EXIT
 PROGRAMS='
 adfs|Verbunddienste mit Keycloak (LDAP, OIDC, SAML, MFA)|
 ipamgr|Linux-Identitätsverwaltung mit FreeIPA (Benutzer, Gruppen, OTP, Setup und Trust)|x-terminal-emulator
+clustermgr|Failover-Cluster-Verwaltung (Pacemaker und Corosync)|
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
 compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
 dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec, ice2k-sysvol, python3-samba
@@ -280,6 +281,15 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		for s in postinst prerm; do
 			install -m 755 "$ROOT/packaging/$pkg.$s" "$stage/DEBIAN/$s"
 		done
+	elif [ "$prog" = clustermgr ]; then
+		pkg=ice2k-clustermgr
+		debarch=all
+		make -C "$ROOT/clustermgr" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
+		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=clustermgr >/dev/null
+		install -D -m 644 "$ROOT/clustermgr/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, apt, dpkg, iproute2" "$recommends" all
+		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+		echo " Pilot für Clusterstatus, Knotenanlage, Standby und deaktivierte VIP-Ressourcen." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = servermgr ]; then
 		pkg=ice2k-servermgr
 		debarch=all

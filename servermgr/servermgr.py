@@ -548,6 +548,11 @@ class Wizard(tk.Toplevel):
                 "Keycloak jetzt lokal einrichten? Docker und Compose werden geprüft; fehlende Pakete und Dienststart werden abgefragt.",
                 "Set up local Keycloak now? Docker and Compose are checked; missing packages and daemon start require confirmation."), parent=self):
                 self.owner.launch("adfs", "--setup", "--lang", "en" if self.owner.en else "de")
+        if rc == 0 and self.action == "add" and "clustering" in self.plan.setups:
+            if messagebox.askyesno(self.owner.title(), t(
+                "Failover-Clusterverwaltung jetzt öffnen? Fehlende Backend-Pakete können nach Bestätigung installiert werden.",
+                "Open failover cluster management now? Missing backend packages can be installed after confirmation."), parent=self):
+                self.owner.launch("clustermgr", "--lang", "en" if self.owner.en else "de")
         self.owner.refresh()
 
     def close(self):

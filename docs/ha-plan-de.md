@@ -1,6 +1,6 @@
 # Zielarchitektur für Hochverfügbarkeit (HA)
 
-Planungsstand 29.12.2026, noch keine Implementierung. Gehört zu
+Planungsstand 29.12.2026; erster Pacemaker-Pilot in clustermgr implementiert. Gehört zu
 [Roadmap 16, 17, 31, 32, 34, 38, 40, 41 und 57](roadmap.md).
 Die bestehende Serververwaltung soll die vorhandenen Linux-Mechanismen
 verwalten, nicht die Cluster-Entscheidung selbst neu implementieren.
@@ -139,7 +139,7 @@ Multichannel, normales CTDB-Failover und CA. Kein produktiver CA-Standard.
 
 ## Eigene Cluster-Verwaltung (Punkt 17)
 
-Ein neues Unterprojekt mit Arbeitsnamen `failovermgr` soll vorhandene Hosts
+Das neue Unterprojekt `clustermgr` enthält den ersten Pacemaker-Pilot (siehe [README](../clustermgr/README.md)). Im weiteren Ausbau soll es vorhandene Hosts
 inventarisieren und den Besitzer jeder HA-Ressource eindeutig anzeigen:
 Knoten, Quorum/Zeuge, Fencing, Ressourcen/Ressourcengruppen, Netze, VIPs,
 Storage, Ereignisse und tatsächliche Healthchecks. Zuerst lesende Diagnose

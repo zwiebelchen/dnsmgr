@@ -24,6 +24,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \section{Die Programme im Überblick}
 \begin{longtab}{L{25mm}L{67mm}L{58mm}}{\textbf{Befehl} & \textbf{Programm} & \textbf{Unterbau}}
 \prog{srvcfg} & Konfiguration des Servers, ab 2003 Serververwaltung & startet die übrigen Programme \\
+\prog{clustermgr} & Failover-Cluster (Pilot) & Pacemaker, Corosync, PCS \\
 \prog{servermgr} & Server-Manager, Rollen und Features & APT, dpkg, systemd; Fachprogramme \\
 \prog{dcpromo} & Assistent zum Installieren von Active Directory & Samba \\
 \prog{dsadmin} & Active Directory-Benutzer und -Computer & Samba, LDAP \\
@@ -887,6 +888,16 @@ Name nicht gefunden & DNS-Eintrag prüfen (Abschnitt DNS). \\
 
 % =====================================================================
 \chapter{Virtuelle Computer}\label{ch:hyperv}
+
+\section{Failover-Clusterverwaltung (clustermgr)}
+Ab Server 2008 ist im Server-Manager das Feature Failover-Clustering mit der neuen Konsole \prog{clustermgr} verfügbar. Der erste Pilot nutzt Debian-Pakete Pacemaker, Corosync, PCS und Resource Agents. Kein eigener Cluster-Algorithmus; der Cluster arbeitet unabhängig von der GUI.
+\begin{enumerate}
+\item Die Konsole auf jedem neuen, unkonfigurierten Knoten installieren. \ui{Aktualisieren} prüft Pakete und Dienste; \ui{Voraussetzungen installieren} fragt vor APT-Installation nach. Pakete können Dienste starten. Bestehende Cluster-Konfiguration wird nicht überschrieben; bei bereits vorhandener Corosync-Konfiguration bricht der Assistent ab.
+\item Drei bis sechzehn getrennte Hosts (eigene IPv4/DNS, synchronisierte Zeit, isoliertes Verwaltungs-/Clusternetz) vorsehen. Auf jedem Knoten \ui{Knoten vorbereiten} wählen und dasselbe starke hacluster-Kennwort setzen; pcsd wird nach Bestätigung gestartet und beim Booten aktiviert. Zugriff auf Port 2224 nur im vertrauenswürdigen Verwaltungsnetz. PCS-Authentifizierung ersetzt keine verifizierte Host-Identitätsprüfung.
+\item Auf einem Knoten \ui{Cluster erstellen}: Namen und alle Knotennamen inklusive lokalem Host eingeben, bestätigen und authentifizieren. PCS erstellt und startet den Cluster ohne Force-Option; es werden keine Ressourcen erstellt oder Quorum-/Fencing-Regeln gelockert. Bei Fehler nicht blind wiederholen.
+\item Knoten, Ressourcen, Quorum, STONITH und konfigurierte Fence-Geräte anzeigen. Standby/Standby beenden und Anlegen einer \emph{deaktivierten} IPv4-VIP sind erst mit Quorum, sicherer Quorum-Policy, aktivem Fence-Gerät und bestätigtem realem Fencing-Test verfügbar. Konfiguration allein beweist kein Fencing. Fencing-Einrichtung, Ressourcenaktivierung, Constraints, Zwei-Knoten-Cluster mit Zeuge und Keepalived-Konfiguration sind noch nicht grafisch umgesetzt.
+\end{enumerate}
+Für Dienste die passende HA-Methode wählen: DNS und AD native Replikation, Kea native HA, SMB-Dateiserver CTDB/OCFS2 (Punkt 31), zustandslose VIPs Keepalived oder Pacemaker, Keycloak native Cluster mit redundanter Datenbank, VMs Proxmox HA. Kein simultanes Management derselben VIP und kein unkoordiniertes gemeinsames schreibendes Dateisystem. Details und weitere Dienste in \file{docs/ha-plan-de.md}. Live-Tests mit drei Debian-Knoten und realem Fencing stehen aus; derzeit kein produktionsreifer Clusterassistent.
 
 \section{Hyper-V-Manager (hvmgr)}
 \shot[0.85]{hyperv}{Hyper-V-Manager mit dem Verbindungsfenster eines virtuellen Computers}

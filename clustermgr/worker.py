@@ -1,0 +1,23 @@
+"""Root worker for fixed, validated operations; secrets only via stdin."""
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import core
+
+def main():
+    if os.geteuid()!=0:
+        raise core.Error("Administrator authorization required.")
+    data=json.load(sys.stdin)
+    action=data["action"]; params=data.get("data") or {}
+    if action=="status": return core.status()
+    if action=="install": return core.install(params["packages"])
+    if action=="prepare": return core.prepare(params)
+    if action=="setup": return core.setup(params)
+    if action in ("standby","unstandby"): return core.node_action(action,params)
+    if action=="vip": return core.create_vip(params)
+    raise core.Error("Unknown action.")
+if __name__=="__main__":
+    try: print(json.dumps({"ok":True,"result":main()}))
+    except (ValueError,KeyError,OSError) as exc:
+        print(json.dumps({"ok":False,"error":str(exc)}))
+        sys.exit(1)

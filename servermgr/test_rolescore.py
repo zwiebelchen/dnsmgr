@@ -81,8 +81,14 @@ class PlanTests(unittest.TestCase):
             self.assertNotIn("freeipa-server", c.apply_args(p))
             self.assertEqual(c.state(BY_ID["freeipa"], inv(["ice2k-ipamgr"], tools=["ipamgr"])), "setup")
 
+    def test_clustering_delegates(self):
+        for version in ("srv08","srv08r2","srv12","srv12r2","srv16","srv19","srv22","srv25"):
+            p=c.plan(version,["clustering"],inv())
+            self.assertEqual(p.packages,("ice2k-clustermgr",))
+            self.assertEqual(p.setups,("clustering",))
+
     def test_hidden_and_external_rejected(self):
-        for version, ids in [("srv03", ["adfs"]), ("srv08", ["clustering"]), ("srv25", [";evil"]), ("srv22", ["task"])]:
+        for version, ids in [("srv03", ["adfs"]), ("srv03r2", ["clustering"]), ("srv08", ["adrms"]), ("srv25", [";evil"]), ("srv22", ["task"])]:
             with self.assertRaises(c.PlanError):
                 c.plan(version, ids, inv())
         for i in (inv(okay=False), inv(apt=False)):

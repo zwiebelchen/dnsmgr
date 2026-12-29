@@ -22,6 +22,7 @@ Nachschlagen:
 
 | Ordner | Dienst | Backend | Umfang |
 |---|---|---|---|
+| [`clustermgr/`](clustermgr/README.md) | Failover-Cluster (ab 2008) | Pacemaker / Corosync / PCS | Pilot: APT-Assistent, Knoten/Cluster, Quorum/Fencing-Inventar, Standby, deaktivierte VIP; Dienstprofile und weitere HA-Schritte dokumentiert |
 | [`certsrv/`](certsrv/README.md) | Zertifizierungsstelle | openssl-CA unter `/etc/ice2k/ca` | einrichten, Zertifikate ausstellen und sperren, Sperrliste |
 | [`compmgmt/`](compmgmt/README.md) | Computerverwaltung | Linux-Benutzer/-Gruppen, Samba, systemd-Journal, Datenträger, systemd | Ereignisanzeige, Lokale Benutzer und Gruppen, Freigegebene Ordner, Datenträgerverwaltung, Dienste -- Ansichten aus `common/`; DHCP, DNS, Routing und RAS als Zweige, die die eigenen Programme öffnen; Symbole wie im Original |
 | [`dcpromo/`](dcpromo/README.md) | Active Directory installieren | Samba als AD-Domänencontroller | neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden; ab 2003 zusätzlicher schreibbarer DC (SYSVOL über sysvolmgr einrichten) |

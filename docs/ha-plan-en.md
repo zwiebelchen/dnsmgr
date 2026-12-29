@@ -1,6 +1,6 @@
 # High availability (HA) target architecture
 
-Planning status 29 December 2026; not an implementation. Related to
+Planning status 29 December 2026; first Pacemaker pilot implemented in clustermgr. Related to
 [roadmap items 16, 17, 31, 32, 34, 38, 40, 41 and 57](roadmap.md).
 The existing server management suite should administer proven Linux
 mechanisms, not reimplement cluster decision-making.
@@ -133,7 +133,7 @@ separately. Do not enable experimental CA by default in production.
 
 ## Cluster management (item 17)
 
-A new subproject (working name `failovermgr`) should inventory existing
+The new subproject `clustermgr` includes the first Pacemaker pilot (see [README](../clustermgr/README.md)). Further work should inventory existing
 hosts and show the unambiguous owner of each HA resource: nodes,
 quorum/witness, fencing, resources/resource groups, networks, VIPs,
 storage, events and actual health checks. Start with read-only diagnosis

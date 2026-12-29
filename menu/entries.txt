@@ -31,3 +31,4 @@ ice2k-secpol-dc|secpol
 ice2k-exadmin|exadmin
 ice2k-servermgr|servermgr
 ice2k-servermgr-initial|servermgr
+ice2k-clustermgr|clustermgr

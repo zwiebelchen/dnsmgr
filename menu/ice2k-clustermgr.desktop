@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Failover Cluster Management
+Name[de]=Failover-Clusterverwaltung
+Comment=Manage Pacemaker and Corosync clusters
+Comment[de]=Pacemaker- und Corosync-Cluster verwalten
+Exec=clustermgr
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-clustermgr.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true
