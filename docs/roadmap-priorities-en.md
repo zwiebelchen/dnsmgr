@@ -1,0 +1,27 @@
+# Current priorities through Server 2025
+
+29 December 2026. This is the prioritized subset requested by the project
+owner. Stable item numbers and the entire backlog are in the
+[main roadmap](roadmap.md). Item 1 (regular additional DC demotion) is
+implemented with real two-DC testing outstanding.
+
+| Priority | Item | Scope |
+|---:|---:|---|
+| 1 | 16 | RD Gateway and connection broker: extend RemoteApp/RAIL/Web Access with validated TLS, destination authorization, session directory, reconnection, farms; test native clients |
+| 2 | 17 | Failover cluster management: service-specific HA; Keepalived for VIPs, Pacemaker/Corosync for resources and fencing, reuse Proxmox and native service HA |
+| 3 | 31 | SMB3 encryption, multichannel and file HA with CTDB; CA/persistent handles subject to supported backend/version |
+| 4 | 32 | Container management: Docker/Podman/Compose, possibly Proxmox LXC; distinguish local containers from orchestrated HA |
+| 5 | 34 | DRBD status, synchronization, single-primary, quorum/fencing and cluster resources; dual-primary only with supported cluster filesystem |
+| 6 | 38 | Rolling cluster upgrades: checks, drain, update one node, rejoin, validate and stop on failure |
+| 7 | 39 | JIT/PAM: time-limited administrative access, approval, audit, revocation; AD TTL only if supported |
+| 8 | 40 | Extend the existing Cockpit-based Admin Center for clusters, RemoteApp, containers, storage and multi-server administration |
+| 9 | 41 | Storage migration: inventory, initial transfer, delta, ACL/UID/GID/xattr verification, controlled cutover and fallback |
+| 10 | 57 | Extend FC/iSCSI/DM-multipath management with NVMe-oF, NVMe native multipath/ANA, controller/namespace health and connections |
+
+Other packages remain in the backlog, including item 2 (enterprise CA
+templates, remote enrollment and AD publication). The existing OpenSSL CA
+remains useful; validated TLS is still part of item 16. Small prerequisites
+may be brought forward where needed. Each implemented feature needs tests,
+German and English manuals including PDFs, and its own commit.
+
+See the [HA target architecture and service-specific acceptance criteria](ha-plan-en.md).

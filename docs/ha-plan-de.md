@@ -1,0 +1,91 @@
+# Zielarchitektur für Hochverfügbarkeit (HA)
+
+Planungsstand 29.12.2026, noch keine Implementierung. Gehört zu
+[Roadmap 16, 17, 31, 32, 34, 38, 40, 41 und 57](roadmap.md).
+Die bestehende Serververwaltung soll die vorhandenen Linux-Mechanismen
+verwalten, nicht die Cluster-Entscheidung selbst neu implementieren.
+
+## Grundprinzipien
+
+- **Keepalived/VRRP** eignet sich für eine virtuelle IP (VIP); Healthchecks
+  müssen den tatsächlichen Dienst prüfen. Eine VIP repliziert keine Daten,
+  synchronisiert keine Sitzungen und garantiert kein Fencing. Vorhandene
+  Konfiguration zuerst inventarisieren, nicht überschreiben.
+- **HAProxy** für TCP-/HTTP-Lastverteilung, abhängig vom Protokoll und seinen
+  Sitzungsanforderungen; bei Bedarf zwei Proxys mit VIP. Keine unüberlegte
+  TLS-Terminierung bei Kerberos, SMB oder RDP.
+- **Pacemaker/Corosync** für abhängige Ressourcen, Quorum, Platzierung,
+  Überwachung, Reihenfolge und automatischen Failover mit Fencing (STONITH).
+  Für 2 Datenknoten einen unabhängigen QDevice-/Quorum-Zeugen bzw. geeignete
+  Quorum-Konfiguration und getestetes Fencing vorsehen. QDevice ersetzt
+  kein Fencing. Kein automatischer Start schreibender Ressourcen bei
+  unklarer Dateneigentümerschaft. Bei einer Netzpartition muss eine Seite
+  zuverlässig Schreibzugriff verlieren.
+- **Native Dienst-HA** bevorzugen, wenn Anwendung selbst Replikation,
+  Konsens oder Sitzungsverwaltung bereitstellt. Keine konkurrierenden
+  Orchestratoren für dieselbe Ressource (z. B. Proxmox-HA und Pacemaker
+  gleichzeitig für eine VM, Keepalived und CTDB für dieselbe VIP).
+- **Speicher** und **Dienst** separat planen. FC/iSCSI/NVMe-Multipath
+  schützt gegen Pfadfehler, nicht gegen Verlust des Storage-Arrays.
+  DRBD oder Backend-Replikation ist kein Backup. Nicht clusterfähige
+  Dateisysteme nie auf mehreren Hosts gleichzeitig schreibend mounten.
+- Für jede Ressource Ausfallmodell, RTO, RPO und Sitzungsfortbestand
+  explizit dokumentieren. Eine Anwendung kann nach Neustart wieder
+  erreichbar sein, ohne dass offene Transaktionen/Sitzungen erhalten sind.
+
+## Dienstprofile und Abnahme
+
+| Dienst/Verwaltung | Bevorzugte Architektur | Spezifische Voraussetzungen und Fehler-/Wiederanlauftest |
+|---|---|---|
+| AD/Kerberos, SYSVOL | Mehrere schreibbare Samba-DCs mit DRS; DNS-SRV, DC Locator; vorhandene SYSVOL-Lösung separat | Kein VIP für die DC-Identität, eigene Namen/IPs und Zeitdienst; SYSVOL-Quelle (PDC), ACLs, GPO, FSMO-Transfer; Ausfall eines DCs, Client-Login, DNS und Replikation nach Rückkehr. Keine automatische FSMO-Seizure oder Kopie der laufenden AD-DB. |
+| DNS | AD-integriert: mehrere DCs; BIND-Dateizonen: Primary/Secondary per NOTIFY und IXFR/AXFR mit TSIG, bei Bedarf redundanter Resolver | Clients mit mehreren DNS-Servern, getrennte authoritative/cache Rollen; SOA-Serial, DNSSEC/Schlüssel, Split-DNS; Zone ändern und replizieren, Primary-Ausfall und Auflösung prüfen. Kein Datei-rsync auf laufender AD-Zone. |
+| DHCP (Kea) | Native Kea-HA (Hot-Standby oder Load-Balancing) | Leases, Konfiguration, Reservierungen, Relay-Ziele, DDNS und Secrets; DHCPv4/v6 getrennt nach installierter Version prüfen. Peer-Ausfall, Renew/Rebind, Netzpartition, Resync; keine doppelten Zuweisungen. VIP allein reicht nicht. |
+| Samba-Dateiserver | Zunächst Active/Passive mit Pacemaker, gefencetem Storage und VIP; später CTDB Active/Active auf unterstützt gemeinsam genutztem Storage | Einheitliche AD-Mitgliedschaft/Identität, SID/idmap, ACL/xattr, Locks, Freigaben, SPN, DNS und CTDB-Cluster-Lock. Test: offene Dateien, konkurrierende Locks, Client-Reconnect/SMB3, Netzpartition. CTDB repliziert nicht die Dateiinhalte. |
+| SMB3 Continuous Availability | Versionsprüfung, isolierte SMB-only-Testfreigabe | Samba 4.25 hat experimentelle Persistent Handles; nicht als Produktionsparität versprechen. Separate Optionen für encryption, multichannel und CA. Keine lokalen/POSIX-/NFS-Schreiber auf einer CA-Freigabe; offene Datei/Fsync beim Knoten- und Pfadausfall testen. |
+| NFS | Pacemaker Active/Passive: Storage, mount, NFS, Export, VIP in geregelter Abhängigkeit | Stabile fsid, NFSv4-Serveridentität und Recovery-State, Locks/Grace, idmap/Kerberos; Hard-mount Clients, Failover und Lock-Reclaim testen. CTDB-/Ganesha-Alternative nur nach Backendprüfung. |
+| iSCSI-Target / NVMe-oF | Backend-native Controller-HA oder koordinierter Active/Passive-Target-Dienst; Initiator-Multipath | Stabile LUN-WWID bzw. Namespace-Identität/NQN, ACL/Auth, SCSI-PR/ANA soweit unterstützt, keine doppelten unabhängigen Writer. Pfadausfall, Controllerverlust, Reconnect, Reservierungen und Datenintegrität testen. Kein automatisches Formatieren. |
+| DRBD / LVM / Dateisysteme | DRBD Single-Primary mit Pacemaker und Quorum/Fencing; unabhängiger Zeuge bei Bedarf | Rollen/UpToDate, Resync, Ressourcen-Ownership und Mount-Abhängigkeit, sichere Promotion; Netzpartition, Diskless, Verlust des Primärhosts und Wiederherstellung testen. Dual-Primary nur mit explizit unterstützt gemeinsamem Dateisystem und getesteter Sperrkoordination. |
+| RemoteApp / RDP | Gateway-Farm hinter redundanter TLS-Eingangsschicht; Sitzungsverzeichnis/Broker, Host-Farm | TLS-Zertifikate, Ziel-/Benutzer-ACL, AD/NSS, gemeinsames Profil-/App-Konzept, konsistentes Sitzungsrouting. Reconnect muss zum ursprünglichen lebenden Sitzungshost führen; Hostabsturz verliert dessen Prozesszustand ohne separate Migration. Gateway-Ausfall und Hostausfall getrennt prüfen. |
+| Apache / Web Access / Webdienste | Mehrere Backends hinter HAProxy und optional Keepalived | Anwendungsspezifische Session-/DB-/Datei-HA, TLS, Hostnamen, WebSocket, Healthcheck; laufenden Upload/WebSocket und Backendausfall testen. |
+| Keycloak / ADFS-Alternative | Keycloak-native Cluster, redundanter Datenbankdienst, Load Balancer | Persistente Daten, Cache/Sessions, gemeinsame Hostname/Issuer-/Signing-Key-Konfiguration, TLS und DB-Failover prüfen. Kein blindes Kopieren von DB-Verzeichnissen. |
+| RRAS / NAT / VPN | Firewall-/Routing-HA, Keepalived oder native entsprechende Mechanik (z. B. Bergfried/OPNsense); conntrack bzw. VPN-State separat | Routen, ARP/NDP, NAT-Tabellen, Firewallregeln, ggf. conntrackd, Schlüssel und IPsec-/OpenVPN-Identität; keine Annahme dass VPN/TCP-Sitzungen erhalten bleiben. LAN-/WAN- und Peer-Ausfall testen. |
+| RADIUS | Mehrere FreeRADIUS-Server in NAS/Clients konfigurieren | Identische Policies/Secrets, SQL/LDAP/AD-Verfügbarkeit, EAP-TLS-Schlüssel; Auth/Accounting und Duplicate-/Retry-Verhalten prüfen. |
+| Druckserver | Active/Passive mit CUPS und VIP, sofern Queue-State konsistent verwaltet | Printer-/Treiberkonfiguration, Spool, Jobstatus; laufende/abgebrochene Jobs nicht automatisch doppelt drucken. |
+| FTP | Active/Passive oder getrennte Backends mit konsistentem Speicher/Identität | Passive Portbereiche, TLS, ACL, Upload-Tempdateien und Resume; offene Datenverbindungen und Teiluploads prüfen. |
+| Mail/Exchange-Ersatz | Postfix mehrere MX/Relays; Dovecot/SOGo und Datenbank nach unterstützter eigener HA-Architektur | Mailqueue je Knoten, Mailbox-Storage/Locking, Benutzer-IDs, AD, TLS, DKIM und SOGo-Sessions; kein paralleles Schreiben inkonsistenter Mailboxen, Zustellwiederholungen/IMAP-Reconnect testen. |
+| DFS/FSRM/Schattenkopien | Native DFS-Namespace-/Referral-Redundanz bzw. Backend-HA; FSRM/Quotas und Snapshot-Zeitpläne pro Owning-Node | DFS-Verweise nicht mit Dateireplikation gleichsetzen; gleiche ACL/Quota-Regeln auf allen Nodes, nur definierter Scheduler; Datenkonsistenz, Freigabe und Wiederherstellung testen. |
+| Zertifizierungsstelle | Bewusst kontrollierte Active/Passive-Wiederherstellung oder geeignete PKI, keine einfachen zwei aktiven OpenSSL-CAs | Schutz des CA-Schlüssels, Serial/Index/CRL und Backup konsistent; CRL/AIA redundant veröffentlichen; keine parallele Ausstellung gegen dieselbe unkoordinierte DB, Sperrung/Recovery prüfen. |
+| Sicherung | Unabhängige Backupziele, getrennte Fehlerdomäne und definierte Wiederherstellung | Snapshot-Anwendungskonsistenz, RPO, Schlüssel, Retention und Restore-Test. Backupjobs bei HA nur einmal ausführen. |
+| VM / Container | Vorhandene Proxmox-HA für VMs/LXC; vorhandenes Orchestrator-Backend für verteilte Container; libvirt ggf. Pacemaker | Quorum, Fencing, Storage, VLAN, Placement, Volumes, Secrets, Healthchecks und Drain; Neustart/Reschedule nicht gleich Live-Migration. Lokales Compose allein ist kein Cluster. |
+| Monitoring, Ereignisse, WAC/Servermanager | Mehrere unabhängige Zielverbindungen; redundanter Collector/Proxy nach Bedarf | Historie zentral mit Retention, Alert-Deduplizierung, keine konkurrierenden Mutationen. Bei Ausfall der GUI muss der Cluster weiter autonom arbeiten. |
+
+## Eigene Cluster-Verwaltung (Punkt 17)
+
+Ein neues Unterprojekt mit Arbeitsnamen `failovermgr` soll vorhandene Hosts
+inventarisieren und den Besitzer jeder HA-Ressource eindeutig anzeigen:
+Knoten, Quorum/Zeuge, Fencing, Ressourcen/Ressourcengruppen, Netze, VIPs,
+Storage, Ereignisse und tatsächliche Healthchecks. Zuerst lesende Diagnose
+für bestehende Keepalived- und Pacemaker/Corosync-Installationen sowie
+Proxmox-/native Dienst-HA. Schreibende Assistenten erst pro validiertem
+Profil; bestehende Installation nicht automatisch übernehmen.
+
+Konfigurationsvorschau, gegenseitige Host-Identitätsprüfung, SSH-Hostkeys,
+Rechte, Konfigurationsversionen, Wiederanlauf-/Rollback-Plan und
+bestätigte Änderung sind Pflicht. Kein Fencing eines Hosts ohne
+eindeutige Zuordnung. Kein automatisches Deaktivieren von Quorum oder
+STONITH, keine automatische Übernahme einer möglicherweise aktiven
+Disk. Rolling Upgrades (38) erst nach validierter HA-Grundlage:
+Kompatibilitätsprüfung, Drain, Wartung eines Knotens, Rejoin/Resync,
+Quorum-/Dienst-/Datenintegritätsprüfung, dann nächster Knoten.
+
+## Quellen für die technische Prüfung
+
+- [Keepalived: VRRP/Healthchecks](https://keepalived.org/documentation/user-guide/configuration-synopsis/)
+- [ClusterLabs: Pacemaker Explained](https://clusterlabs.org/projects/pacemaker/doc/3.0/Pacemaker_Explained/html/)
+- [Kea: HA hook](https://kea.readthedocs.io/en/stable/arm/hooks.html)
+- [CTDB](https://ctdb.samba.org/) und [Samba 4.25 Release](https://lists.samba.org/archive/samba-announce/2026/000735.html)
+- [DRBD 9](https://linbit.com/drbd-user-guide/drbd-guide-9_0-en/)
+- [NFS Active/Passive](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html/system_design_guide/assembly_configuring-active-passive-nfs-server-in-a-cluster-system-design-guide)
+- [Linux NVMe Multipath](https://docs.kernel.org/admin-guide/nvme-multipath.html)
+- [RDS roles](https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/rds-roles), [rdpgw candidate](https://github.com/bolkedebruin/rdpgw)
+- [Keycloak HA](https://www.keycloak.org/high-availability/)

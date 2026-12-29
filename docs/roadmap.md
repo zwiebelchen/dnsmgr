@@ -1,6 +1,7 @@
 # Roadmap: funktionale Serververwaltung bis Server 2025
 
-Stand: 29.12.2026. Reihenfolge der Arbeitspakete (keine Kalendertermine).
+Stand: 29.12.2026. Arbeitspaketnummern bleiben stabil; die tatsächliche
+Bearbeitungsreihenfolge steht in der Prioritätenliste (keine Kalendertermine).
 Ziel sind Linux-basierte, lokal administrierbare funktionale Alternativen
 in ice2k/dnsmgr, nicht vollständige Windows-Protokoll-, Binär- oder
 Funktionsgleichheit. Der Katalog im Servermanager ist von der tatsächlichen
@@ -10,12 +11,44 @@ abgeschlossene Paket erhält Tests, deutsches und englisches Handbuch,
 aktualisierte PDFs und einen eigenen Commit. Integrationstests mit
 realen Servern/Clients werden gesondert ausgewiesen.
 
+## Aktuelle Prioritäten (vom Projektinhaber festgelegt)
+
+Chronologische Versionszuordnung unten bleibt erhalten. Punkt 1 ist
+implementiert, aber der reale Zwei-DC-Test steht weiterhin aus.
+
+| Prio | Nr. | Arbeitspaket | Praktischer Umfang / vorhandene Basis |
+|---:|---:|---|---|
+| 1 | 16 | RD-Gateway und Verbindungsbroker | Bestehendes RemoteApp/RAIL/Web Access erweitern; überprüfbares TLS, sichere Ziel-ACL, Sitzungsverzeichnis, Wiederverbindung, Farmen; native Windows-Clients testen |
+| 2 | 17 | Failover-Cluster-Verwaltung | Dienstspezifische HA, Keepalived für IP-Failover; Pacemaker/Corosync für Ressourcen und Fencing; vorhandene Proxmox-HA und native Dienstcluster nicht ersetzen |
+| 3 | 31 | SMB3 und Datei-HA | Verschlüsselung, Multichannel, CTDB-Integration, CA/Persistent Handles ausschließlich als versionsgeprüfte Backend-Funktion |
+| 4 | 32 | Container-Verwaltung | Docker/Podman/Compose sowie ggf. Proxmox-LXC; Netzwerke, Volumes, Logs, Ressourcen, Updates; HA bewusst getrennt vom lokalen Betrieb |
+| 5 | 34 | DRBD | Status, Synchronisation, Single-Primary, Quorum/Fencing, Cluster-Ressourcen; Dual-Primary nur für ausdrücklich unterstützte Cluster-Dateisysteme |
+| 6 | 38 | Rolling Cluster Upgrades | Vorprüfungen, Drain, Update eines Knotens, Rejoin, Zustand prüfen, ggf. Stopp; keine Zusage unterbrechungsfreier Upgrades |
+| 7 | 39 | JIT/PAM | Befristete Administratorrechte, Genehmigung, Audit, Entzug; sudo/SSH oder geeignete Identitätsdienste; AD-TTL nur bei nachgewiesener Unterstützung |
+| 8 | 40 | Admin Center | Vorhandenes Cockpit-basiertes WAC-Unterprojekt erweitern; gemeinsame APIs für Cluster, RemoteApp, Container, Speicher und Mehrserver-Administration |
+| 9 | 41 | Storage Migration | Inventar, initiale Übertragung, Delta, ACL/UID/GID/xattr-Prüfung, kontrollierter Cutover und Rückfall; bestehende SAN-/Dateiverwaltung integrieren |
+| 10 | 57 | NVMe/NVMe-oF und SAN | Bestehendes FC/iSCSI/DM-Multipath-Inventar erweitern: NVMe-TCP/RDMA/FC nach Backend, native Multipath/ANA, Controller/Namespaces, Verbindungen und Health |
+
+Die übrigen Pakete bleiben im Backlog, insbesondere Punkt 2
+(CA-Enterprise-Vorlagen/Netzwerkanforderungen/AD-Veröffentlichung).
+Die bestehende OpenSSL-CA genügt für einfache interne Ausstellung und
+Sperrung; Enterprise Enrollment wird bei Bedarf nachgeholt. Sichere
+TLS-Konfiguration für RemoteApp ist trotzdem Bestandteil von Punkt 16.
+
+[English priority list](roadmap-priorities-en.md).
+
+HA-Architektur, dienstspezifische Anforderungen und Abnahmekriterien:
+[Deutsch](ha-plan-de.md) / [English](ha-plan-en.md).
+Die Reihenfolge gilt für Nutzerfunktionen; notwendige kleine
+Voraussetzungen aus zurückgestellten Paketen werden bei Bedarf
+vorgezogen und ausdrücklich dokumentiert.
+
 ## 2000, 2003 und 2003 R2: Lücken schließen
 
 | Nr. | Arbeitspaket | Stand |
 |---:|---|---|
 | 1 | Reguläre Herabstufung zusätzlicher DCs | Implementiert; echte Zwei-DC-Prüfung offen |
-| 2 | CA-Vorlagen, Netzwerkanforderungen, AD-Veröffentlichung | Teilweise |
+| 2 | CA-Vorlagen, Netzwerkanforderungen, AD-Veröffentlichung | Teilweise; zurückgestellt |
 | 3 | AD-Schema-Verwaltung | Prüfen/ergänzen |
 | 4 | ADAM / LDAP-Instanzen | Geplant |
 | 5 | DFS-Status, Zeitplanung, Topologie | Teilweise |
