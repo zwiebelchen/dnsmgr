@@ -648,6 +648,42 @@ Eingeschaltet mit `tools=srv03` in `/etc/ice2k/edition` (zum Ausprobieren
   Benutzer). Es fehlen dort Anmeldezeiten, Anmeldearbeitsstationen, UPN-Suffix,
   Vorgesetzte und "Benutzer kann Kennwort nicht ändern"
 
+## Dienste für UNIX: zentrale UNIX-Identitäten (RFC 2307)
+
+Ab Werkzeugstand Server 2003 haben vorhandene Benutzer und normale AD-Gruppen
+das Register **UNIX**. Für Benutzer lassen sich `uidNumber`, `gidNumber`,
+`unixHomeDirectory`, `loginShell` und `gecos` lesen und ändern; für Gruppen
+`gidNumber`. Die Windows-Kontonamen und primären Windows-Gruppen bleiben
+unverändert.
+
+- Zunächst einer geeigneten AD-Sicherheitsgruppe eine freie UNIX-GID aus dem
+  geplanten Identitätsbereich geben. Danach UID und diese GID am Benutzer
+  eintragen. UID und Gruppen-GID dürfen in der lokalen Domäne nicht doppelt
+  vergeben werden; Benutzer dürfen dieselbe GID teilen. Änderungen werden
+  gegen den lokalen DC geprüft, nicht gegen fremde Domänen; bei gleichzeitiger
+  ID-Vergabe auf unterschiedlichen DCs besteht weiterhin ein Rennen.
+- Keine UID/GID 0 oder 65534; zulässig sind positive 32-Bit-AD-Integer ohne
+  führende Nullen. Verwenden Sie einen ausreichend hohen, auf allen Hosts
+  konsistenten Bereich, der nicht mit lokalen oder fremden IDs kollidiert.
+- Home und Shell sind absolute UNIX-Pfade, leere Werte entfernen die
+  Attribute. Nur geänderte Felder werden geschrieben. Bei Lesefehler sind
+  Eingaben gesperrt; bei zwischenzeitlicher Änderung wird neu zu öffnen
+  verlangt. Eine Änderung bestehender IDs verlangt eine Bestätigung.
+- Die Werte sind AD-Verzeichnisattribute, nicht automatisch ein NSS- oder
+  Winbind-Setup. Samba-Mitgliedsserver mit `idmap_ad` (RFC2307) bzw. SSSD
+  mit POSIX-Attributen müssen passend konfiguriert sein, einschließlich
+  eindeutiger ID-Bereiche. Bestehende ID-Mappings niemals unüberlegt wechseln.
+  Es gibt keine automatische Änderung von Dateibesitz, GID-Verweisen,
+  Home-Verzeichnissen, Linux-Shells oder Windows-Gruppenmitgliedschaften.
+- NFS-Freigaben und verbundene Clients verwaltet die Computerverwaltung
+  ([`compmgmt`](../compmgmt/README.md)). NFS mit AUTH_SYS vertraut IDs des
+  Clients; Kerberos und korrekte Vertrauens-/Namenskonfiguration sind für
+  eine stärkere Authentisierung gesondert einzurichten.
+
+Der Test `make test_unixids && ./test_unixids` prüft die Eingabevalidierung.
+Die tatsächliche LDAP-Änderung, Replikation und Winbind-/NFS-Anmeldung muss
+an einem Test-DC mit entsprechendem Schema geprüft werden.
+
 ## Verteilergruppen und Kontakte (Mail)
 
 - **Neue Gruppe**: Bereich, Typ (Sicherheit/Verteiler) und E-Mail-Adresse

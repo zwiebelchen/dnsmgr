@@ -305,6 +305,14 @@ Im Ergebnis arbeiten Sie wie in jedem Container: Kontextmenü, Eigenschaften, L�
 \shot[0.6]{mehrere}{Nur angehakte Zeilen werden geändert}
 Markieren Sie mehrere Einträge mit gedrückter \key{Strg}- oder \key{Umschalt}-Taste. Das Kontextmenü zeigt dann, was sich auf alle anwenden lässt: in Gruppen aufnehmen, aktivieren, deaktivieren, verschieben, löschen. Sind es nur Benutzer, ändert \ui{Eigenschaften} Adresse, Abteilung, Ablaufdatum oder Basisordner bei allen zugleich. \prog{\%username\%} steht dabei für den jeweiligen Anmeldenamen.
 
+\subsection*{Dienste für UNIX: RFC 2307 (ab 2003)}
+\begin{enumerate}
+\item In \prog{dsadmin} die Eigenschaften einer normalen AD-Sicherheitsgruppe öffnen und im Register \ui{UNIX} eine freie UNIX-GID aus dem einheitlich geplanten ID-Bereich vergeben.
+\item In den Eigenschaften eines Benutzers, Register \ui{UNIX}, die freie UID, die GID dieser Gruppe und optional UNIX-Heimatordner, Anmeldeshell und GECOS eintragen.
+\item Mit \ui{Übernehmen} speichern. Leere Felder entfernen Attribute. Bereits vergebene UID oder Gruppen-GID werden bei der Prüfung am lokalen DC abgelehnt; mehrere Benutzer dürfen dieselbe Gruppen-GID verwenden. UID/GID 0 und 65534 sind gesperrt. Gleichzeitige Vergaben auf mehreren DCs müssen organisatorisch verhindert werden.
+\end{enumerate}
+Die Attribute allein konfigurieren weder Winbind/SSSD noch lokale Konten. Alle beteiligten Rechner müssen denselben, kollisionsfreien ID-Bereich und eine passende RFC-2307-Zuordnung verwenden. Ändern bestehender IDs kann Dateizugriffe verändern; Dateibesitz, GID-Verweise und Windows-Gruppen bleiben unverändert. NFS-Freigaben verwaltet die Computerverwaltung (Abschnitt~\ref{sec:nfs}); Kerberos muss gesondert eingerichtet werden. Der LDAP-/Winbind-Praxistest steht noch aus.
+
 \section{Gruppenrichtlinien}\label{sec:gpo}
 Eine Einführung steht in Kapitel~\ref{ch:gpo}. Gruppenrichtlinien hängen an der Domäne oder an einer Organisationseinheit: \ui{Eigenschaften\then Gruppenrichtlinie}. \ui{Neu} legt ein Objekt an, \ui{Bearbeiten} öffnet den Editor. Dort gibt es:
 \begin{itemize}

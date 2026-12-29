@@ -211,7 +211,7 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 ([`common/shadow/`](common/shadow/README.md)), ebenso der **Ressourcen-Manager für
 Dateiserver** ([`fsrm/`](fsrm/README.md)), **DFS** mit domänenbasierten Stämmen und
 Replikation ([`dfs/`](dfs/README.md)) und die **Sicherung** mit Automatischer
-Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Von den Neuerungen aus 2003 und R2 fehlen noch, in der geplanten Reihenfolge:
+Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Stand weiterer Neuerungen aus 2003 und R2 (offen oder bereits umgesetzt):
 
 | Neuerung | Möglicher Unterbau |
 |---|---|
@@ -221,7 +221,7 @@ Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Von den Neuerungen 
 | Active Directory-Verbunddienste (AD FS, R2) | [`adfs`](adfs/README.md): Keycloak-Verwaltung, AD über LDAPS, OIDC und SAML; kein WS-Federation/WS-Trust, Praxistest offen |
 | Datenträgerverwaltung: iSCSI-Ziele verbinden, Multipath erkennen (statt Speicher-Manager für SANs, R2) | open-iscsi, multipath-tools |
 | ADAM (AD-Anwendungsmodus) | OpenLDAP |
-| Dienste für UNIX: UNIX-Attribute in AD (NFS-Freigaben sind da, siehe `compmgmt`) | RFC 2307 |
+| Dienste für UNIX | [`compmgmt`](compmgmt/README.md): NFS-Freigaben und Clients; [`dsadmin`](dsadmin/README.md): RFC 2307 UID/GID, Home, Shell, GECOS; NSS/idmap-Konfiguration separat |
 | Anwendungspools (IIS 6.0) | PHP-FPM-Pools |
 | Watchdog | systemd (`RuntimeWatchdogSec`) |
 

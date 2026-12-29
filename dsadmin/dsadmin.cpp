@@ -3187,12 +3187,15 @@ FXDEFMAP(ImEnableDialog) ImEnableDialogMap[] = { FXMAPFUNC(SEL_COMMAND, ImEnable
 FXIMPLEMENT(ImEnableDialog, FXDialogBox, ImEnableDialogMap, ARRAYNUMBER(ImEnableDialogMap))
 
 #include "exgeneral.h"
+#include "unixpanel.h"
+
 class UserPropertiesDialog : public FXDialogBox {
 	FXDECLARE(UserPropertiesDialog)
 private:
 	DomainInfo domain;
 	FXString accountName;
 	FXString userFullDN;
+	UnixPanel unixPanel;
 
 	// Allgemein
 	// Einfache Attributfelder aller Reiter; mehrzeilige (FXText) werden in AD
@@ -3302,6 +3305,8 @@ public:
 		buildEmailTab(tabs);
 		buildFeaturesTab(tabs);
 		buildMemberOfTab(tabs);
+		if (ice2kedition::tools() >= ice2kedition::Srv03)
+			unixPanel.build(this, tabs, domain.baseDN.text(), userFullDN.text(), false);
 		refreshExchange();
 
 		// Reihenfolge wie im Original: OK, Abbrechen, Übernehmen -- rechtsbuendig.
@@ -4100,6 +4105,7 @@ public:
 
 	// ---- Uebernehmen -------------------------------------------------
 	bool isDirty() const {
+		if (unixPanel.dirty()) return true;
 		for (auto& f : attrFields) if (fieldValue(f) != f.orig) return true;
 		if (!extraLdif().empty()) return true;
 		if (wantedUac() != origUac || wantedUpn() != origUpn) return true;
@@ -4118,6 +4124,7 @@ public:
 	}
 
 	bool apply() {
+		if (!unixPanel.validate()) return false;
 		FXString errorMsg;
 
 		// Allgemein -- nur tatsaechlich geaenderte Attribute schreiben; ein
@@ -4137,6 +4144,7 @@ public:
 			ldif += "-\n";
 		}
 		ldif += extraLdif();
+		ldif += unixPanel.ldif();
 		const bool proxyChanged = multiValues["proxyAddresses"] != origMultiValues["proxyAddresses"] || multiValues[mbxopt::ATTR] != origMultiValues[mbxopt::ATTR];
 		if (!ldif.empty()) {
 			ldif = "dn: " + std::string(userFullDN.text()) + "\nchangetype: modify\n" + ldif;
@@ -4145,6 +4153,7 @@ public:
 				ice2kui::error(this, MBOX_OK, "Fehler", "%s", errorMsg.text());
 				return false;
 			}
+			unixPanel.saved();
 			for (auto& f : attrFields) { FXString v = fieldValue(f); v.trim(); if (f.field) f.field->setText(v); f.orig = v; }
 			std::string cname; int cnum;
 			origCountry = selectedCountry(cname, cnum);
@@ -9613,6 +9622,7 @@ class GroupPropertiesDialog : public FXDialogBox {
 private:
 	DomainInfo domain;
 	std::string groupDn;
+	UnixPanel unixPanel;
 	FXString cn;
 	std::vector<GroupEntry> candidates;
 
@@ -9673,6 +9683,8 @@ public:
 		memberOf = new DnListPanel(tabs, "&Mitglied von:", origMemberOf, candidates, "Gruppen auswählen", true, groupDn, domain.realm);
 		new FXTabItem(tabs, "Verwaltet von", NULL);
 		managedBy = new ManagedByPanel(tabs, domain, origManager);
+		if (ice2kedition::tools() >= ice2kedition::Srv03 && !builtin)
+			unixPanel.build(this, tabs, domain.baseDN.text(), groupDn, true);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
 		new FXFrame(btnf, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
@@ -9743,7 +9755,7 @@ public:
 			if (!managedBy->getManagerDn().empty()) ldif += ldifAttrLine("managedBy", managedBy->getManagerDn());
 			ldif += "-\n";
 		}
-		return ldif;
+		return ldif + unixPanel.ldif();
 	}
 
 	bool isDirty() {
@@ -9761,12 +9773,14 @@ public:
 	}
 
 	bool apply() {
+		if (!unixPanel.validate()) return false;
 		// Bereich/Typ zuerst: AD erlaubt manche Umwandlungen nur bei passenden
 		// Mitgliedern -- ein Fehler soll erscheinen, bevor Mitglieder
 		// geaendert werden.
 		std::string ldif = generalLdif();
 		if (isDirty() && !(origMail.empty() && mailField->getText().empty())) recipientsChanged = true;
 		if (!ldif.empty() && !runChange("dn: " + groupDn + "\nchangetype: modify\n" + ldif)) return false;
+		unixPanel.saved();
 		origSam = trimStr(samField->getText().text());
 		origDesc = trimStr(descField->getText().text());
 		origMail = trimStr(mailField->getText().text());

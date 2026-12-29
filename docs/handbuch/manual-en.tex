@@ -305,6 +305,14 @@ The result works like any container: context menu, properties, delete. Accounts 
 \shot[0.6]{mehrere}{Only ticked lines are changed}
 Select several entries while holding down \key{Ctrl} or \key{Shift}. The context menu then offers what can be applied to all of them: add to groups, enable, disable, move, delete. If they are all users, \ui{Eigenschaften} \en{Properties} changes address, department, expiry date or home folder for all of them together. \prog{\%username\%} stands for the logon name of each user.
 
+\subsection*{Services for UNIX: RFC 2307 (from 2003)}
+\begin{enumerate}
+\item In \prog{dsadmin}, open the properties of a normal AD security group and assign a free UNIX GID from the consistently planned ID range on the \ui{UNIX} tab.
+\item In a user's properties, \ui{UNIX} tab, enter a free UID, that group's GID, and optionally UNIX home directory, login shell and GECOS.
+\item Select \ui{Übernehmen} \en{Apply}. Empty fields remove attributes. Duplicate UIDs or group GIDs are rejected by the check on the local DC; multiple users may share the same group GID. IDs 0 and 65534 are blocked. Coordinate simultaneous allocation across DCs.
+\end{enumerate}
+The attributes alone do not configure Winbind/SSSD or local accounts. All participating computers must use a consistent, collision-free ID range and appropriate RFC 2307 mapping. Changing existing IDs may affect file access; file ownership, GID references and Windows groups are unchanged. Computer Management handles NFS shares (section~\ref{sec:nfs}); configure Kerberos separately. Real LDAP/Winbind testing remains outstanding.
+
 \section{Group Policy}\label{sec:gpo}
 Chapter~\ref{ch:gpo} is an introduction. Group Policy objects are linked to the domain or to an organizational unit: \ui{Eigenschaften\then Gruppenrichtlinie} \en{Properties, Group Policy}. \ui{Neu} \en{New} creates an object, \ui{Bearbeiten} \en{Edit} opens the editor. It offers:
 \begin{itemize}

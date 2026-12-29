@@ -96,3 +96,5 @@ hvmgr/test_transfer
 domadmin/test_trustcore
 
 dcpromo/test_joincore
+
+/dsadmin/test_unixids

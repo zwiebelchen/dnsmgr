@@ -35,6 +35,9 @@ res/foxres.h: $(ICONS)
 $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
 
+test_unixids: test_unixids.cpp unixids.h
+	$(CC) -Wall -std=c++17 -o test_unixids test_unixids.cpp
+
 test_aas_struct: test_aas_struct.cpp aas.cpp aas.h
 	$(CC) -Wall -std=c++17 -o test_aas_struct test_aas_struct.cpp aas.cpp
 
@@ -51,7 +54,7 @@ test_aas: test_aas.cpp aas.cpp
 	$(CC) -Wall -std=c++17 -o test_aas test_aas.cpp aas.cpp
 
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_admparser test_admenc test_regpol test_aas test_aas_struct
+	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_admparser test_admenc test_regpol test_aas test_aas_struct test_unixids
 
 install:
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)
