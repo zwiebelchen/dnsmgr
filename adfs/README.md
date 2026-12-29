@@ -194,8 +194,8 @@ No global browser flow alteration, no master realm, no AD writes.
    are outstanding integration tests.
 
 This is MFA for browser federation only. Native Windows interactive login
-without smart cards is a separate planned privacyIDEA Windows Credential
-Provider pilot; this work does not change Samba AD Kerberos, SMB or LDAP.
+without smart cards is a separate privacyIDEA Windows Credential
+Provider pilot (see below); this work does not change Samba AD Kerberos, SMB or LDAP.
 A client credential provider can protect local/RDP interactive logon, but
 not every possible AD authentication path. See the roadmap.
 
@@ -218,3 +218,90 @@ Official references:
 
 - https://www.keycloak.org/docs/latest/server_admin/#_authentication
 - https://www.keycloak.org/securing-apps/token-exchange
+
+
+## Windows-Anmeldung / Windows logon (privacyIDEA-Pilot, ohne Smartcards)
+
+FreeIPA bleibt die primäre Verwaltung für IPA-eigene OTP-Konten. Eine
+Vertrauensstellung macht diese OTP-Pflicht jedoch nicht für Samba-AD/Kerberos,
+NTLM oder Windows-Domänenanmeldungen wirksam. Die direkte Windows-Kerberos-
+Anbindung an FreeIPA ist upstream ausdrücklich nicht unterstützt; sie ersetzt
+keinen AD-Domänencontroller.
+
+Für native **interaktive** Windows-Anmeldungen gibt es in `adfs` das Register
+**Windows-Anmeldung / Logon**. Der Linux-Server nutzt einen vorhandenen
+privacyIDEA-Dienst; der Windows-Client braucht den privacyIDEA Credential
+Provider mit Filter (Konfigurationsschema v3.8.0.0). Das ist keine neue
+Domänen-Authentifizierungsmethode: Der Provider prüft den separaten TOTP-Faktor,
+Windows prüft weiterhin das AD-Kennwort. Smartcards werden nicht benötigt.
+
+1. Einen getrennten privacyIDEA-Testdienst mit gültigem HTTPS und LDAPS zu Samba
+   AD konfigurieren. Die Schaltfläche **privacyIDEA-Verwaltung** öffnet dessen
+   Web-GUI. Resolver, zugeordneten dedizierten Pilot-Realm und TOTP-Enrollment
+   dort einrichten. Nur in diesem isolierten Windows-Pilot-Realm `otppin=none`
+   (OTP allein; AD-Kennwort bleibt Sache des Windows Providers) konfigurieren.
+   Keine passOnNoToken/passOnNoUser-Ausnahmen, keine Einbindung dieses Realms
+   als alleinige Authentifizierung für andere Anwendungen. Zugriff auf den
+   Validierungsdienst auf Pilot-Clients beschränken. Erforderliche
+   CA-Zertifikate auch im Windows-Computerspeicher vertrauen.
+2. In adfs HTTPS-URL, Realm, AD-NetBIOS-Namen, ggf. CA-Datei angeben.
+   **TOTP-Pilot prüfen** mit drei verschiedenen Testidentitäten: AD-Konto
+   mit TOTP, AD-Konto ohne Token, nicht existierendes Konto und frischer TOTP.
+   Falscher/fehlender Faktor, unregistriertes und unbekanntes Konto müssen
+   abgewiesen werden; gültiges TOTP muss als TOTP-Token erkannt werden.
+   Fehlversuche werden möglicherweise gezählt; keine Produktivkonten.
+   Keine AD-Kennwörter, OTP- oder Token-Geheimnisse werden gespeichert.
+3. Über den Download-Knopf die passende digitale Provider-Version prüfen
+   und auf **einem isolierten Windows-Testclient** mit Filter installieren.
+   Quellcode Apache-2.0, verteilte MSI-Version und Subscription-Bedingungen
+   separat prüfen. **Recovery (.reg)** vorab exportieren und offline
+   Wiederherstellung (VM-Snapshot/Registry-Rettung) praktisch testen.
+   **Pilot-Profil (.reg)** exportieren und im Windows-Registry-Editor
+   importieren. Es lässt alternative Credential Provider bewusst zu.
+4. Lokal, Lock/Unlock, RDP mit NLA, gültige und falsche AD-Kennwörter, gültige,
+   fehlende/falsche OTP, Ausfall der MFA-Verbindung, keine Token und
+   offline/alternative Anmeldewege testen. Erst dann nach ausdrücklicher
+   Bestätigung **Erzwingung (.reg)** für genau diesen Pilot-PC exportieren:
+   Filter für lokale/Remote-Logon und Unlock, andere Provider bei CredUI
+   ausdrücklich sichtbar. Nur frische Pilot-Installation, keine bestehende
+   Mehrdomänen-Konfiguration. Der Recovery-Export schaltet den Filter aus;
+   nicht auf produktive Clients verteilen.
+
+**Grenze:** Der API-Pilot allein beweist weder echte Windows-MFA noch
+vollständige Erzwingung; GPO-Rollout, automatisches Server-/MSI-Deployment,
+Offline-Token-Regeln und native Ende-zu-Ende-Tests fehlen. Kein Schutz von
+direktem Kerberos, NTLM, SMB, LDAP, Dienstkonten oder anderen nicht vom
+Credential Provider erfassten Wegen. Nicht auf DCs oder produktiven Rechnern
+anwenden. Serverinstallation: upstream unterstützt PyPI und Docker; siehe
+offizielle privacyIDEA-Installationsdokumentation. Keine automatischen
+Modifikationen am Samba-AD oder FreeIPA.
+
+English: FreeIPA remains the primary manager for OTP-capable IPA accounts;
+its trust does not enforce OTP on native Samba-AD logons. The existing
+`adfs` console offers an independent **Windows-Anmeldung / Logon** pilot
+for an existing HTTPS privacyIDEA service and Windows Credential Provider
+configuration schema 3.8.0.0. Configure a separate LDAPS-backed pilot realm
+in the privacyIDEA web UI (button), TOTP enrollment and OTP-only policy
+`otppin=none` only for this dedicated client realm, with no bypass for
+unregistered or unknown users; Windows independently checks the AD password.
+Use three distinct test identities, including one enrolled, one unenrolled
+and one nonexistent, and a fresh OTP. The API test must reject missing/wrong
+OTP and both unenrolled/unknown identities, and accept a real TOTP. It can
+count failed attempts; use no production accounts. Verify the provider MSI
+and its distribution/subscription terms and install it with its filter on a
+single isolated test PC. Trust the CA on Windows separately. Export and test
+offline recovery before importing the optional pilot .reg. Test local and
+remote logon/unlock, RDP/NLA, wrong AD password, missing/wrong OTP, network
+failure and recovery. Only then attest and export the enforcement .reg
+for that single test PC. The filter excludes alternatives for logon/unlock;
+CredUI deliberately retains alternatives. Recovery .reg disables the filter.
+No automatic server/MSI deployment, GPO rollout, offline token management,
+or real client test yet. Direct Kerberos/NTLM/SMB/LDAP and service accounts
+are not protected by a Windows credential provider. No smartcards; no changes
+to Samba AD or FreeIPA.
+
+References:
+- https://www.freeipa.org/page/Windows_authentication_against_FreeIPA
+- https://privacyidea.readthedocs.io/en/stable/installation/index.html
+- https://privacyidea-credential-provider.readthedocs.io/en/v3.8.0.0/configuration.html
+- https://github.com/privacyidea/privacyidea-credential-provider

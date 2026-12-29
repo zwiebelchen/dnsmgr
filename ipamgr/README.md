@@ -149,9 +149,10 @@ with a read-only LDAPS provider can require OTP or WebAuthn in their
 browser authentication flow; enforce the flow, pre-enroll factors
 securely, test bypasses, recovery and direct backend access. Keycloak
 does not enforce MFA on unrelated Kerberos, LDAP, SMB or Windows logon.
-For Windows sign-in without smart cards, evaluate a separate on-premises
-privacyIDEA service with Windows Credential Provider (TOTP/FIDO2) and
-read-only AD LDAP resolver. Not implemented here. Client-side MFA does not
+For Windows sign-in without smart cards, the existing adfs console offers
+a separate on-premises privacyIDEA TOTP pilot with Windows Credential Provider
+configuration export and read-only AD LDAP resolver configured in its web UI.
+See ../adfs/README.md; production rollout and native client tests remain open. Client-side MFA does not
 change the AD KDC or protect independent LDAP/SMB/Kerberos paths. Test
 provider filtering, recovery, offline and RDP behavior, and licensing.
 Samba 4.25 is the intended stable test series. Do not claim Windows

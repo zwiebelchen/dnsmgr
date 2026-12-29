@@ -53,8 +53,9 @@ vorgezogen und ausdrücklich dokumentiert.
   einseitige Forest-Trusts; echter IPA-/Samba-Integrationstest offen.
 - Keycloak-MFA für AD-föderierte OIDC/SAML-Anwendungen implementiert
   (TOTP, WebAuthn oder alternativ; geprüfter Client-Flow, realer Login-Test offen).
-  Windows-Domänenanmeldung ohne Smartcard als eigenes
-  Arbeitspaket (privacyIDEA Credential Provider, TOTP/FIDO2) prüfen.
+  Windows-Domänenanmeldung ohne Smartcard: privacyIDEA-TOTP-Pilot in adfs
+  mit HTTPS-API-Prüfung und Windows-Provider-Profilen; Server-/MSI-Installation,
+  GPO-Rollout und echte Windows-Anmeldung offen.
   Smartcard/PKINIT ausdrücklich zurückgestellt. Keine Behauptung, dass IPA
   Trust-OTP oder Keycloak allein Windows-Logon/SMB absichert. Geplante
   Prioritäten 16, 17, 31 usw. bleiben bestehen.
@@ -69,7 +70,7 @@ vorgezogen und ausdrücklich dokumentiert.
 | 4 | ADAM / LDAP-Instanzen | Geplant |
 | 5 | DFS-Status, Zeitplanung, Topologie | Teilweise |
 | 6 | FSRM-Ausnahmen, Benachrichtigungen, Berichte | Teilweise |
-| 7 | AD-Wiederherstellung im Sicherungsassistenten | Geplant |
+| 7 | AD-Wiederherstellung im Sicherungsassistenten | Implementiert: isolierter nativer Samba-Restore in ntbackup; produktive Umschaltung und Praxisprüfung offen |
 | 8 | Netzwerkbereitstellung (PXE/iPXE) | Prüfen/ergänzen |
 | 9 | Updateverwaltung über Uyuni | Geplant |
 
@@ -94,7 +95,7 @@ vorgezogen und ausdrücklich dokumentiert.
 | Nr. | Arbeitspaket |
 |---:|---|
 | 21 | IPAM (DNS/DHCP integrieren) |
-| 22 | DHCP HA und IPv6; IPv4-Ping-Check und HA-Pilot (Kea 3.x, Hot-Standby/Load-Balancing, gegenseitiges TLS, lokale Einrichtung und Wartung) implementiert; echter Zwei-Knoten-Test und IPv6 offen |
+| 22 | DHCP HA und IPv6; IPv4-Ping-Check und HA-Pilot (Kea 3.x, Hot-Standby/Load-Balancing, gegenseitiges TLS, lokale Einrichtung und Wartung) implementiert; echter Zwei-Knoten-Test offen; IPv6-Zweig mit Kea-Installation, Scopes/PD, DUID, Optionen und Dienststeuerung implementiert, Praxisprüfung offen |
 | 23 | Mehrserver-Servermanager |
 | 24 | Speicherpools und Tiering |
 | 25 | iSCSI-Target |

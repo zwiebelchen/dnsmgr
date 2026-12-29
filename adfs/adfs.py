@@ -3,6 +3,7 @@
 import argparse
 import locale
 import sys
+import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from concurrent.futures import ThreadPoolExecutor
@@ -10,6 +11,7 @@ from pathlib import Path
 import webbrowser
 
 from kcapi import Keycloak, ApiError
+from pimfa import PrivacyIDEA, endpoint as pi_endpoint, domain_name, registry_profile, PROVIDER_DOWNLOAD, PROVIDER_DOCS
 try:
     from deployui import open_deploy
 except ModuleNotFoundError:
@@ -101,6 +103,42 @@ class Console(tk.Tk):
         ttk.Label(mfa, text="Client zuerst deaktivieren. MFA erzwingt registrierte Faktoren im Browser; "
                   "Enrollment und Wiederherstellung separat absichern. / Disable client first. "
                   "Secure enrollment and recovery separately.", wraplength=780).pack(anchor="w")
+        windows = ttk.Frame(tabs, padding=8)
+        tabs.add(windows, text="Windows-Anmeldung / Logon")
+        windows.columnconfigure(1, weight=1)
+        ttk.Label(windows, text="Native Windows-Anmeldung · privacyIDEA / Credential Provider 3.8",
+                  font=("TkDefaultFont", 12, "bold")).grid(row=0, columnspan=3, sticky="w")
+        ttk.Label(windows, text="FreeIPA-OTP gilt nicht automatisch für Samba-AD-Anmeldungen. "
+                  "Dieser Pilot prüft den separaten TOTP-Dienst. Windows prüft weiter das AD-Kennwort. "
+                  "Kein Smartcard-Zwang und keine Änderung der Domäne.",
+                  wraplength=760).grid(row=1, columnspan=3, sticky="w", pady=6)
+        self.pi_url = self.entry(windows, 2, "privacyIDEA HTTPS URL", "https://")
+        self.pi_realm = self.entry(windows, 3, "Pilot-Realm", "")
+        self.pi_domain = self.entry(windows, 4, "AD-NetBIOS-Domäne", "")
+        self.pi_ca = self.entry(windows, 5, "Vertrauenswürdige CA (optional)", "")
+        ttk.Button(windows, text="…", command=lambda: self.choose(self.pi_ca)).grid(row=5, column=2)
+        b = ttk.Frame(windows)
+        b.grid(row=6, columnspan=3, sticky="w", pady=6)
+        self.button(b, "privacyIDEA-Verwaltung", self.pi_admin, remote=False)
+        self.button(b, "Provider / Download", lambda: webbrowser.open(PROVIDER_DOWNLOAD), remote=False)
+        self.button(b, "Provider-Dokumentation", lambda: webbrowser.open(PROVIDER_DOCS), remote=False)
+        self.pi_verified = None
+        self.pi_status = tk.StringVar(value="Nicht geprüft / Not verified")
+        ttk.Label(windows, text="1. Separaten AD-Realm mit LDAPS und TOTP einrichten; otppin=none nur im "
+                  "isolierten Pilot-Realm; kein Pass-on-no-token/user. 2. Drei Testidentitäten prüfen. "
+                  "3. Provider auf genau einem isolierten Client installieren und Pilot-Profil anwenden.",
+                  wraplength=760).grid(row=7, columnspan=3, sticky="w", pady=6)
+        b = ttk.Frame(windows)
+        b.grid(row=8, columnspan=3, sticky="w")
+        self.button(b, "TOTP-Pilot prüfen / Test", self.pi_test, remote=False)
+        self.button(b, "Pilot-Profil (.reg)", lambda: self.pi_export("pilot"), remote=False)
+        self.button(b, "Erzwingung (.reg)", lambda: self.pi_export("enforce"), remote=False)
+        self.button(b, "Recovery (.reg)", lambda: self.pi_export("recovery"), remote=False)
+        ttk.Label(windows, textvariable=self.pi_status, wraplength=760).grid(row=9, columnspan=3, sticky="w", pady=8)
+        ttk.Label(windows, text="API-Test ist kein Nachweis der Windows-Anmeldung. Erst am Pilot-PC lokalen Logon, "
+                  "Sperren, RDP/NLA, falsches AD-Kennwort, fehlendes OTP, Ausfall und Recovery prüfen. "
+                  "Kein automatischer GPO-Rollout. Andere Kerberos-/NTLM-/SMB-Pfade bleiben ungeschützt.",
+                  wraplength=760).grid(row=10, columnspan=3, sticky="w")
         self.status = tk.StringVar(value="Nicht verbunden / Not connected")
         ttk.Label(base, textvariable=self.status, wraplength=800).pack(fill="x", pady=(8, 0))
         self.set_actions()
@@ -192,11 +230,79 @@ class Console(tk.Tk):
                     done(result)
             except ApiError as e:
                 self.status.set("Fehler / Error")
-                messagebox.showerror("Keycloak", str(e), parent=self)
+                messagebox.showerror("Verbunddienste / Federation", str(e), parent=self)
             except Exception:
                 self.status.set("Fehler / Error")
                 messagebox.showerror("Keycloak", "Unerwartete Antwort / Unexpected error", parent=self)
         self.after(100, poll)
+
+    def pi_settings(self):
+        return (pi_endpoint(self.pi_url.get())[0], self.pi_realm.get().strip(),
+                domain_name(self.pi_domain.get().strip()), self.pi_ca.get().strip())
+
+    def pi_admin(self):
+        try:
+            webbrowser.open(pi_endpoint(self.pi_url.get())[0])
+        except ApiError as e:
+            messagebox.showerror("privacyIDEA", str(e), parent=self)
+
+    def pi_test(self):
+        self.pi_verified = None
+        self.pi_status.set("Nicht geprüft / Not verified")
+        try:
+            settings = self.pi_settings()
+            api = PrivacyIDEA(settings[0], settings[1], settings[3])
+        except ApiError as e:
+            messagebox.showerror("privacyIDEA", str(e), parent=self)
+            return
+        values = self.form("privacyIDEA · Pilot (nur Testkonten / test accounts only)", [
+            ("enrolled", "AD-Testkonto mit TOTP", "", ""),
+            ("unenrolled", "AD-Testkonto ohne Token", "", ""),
+            ("unknown", "Nicht existierendes Konto", "", ""),
+            ("otp", "Frischer TOTP-Code / fresh code", "", "secret"),
+            ("agree", "Test kann Fehlversuche zählen; keine Produktivkonten.", False, "check")])
+        if not values or not values["agree"]:
+            return
+        def job():
+            try:
+                return api.pilot(values["enrolled"], values["unenrolled"], values["unknown"], values["otp"])
+            finally:
+                values["otp"] = ""
+        def done(result):
+            self.pi_verified = (settings, time.monotonic())
+            self.pi_status.set("API-Pilot bestanden; Windows-Test noch offen. / API pilot passed; Windows test pending.")
+            messagebox.showinfo("privacyIDEA", "\n".join(result), parent=self)
+        self.run(job, done, "privacyIDEA TOTP-Pilot läuft / Running …")
+
+    def pi_export(self, mode):
+        try:
+            settings = self.pi_settings() if mode != "recovery" else ("","","","")
+            if mode != "recovery" and (not self.pi_verified or self.pi_verified[0] != settings
+                                       or time.monotonic() - self.pi_verified[1] > 900):
+                raise ApiError("First pass a fresh API pilot (15 min) for these exact connection settings")
+            attested = False
+            if mode == "enforce":
+                attested = messagebox.askyesno("Windows MFA – nur ein Pilot-PC",
+                    "Nur nach vollständig geprüftem Pilot-Logon, falschem/fehlendem Faktor, "
+                    "RDP/NLA, Ausfalltest und getestetem Offline-Recovery. "
+                    "Der Filter kann sonst alle Benutzer aussperren. "
+                    "Kein DC und keine Gruppenrichtlinie. Fortfahren?", parent=self, default="no")
+                if not attested:
+                    return
+            data = registry_profile(settings[0], settings[1], settings[2], mode, attested=attested)
+        except ApiError as e:
+            messagebox.showerror("privacyIDEA", str(e), parent=self)
+            return
+        path = filedialog.asksaveasfilename(parent=self, defaultextension=".reg",
+                  initialfile=f"privacyidea-{mode}.reg", filetypes=[("Windows Registry", "*.reg")])
+        if path:
+            try:
+                Path(path).write_bytes(data.encode("utf-16"))
+                messagebox.showinfo("privacyIDEA",
+                    "Datei gespeichert. Keine Windows-Konfiguration wurde geändert. "
+                    "Nur am isolierten Pilot-PC mit installiertem Credential Provider anwenden.", parent=self)
+            except OSError:
+                messagebox.showerror("privacyIDEA", "Datei konnte nicht geschrieben werden.", parent=self)
 
     def connection(self):
         return (self.url.get(), self.auth.get(), self.client.get(), self.secret.get(), self.ca.get())

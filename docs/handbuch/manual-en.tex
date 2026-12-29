@@ -409,7 +409,17 @@ In \ui{MFA / Zweifaktor}, select a disabled OIDC/SAML test client created by thi
 \item Verify policy, enable pilot under \ui{Applications}. MFA configuration is rechecked on enable. Test valid login, wrong/missing factor, existing SSO session, recovery, alternative grants, SAML ECP, token exchange and actual application authorization.
 \end{enumerate}
 \begin{achtung}
-The protected client is intended to deny unregistered factors; enrollment via other clients, account portal and reset paths must be secured separately. Existing sessions/refresh/offline tokens and direct backend access may bypass MFA. Revoke sessions deliberately, verify intended token audience and exchange permissions for all clients. Leave client disabled on failure; no automatic downgrade. Real Keycloak login tests pending. Native Windows logon without smart cards remains a separate privacyIDEA work package.
+The protected client is intended to deny unregistered factors; enrollment via other clients, account portal and reset paths must be secured separately. Existing sessions/refresh/offline tokens and direct backend access may bypass MFA. Revoke sessions deliberately, verify intended token audience and exchange permissions for all clients. Leave client disabled on failure; no automatic downgrade. Real Keycloak login tests pending. Native Windows logon without smart cards is prepared by the separate privacyIDEA pilot below.
+
+\subsection{Windows logon with privacyIDEA (pilot)}
+FreeIPA OTP does not automatically enforce MFA via AD trust at Windows domain logon. The privacyIDEA Windows Credential Provider checks an additional TOTP factor; Windows still checks the AD password. Open \ui{Windows-Anmeldung / Logon} in existing \prog{adfs}.
+\begin{enumerate}
+\item Prepare a separate privacyIDEA test server with valid HTTPS. Open its web UI with \ui{privacyIDEA-Verwaltung}, configure an LDAPS resolver for Samba AD, dedicated pilot realm and TOTP accounts. Use \prog{otppin=none} only for this isolated Windows pilot, no bypass for unknown/unregistered accounts; do not use it as standalone authentication for unrelated applications. Trust the CA separately on Windows.
+\item Enter URL, realm, AD NetBIOS domain and optional CA file. \ui{TOTP-Pilot prüfen}: three distinct test identities (enrolled, unenrolled, nonexistent) and fresh OTP. Missing/wrong OTP and unenrolled/unknown accounts must be denied; valid TOTP must be recognized. Failed attempts may count against the account.
+\item Obtain a provider with filter for exactly one isolated Windows test client (configuration schema 3.8.0.0; verify signature and MSI/subscription terms). Export \ui{Recovery (.reg)} beforehand and test offline recovery. Export and import \ui{Pilot-Profil (.reg)} on that client; alternative providers remain available.
+\item Test local logon, unlock, RDP/NLA, wrong AD password, missing/wrong OTP, service outage and recovery. Only then explicitly confirm, export and import \ui{Erzwingung (.reg)} on that one pilot PC. The filter covers logon/unlock; CredUI deliberately retains alternatives. Recovery file disables the filter.
+\end{enumerate}
+No automatic GPO rollout, server/MSI installation or offline token setup. Do not use on DCs or production computers. The API pilot is not proof of actual Windows enforcement. Direct Kerberos, NTLM, SMB and LDAP authentication and service accounts are not covered. FreeIPA remains responsible for native IPA OTP accounts; no smartcards. See \file{adfs/README.md} for details.
 \end{achtung}
 
 \section{Linux identity management (ipamgr)}
