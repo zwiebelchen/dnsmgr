@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+# Install does not enable replication or touch Samba/SSH configuration.
+if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi

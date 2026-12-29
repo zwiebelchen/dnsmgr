@@ -581,7 +581,7 @@ protected:
 public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_NEW_SITE, ID_DELETE_SITE, ID_NEW_SUBNET,
 	       ID_DELETE_SUBNET, ID_SUBNET_SITE, ID_PROPERTIES, ID_REFRESH, ID_ABOUT,
-	       ID_NEW_CONNECTION, ID_DELETE_CONNECTION, ID_REPLICATE, ID_CHECK_TOPOLOGY };
+	       ID_NEW_CONNECTION, ID_DELETE_CONNECTION, ID_REPLICATE, ID_CHECK_TOPOLOGY, ID_SYSVOL };
 
 	DsSiteWindow(FXApp* a);
 	virtual void create();
@@ -599,6 +599,7 @@ public:
 	long onDeleteConnection(FXObject*, FXSelector, void*);
 	long onReplicate(FXObject*, FXSelector, void*);
 	long onCheckTopology(FXObject*, FXSelector, void*);
+	long onSysvol(FXObject*, FXSelector, void*);
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
 	void reload();
@@ -625,6 +626,7 @@ FXDEFMAP(DsSiteWindow) DsSiteWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DsSiteWindow::ID_DELETE_CONNECTION, DsSiteWindow::onDeleteConnection),
 	FXMAPFUNC(SEL_COMMAND, DsSiteWindow::ID_REPLICATE, DsSiteWindow::onReplicate),
 	FXMAPFUNC(SEL_COMMAND, DsSiteWindow::ID_CHECK_TOPOLOGY, DsSiteWindow::onCheckTopology),
+	FXMAPFUNC(SEL_COMMAND, DsSiteWindow::ID_SYSVOL, DsSiteWindow::onSysvol),
 	FXMAPFUNC(SEL_COMMAND, DsSiteWindow::ID_REFRESH, DsSiteWindow::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, DsSiteWindow::ID_ABOUT, DsSiteWindow::onAbout),
 };
@@ -645,6 +647,9 @@ DsSiteWindow::DsSiteWindow(FXApp* a)
 	FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
 	new FXMenuTitle(menubar, "V&organg", NULL, console->actionMenu());
 	new FXMenuTitle(menubar, "&Ansicht", NULL, console->viewPane());
+	FXMenuPane* replication = new FXMenuPane(this);
+	new FXMenuTitle(menubar, "&Replikation", NULL, replication);
+	new FXMenuCommand(replication, "SYSVOL verwalten...", NULL, this, ID_SYSVOL);
 	FXMenuPane* hilfe = new FXMenuPane(this);
 	new FXMenuTitle(menubar, "&?", NULL, hilfe);
 	new FXMenuCommand(hilfe, "&Info", NULL, this, ID_ABOUT);
@@ -1049,6 +1054,25 @@ long DsSiteWindow::onAbout(FXObject*, FXSelector, void*) {
 		"Standorte, Server, Subnetze und Standortverknüpfungen aus\n"
 		"CN=Sites,CN=Configuration. Geändert wird über samba-tool sites;\n"
 		"Standortverknüpfungen über ldbmodify.");
+	return 1;
+}
+
+long DsSiteWindow::onSysvol(FXObject*, FXSelector, void*) {
+	if (access("/usr/bin/sysvolmgr", X_OK) != 0 && access("/usr/local/bin/sysvolmgr", X_OK) != 0) {
+		ice2kui::error(this, MBOX_OK, "SYSVOL", "Bitte ice2k-sysvol installieren.");
+		return 1;
+	}
+	const char* command = access("/usr/bin/sysvolmgr", X_OK) == 0 ? "/usr/bin/sysvolmgr" : "/usr/local/bin/sysvolmgr";
+	pid_t pid = fork();
+	if (pid == 0) {
+		pid_t child = fork();
+		if (child < 0) _exit(1);
+		if (child == 0) { setsid(); execl(command, command, (char*)NULL); _exit(127); }
+		_exit(0);
+	}
+	int status = 0;
+	if (pid < 0 || waitpid(pid, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+		ice2kui::error(this, MBOX_OK, "SYSVOL", "SYSVOL-Verwaltung konnte nicht gestartet werden.");
 	return 1;
 }
 

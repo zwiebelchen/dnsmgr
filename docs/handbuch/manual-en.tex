@@ -276,7 +276,7 @@ The wizard installs missing packages and also prepares the surroundings: a time 
 \item Review the log and replication on both DCs with \prog{samba-tool drs showrepl} and \prog{samba-tool dbcheck}; test DNS SRV records, Kerberos and logon separately. Existing file shares are not carried over.
 \end{enumerate}
 \begin{achtung}
-AD database and AD DNS replicate via DRS, but \textbf{SYSVOL files are not yet automatically replicated}. Synchronise SYSVOL and its ACLs separately before production client use. The build and validation logic have been tested; a real two-DC integration test is still outstanding. On error the join marker, data and backup remain in place; do not retry or delete data without inspecting AD metadata.
+AD database and AD DNS replicate via DRS. \textbf{SYSVOL} requires separate setup after joining (Section~\ref{sec:sysvolsync}). Synchronise SYSVOL and its ACLs before production client use. A real two-DC integration test is still outstanding. On error the join marker, data and backup remain in place; do not retry or delete data without inspecting AD metadata.
 \end{achtung}
 
 \subsection*{Changing it later}
@@ -380,6 +380,22 @@ From Server 2003 R2, \prog{adfs} is a standalone management console for Keycloak
 
 \section{Sites and replication (dssite)}
 \prog{dssite} manages sites, subnets and the cost of site links. Under \ui{NTDS Settings} of a server, \ui{Jetzt replizieren} \en{Replicate Now} starts replication and \ui{Topologie prüfen} \en{Check Topology} recalculates the connections.
+
+
+\subsection{Setting up SYSVOL synchronization}\label{sec:sysvolsync}
+Package \prog{ice2k-sysvol} adds the local \prog{sysvolmgr} console. In \prog{dssite} choose \ui{Replikation\then SYSVOL verwalten...} (Replication, Manage SYSVOL), or use the button on the \prog{dcpromo} status page. Synchronization is one-way from the current PDC emulator to other Samba DCs in the same domain; it is neither FRS nor DFS-R. Edit GPOs and logon scripts only on the PDC, including in the local ice2k tools.
+\begin{enumerate}
+\item Install the package on both test DCs and verify DRS, an AD backup and the PDC role. The PDC requires OpenSSH with the Ed25519 host key on port 22, and root authentication using restricted forced-command keys only, no root password login. The console does not change sshd configuration.
+\item On the receiver set \texttt{read only = yes} in both existing \texttt{[sysvol]} and \texttt{[netlogon]} shares, check with \prog{testparm}, and actually reload Samba configuration in a maintenance window. Keep all other path and share settings.
+\item On the PDC open \ui{Source / PDC} and enable the source. Copy its SSH host key to the receiver through a trusted channel. On the receiver open \ui{Receiver}, save the FQDN and independently verified host key, then copy the receiver public key. The private key remains on the receiver.
+\item On the PDC choose \ui{Add...}, enter a unique receiver label and its verified public key. The tool manages only its marked entries in \file{/root/.ssh/authorized_keys}; the key can export only, not write or start an unrestricted shell. \ui{Revoke} removes the selected label.
+\item On the receiver fetch a preview, review added, changed and deleted paths, then apply the preview. A stale plan is rejected. Test AD replication with \prog{samba-tool drs showrepl}, ACLs with \prog{samba-tool ntacl sysvolcheck}, and GPO application from a test client. Reconnect existing SMB sessions.
+\item \ui{Start automatic sync} enables \prog{ice2k-sysvol.timer} (five minutes after each run completes). Check the status and \prog{journalctl -u ice2k-sysvol.service}. Deletions require another approved preview. When transferring the PDC role, disable the old export, enable the new PDC, authorize the key and apply a fresh preview.
+\end{enumerate}
+\begin{achtung}
+Local edits on a receiver, different UID/GID-to-SID mappings, unfinished AD replication, ACL errors and changes during transfer block the import. No automatic ACL reset or copy of AD/ID databases. The source sends a verified file tree including SHA-256 hashes, owners, mode and native ACL/NTACL attributes. Atomic exchange retains the previous tree under \file{/var/lib/samba/.ice2k-sysvol-*}. Do not use in production before two-DC and client testing.
+\end{achtung}
+On interruption, stop automatic sync and preserve \file{/var/lib/ice2k/sysvol/pending.json} and both trees. \ui{Recover interrupted sync} restores the original only if both digests match. Resolve local conflicts or modified trees manually in a maintenance window with a verified external backup; never blindly remove the baseline or journal. Full instructions, CLI and limits are in \file{sysvol/README.md}. Only the default SYSVOL directory on a local Linux filesystem with native xattrs/ACLs is supported (up to 512 MiB and 20,000 entries, no symlinks or mountpoints).
 
 % =====================================================================
 \chapter{Networking}
@@ -1028,7 +1044,7 @@ Report bugs at \url{https://github.com/zwiebelchen/dnsmgr/issues}. Please includ
 \chapter{Known limitations}\label{ch:limits}
 \begin{itemize}
 \item \textbf{Other servers:} each window manages one server, and not all programs can connect (Section~\ref{sec:remote}).
-\item \textbf{AD replication:} \prog{dcpromo} supports additional writable DCs from Server 2003. Automatic SYSVOL replication, graphical replica demotion and child domains are still missing.
+\item \textbf{AD replication:} \prog{dcpromo} supports additional writable DCs from Server 2003. One-way SYSVOL file synchronization from the PDC is available; real two-DC testing and FRS/DFS-R compatibility are outstanding. Graphical regular replica demotion and child domains are still missing.
 \item \textbf{German user interface only.}
 \item \textbf{Hyper-V Manager:} tested in emulation with Linux, not with KVM, Windows guests or a real Proxmox node.
 \item \textbf{Part II:} users, groups, share permissions, the software package and joining a Linux machine were carried out in a test domain (Samba 4.19). The steps on current Windows clients describe the usual procedure and have not been verified.

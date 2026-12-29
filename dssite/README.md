@@ -38,6 +38,17 @@ Standortverknüpfungen hat `samba-tool` keinen Befehl -- Kosten,
 Replikationsintervall und die beteiligten Standorte schreibt `ldbmodify`
 direkt in `sam.ldb`.
 
+## SYSVOL verwalten
+
+Über **Replikation → SYSVOL verwalten...** wird `sysvolmgr` geöffnet
+(Paket `ice2k-sysvol`; auch auf der Statusseite von `dcpromo`). DRS
+repliziert AD-Objekte, die neue Konsole verwaltet getrennt davon die
+einseitige Datei-Synchronisation vom PDC-Emulator über eingeschränktes SSH:
+Quellfreigabe, Empfängerschlüssel, Vorschau, Timer, Konflikt- und ACL-Prüfung,
+Sicherung und Wiederanlauf. Einrichtung und Grenzen in
+[`sysvol/README.md`](../sysvol/README.md). Kein echtes FRS/DFS-R;
+Zwei-DC-Praxistest offen.
+
 ## Abweichungen vom Original
 
 - Die Container heißen wie im Verzeichnis (`Servers`, `Subnets`,

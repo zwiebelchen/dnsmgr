@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl disable --now ice2k-sysvol.timer
+    systemctl stop ice2k-sysvol.service
+fi
+# Keys, backups and settings are intentionally kept for recovery.

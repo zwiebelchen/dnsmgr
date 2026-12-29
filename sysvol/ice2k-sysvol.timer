@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll the PDC emulator for SYSVOL updates
+
+[Timer]
+OnActiveSec=5min
+OnUnitInactiveSec=5min
+Unit=ice2k-sysvol.service
+
+[Install]
+WantedBy=timers.target

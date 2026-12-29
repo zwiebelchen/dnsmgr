@@ -1,0 +1,12 @@
+[Unit]
+Description=ice2k SYSVOL synchronization from the PDC emulator
+Wants=network-online.target
+After=network-online.target samba-ad-dc.service
+
+[Service]
+Type=oneshot
+ExecStart=@PREFIX@/bin/sysvolctl auto
+TimeoutStartSec=20min
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true

@@ -1171,7 +1171,7 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	log+=out+"\n";
 	if (rc!=0) return fail("DC beigetreten, aber Datenbankprüfung fehlgeschlagen.");
 	log += "AD-Datenbank/DNS-Dienste wurden eingerichtet. Replikationsausgabe auf Fehler prüfen.\n"
-	       "WICHTIG: Samba synchronisiert SYSVOL/Gruppenrichtliniendateien nicht automatisch.\n"
+	       "WICHTIG: SYSVOL-Synchronisation über SYSVOL verwalten auf der Statusseite einrichten.\n"
 	       "Vor Client-Nutzung SYSVOL mit ACLs synchronisieren, DNS und Kerberos testen; "
 	       "bis dahin neuen DC nur in einer kontrollierten Testumgebung betreiben.\n";
 	return true;
@@ -1440,10 +1440,11 @@ protected:
 public:
 	enum {
 		ID_BACK = FXMainWindow::ID_LAST, ID_NEXT, ID_CANCEL, ID_FINISH, ID_MIGRATE, ID_REMOVE_AD,
-		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_FIXED, ID_JOIN
+		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_FIXED, ID_JOIN, ID_SYSVOL
 	};
 
 	long onJoin(FXObject*, FXSelector, void*);
+	long onSysvol(FXObject*, FXSelector, void*);
 	long onWindowClose(FXObject*, FXSelector, void*);
 	long onBack(FXObject*, FXSelector, void*);
 	long onNext(FXObject*, FXSelector, void*);
@@ -1469,6 +1470,7 @@ public:
 FXDEFMAP(DcPromoWizard) DcPromoWizardMap[] = {
 	FXMAPFUNC(SEL_CLOSE, 0, DcPromoWizard::onWindowClose),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_JOIN, DcPromoWizard::onJoin),
+	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_SYSVOL, DcPromoWizard::onSysvol),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_BACK, DcPromoWizard::onBack),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_NEXT, DcPromoWizard::onNext),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_CANCEL, DcPromoWizard::onCancelBtn),
@@ -1509,6 +1511,7 @@ DcPromoWizard::DcPromoWizard(FXApp* a)
 		                          BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
 		btnRemoveAD = new FXButton(p, "&Active Directory entfernen...", NULL, this, ID_REMOVE_AD,
 		                           BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
+		new FXButton(p, "SYSVOL verwalten...", NULL, this, ID_SYSVOL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
 	}
 
 	// --- PAGE_WELCOME ---
@@ -1642,6 +1645,7 @@ void DcPromoWizard::build03() {
 	statusLabel = text(p, "", 44, 16, face);
 	btnMigrate = new FXButton(p, "&Windows-2000-Kompatibilität aufheben...", NULL, this, ID_MIGRATE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,70,250,23, 2,2,1,1);
 	btnRemoveAD = new FXButton(p, "&Active Directory entfernen...", NULL, this, ID_REMOVE_AD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,101,250,23, 2,2,1,1);
+	new FXButton(p, "SYSVOL verwalten...", NULL, this, ID_SYSVOL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,132,250,23, 2,2,1,1);
 
 	p = pg[PAGE03_COMPAT];
 	text(p, "Domänencontroller, auf denen Windows Server 2003 ausgeführt wird, implementieren\nSicherheitseinstellungen, die für die sicherere Kommunikation zwischen Clients und\nanderen Servern mit diesen Domänencontrollern erforderlich sind.", 44, 12, face);
@@ -1655,7 +1659,7 @@ void DcPromoWizard::build03() {
 	text(p, "Wählen Sie diese Option, um eine neue untergeordnete Domäne, eine neue\nDomänenstruktur oder eine neue Domänengesamtstruktur zu erstellen. Dieser Server\nwird der primäre Domänencontroller der neuen Domäne werden.", 62, 64, face);
 	new FXButton(p, "Bestehender Domäne beitreten...", NULL, this, ID_JOIN,
 		BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 45, 120, 310, 28);
-	text(p, "Zusätzlichen DC mit AD-Replikation einrichten (SYSVOL separat).", 45, 156, face);
+	text(p, "Zusätzlichen DC mit AD-Replikation einrichten (SYSVOL danach).", 45, 156, face);
 
 	p = pg[PAGE03_DOMAINTYPE];
 	text(p, "Folgenden Domänentyp erstellen:", 44, 12, face);
@@ -1830,7 +1834,7 @@ void DcPromoWizard::gotoPage(int page) {
 				"Details und Hinweise stehen im Protokoll auf der vorigen Seite.");
 		} else if (wasJoin) {
 			finishLabel->setText("AD-Beitritt abgeschlossen; Dienste laufen.\n\n"
-				"Vor dem produktiven Einsatz: SYSVOL separat synchronisieren,\n"
+				"Vor produktivem Einsatz: SYSVOL über die Statusseite einrichten,\n"
 				"Replikation, DNS und Kerberos prüfen.\n"
 				"Der bisherige AD-DNS-Resolver bleibt zunächst konfiguriert.");
 		} else if (wasRemoval) {
@@ -2193,7 +2197,7 @@ long DcPromoWizard::onJoin(FXObject*, FXSelector, void*) {
 	new FXLabel(body,"Bestehende AD-Domäne – schreibbarer Replikat-DC",nullptr,JUSTIFY_LEFT);
 	new FXLabel(body,"Voraussetzungen: frischer eigenständiger Server, statische IP, eigener FQDN,\n"
 		"AD-DNS zum Quell-DC, synchronisierte Uhr und Sicherung.\n"
-		"Bestehende Dateifreigaben werden nicht übernommen. SYSVOL separat einrichten.",nullptr,JUSTIFY_LEFT);
+		"Bestehende Dateifreigaben werden nicht übernommen. SYSVOL anschließend über die Statusseite einrichten.",nullptr,JUSTIFY_LEFT);
 	FXMatrix* fields=new FXMatrix(body,2,MATRIX_BY_COLUMNS|LAYOUT_FILL_X);
 	auto field=[&](const char* label,const char* initial,FXuint opts=0){
 		new FXLabel(fields,label,nullptr,JUSTIFY_LEFT);
@@ -2357,6 +2361,25 @@ void DcPromoWizard::create() {
 	FXMainWindow::create();
 	show(PLACEMENT_SCREEN);
 	gotoPage(initialPage);
+}
+
+long DcPromoWizard::onSysvol(FXObject*, FXSelector, void*) {
+	if (access("/usr/bin/sysvolmgr", X_OK) != 0 && access("/usr/local/bin/sysvolmgr", X_OK) != 0) {
+		ice2kui::error(this, MBOX_OK, "SYSVOL", "Bitte ice2k-sysvol installieren.");
+		return 1;
+	}
+	const char* command = access("/usr/bin/sysvolmgr", X_OK) == 0 ? "/usr/bin/sysvolmgr" : "/usr/local/bin/sysvolmgr";
+	pid_t pid = fork();
+	if (pid == 0) {
+		pid_t child = fork();
+		if (child < 0) _exit(1);
+		if (child == 0) { setsid(); execl(command, command, (char*)NULL); _exit(127); }
+		_exit(0);
+	}
+	int status = 0;
+	if (pid < 0 || waitpid(pid, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+		ice2kui::error(this, MBOX_OK, "SYSVOL", "SYSVOL-Verwaltung konnte nicht gestartet werden.");
+	return 1;
 }
 
 int main(int argc, char* argv[]) {

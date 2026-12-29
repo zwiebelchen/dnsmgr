@@ -276,7 +276,7 @@ Der Assistent installiert fehlende Pakete und richtet auch das Umfeld ein: Zeitd
 \item Das Protokoll und die Replikation auf beiden DCs mit \prog{samba-tool drs showrepl} und \prog{samba-tool dbcheck} prüfen; DNS-SRV, Kerberos und Anmeldung separat testen. Bestehende Dateifreigaben werden nicht übernommen.
 \end{enumerate}
 \begin{achtung}
-AD-Datenbank und AD-DNS werden per DRS repliziert, \textbf{SYSVOL-Dateien noch nicht automatisch}. Vor produktiver Client-Nutzung SYSVOL samt ACLs separat synchronisieren. Build und Validierungslogik sind getestet, ein echter Zwei-DC-Integrationstest steht aus. Bei einem Fehler bleiben Beitrittsmarker, Daten und Sicherung erhalten; nicht erneut beitreten oder Daten löschen, ohne die AD-Metadaten zu prüfen.
+AD-Datenbank und AD-DNS werden per DRS repliziert. \textbf{SYSVOL} muss nach dem Beitritt getrennt eingerichtet werden (Abschnitt~\ref{sec:sysvolsync}). Vor produktiver Client-Nutzung SYSVOL samt ACLs synchronisieren und prüfen. Ein echter Zwei-DC-Integrationstest steht aus. Bei einem Fehler bleiben Beitrittsmarker, Daten und Sicherung erhalten; nicht erneut beitreten oder Daten löschen, ohne die AD-Metadaten zu prüfen.
 \end{achtung}
 
 \subsection*{Später ändern}
@@ -380,6 +380,22 @@ Ab Server 2003 R2 steht \prog{adfs} als eigenständige Verwaltungskonsole für d
 
 \section{Standorte und Replikation (dssite)}
 \prog{dssite} verwaltet Standorte, Subnetze und die Kosten von Standortverknüpfungen. Unter \ui{NTDS Settings} eines Servers starten Sie mit \ui{Jetzt replizieren} den Abgleich und mit \ui{Topologie prüfen} die Neuberechnung der Verbindungen.
+
+
+\subsection{SYSVOL-Replikation einrichten}\label{sec:sysvolsync}
+Das Paket \prog{ice2k-sysvol} ergänzt die lokale Konsole \prog{sysvolmgr}. Öffnen Sie in \prog{dssite} \ui{Replikation\then SYSVOL verwalten...} oder in \prog{dcpromo} die entsprechende Schaltfläche auf der Statusseite. Die Synchronisation läuft nur vom aktuellen PDC-Emulator zu anderen Samba-DCs derselben Domäne; sie ist weder FRS noch DFS-R. GPOs und Anmeldeskripte ausschließlich auf dem PDC bearbeiten, auch in lokalen ice2k-Werkzeugen.
+\begin{enumerate}
+\item Paket auf beiden Test-DCs installieren, DRS, Domänensicherung und PDC-Rolle prüfen. Der PDC benötigt OpenSSH mit Ed25519-Hostschlüssel auf Port 22 und Root-Anmeldung ausschließlich mit eingeschränktem Schlüssel/erzwungenem Befehl, keine Passwortanmeldung. Die Konsole ändert die sshd-Konfiguration nicht.
+\item Auf dem Empfänger in den vorhandenen Freigaben \texttt{[sysvol]} und \texttt{[netlogon]} jeweils \texttt{read only = yes} setzen, mit \prog{testparm} prüfen und die Samba-Konfiguration im Wartungsfenster tatsächlich neu laden. Keine anderen Pfade oder Einstellungen ändern.
+\item Auf dem PDC im Register \ui{Quelle / PDC} die Quelle freigeben. SSH-Hostschlüssel kopieren und über einen vertrauenswürdigen Kanal zum Empfänger bringen. Auf dem Empfänger im Register \ui{Empfänger} FQDN und geprüften Hostschlüssel speichern, öffentlichen Empfänger-Schlüssel kopieren. Der private Schlüssel verbleibt auf dem Empfänger.
+\item Auf dem PDC unter \ui{Hinzufügen...} eine eindeutige Empfängerkennung und dessen geprüften öffentlichen Schlüssel eintragen. Das Werkzeug verwaltet nur seine markierten Zeilen in \file{/root/.ssh/authorized_keys}; der Schlüssel darf nur exportieren, nicht schreiben oder eine freie Shell starten. Mit \ui{Widerrufen} die gewählte Kennung entfernen.
+\item Empfänger: \ui{Vorschau abrufen}, neue, geänderte und gelöschte Pfade prüfen, \ui{Vorschau anwenden} bestätigen. Ein veralteter Plan wird verworfen. AD-Replikation mit \prog{samba-tool drs showrepl}, ACLs mit \prog{samba-tool ntacl sysvolcheck} und Gruppenrichtlinien auf einem Test-Client prüfen; bestehende SMB-Sitzungen neu verbinden.
+\item \ui{Automatik starten} aktiviert den Timer \prog{ice2k-sysvol.timer} (fünf Minuten nach Abschluss eines Laufs). Status und \prog{journalctl -u ice2k-sysvol.service} kontrollieren. Löschungen brauchen erneut eine bestätigte Vorschau. Bei Wechsel des PDC alten Export sperren, neuen PDC freigeben, Schlüssel autorisieren und neue Vorschau anwenden.
+\end{enumerate}
+\begin{achtung}
+Lokale Änderungen auf dem Empfänger, abweichende UID/GID-SID-Zuordnungen, nicht abgeschlossene AD-Replikation, ACL-Fehler und Änderungen während der Übertragung blockieren die Übernahme. Keine automatische ACL-Rücksetzung oder Kopie von AD-/ID-Datenbanken. Die Quelle überträgt einen geprüften Dateibaum mit SHA-256, Eigentümer, Modus und nativen ACL-/NTACL-Attributen. Der atomare Austausch behält den alten Baum unter \file{/var/lib/samba/.ice2k-sysvol-*}. Keine Freigabe zur Produktion ohne Zwei-DC- und Client-Test.
+\end{achtung}
+Bei einer Unterbrechung Automatik stoppen, \file{/var/lib/ice2k/sysvol/pending.json} und beide Bäume erhalten. \ui{Abbruch wiederherstellen} stellt den alten Baum nur dann wieder her, wenn beide Prüfsummen passen. Bei lokalen Konflikten oder veränderten Bäumen manuell im Wartungsfenster und mit geprüfter externer Sicherung auflösen; niemals den Baseline-/Journalzustand blind löschen. Vollständige Details, CLI und Grenzen stehen in \file{sysvol/README.md}. Unterstützt wird das Standard-SYSVOL-Verzeichnis auf einem lokalen Linux-Dateisystem mit nativen xattrs/ACLs (bis 512 MiB und 20\,000 Einträge, keine Symlinks/Mountpunkte).
 
 % =====================================================================
 \chapter{Netzwerk}
@@ -1028,7 +1044,7 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \chapter{Bekannte Grenzen}\label{ch:grenzen}
 \begin{itemize}
 \item \textbf{Andere Server:} Jedes Fenster verwaltet einen Server, und nicht alle Programme können sich verbinden (Abschnitt~\ref{sec:remote}).
-\item \textbf{AD-Replikation:} \prog{dcpromo} unterstützt zusätzliche schreibbare DCs ab 2003; automatische SYSVOL-Replikation, grafische Herabstufung von Replikat-DCs und Unterdomänen fehlen noch.
+\item \textbf{AD-Replikation:} \prog{dcpromo} unterstützt zusätzliche schreibbare DCs ab 2003; SYSVOL-Dateisynchronisation vom PDC ist vorhanden, echter Zwei-DC-Test und FRS-/DFS-R-Kompatibilität fehlen. Grafische reguläre Herabstufung von Replikat-DCs und Unterdomänen fehlen noch.
 \item \textbf{Oberfläche nur auf Deutsch.}
 \item \textbf{Hyper-V-Manager:} geprüft in Emulation mit Linux, nicht mit KVM, Windows-Gästen oder einem echten Proxmox-Knoten.
 \item \textbf{Teil II:} Benutzer, Gruppen, Rechte an Freigaben, Softwarepaket und Beitritt eines Linux-Rechners sind an einer Testdomäne nachvollzogen (Samba 4.19). Die Schritte auf aktuellen Windows-Clients beschreiben das übliche Vorgehen und sind nicht nachgeprüft.

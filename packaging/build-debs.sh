@@ -68,7 +68,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|servermgr) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|servermgr|sysvol) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -122,14 +122,15 @@ PROGRAMS='
 adfs|Verbunddienste mit Keycloak (LDAP, OIDC, SAML)|
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
 compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
-dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec
+dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec, ice2k-sysvol
 dfs|Verteiltes Dateisystem (Samba msdfs, Active Directory, Replikation)|samba, python3-samba, syncthing
 dhcpmgr|DHCP-Verwaltung (Kea)|kea-dhcp4-server
 diskmgmt|Datenträgerverwaltung (Partitionen, LVM)|parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
 dnsmgr|DNS-Verwaltung (BIND9, AD-integrierte Zonen)|bind9, bind9-utils, samba-common-bin
 domadmin|Active Directory-Domänen und -Vertrauensstellungen|samba, ldb-tools, ldap-utils
 dsadmin|Active Directory-Benutzer und -Computer mit Gruppenrichtlinienobjekt-Editor|samba, ldb-tools, ldap-utils
-dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils
+dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils, ice2k-sysvol
+sysvol|SYSVOL-Synchronisation vom PDC-Emulator|openssh-server
 eventvwr|Ereignisanzeige (systemd-Journal)|
 exadmin|Exchange System-Manager und Installations-Assistent (SMTP/POP3/IMAP4 über Postfix und Dovecot, Instant Messaging über Prosody)|prosody, lua-ldap, postfix, dovecot-imapd, dovecot-pop3d, dovecot-lmtpd, dovecot-ldap, dovecot-sieve, rspamd, ldap-utils, ldb-tools, openssl
 perfmon|Systemmonitor (Leistungsindikatoren, Protokolle und Warnungen)|
@@ -266,6 +267,17 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		cp "$ROOT/packaging/ice2k-logon.postinst" "$stage/DEBIAN/postinst"
 		cp "$ROOT/packaging/ice2k-logon.postrm" "$stage/DEBIAN/postrm"
 		chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
+	elif [ "$prog" = sysvol ]; then
+		pkg=ice2k-sysvol
+		debarch=all
+		make -C "$ROOT/sysvol" -s install DESTDIR="$stage" PREFIX=/usr SYSTEMDDIR=/usr/lib/systemd/system >/dev/null
+		install -D -m 644 "$ROOT/sysvol/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-samba, samba-common-bin, winbind, openssh-client, systemd" "$recommends" all
+		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+		echo " Einseitige SYSVOL-Synchronisation mit ACL-, SID- und Konfliktprüfung." >> "$stage/DEBIAN/control"
+		for s in postinst prerm; do
+			install -m 755 "$ROOT/packaging/$pkg.$s" "$stage/DEBIAN/$s"
+		done
 	elif [ "$prog" = servermgr ]; then
 		pkg=ice2k-servermgr
 		debarch=all

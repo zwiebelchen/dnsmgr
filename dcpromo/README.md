@@ -43,8 +43,12 @@ Forests verwaltet [domadmin](../domadmin/README.md).
 
 **Wichtig:** AD-Datenbank und AD-integrierte DNS-Partitionen können über DRS
 repliziert werden. Samba besitzt aber keine automatische DFS-R-/FRS-
-SYSVOL-Replikation. Ohne eine getrennt eingerichtete SYSVOL-Synchronisation
-einschließlich ACLs ist der DC nicht für den produktiven Client-Betrieb
+SYSVOL-Replikation. Über **SYSVOL verwalten...** auf der Statusseite
+(paketiert als `ice2k-sysvol`) lässt sich die einseitige Datei-Synchronisation
+vom PDC-Emulator einschließlich ACLs einrichten. Siehe
+[`sysvol/README.md`](../sysvol/README.md) für Quellfreigabe, SSH-Schlüssel,
+Vorschau, Timer, Konfliktschutz und Recovery. Ohne erfolgreiche Übernahme
+und Zwei-DC-/Client-Prüfung ist der DC nicht für den produktiven Client-Betrieb
 freizugeben. Eine echte Zwei-DC-Integration wurde für diese Erweiterung
 noch nicht getestet; getestet wurden Build und Kommando-/Validierungslogik.
 

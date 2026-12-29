@@ -24,7 +24,7 @@ Nachschlagen:
 |---|---|---|---|
 | [`certsrv/`](certsrv/README.md) | Zertifizierungsstelle | openssl-CA unter `/etc/ice2k/ca` | einrichten, Zertifikate ausstellen und sperren, Sperrliste |
 | [`compmgmt/`](compmgmt/README.md) | Computerverwaltung | Linux-Benutzer/-Gruppen, Samba, systemd-Journal, Datenträger, systemd | Ereignisanzeige, Lokale Benutzer und Gruppen, Freigegebene Ordner, Datenträgerverwaltung, Dienste -- Ansichten aus `common/`; DHCP, DNS, Routing und RAS als Zweige, die die eigenen Programme öffnen; Symbole wie im Original |
-| [`dcpromo/`](dcpromo/README.md) | Active Directory installieren | Samba als AD-Domänencontroller | neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden; ab 2003 zusätzlicher schreibbarer DC (SYSVOL separat) |
+| [`dcpromo/`](dcpromo/README.md) | Active Directory installieren | Samba als AD-Domänencontroller | neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden; ab 2003 zusätzlicher schreibbarer DC (SYSVOL über sysvolmgr einrichten) |
 | [`dfs/`](dfs/README.md) | Verteiltes Dateisystem (DFS) | Samba (`msdfs`), Active Directory, Syncthing | eigenständige und domänenbasierte Stämme, Verknüpfungen, Replikate, Replikation der Inhalte |
 | [`dhcpmgr/`](dhcpmgr/README.md) | DHCP | Kea DHCP | Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen |
 | [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM, open-iscsi, multipath-tools | SAN-Inventar, iSCSI-Initiator; Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien |
@@ -32,7 +32,8 @@ Nachschlagen:
 | [`adfs/`](adfs/README.md) | Verbunddienste (Server 2003 R2) | Keycloak Admin REST, LDAPS | AD-Benutzer und -Gruppen, OIDC/PKCE und SAML 2.0; Keycloak separat bereitstellen |
 | [`domadmin/`](domadmin/README.md) | AD-Domänen und -Vertrauensstellungen | samba-tool domain trust/level/fsmo, ldb | externe und ab Server 2003 Gesamtstruktur-Vertrauensstellungen, UPN-Suffixe, Betriebsmaster |
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt vollständigem Gruppenrichtlinienobjekt-Editor |
-| [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie |
+| [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie, SYSVOL-Verwaltung |
+| [`sysvol/`](sysvol/README.md) | SYSVOL-Synchronisation | Samba, SSH, SHA-256, native ACL/xattrs, systemd | Einseitig vom PDC-Emulator; Vorschau, Konfliktschutz, geprüfter atomarer Tausch, Sicherung und Wiederanlauf; echter Zwei-DC-Test offen |
 | [`eventvwr/`](eventvwr/README.md) | Ereignisanzeige | systemd-Journal, ersatzweise `/var/log` | drei Protokolle, Eigenschaften, Filter |
 | [`fsrm/`](fsrm/README.md) | Ressourcen-Manager für Dateiserver (ab 2003 R2) | btrfs, ext4/XFS (Projektkontingente), Samba (`veto files`) | Kontingente mit Vorlagen und Schwellenwerten, Dateiprüfungen, acht Speicherberichte nach Zeitplan, Ereignisprotokoll und E-Mail |
 | [`gpmc/`](gpmc/README.md) | Gruppenrichtlinienverwaltung (Zusatz zu 2003, ab 2008 fest) | wie `dsadmin` | Verknüpfungen, Vererbung, Sicherheitsfilterung, Berichte, Sichern, Wiederherstellen und Kopieren von GPOs |
@@ -136,7 +137,7 @@ Nicht im Verwaltungsmenü, aber Teil dieses Repos:
 
 | Programm | Hier | Stand |
 |---|---|---|
-| Active Directory installieren (`dcpromo`) | [`dcpromo/`](dcpromo/README.md) | **umgesetzt**: neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden; ab 2003 zusätzlicher schreibbarer DC (SYSVOL separat); ab 2003 mit den Seiten des dortigen Assistenten |
+| Active Directory installieren (`dcpromo`) | [`dcpromo/`](dcpromo/README.md) | **umgesetzt**: neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden; ab 2003 zusätzlicher schreibbarer DC (SYSVOL über sysvolmgr einrichten); ab 2003 mit den Seiten des dortigen Assistenten |
 | Datenträgerverwaltung (`diskmgmt.msc`, sonst in der Computerverwaltung) | [`diskmgmt/`](diskmgmt/README.md) | **umgesetzt**: Basisdatenträger (Signatur, Partitionsassistent, löschen, formatieren mit allen Dateisystemen von gparted, Mountpunkt, aktiv, Partition erweitern/verkleinern), dynamische Datenträger über LVM (umwandeln, einfach/übergreifend/Stripeset/gespiegelt/RAID-5, erweitern, Spiegelungen, reparieren), Eigenschaften; Texte aus `dmdskres.dll`; ab 2003 Register "Schattenkopien" (btrfs, LVM-Thin-Pool). Jede Änderung mit Befehlsvorschau. LVM-Volumes sind wegen fehlenden Device-Mappers in der Testumgebung nur bis zur Befehlsvorschau getestet |
 | Windows-Anmeldung (`msgina.dll`, als LightDM-Greeter) | [`logon/`](logon/README.md) | **umgesetzt**: "Willkommen bei Windows" mit Strg+Alt+Entf, Anmeldedialog mit "Optionen", "Anmelden an:" (lokal/Domäne aus smb.conf, auf einem DC nur die Domäne), Sprachkennung, "Windows herunterfahren" (Herunterfahren, Neu starten, Standby, Ruhezustand), PAM-Meldungen und Folgeabfragen; Original-Banner per `extract-msgina.sh` aus `msgina.dll`, sonst eigener Platzhalter. Umschaltbar auf Windows Server 2003 (`windows=srv03`), dort noch mit Platzhalter-Banner. Offen: eigener "Kennwort ändern"-Dialog, vertraute Domänen automatisch |
 | Startbildschirm (`ntoskrnl.exe`, als Plymouth-Theme) | [`plymouth/`](plymouth/README.md) | **umgesetzt**: Original-Startbildschirm (Serverfamilie, wahlweise Professional/Windows Powered) bildschirmfüllend ohne schwarzen Rand, drehendes Farbband, Fortschrittsbalken "Startvorgang..." in der Kernel-Farbe, Kennwortabfrage (LUKS) als Dialogfeld; stiller Start (GRUB ohne Menü und Meldungen, Kernel ohne Textmodus); Bitmaps per `extract-ntoskrnl.sh` aus `ntoskrnl.exe`. Herunterfahren: schwarz wie im Original. Offen: "Welcome to GRUB!" (nur mit selbst gebautem GRUB) |
@@ -171,7 +172,7 @@ nächsten Abschnitt.
 | DHCP | Bereichsgruppierungen, Multicast, Klassen, freie Optionen |
 | DNS | Zonenübertragungen einschränken, SOA in den Eigenschaften ändern, Register "Schnittstellen", "Erweitert", "Hinweise auf das Stammverzeichnis" |
 | AD-Standorte und -Dienste | Verknüpfungsbrücken, Server verschieben, Zeitpläne |
-| AD-Installation | automatische SYSVOL-Replikation, grafische reguläre Herabstufung zusätzlicher DCs, Unterdomänen und weitere Strukturen |
+| AD-Installation | echter Zwei-DC-Test der SYSVOL-Synchronisation (kein FRS/DFS-R), grafische reguläre Herabstufung zusätzlicher DCs, Unterdomänen und weitere Strukturen |
 | Gruppenrichtlinien | Richtlinien öffentlicher Schlüssel, IP-Sicherheit; lokale Richtlinien werden gespeichert, aber nicht angewendet |
 | Zertifizierungsstelle | Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | DFS | Status überprüfen, Zeitpläne und Topologien der Replikation |
@@ -206,6 +207,8 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 ### 3. Windows Server 2003 und R2
 
 **Gesamtstruktur-Vertrauensstellungen** können ab Server 2003 in `domadmin` an der Stammdomäne angelegt werden (ein- und beidseitig, Samba-Trust-CLI). Die Namensraumprüfung ist lesend; ein Test zwischen zwei echten Gesamtstrukturen steht noch aus.
+
+**SYSVOL**: [`sysvol`](sysvol/README.md) synchronisiert nach ausdrücklicher Einrichtung die Dateien und nativen ACLs vom PDC-Emulator zu weiteren Samba-DCs, mit Konflikt- und SID-Prüfung, Vorschau, Sicherung und Timer. Keine FRS-/DFS-R-Kompatibilität; realer Zwei-DC-Test offen.
 
 **Schattenkopien** mit "Vorherige Versionen" für die Clients und opt-in Remote-VSS (FSRVP via Samba/Snapper auf geeigneten Dateiserver-Freigaben) sind da
 ([`common/shadow/`](common/shadow/README.md)), ebenso der **Ressourcen-Manager für
