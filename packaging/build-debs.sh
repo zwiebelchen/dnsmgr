@@ -68,7 +68,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|ipamgr|rdgateway|servermgr|clustermgr|smbmgr|sysvol) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|ipamgr|rdgateway|servermgr|clustermgr|smbmgr|drbdmgr|sysvol) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -123,6 +123,7 @@ adfs|Verbunddienste mit Keycloak (LDAP, OIDC, SAML, MFA)|
 ipamgr|Linux-Identitätsverwaltung mit FreeIPA (Benutzer, Gruppen, OTP, Setup und Trust)|x-terminal-emulator
 clustermgr|Failover-Cluster-Verwaltung (Pacemaker und Corosync)|
 smbmgr|SMB3, Samba-Dateiserver und CTDB/OCFS2|
+drbdmgr|DRBD-Speicherreplikation|ice2k-clustermgr
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
 compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
 dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec, ice2k-sysvol, python3-samba
@@ -282,6 +283,15 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		for s in postinst prerm; do
 			install -m 755 "$ROOT/packaging/$pkg.$s" "$stage/DEBIAN/$s"
 		done
+	elif [ "$prog" = drbdmgr ]; then
+		pkg=ice2k-drbdmgr
+		debarch=all
+		make -C "$ROOT/drbdmgr" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
+		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=drbdmgr >/dev/null
+		install -D -m 644 "$ROOT/drbdmgr/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, apt, dpkg, iproute2, util-linux, kmod" "$recommends" all
+		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+		echo " DRBD-9-Status und Single-Primary Speicherreplikations-Assistent." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = smbmgr ]; then
 		pkg=ice2k-smbmgr
 		debarch=all

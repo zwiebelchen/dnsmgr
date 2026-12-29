@@ -93,6 +93,14 @@ class PlanTests(unittest.TestCase):
         self.assertIn("smb3",p.setups)
         self.assertNotIn("ctdb",p.packages)
 
+    def test_replica_delegates(self):
+        for v in ("srv16","srv19","srv22","srv25"):
+            p=c.plan(v,["replica"],inv())
+            self.assertIn("ice2k-drbdmgr",p.packages)
+            self.assertIn("replica",p.setups)
+            self.assertNotIn("drbd-utils",p.packages)
+        with self.assertRaises(c.PlanError):c.plan("srv12r2",["replica"],inv())
+
     def test_hidden_and_external_rejected(self):
         for version, ids in [("srv03", ["adfs"]), ("srv03r2", ["clustering"]), ("srv08", ["adrms"]), ("srv25", [";evil"]), ("srv22", ["task"])]:
             with self.assertRaises(c.PlanError):

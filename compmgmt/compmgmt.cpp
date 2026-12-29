@@ -1079,10 +1079,10 @@ CompMgmt::CompMgmt(FXApp* a)
 	char host[256] = "localhost";
 	snprintf(host, sizeof(host), "%s", remote::hostname().c_str());
 	FXString hostUpper = FXString(host).upper();
-	auto addSnapIn = [&](const char* program, const char* title, FXIcon* ico, FXIcon* listIcon, const FXString& line) {
+	auto addSnapIn = [&](const char* program, const char* title, FXIcon* ico, FXIcon* listIcon, const FXString& line, FXTreeItem* parent = nullptr) {
 		if (!programInstalled(program)) return;
 		SnapIn si;
-		si.item = tree->appendItem(svcAppsItem, title, ico, ico);
+		si.item = tree->appendItem(parent ? parent : svcAppsItem, title, ico, ico);
 		si.program = program;
 		si.title = title;
 		si.serverLine = line;
@@ -1094,7 +1094,10 @@ CompMgmt::CompMgmt(FXApp* a)
 	addSnapIn("dnsmgr", "DNS", icoDns, icoDnsServer, hostUpper);
 	addSnapIn("rras", "Routing und RAS", icoRras, icoRras, hostUpper + (remote::active() ? "" : " (lokal)"));
 	// SMB-HA assistant performs local-only guarded configuration.
-	if (!remote::active()) addSnapIn("smbmgr", "SMB3 und Dateiserver-HA", icoShared, icoShared, hostUpper);
+	if (!remote::active()) {
+		addSnapIn("smbmgr", "SMB3 und Dateiserver-HA", icoShared, icoShared, hostUpper);
+		addSnapIn("drbdmgr", "DRBD-Speicherreplikation", icoDisk, icoDisk, hostUpper, storageItem);
+	}
 	svcPanel = new SvcPanel(rightPane, icoKey);
 	svcPanel->setConsole(console);
 	// Dieselbe Ereignisansicht wie im eigenen Programm (common/evt).

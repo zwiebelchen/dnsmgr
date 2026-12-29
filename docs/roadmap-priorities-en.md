@@ -11,7 +11,7 @@ implemented with real two-DC testing outstanding.
 | 2 | 17 | Failover cluster management: service-specific HA; Keepalived for VIPs, Pacemaker/Corosync for resources and fencing, reuse Proxmox and native service HA. **Extended:** clustermgr (APT, 2–16 nodes, QNetd/ffsplit, IPMI fencing, VIP/selected services, order/colocation, Keepalived); live tests and further service profiles outstanding |
 | 3 | 31 | Samba 4.25+ (Debian 13 backports), SMB3 encryption, multichannel and file HA with CTDB + OCFS2/O2CB on shared storage; alternative Pacemaker/DRBD single-primary; CA/persistent handles subject to backend/version. **Implemented:** smbmgr, APT preview, validated SMB3 policy, experimental CA, O2CB/CTDB wizard and mount guard; live acceptance outstanding |
 | 4 | 32 | Container management: Docker/Podman/Compose, possibly Proxmox LXC; distinguish local containers from orchestrated HA |
-| 5 | 34 | DRBD status, synchronization, single-primary, quorum/fencing and cluster resources; dual-primary only with supported cluster filesystem |
+| 5 | 34 | DRBD status, synchronization, single-primary, quorum/fencing and cluster resources; no dual-primary  **Implemented:** drbdmgr, version/quorum checks, local LV config, metadata, Secondary and disabled Pacemaker clone; initial sync, mount/service chain and live acceptance outstanding |
 | 6 | 38 | Rolling cluster upgrades: checks, drain, update one node, rejoin, validate and stop on failure |
 | 7 | 39 | JIT/PAM: time-limited administrative access, approval, audit, revocation; AD TTL only if supported |
 | 8 | 40 | Extend the existing Cockpit-based Admin Center for clusters, RemoteApp, containers, storage and multi-server administration |
