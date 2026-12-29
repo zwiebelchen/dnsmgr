@@ -32,8 +32,8 @@ class Error(ValueError):
 def run(args, timeout=60, check=True):
     try:
         p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True, timeout=timeout, env={**os.environ, "LC_ALL": "C",
-                                                           "DEBIAN_FRONTEND": "noninteractive"})
+                           text=True, timeout=timeout, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+                                                           "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"})
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Error(f"{args[0]}: {e}") from e
     if check and p.returncode:
@@ -165,7 +165,13 @@ def configure_ping(config, path, enabled, requests, timeout):
 
 @contextlib.contextmanager
 def lock():
-    with open("/run/lock/ice2k-kea-admin.lock", "a", encoding="ascii") as f:
+    fd = os.open("/run/lock/ice2k-kea-admin.lock",
+                 os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, "r+b") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
+            raise Error("Unsafe DHCP worker lock file.")
+        os.fchmod(f.fileno(), 0o600)
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
 
