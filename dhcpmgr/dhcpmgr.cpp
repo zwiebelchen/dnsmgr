@@ -175,14 +175,35 @@ static bool isValidConfig(const json::value& v) {
 	return subnets && subnets->is_array();
 }
 
+// Legacy single-server operations must never overwrite HA membership or
+// modify lease files on one side of a synchronized pair.
+static bool hasHA(const json::value& v) {
+	if (!v.is_object()) return false;
+	auto* d = v.as_object().if_contains("Dhcp4");
+	if (!d || !d->is_object()) return false;
+	auto* hooks = d->as_object().if_contains("hooks-libraries");
+	if (!hooks || !hooks->is_array()) return false;
+	for (const auto& h : hooks->as_array())
+		if (h.is_object() && dhcp::str(h.as_object(), "library").find("libdhcp_ha.so") != std::string::npos) return true;
+	return false;
+}
+static bool refuseLegacyHA(FXWindow* owner) {
+	if (!hasHA(loadKeaConfig())) return false;
+	ice2kui::warning(owner, MBOX_OK, "DHCP-Failover",
+		"Ein HA-Paar darf nicht mit Einzelserver-Operationen verändert werden. Verwenden Sie die Failover-Verwaltung.");
+	return true;
+}
+
 // Vor dem Überschreiben von Kea selbst prüfen lassen: Mit einer fehlerhaften
 // Datei startete der Dienst nicht mehr, und niemand bekäme eine Adresse.
 static bool saveKeaConfig(const json::value& v) {
+	if (refuseLegacyHA(FXApp::instance()->getActiveWindow()) || hasHA(v)) return false;
 	const std::string content = json::serialize(v);
 	if (remote::access("/usr/sbin/kea-dhcp4", X_OK) == 0) {
-		const FXString probe = FXString(KEA_CONF) + ".ice2k-pruefung";
-		std::string out;
-		if (!writeFileAsRoot(probe, content)) return false;
+		std::string probeName, out;
+		if (runAsRootCaptured({"mktemp", "/etc/kea/.ice2k-pruefung.XXXXXX"}, probeName) != 0) return false;
+		const FXString probe = FXString(probeName.c_str()).trim();
+		if (!writeFileAsRoot(probe, content)) { runAsRoot({"rm", "-f", probe}); return false; }
 		const int rc = runAsRootCaptured({ FXString("/usr/sbin/kea-dhcp4"), FXString("-t"), probe }, out);
 		runAsRoot({ FXString("rm"), FXString("-f"), probe });
 		if (rc != 0) {
@@ -973,7 +994,7 @@ public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT, ID_NEWSCOPE,
 	       ID_NEWRESERVATION, ID_CONFIGOPTIONS, ID_DELETESCOPE, ID_SCOPEPROPS, ID_NEWEXCLUSION,
 	       ID_DELETEEXCLUSION, ID_RESPROPS, ID_DELETERESERVATION, ID_SERVEROPTIONS , ID_SERVICECHECK,
-	       ID_ACTIVATE, ID_DEACTIVATE, ID_SCOPESTATS, ID_SERVERSTATS, ID_DELETELEASE, ID_RESOPTIONS, ID_SVCSTART, ID_SVCSTOP, ID_SVCRESTART, ID_BACKUP, ID_RESTORE, ID_PINGCHECK };
+	       ID_ACTIVATE, ID_DEACTIVATE, ID_SCOPESTATS, ID_SERVERSTATS, ID_DELETELEASE, ID_RESOPTIONS, ID_SVCSTART, ID_SVCSTOP, ID_SVCRESTART, ID_BACKUP, ID_RESTORE, ID_PINGCHECK, ID_HA };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -990,6 +1011,7 @@ public:
 	long onConfigureOptions(FXObject*, FXSelector, void*);
 	long onServerOptions(FXObject*, FXSelector, void*);
 	long onPingCheck(FXObject*, FXSelector, void*);
+	long onHA(FXObject*, FXSelector, void*);
 	long onActivate(FXObject*, FXSelector, void*);
 	long onStatistics(FXObject*, FXSelector, void*);
 	long onDeleteLease(FXObject*, FXSelector, void*);
@@ -1031,6 +1053,7 @@ FXDEFMAP(DhcpManager) DhcpManagerMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_CONFIGOPTIONS, DhcpManager::onConfigureOptions),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_SERVEROPTIONS, DhcpManager::onServerOptions),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_PINGCHECK, DhcpManager::onPingCheck),
+	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_HA, DhcpManager::onHA),
 	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_ACTIVATE, DhcpManager::ID_DEACTIVATE, DhcpManager::onActivate),
 	FXMAPFUNCS(SEL_COMMAND, DhcpManager::ID_SCOPESTATS, DhcpManager::ID_SERVERSTATS, DhcpManager::onStatistics),
 	FXMAPFUNC(SEL_COMMAND, DhcpManager::ID_DELETELEASE, DhcpManager::onDeleteLease),
@@ -1271,6 +1294,8 @@ void DhcpManager::treeMenu(FXMenuPane* menu) {
 		new FXMenuSeparator(menu);
 		new FXMenuCommand(menu, "Neuer B&ereich...", NULL, this, ID_NEWSCOPE);
 		new FXMenuCommand(menu, "Adresskonfliktprüfung (IPv4)...", NULL, this, ID_PINGCHECK);
+		if (ice2kedition::tools() >= ice2kedition::Srv12)
+			new FXMenuCommand(menu, "DHCP-Failover...", NULL, this, ID_HA);
 		if (ice2kedition::tools() >= ice2kedition::Srv03) {
 			new FXMenuSeparator(menu);
 			new FXMenuCommand(menu, "Si&chern...", NULL, this, ID_BACKUP);
@@ -1753,6 +1778,7 @@ long DhcpManager::onStatistics(FXObject*, FXSelector sel, void*) {
 // Kea hält die Leases im Speicher; ändern lässt sich die Datei nur, während
 // der Dienst steht. Eine Zeile mit Dauer 0 löscht den Eintrag.
 long DhcpManager::onDeleteLease(FXObject*, FXSelector, void*) {
+	if (refuseLegacyHA(this)) return 1;
 	if (contextLease < 0 || contextLease >= (int)shownLeases.size() || !needRoot(this)) return 1;
 	const dhcp::Lease l = shownLeases[contextLease];
 	if (ice2kui::question(this, MBOX_YES_NO, "DHCP",
@@ -1799,15 +1825,41 @@ long DhcpManager::onReservationOptions(FXObject*, FXSelector, void*) {
 }
 
 long DhcpManager::onBackup(FXObject*, FXSelector sel, void*) {
+	if (refuseLegacyHA(this)) return 1;
 	if (!needRoot(this)) return 1;
 	if (FXSELID(sel) == ID_BACKUP) dhcpbackup::backup(this);
 	else if (dhcpbackup::restore(this)) onRefresh(NULL, 0, NULL);
 	return 1;
 }
 
+static bool keaWorker(FXWindow*, const std::vector<FXString>&, json::object&);
+
 long DhcpManager::onServiceControl(FXObject*, FXSelector sel, void*) {
 	if (!needRoot(this)) return 1;
 	const char* verb = FXSELID(sel) == ID_SVCSTART ? "start" : FXSELID(sel) == ID_SVCSTOP ? "stop" : "restart";
+	if (hasHA(loadKeaConfig())) {
+		if (FXSELID(sel) == ID_SVCSTART) {
+			if (ice2kui::question(this, MBOX_YES_NO, "DHCP-Failover",
+			    "Sind beide Knoten als zusammengehöriges Paar eingerichtet, die Prüfsummen verglichen und die Lease-Daten geprüft? Dienst starten?") != MBOX_CLICKED_YES) return 1;
+		} else {
+			json::object state;
+			if (!keaWorker(this, {"ha-status"}, state)) return 1;
+			bool inMaintenance = false;
+			try {
+				const auto& runtime = state.at("runtime").as_array();
+				const auto& servers = runtime.at(0).as_object().at("ha-servers").as_object();
+				const auto& peer = servers.at("remote").as_object();
+				inMaintenance = runtime.size() == 1 && dhcp::str(servers.at("local").as_object(), "state") == "in-maintenance" &&
+				    dhcp::str(peer, "last-state") == "partner-in-maintenance" && peer.at("in-touch").as_bool() &&
+				    !peer.at("communication-interrupted").as_bool();
+			} catch (...) {}
+			if (!inMaintenance) {
+				ice2kui::warning(this, MBOX_OK, "DHCP-Failover",
+				    "Für geplantes Stoppen/Neustarten zunächst über den verbleibenden Knoten die Partnerwartung starten.");
+				return 1;
+			}
+		}
+	}
 	std::string out;
 	getApp()->beginWaitCursor();
 	const int rc = runAsRootCaptured({ FXString("systemctl"), FXString(verb), FXString("kea-dhcp4-server") }, out);
@@ -1834,6 +1886,24 @@ static bool keaWorker(FXWindow* owner, const std::vector<FXString>& args, json::
 	return false;
 }
 
+static bool offerKeaUpgrade(FXWindow* owner) {
+	using namespace ice2kui;
+	if (question(owner, MBOX_YES_NO, "Kea 3.x",
+	    "Kea 3.x aus Debian Trixie-Backports wird benötigt.\nAPT-Plan anzeigen? Bestehende Dienste können beim Upgrade neu starten.") != MBOX_CLICKED_YES) return false;
+	json::object plan;
+	if (!keaWorker(owner, {"ping-install-plan"}, plan)) return false;
+	Dlg preview(owner, "APT-Vorschau – Kea 3.x");
+	text(&preview, "Wartungsfenster: Paketänderungen prüfen. Keine Paketquelle wird automatisch hinzugefügt.");
+	FXText* report = new FXText(&preview, NULL, 0, TEXT_READONLY | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,650,260);
+	report->setText(fx(dhcp::str(plan, "preview")));
+	preview.okCancel([] { return true; });
+	if (!preview.execute(PLACEMENT_OWNER)) return false;
+	if (question(owner, MBOX_YES_NO, "Kea aktualisieren",
+	    "Geprüften APT-Plan jetzt ausführen? Die DHCP-Dienste können vorübergehend ausfallen.") != MBOX_CLICKED_YES) return false;
+	json::object installed;
+	return keaWorker(owner, {"ping-install", fx(dhcp::str(plan,"revision"))}, installed);
+}
+
 long DhcpManager::onPingCheck(FXObject*, FXSelector, void*) {
 	using namespace ice2kui;
 	if (!g_haveRoot) {
@@ -1842,24 +1912,8 @@ long DhcpManager::onPingCheck(FXObject*, FXSelector, void*) {
 	}
 	json::object state;
 	if (!keaWorker(this, {"ping-status"}, state)) return 1;
-	if (dhcp::str(state, "library").empty() ||
-	    dhcp::str(state, "version").rfind("3.", 0) != 0) {
-		if (question(this, MBOX_YES_NO, "Kea – Adresskonfliktprüfung",
-		    "Kea 3.x mit Ping-Check aus Debian Trixie-Backports wird benötigt.\n"
-		    "APT-Plan anzeigen? Bestehende Dienste können beim Upgrade neu starten.") != MBOX_CLICKED_YES) return 1;
-		json::object plan;
-		if (!keaWorker(this, {"ping-install-plan"}, plan)) return 1;
-		Dlg preview(this, "APT-Vorschau – Kea 3.x");
-		text(&preview, "Wartungsfenster: Paketänderungen prüfen. Keine Paketquelle wird automatisch hinzugefügt.");
-		FXText* report = new FXText(&preview, NULL, 0, TEXT_READONLY | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,650,260);
-		report->setText(fx(dhcp::str(plan, "preview")));
-		preview.okCancel([] { return true; });
-		if (!preview.execute(PLACEMENT_OWNER)) return 1;
-		if (question(this, MBOX_YES_NO, "Kea aktualisieren",
-		    "Geprüften APT-Plan jetzt ausführen? Die DHCP-Dienste können vorübergehend ausfallen.") != MBOX_CLICKED_YES) return 1;
-		json::object installed;
-		if (!keaWorker(this, {"ping-install", fx(dhcp::str(plan,"revision"))}, installed)) return 1;
-		if (!keaWorker(this, {"ping-status"}, state)) return 1;
+	if (dhcp::str(state, "library").empty() || dhcp::str(state, "version").rfind("3.", 0) != 0) {
+		if (!offerKeaUpgrade(this) || !keaWorker(this, {"ping-status"}, state)) return 1;
 	}
 	Dlg dlg(this, "DHCP – Adresskonfliktprüfung (IPv4)");
 	text(&dlg, fx("Server: " + remote::hostname() + "  |  Kea " + dhcp::str(state, "version")));
@@ -1875,7 +1929,7 @@ long DhcpManager::onPingCheck(FXObject*, FXSelector, void*) {
 	if (!state.at("overrides").as_array().empty())
 		text(&dlg, "Hinweis: Bereichsspezifische Ping-Check-Einstellungen haben Vorrang. Sie werden nicht überschrieben.");
 	if (state.at("ha").as_bool())
-		text(&dlg, "HA: Änderungen auf beiden Servern separat und nacheinander durchführen.");
+		text(&dlg, "HA: Partnerwartung einleiten, Zielserver stoppen; gleiche Änderung auf beiden Knoten.");
 	dlg.okCancel([] { return true; });
 	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
 	if (question(this, MBOX_YES_NO, "DHCP", "Konfiguration sichern, Hook prüfen und bei laufendem Dienst neu starten?") != MBOX_CLICKED_YES) return 1;
@@ -1883,6 +1937,87 @@ long DhcpManager::onPingCheck(FXObject*, FXSelector, void*) {
 	if (keaWorker(this, {"ping-apply", fx(dhcp::str(state,"revision")), enabled->getCheck() ? "on" : "off",
 	                      count->getText().trim(), timeout->getText().trim()}, result)) {
 		information(this, MBOX_OK, "DHCP", "Adresskonfliktprüfung gespeichert.\nSicherung: %s", dhcp::str(result,"backup").c_str());
+		loadScopes();
+	}
+	return 1;
+}
+
+long DhcpManager::onHA(FXObject*, FXSelector, void*) {
+	using namespace ice2kui;
+	if (!needRoot(this)) return 1;
+	json::object state;
+	if (!keaWorker(this, {"ha-status"}, state)) return 1;
+	if (state.at("configured").as_bool()) {
+		Dlg dlg(this, "DHCP-Failover – Partnerstatus");
+		text(&dlg, fx("Server: " + remote::hostname() + "  |  Kea " + dhcp::str(state,"version")));
+		text(&dlg, "Lokaler Zustand und zuletzt bekannte Partnerdaten; bei unterbrochener Kommunikation nicht als aktuell behandeln.");
+		FXText* report = new FXText(&dlg, NULL, 0, TEXT_READONLY | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,700,390);
+		auto display = [&] {
+			std::string out = "Konfigurations-Prüfsumme: " + dhcp::str(state,"fingerprint") + "\n";
+			for (const char* key : {"this-server-name","mode","peers","runtime","runtime-error"})
+				if (auto* v = state.if_contains(key)) out += std::string(key) + ": " + json::serialize(*v) + "\n\n";
+			report->setText(fx(out));
+		};
+		display();
+		FXHorizontalFrame* buttons = row(&dlg);
+		dlg.button(buttons, "Aktualisieren", [&] { if (keaWorker(this, {"ha-status"}, state)) display(); });
+		dlg.button(buttons, "Partnerwartung starten", [&] {
+			if (question(this, MBOX_YES_NO, "DHCP-Failover",
+			    "Dieser Server soll alle DHCP-Anfragen übernehmen, während der Partner gewartet wird. Fortfahren?") == MBOX_CLICKED_YES &&
+			    keaWorker(this, {"ha-maintenance-start"}, state)) {
+				display();
+				information(this, MBOX_OK, "DHCP-Failover", "Kea meldet Partnerwartung. Vor dem Stoppen den Partnerzustand separat kontrollieren.");
+			}
+		});
+		dlg.button(buttons, "Wartung abbrechen", [&] {
+			if (question(this, MBOX_YES_NO, "DHCP-Failover", "Partnerwartung beenden, solange beide Server erreichbar sind?") == MBOX_CLICKED_YES &&
+			    keaWorker(this, {"ha-maintenance-cancel"}, state)) display();
+		});
+		dlg.okCancel([] { return true; });
+		dlg.execute(PLACEMENT_OWNER);
+		return 1;
+	}
+	if (dhcp::str(state,"version").rfind("3.",0) != 0 || dhcp::str(state,"ha-library").empty() || dhcp::str(state,"lease-library").empty()) {
+		if (!offerKeaUpgrade(this) || !keaWorker(this, {"ha-status"}, state)) return 1;
+	}
+	Dlg dlg(this, "DHCP-Failover – Konfiguration vorbereiten");
+	text(&dlg, "Zwei Kea-3.x-Server, gleiche Bereiche/Optionen/Subnetz-IDs.\nBeide Dienste vor der Einrichtung anhalten. Der Partner benötigt eine leere Lease-Datenbank.");
+	auto fieldRow = [&](const char* title, const std::string& value) {
+		FXHorizontalFrame* r = row(&dlg);
+		label(r, title, 190);
+		return field(r, value, 38);
+	};
+	FXTextField* first = fieldRow("Name primärer Knoten:", remote::hostname());
+	FXTextField* second = fieldRow("Name Partner:", "");
+	FXTextField* ip1 = fieldRow("HA-Adresse primär (IPv4):", "");
+	FXTextField* ip2 = fieldRow("HA-Adresse Partner (IPv4):", "");
+	FXTextField* port = fieldRow("HA-TCP-Port:", "8005");
+	FXHorizontalFrame* r = row(&dlg); label(r,"Dieser Server ist:",190);
+	FXComboBox* role = new FXComboBox(r, 25, NULL, 0, COMBOBOX_STATIC | FIELD);
+	role->appendItem("Primärer Knoten"); role->appendItem("Partner"); role->setNumVisible(2); role->setCurrentItem(0);
+	r = row(&dlg); label(r,"Betriebsmodus:",190);
+	FXComboBox* mode = new FXComboBox(r, 25, NULL, 0, COMBOBOX_STATIC | FIELD);
+	mode->appendItem("Hot-Standby"); mode->appendItem("Load-Balancing (Poolteilung)"); mode->setNumVisible(2); mode->setCurrentItem(0);
+	FXCheckButton* autoFail = new FXCheckButton(&dlg, "Automatisches Failover nach Kea-Partnererkennung aktivieren");
+	autoFail->setCheck(FALSE);
+	FXTextField* ca = fieldRow("HA-CA-Zertifikat:", "/etc/kea/ha/ca.crt");
+	FXTextField* cert = fieldRow("Lokales TLS-Zertifikat:", "/etc/kea/ha/server.crt");
+	FXTextField* key = fieldRow("Lokaler TLS-Schlüssel:", "/etc/kea/ha/server.key");
+	text(&dlg, "Eigene HA-CA und gegenseitige TLS-Authentifizierung verwenden.\nTCP-Port per Firewall ausschließlich zwischen den beiden Knoten erlauben.");
+	dlg.okCancel([] { return true; });
+	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+	if (question(this, MBOX_YES_NO, "DHCP-Failover",
+	    "Lokale Konfiguration sichern und vorbereiten, ohne den Dienst zu starten?\n"
+	    "Auf dem Partner identische Werte mit anderer lokaler Rolle verwenden. Vor Start Prüfsummen vergleichen.") != MBOX_CLICKED_YES) return 1;
+	json::object result;
+	if (keaWorker(this, {"ha-stage", fx(dhcp::str(state,"revision")), first->getText().trim(), second->getText().trim(),
+	    ip1->getText().trim(), ip2->getText().trim(), port->getText().trim(),
+	    role->getCurrentItem() == 0 ? "primary" : "partner",
+	    mode->getCurrentItem() == 0 ? "hot-standby" : "load-balancing",
+	    autoFail->getCheck() ? "on" : "off", ca->getText().trim(), cert->getText().trim(), key->getText().trim()}, result)) {
+		information(this, MBOX_OK, "DHCP-Failover",
+		    "Lokaler Knoten vorbereitet. Dienst bleibt gestoppt.\nPrüfsumme: %s\nSicherung: %s",
+		    dhcp::str(result,"fingerprint").c_str(), dhcp::str(result,"backup").c_str());
 		loadScopes();
 	}
 	return 1;
@@ -2185,6 +2320,11 @@ long NewExclusionDialog::onAddExclusion(FXObject*, FXSelector, void*) {
 // aber gestoppt (oder fehlgeschlagen/maskiert), der Start. Gefragt wird
 // einmal pro Sitzung -- "Aktualisieren" fragt erneut.
 bool DhcpManager::checkService() {
+	if (hasHA(loadKeaConfig())) {
+		const bool running = svcprobe::unitActive(rootRunner(), "kea-dhcp4-server").ok;
+		statuslbl->setText(running ? "HA-Dienst läuft – Failover-Status separat prüfen." : "HA-Dienst gestoppt – nur koordiniert starten.");
+		return running;
+	}
 	if (!serviceErrorShown && shown()) {
 		serviceErrorShown = true;
 		svcprompt::Service svc;
@@ -2199,8 +2339,7 @@ bool DhcpManager::checkService() {
 		switch (o) {
 		case svcprompt::Installed:
 		case svcprompt::InstalledOnly:
-			// Das Paket legt /etc/kea ggf. wieder mit 750 an -- siehe main().
-			runAsRoot({ FXString("chmod"), FXString("755"), FXString("/etc/kea") });
+			// Protected config is read with the approved root runner.
 			list->clearItems();
 			setListColumns(list, {});
 			loadScopes();

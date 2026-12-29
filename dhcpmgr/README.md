@@ -141,3 +141,84 @@ No live acceptance test yet.
 
 References: [Kea 3.0.3 hooks](https://kea.readthedocs.io/en/kea-3.0.3/arm/hooks.html),
 [Debian Trixie backports](https://packages.debian.org/trixie-backports/kea-common).
+
+## DHCP-Failover (ab Server 2012) / DHCP failover (Server 2012+)
+
+**DE:** Rechtsklick auf den Server → **DHCP-Failover...**. Es handelt sich
+um Keas eigenes DHCPv4-HA, nicht um eine Keepalived-VIP oder Pacemaker-
+Ressource. DHCP-Relay/IP-Helper muss beide Knoten adressieren.
+1. Zwei Kea-3.x-Hosts, jeweils mit lokaler persistenter Memfile-DB und
+   übereinstimmenden Bereichen, Subnetz-IDs, Reservierungen und Optionen
+   vorbereiten. Nur der primäre Knoten darf bereits produktive Leases
+   haben; der neue Partner muss eine leere Lease-Datei haben. Es werden
+   keine Leases gelöscht. Vorher sichern. Konfigurationen mit externen
+   Datenbanken, Shared Networks, komplexer Klassifizierung oder fremden
+   Hooks werden für die Einrichtung verweigert.
+2. Dedizierte private HA-CA und je Host ein Zertifikat mit lokaler
+   IP-SAN und Server-/Client-EKU, passenden Schlüssel und CA-Datei unter
+   /etc/kea ablegen (root-geschützt, für Kea lesbar). Den HA-TCP-Port
+   (Standard 8005) in der Firewall ausschließlich zwischen den beiden
+   HA-Adressen erlauben. Keine unverschlüsselte HA-Verbindung.
+3. Beide Dienste im Wartungsfenster bewusst anhalten; während der
+   Einrichtung nicht rebooten oder durch externe Orchestrierung starten.
+   Auf beiden Servern denselben Paar-Dialog ausfüllen (über vorhandene
+   Verbindung mit anderem Computer), lokale Rolle und TLS-Dateien
+   unterschiedlich. Hot-Standby lässt die Pools unverändert;
+   Lastverteilung teilt jeden einfachen Pool in zwei Klassenhälften.
+   Automatisches Failover nach Kea-Erkennung ist optional, standardmäßig
+   nicht gesetzt. Kea prüft die lokale Konfiguration mit -T; der Dienst
+   bleibt nach Vorbereitung aus. Keine automatische Fernaktivierung.
+4. Beide Prüfsummen (Bereiche/IDs/Optionen, Paarparameter, Ping-Check)
+   und die übrigen hostbezogenen Einstellungen, Versionen, Firewall,
+   Relay und Lease-Daten prüfen. Erst dann über Alle Tasks den Dienst
+   auf beiden Knoten kontrolliert starten. Warten, bis beide den normalen
+   Hot-Standby-/Load-Balancing-Zustand melden; Testclient und Lease-
+   Synchronisation prüfen. Der Fingerprint ist kein vollständiger
+   Konfigurationsvergleich oder Nachweis der Replikation.
+5. Partnerstatus erneut öffnen: tatsächlicher status-get über lokalen
+   UNIX-Socket, lokaler Zustand und letzte vom Partner gemeldete
+   Zustände/Kommunikation. Für Wartung auf dem verbleibenden Knoten
+   Partnerwartung starten; erst nach bestätigtem partner-in-maintenance
+   (lokal) und in-maintenance (Partner separat prüfen) den Partner
+   anhalten. Nach Start warten, bis Synchronisation und Normalzustand
+   erreicht sind. Wartung abbrechen nur bei erreichbarem Partner.
+   Keine erzwungene partner-down-Umschaltung. Bei Netzpartition/doppelter
+   Vergabe ist eine verlässliche externe Isolation und Prüfung nötig.
+
+Einzelserver-Aktionen zur Änderung von Scopes, Leases oder Sicherung/
+Wiederherstellung werden bei HA blockiert; bestehende HA-Beziehungen
+werden nicht automatisch umgebaut. Ping-Check an HA-Knoten nur im
+gestoppten Zustand nach Wartungsübergabe angleichen. Keine automatische
+Zertifikatsbereitstellung, Firewall-/Relay-Konfiguration, gemeinsame
+Scope-Änderung, clusterweite Paketaktualisierung oder automatische
+Wiederherstellung; Mehrknoten-Live-Abnahme ausstehend.
+
+**EN:** Right-click the DHCP server → **DHCP-Failover...**. This uses
+native Kea DHCPv4 HA, not a VIP or Pacemaker. Configure both relay
+destinations. Prepare matching normal Kea 3.x scopes, reservations,
+IDs and options using persistent local memfile databases. Only the
+primary may have existing leases; the new partner must have empty
+lease files. No data is deleted. Advanced classifications, DB backends,
+shared networks and custom hooks are refused. Use a dedicated private
+CA and distinct IP-SAN server/client certificates and keys under
+/etc/kea (root-owned, readable by Kea); allow the dedicated HA TCP port
+only between peers. Stop both services in the maintenance window
+before staging; do not reboot or let external orchestration start
+either during setup. Enter identical pair information separately on
+each host, with its own local role and TLS files. Hot-standby keeps pools,
+load-balancing splits each simple pool into two classified halves.
+Native automatic failover is opt-in. The worker validates and backs up
+config; no automatic start. Compare the scope/pair fingerprints,
+other host settings and lease authority, then explicitly start both.
+Check both live states, lease synchronization and test clients. The
+fingerprint is not proof of full config equality or successful replication.
+The status dialog uses the local UNIX control socket status-get; partner
+data can be stale. Initiate partner maintenance on the remaining host,
+verify both states before stopping the partner. Restart it and wait until
+synchronized/normal before maintaining the other member. Cancel only
+with a communicating partner; no forced partner-down. Network partitions
+need operational isolation and validation. Legacy single-server writes,
+lease deletion and backup/restore are blocked for HA; ping changes
+require a stopped member. No automatic certificate provisioning, firewall
+or relay configuration, synchronized scope edits or multi-node upgrades.
+Live tests still required.

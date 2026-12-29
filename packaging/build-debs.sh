@@ -427,7 +427,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		fi
 		deps=$(shlibdeps "$stage")
         case "$prog" in
-            dhcpmgr) deps="${deps:+$deps, }python3, apt, dpkg" ;;
+            dhcpmgr) deps="${deps:+$deps, }python3, apt, dpkg, openssl" ;;
             compmgmt|diskmgmt) deps="${deps:+$deps, }ice2k-cli (>= $VERSION), python3-tk" ;;
         esac
 		write_control "$stage" "$pkg" "$desc" "$deps" "$recommends"

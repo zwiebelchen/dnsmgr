@@ -498,7 +498,7 @@ Settings under \ui{Serveroptionen} \en{Server Options} apply to all scopes. \ui{
 
 With \prog{tools=srv03} or later, \ui{Vorgang\then Sichern...} \en{Action, Backup} on the server saves scopes, reservations and leases to a new folder. \ui{Wiederherstellen...} \en{Restore} brings a backup back, checks it first and keeps the current state.
 \begin{achtung}
-Only one DHCP server may assign addresses on a network. Turn off the DHCP server in your router first.
+Without coordinated DHCP failover, only one DHCP server may assign addresses on a network. Turn off the DHCP server in your router first.
 \end{achtung}
 
 \subsection*{IPv4 address conflict detection}
@@ -509,6 +509,16 @@ Right-click the DHCP server, \ui{Adresskonfliktprüfung (IPv4)...} \en{IPv4 conf
 \item Confirm: \prog{kea-dhcp4 -T} validates the hook, the old configuration is backed up privately under \prog{/var/lib/ice2k/dhcp-config-backups/}. Only a running service is restarted; its previous file is restored if restart fails.
 \end{enumerate}
 No reply does not prove availability. Exclude statically assigned addresses. IPv4 only, eligible non-active and non-reserved addresses; no guarantee with ICMP filtering or network errors. Package upgrades are not automatically reverted. Live acceptance pending. Opening the console no longer creates demo scopes or overwrites unreadable configuration.
+
+\subsection*{DHCP failover (Server 2012+)}
+Native Kea HA rather than a VIP or Pacemaker. Two Kea~3.x hosts with matching scopes, IDs, reservations and options, persistent local memfile databases. Only the primary may have existing leases; the new partner must be empty. Configure DHCP relays for both.
+\begin{enumerate}
+\item Provide a dedicated HA CA plus per-host TLS certificate with IP SAN and server/client EKU and matching key under \prog{/etc/kea}, root-protected and readable by Kea. Restrict HA TCP port (8005) to both peers in the firewall.
+\item Deliberately stop both services in a maintenance window. Do not reboot or allow external starts while staging. On each host choose \ui{DHCP-Failover...}, enter identical pair values with different local role and certificates. Hot-standby keeps pools; load-balancing splits simple pools into two classified halves. Native automatic failover is optional.
+\item Validate and back up local configuration; service stays stopped. Compare scope/option/pair fingerprints and other host settings, check lease authority. Explicitly start both; verify normal state and lease synchronization using a test client.
+\item Open \ui{DHCP-Failover...} for actual \prog{status-get} over the UNIX socket; partner data may be stale. Initiate partner maintenance on the remaining host, verify both states before stopping the partner. After restart await synchronization and normal state. Cancel only with a communicating partner.
+\end{enumerate}
+No forced partner-down. Network partitions need reliable isolation. Single-server writes, lease deletion and backup/restore are blocked for HA; ping changes only on a stopped member. No automatic remote activation, certificate, firewall, relay or synchronized scope management. Simple memfile configs only; real two-node acceptance pending.
 
 \section{Routing, VPN and packet filters (rras)}\label{sec:rras}
 \shot{rras}{Routing and Remote Access}

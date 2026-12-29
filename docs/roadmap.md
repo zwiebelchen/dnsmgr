@@ -94,7 +94,7 @@ vorgezogen und ausdrücklich dokumentiert.
 | Nr. | Arbeitspaket |
 |---:|---|
 | 21 | IPAM (DNS/DHCP integrieren) |
-| 22 | DHCP HA und IPv6; native IPv4-Adresskonfliktprüfung (Kea 3.x) implementiert, HA/IPv6 noch offen |
+| 22 | DHCP HA und IPv6; IPv4-Ping-Check und HA-Pilot (Kea 3.x, Hot-Standby/Load-Balancing, gegenseitiges TLS, lokale Einrichtung und Wartung) implementiert; echter Zwei-Knoten-Test und IPv6 offen |
 | 23 | Mehrserver-Servermanager |
 | 24 | Speicherpools und Tiering |
 | 25 | iSCSI-Target |

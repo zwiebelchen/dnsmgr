@@ -122,5 +122,102 @@ class PingTests(unittest.TestCase):
                     k.apply_config(b"old", self.config(), None)
                 self.assertEqual(conf.read_bytes(), b"old")
 
+
+class HATests(unittest.TestCase):
+    def config(self):
+        return {"Dhcp4": {"subnet4": [{"id": 1, "subnet": "192.0.2.0/24",
+                                      "pools": [{"pool": "192.0.2.10 - 192.0.2.19",
+                                                 "option-data": [{"name": "routers", "data": "192.0.2.1"}]}]}],
+                         "lease-database": {"type": "memfile"}}}
+
+    def setup(self, config, role="primary", mode="hot-standby"):
+        return k.configure_ha(config, "/x/libdhcp_ha.so", "/x/libdhcp_lease_cmds.so",
+                              "node1", "node2", "192.0.2.1", "192.0.2.2", 8005,
+                              role, mode, True, "/etc/kea/ca.crt", "/etc/kea/cert.crt", "/etc/kea/key.pem")
+
+    def test_hot_standby(self):
+        a, b = self.config(), self.config()
+        self.assertEqual(self.setup(a), self.setup(b, "partner"))
+        d = a["Dhcp4"]
+        self.assertEqual(d["subnet4"], self.config()["Dhcp4"]["subnet4"])
+        self.assertEqual(d["hooks-libraries"][0]["library"], "/x/libdhcp_lease_cmds.so")
+        ha = d["hooks-libraries"][1]["parameters"]["high-availability"][0]
+        self.assertEqual(ha["this-server-name"], "node1")
+        self.assertEqual(ha["peers"][1]["role"], "standby")
+        self.assertTrue(ha["require-client-certs"])
+        self.assertTrue(ha["restrict-commands"])
+        self.assertTrue(ha["peers"][0]["url"].startswith("https://"))
+        self.assertEqual(b["Dhcp4"]["hooks-libraries"][1]["parameters"]["high-availability"][0]["this-server-name"], "node2")
+
+    def test_load_balancing_pool_split(self):
+        a, b = self.config(), self.config()
+        self.assertEqual(self.setup(a, mode="load-balancing"), self.setup(b, "partner", "load-balancing"))
+        p, q = a["Dhcp4"]["subnet4"][0]["pools"]
+        self.assertEqual(p["pool"], "192.0.2.10 - 192.0.2.14")
+        self.assertEqual(q["pool"], "192.0.2.15 - 192.0.2.19")
+        self.assertEqual(p["client-classes"], ["HA_node1"])
+        self.assertEqual(q["client-classes"], ["HA_node2"])
+        self.assertEqual(p["option-data"], q["option-data"])
+
+    def test_unsafe_pool_rejected(self):
+        for key in ("id", "client-classes"):
+            c = self.config()
+            c["Dhcp4"]["subnet4"][0]["pools"][0][key] = 4
+            with self.assertRaises(k.Error):
+                self.setup(c, mode="load-balancing")
+
+    def test_existing_ha_refused(self):
+        c = self.config()
+        self.setup(c)
+        with self.assertRaises(k.Error):
+            self.setup(c)
+
+    def test_nonmemfile_refused(self):
+        c = self.config()
+        c["Dhcp4"]["lease-database"]["type"] = "mysql"
+        with self.assertRaises(k.Error):
+            self.setup(c)
+
+    def test_existing_custom_hooks_refused(self):
+        c = self.config()
+        c["Dhcp4"]["hooks-libraries"] = [{"library": "/x/libdhcp_other.so"}]
+        with self.assertRaises(k.Error):
+            self.setup(c)
+
+    def test_fingerprint_detects_changes(self):
+        a, b = self.config(), self.config()
+        b["Dhcp4"]["subnet4"][0]["id"] = 2
+        self.assertNotEqual(self.setup(a), self.setup(b))
+
+    def test_status_omits_secrets(self):
+        a = self.config()
+        self.setup(a)
+        with patch.object(k, "local_command", return_value={"arguments": {"high-availability": []}}):
+            value = k.ha_status(a["Dhcp4"])
+        self.assertTrue(value["configured"])
+        self.assertNotIn("key.pem", str(value))
+
+    def state(self, local="hot-standby", peer="hot-standby", interrupted=False, in_touch=True):
+        return {"relationships": 1, "peers": [{}, {}], "runtime": [{"ha-servers": {
+            "local": {"state": local}, "remote": {"last-state": peer,
+                    "age": 1, "in-touch": in_touch, "communication-interrupted": interrupted}}}]}
+
+    def test_no_forced_failover(self):
+        for state in (self.state(interrupted=True), self.state(in_touch=False), self.state(peer="partner-down")):
+            with patch.object(k, "ha_status", return_value=state), patch.object(k, "local_command") as cmd:
+                with self.assertRaises(k.Error):
+                    k.maintenance({})
+                cmd.assert_not_called()
+
+    def test_maintenance_start_verified(self):
+        with patch.object(k, "ha_status", side_effect=[self.state(), self.state("partner-in-maintenance","in-maintenance")]), patch.object(k, "local_command") as cmd:
+            k.maintenance({})
+            cmd.assert_called_once_with({}, "ha-maintenance-start")
+
+    def test_maintenance_cancel(self):
+        with patch.object(k, "ha_status", side_effect=[self.state("partner-in-maintenance","in-maintenance"), self.state()]), patch.object(k, "local_command") as cmd:
+            k.maintenance({}, True)
+            cmd.assert_called_once_with({}, "ha-maintenance-cancel")
+
 if __name__ == "__main__":
     unittest.main()

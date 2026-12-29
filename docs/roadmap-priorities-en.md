@@ -35,4 +35,4 @@ is implemented; real login tests pending. Evaluate privacyIDEA Windows Credentia
 Provider (TOTP/FIDO2) for Windows logon separately. Smart cards deferred; no claim that an IPA trust or web MFA secures native AD logon.
 The agreed numbered sequence is unchanged.
 
-Next round: item 22 begins with native IPv4 ping-check in DHCP Management (Kea 3.x; live acceptance pending), followed by HA and DHCPv6.
+Next round: item 22 begins with native IPv4 ping-check in DHCP Management (Kea 3.x; live acceptance pending), and native DHCPv4 HA pilot (hot-standby/load-balancing, mutual TLS, per-host staged setup and maintenance), both live acceptance pending. DHCPv6 remains open.

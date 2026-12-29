@@ -5,6 +5,10 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import copy
+import csv
+import ipaddress
+import socket
 import os
 import pathlib
 import re
@@ -210,7 +214,7 @@ def installed_and_running():
     return state == "active"
 
 
-def apply_config(raw, config, info):
+def apply_config(raw, config, info, require_stopped=False):
     data = (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode()
     candidate = write_temp(data, info)
     try:
@@ -219,6 +223,8 @@ def apply_config(raw, config, info):
         if read_config()[0] != raw:
             raise Error("Configuration changed; reopen the dialog.")
         active = installed_and_running()
+        if require_stopped and active:
+            raise Error("Stop the DHCP service before staging the HA configuration.")
         saved = backup(raw)
         os.replace(candidate, CONF)
         fsync_dir(CONF.parent)
@@ -237,6 +243,269 @@ def apply_config(raw, config, info):
         return {"backup": saved, "restarted": active}
     finally:
         candidate.unlink(missing_ok=True)
+
+
+HA = "libdhcp_ha.so"
+LEASE_CMDS = "libdhcp_lease_cmds.so"
+
+
+def pair_names(primary, secondary):
+    if primary == secondary or not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}", n)
+                                       for n in (primary, secondary)):
+        raise Error("Distinct primary and partner names required (letters, digits, hyphens, underscores).")
+
+
+def address(value):
+    a = ipaddress.IPv4Address(value)
+    if a.is_loopback or a.is_unspecified or a.is_multicast or a.is_link_local or a.is_reserved:
+        raise Error("Use a unicast IPv4 address on the HA network.")
+    return str(a)
+
+
+def split_pools(d, primary, secondary):
+    # Only basic, unclassified pools. Existing options are preserved. No
+    # destructive edits to custom pool IDs or client class expressions.
+    for subnet in d.get("subnet4", []):
+        pools = []
+        network = ipaddress.IPv4Network(subnet["subnet"], strict=True)
+        for pool in subnet.get("pools", []):
+            if any(k not in ("pool", "option-data", "user-context") for k in pool):
+                raise Error("Load balancing requires simple unclassified pools without IDs.")
+            value = pool["pool"]
+            if "-" in value:
+                a, b = [ipaddress.IPv4Address(x.strip()) for x in value.split("-", 1)]
+            else:
+                net = ipaddress.IPv4Network(value, strict=True)
+                a, b = net.network_address, net.broadcast_address
+            if a not in network or b not in network or int(b) <= int(a):
+                raise Error("Each load-balancing pool needs at least two valid addresses.")
+            mid = ipaddress.IPv4Address((int(a) + int(b)) // 2)
+            for name, lo, hi in [(primary, a, mid),
+                                 (secondary, ipaddress.IPv4Address(int(mid) + 1), b)]:
+                item = copy.deepcopy(pool)
+                item["pool"] = f"{lo} - {hi}"
+                item["client-classes"] = [f"HA_{name}"]
+                pools.append(item)
+        if pools:
+            subnet["pools"] = pools
+
+
+def simple_ha_config(config):
+    d = config["Dhcp4"]
+    # Restrict first implementation to ordinary matching subnet4/memfile
+    # configurations. Advanced shared networks, DB backends, custom
+    # classifications or multiple HA relationships require a tailored plan.
+    if d.get("shared-networks") or d.get("config-control") or d.get("hosts-database") or d.get("hosts-databases") or d.get("client-classes"):
+        raise Error("Advanced shared-networks/database/classifications require manual HA design.")
+    db = d.get("lease-database", {})
+    if db.get("type") != "memfile" or db.get("persist", True) is not True:
+        raise Error("Only persistent local memfile lease databases are supported.")
+    if not d.get("subnet4"):
+        raise Error("Configure IPv4 scopes first.")
+    ids = set()
+    for sub in d["subnet4"]:
+        sid = sub.get("id")
+        if type(sid) is not int or sid <= 0 or sid in ids:
+            raise Error("Each scope must have an explicit, unique positive ID.")
+        ids.add(sid)
+        if sub.get("client-class") or sub.get("client-classes") or sub.get("require-client-classes") or sub.get("evaluate-additional-classes"):
+            raise Error("Scope client classes need a manual HA plan.")
+        for pool in sub.get("pools", []):
+            if any(k in pool for k in ("client-class", "client-classes", "require-client-classes", "evaluate-additional-classes")):
+                raise Error("Existing pool classification needs a manual HA plan.")
+    return d
+
+
+def pair_fingerprint(d):
+    # Scope/option identity, not proof of identical whole host configs.
+    # Do not silently include host-specific certificates or credentials.
+    fields = ("subnet4", "option-data", "option-def", "reservations", "valid-lifetime",
+              "min-valid-lifetime", "max-valid-lifetime", "renew-timer", "rebind-timer",
+              "calculate-tee-times", "t1-percent", "t2-percent", "host-reservation-identifiers")
+    payload = {f: d.get(f) for f in fields}
+    _, ha = hooks(d, HA)
+    if ha:
+        payload["ha"] = [{k: pair.get(k) for k in ("mode", "peers", "heartbeat-delay",
+                            "max-response-delay", "max-ack-delay", "max-unacked-clients")}
+                         for pair in ha.get("parameters", {}).get("high-availability", [])]
+        # Never hash passwords or certificates, and exclude this-server-name.
+        for pair in payload["ha"]:
+            pair["peers"] = [{k: p.get(k) for k in ("name", "url", "role", "auto-failover")}
+                             for p in (pair["peers"] or [])]
+    _, ping = hooks(d, PING)
+    payload["ping-check"] = ping.get("parameters", {}) if ping else None
+    return digest(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
+
+
+def tls_files(ca, cert, key, local):
+    files = []
+    for value in (ca, cert, key):
+        p = pathlib.Path(value)
+        if not p.is_absolute() or not p.resolve().is_relative_to("/etc/kea") or not p.is_file():
+            raise Error("Select existing CA, certificate and key files under /etc/kea.")
+        info = p.stat()
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise Error("TLS files must be root-owned and not group/world writable.")
+        files.append(str(p.resolve()))
+    ca, cert, key = files
+    if pathlib.Path(key).stat().st_mode & 0o007:
+        raise Error("Private key must not be accessible to other users.")
+    run(["openssl", "verify", "-CAfile", ca, "-purpose", "sslserver", "-verify_ip", local, cert])
+    run(["openssl", "verify", "-CAfile", ca, "-purpose", "sslclient", cert])
+    cp = run(["openssl", "x509", "-in", cert, "-noout", "-pubkey"]).stdout
+    kp = run(["openssl", "pkey", "-in", key, "-passin", "pass:", "-pubout"]).stdout
+    if cp != kp:
+        raise Error("TLS certificate and key do not match.")
+    return ca, cert, key
+
+
+def configure_ha(config, ha_path, lease_path, primary, secondary, ip1, ip2,
+                 port, role, mode, auto, ca, cert, key):
+    pair_names(primary, secondary)
+    ip1, ip2 = address(ip1), address(ip2)
+    if ip1 == ip2 or not 1024 <= port <= 65535:
+        raise Error("Use distinct peer IPs and a dedicated TCP port 1024–65535.")
+    if role not in ("primary", "partner") or mode not in ("hot-standby", "load-balancing"):
+        raise Error("Invalid HA role or mode.")
+    d = simple_ha_config(config)
+    entries, existing = hooks(d, HA)
+    if existing:
+        raise Error("Existing HA relationship: inspect only, not overwritten.")
+    if not ha_path or not lease_path:
+        raise Error("Debian Kea HA/lease command hooks missing.")
+    # Only understood hooks can be composed safely in this pilot.
+    if any(pathlib.Path(e["library"]).name not in (PING, LEASE_CMDS) for e in entries):
+        raise Error("Existing custom hooks require a separate HA integration plan.")
+    if mode == "load-balancing":
+        split_pools(d, primary, secondary)
+    name = primary if role == "primary" else secondary
+    peers = [{"name": primary, "url": f"https://{ip1}:{port}/", "role": "primary",
+              "auto-failover": auto},
+             {"name": secondary, "url": f"https://{ip2}:{port}/",
+              "role": "standby" if mode == "hot-standby" else "secondary",
+              "auto-failover": auto}]
+    # Lease commands must precede the HA hook. Preserve ping parameters.
+    _, existing_lease = hooks(d, LEASE_CMDS)
+    entries = [existing_lease or {"library": lease_path, "parameters": {}}] + [
+        h for h in entries if pathlib.Path(h["library"]).name != LEASE_CMDS]
+    entries.append({"library": ha_path, "parameters": {"high-availability": [{
+        "this-server-name": name, "mode": mode, "heartbeat-delay": 10000,
+        "max-response-delay": 60000, "max-ack-delay": 5000, "max-unacked-clients": 5,
+        "trust-anchor": ca, "cert-file": cert, "key-file": key, "require-client-certs": True,
+        "restrict-commands": True, "multi-threading": {"enable-multi-threading": True,
+                                                        "http-dedicated-listener": True},
+        "peers": peers}]}})
+    d["hooks-libraries"] = entries
+    d.setdefault("multi-threading", {})["enable-multi-threading"] = True
+    if "control-socket" not in d and "control-sockets" not in d:
+        d["control-socket"] = {"socket-type": "unix", "socket-name": "/run/kea/kea4-ctrl-socket"}
+    control_path(d)
+    return pair_fingerprint(d)
+
+
+def control_path(d):
+    sockets = d.get("control-sockets", [d.get("control-socket")])
+    paths = [s.get("socket-name") for s in sockets if isinstance(s, dict)
+             and s.get("socket-type") == "unix"]
+    if len(paths) != 1 or not isinstance(paths[0], str):
+        raise Error("A single local UNIX control socket is required.")
+    p = pathlib.Path(paths[0]).resolve()
+    if not p.is_relative_to("/run/kea"):
+        raise Error("Use a UNIX control socket under /run/kea.")
+    return p
+
+
+def local_command(d, command):
+    # Not a generic command proxy. Only the fixed read/maintenance actions.
+    if command not in ("status-get", "ha-maintenance-start", "ha-maintenance-cancel"):
+        raise Error("Unsupported DHCP control command.")
+    p = control_path(d)
+    if not stat.S_ISSOCK(p.stat().st_mode):
+        raise Error("Kea control socket unavailable.")
+    data = b""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(15)
+        conn.connect(str(p))
+        conn.sendall(json.dumps({"command": command}).encode())
+        while len(data) < 1024 * 1024:
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+            try:
+                reply = json.loads(data)
+            except ValueError:
+                continue
+            if isinstance(reply, list) and len(reply) == 1:
+                reply = reply[0]
+            if not isinstance(reply, dict) or reply.get("result") != 0:
+                raise Error(f"Kea rejected {command}; check HA state and service journal.")
+            return reply
+    raise Error("Incomplete, invalid or oversized Kea response.")
+
+
+def ha_status(d):
+    _, h = hooks(d, HA)
+    if not h:
+        return {"configured": False, "fingerprint": pair_fingerprint(d)}
+    pairs = h.get("parameters", {}).get("high-availability", [])
+    result = {"configured": True, "relationships": len(pairs),
+              "fingerprint": pair_fingerprint(d)}
+    if len(pairs) == 1:
+        pair = pairs[0]
+        # Never return TLS keys or basic-auth secrets.
+        result.update({"mode": pair.get("mode"), "this-server-name": pair.get("this-server-name"),
+                       "peers": [{k: p.get(k) for k in ("name", "url", "role", "auto-failover")}
+                                 for p in pair.get("peers", [])]})
+    try:
+        reply = local_command(d, "status-get")
+        result["runtime"] = reply.get("arguments", {}).get("high-availability", [])
+    except (OSError, Error) as e:
+        result["runtime-error"] = str(e)
+    return result
+
+
+def maintenance(d, cancel=False):
+    state = ha_status(d)
+    if state.get("relationships") != 1 or len(state.get("peers", [])) != 2 or len(state.get("runtime", [])) != 1:
+        raise Error("Exactly one reachable HA relationship is required.")
+    runtime = state["runtime"][0]
+    local = runtime["ha-servers"]["local"]
+    partner = runtime["ha-servers"]["remote"]
+    # Require known, current healthy peer information; don't force partner-down.
+    if (not partner.get("in-touch") or partner.get("communication-interrupted") is not False or
+            type(partner.get("age")) not in (int, float) or not 0 <= partner["age"] <= 60):
+        raise Error("Partner isn't in confirmed communication.")
+    current = local.get("state")
+    peer = partner.get("last-state")
+    if cancel:
+        if current != "partner-in-maintenance" or peer != "in-maintenance":
+            raise Error("Expected partner-in-maintenance/in-maintenance state.")
+    elif current not in ("load-balancing", "hot-standby") or peer != current:
+        raise Error("Both peers must be in the same normal HA state.")
+    local_command(d, "ha-maintenance-cancel" if cancel else "ha-maintenance-start")
+    fresh = ha_status(d)
+    if not cancel:
+        if len(fresh.get("runtime", [])) != 1 or fresh["runtime"][0].get("ha-servers", {}).get("local", {}).get("state") != "partner-in-maintenance":
+            raise Error("Maintenance state not verified; do not stop the partner.")
+    return fresh
+
+
+def secondary_empty(d):
+    # Never join a second independent lease database to a new pair.
+    name = d["lease-database"].get("name", "/var/lib/kea/kea-leases4.csv")
+    p = pathlib.Path(name)
+    if not p.is_absolute() or not p.resolve().is_relative_to("/var/lib/kea"):
+        raise Error("Use a local Kea memfile under /var/lib/kea.")
+    for candidate in p.parent.glob(p.name + "*"):
+        if not candidate.is_file():
+            continue
+        if candidate.name not in (p.name, p.name + ".1", p.name + ".2"):
+            raise Error("Unexpected memfile artifact on partner; review before joining.")
+        with candidate.open(newline="") as f:
+            if any(row and row[0] != "address" for row in csv.reader(f)):
+                raise Error("Partner lease database is not empty. No lease files are deleted.")
+    return True
 
 
 KEA_PACKAGES = ("kea-common", "kea-dhcp4-server", "kea-dhcp6-server",
@@ -266,7 +535,8 @@ def apt_plan():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("ping-status", "ping-apply", "ping-install-plan", "ping-install"))
+    parser.add_argument("action", choices=("ping-status", "ping-apply", "ping-install-plan", "ping-install",
+                                           "ha-status", "ha-stage", "ha-maintenance-start", "ha-maintenance-cancel"))
     parser.add_argument("parameters", nargs="*")
     ns = parser.parse_args()
     if os.geteuid() != 0:
@@ -278,7 +548,35 @@ def main():
     if ns.action == "ping-install-plan" and not p:
         _, preview, token = apt_plan()
         return {"preview": preview, "revision": token}
+    if ns.action == "ha-status" and not p:
+        raw, config, _ = read_config()
+        return {**ha_status(config["Dhcp4"]), "revision": digest(raw),
+                "version": version(), "ha-library": hook_path(HA) or "",
+                "lease-library": hook_path(LEASE_CMDS) or ""}
     with lock():
+        if ns.action in ("ha-maintenance-start", "ha-maintenance-cancel") and len(p) == 0:
+            _, config, _ = read_config()
+            return maintenance(config["Dhcp4"], ns.action == "ha-maintenance-cancel")
+        if ns.action == "ha-stage" and len(p) == 12:
+            rev, primary, secondary, ip1, ip2, port, role, mode, auto, ca, cert, key = p
+            raw, config, info = read_config()
+            if digest(raw) != rev or major(version()) != 3:
+                raise Error("Configuration changed or unsupported Kea version.")
+            if auto not in ("on", "off"):
+                raise Error("Invalid auto failover setting.")
+            if run(["systemctl", "is-active", UNIT], check=False).stdout.strip() != "inactive":
+                raise Error("Both DHCP servers must be deliberately stopped before staging.")
+            local = address(ip1 if role == "primary" else ip2)
+            addresses = json.loads(run(["ip", "-j", "-4", "addr", "show"]).stdout)
+            if not any(a.get("local") == local for i in addresses for a in i.get("addr_info", [])):
+                raise Error("Local HA address is not present on this host.")
+            if role == "partner":
+                secondary_empty(simple_ha_config(config))
+            ca, cert, key = tls_files(ca, cert, key, local)
+            fingerprint = configure_ha(config, hook_path(HA), hook_path(LEASE_CMDS),
+                                       primary, secondary, ip1, ip2, int(port), role, mode,
+                                       auto == "on", ca, cert, key)
+            return {**apply_config(raw, config, info, require_stopped=True), "fingerprint": fingerprint}
         if ns.action == "ping-install" and len(p) == 1:
             args, _, token = apt_plan()
             if token != p[0]:
@@ -297,7 +595,7 @@ def main():
             if major(version()) != 3 or not path:
                 raise Error("Supported Kea 3.x and packaged ping-check hook required.")
             if configure_ping(config, path, p[1] == "on", int(p[2]), int(p[3])):
-                return apply_config(raw, config, info)
+                return apply_config(raw, config, info, require_stopped=hooks(config["Dhcp4"], HA)[1] is not None)
             return {"restarted": False}
     raise Error("Invalid operation or parameters.")
 
