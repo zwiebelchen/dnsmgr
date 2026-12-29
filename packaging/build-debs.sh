@@ -143,7 +143,7 @@ hvmgr|Hyper-V-Manager (virtuelle Computer mit QEMU/KVM oder Proxmox)|libvirt-dae
 ias|Internetauthentifizierungsdienst (RADIUS mit FreeRADIUS)|freeradius, openssl, winbind, libpam-winbind, libnss-winbind
 printmgr|Druckserver: Ordner "Drucker" und Druckverwaltung (CUPS und Samba)|cups, cups-client, cups-filters, samba, smbclient
 remoteapp|RemoteApp-Manager (Einrichtung und Programme für weston-rail)|git, iproute2, ice2k-rdgateway
-rdgateway|RD-Gateway (rdpgw, OIDC und Zielserverliste)|docker.io, docker-compose
+rdgateway|RD-Gateway und Connection Broker (rdpgw, OIDC, Farm)|docker.io, docker-compose
 rras|Routing und RAS (nftables, WireGuard/OpenVPN/strongSwan)|iproute2, nftables, wireguard-tools, openssl
 secpol|Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller)|samba, ldb-tools, ldap-utils
 services|Dienste (systemd)|
@@ -304,9 +304,9 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		make -C "$ROOT/rdgateway" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
 		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=rdgateway >/dev/null
 		install -D -m 644 "$ROOT/rdgateway/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, openssl, ca-certificates" "$recommends" all
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-flask, python3-authlib, python3-requests, gunicorn, openssl, ca-certificates, openssh-client" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " Erstellt private, explizit gestartete rdpgw-Compose-Installationen." >> "$stage/DEBIAN/control"
+		echo " Erstellt private rdpgw-Compose-Installationen und persistente Session-Host-Zuordnungen." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = adfs ]; then
 		pkg=ice2k-adfs
 		debarch=all

@@ -790,6 +790,13 @@ From Server 2008 the Server Manager lists the RD Gateway role service; \ui{RD-Ga
 No unverified certificates: authentication level:i:1 refuses authentication failures. No arbitrary destinations, smartcards or device redirection. The private deployment directory contains secrets and TLS keys. Block direct external RDP; limit gateway egress and Docker forwarding. No changes to DNS, firewall, Apache or existing services. Stopping may disconnect sessions. Status and logs are available in the console; details in \file{rdgateway/README.md}. Live mstsc and Keycloak tests remain outstanding.
 \end{achtung}
 
+\subsection*{Connection Broker and farm}
+For a new gateway deployment select \ui{Farm / Connection Broker}. Create a second confidential Keycloak client with exact \prog{https://gateway.example.org:8443/callback}, standard flow, PKCE S256 and enforced MFA (test existing SSO sessions too). Both clients need the same authorised user population. Open \ui{Connection Broker...}, enter the bind address, port and second client ID/secret, create the configuration and start the user service. Gunicorn uses the existing gateway TLS certificate on a separate HTTPS port. Users open the broker address and select Connect.
+
+New users are distributed among reachable, non-drained hosts according to reservation counts. Returning users keep the same host (OIDC issuer and subject); the local Weston broker reconnects their session there. An offline or deleted host does not silently cause a new session. Draining prevents new assignments; only release a reservation after verified host logoff. The signed destination link is not a login token and is not tied to the portal subject; independent gateway and target logins remain required.
+
+\ui{RAIL sessions (SSH)} reads actual sessions per host using a dedicated SSH account, verified host keys and permission only for \prog{sudo -n /usr/local/bin/weston-rail-sessions --json}. Errors are shown as unknown, not as empty lists. No automated logoff; administrators must verify display-name/NSS account mapping. No automatic import of pre-existing sessions, live migration or native Microsoft broker redirection; existing Web Access and feed stay separate. Back up SQLite reservations; no replicated HA. See \file{rdgateway/README.md} for user service, SSH restrictions and acceptance tests.
+
 \subsection*{In the browser: Web Access}\label{sec:webaccess}
 With Web Access, users start the programs in their browser, without any RDP client.
 \begin{enumerate}

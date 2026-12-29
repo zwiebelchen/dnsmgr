@@ -7,7 +7,7 @@ implemented with real two-DC testing outstanding.
 
 | Priority | Item | Scope |
 |---:|---:|---|
-| 1 | 16 | RD Gateway and connection broker: extend RemoteApp/RAIL/Web Access with validated TLS, destination authorization, session directory, reconnection, farms; test native clients |
+| 1 | 16 | RD Gateway and connection broker: extend RemoteApp/RAIL/Web Access with validated TLS, destination authorization, session directory, reconnection, farms; **pilot implemented:** rdgateway, OIDC, persistent farm affinity, drain, RAIL SSH inventory; live Windows/RAIL/Keycloak testing and native Broker redirection outstanding |
 | 2 | 17 | Failover cluster management: service-specific HA; Keepalived for VIPs, Pacemaker/Corosync for resources and fencing, reuse Proxmox and native service HA |
 | 3 | 31 | Samba 4.25+ (Debian 13 backports), SMB3 encryption, multichannel and file HA with CTDB + OCFS2/O2CB on shared storage; alternative Pacemaker/DRBD single-primary; CA/persistent handles subject to backend/version |
 | 4 | 32 | Container management: Docker/Podman/Compose, possibly Proxmox LXC; distinguish local containers from orchestrated HA |

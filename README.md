@@ -48,7 +48,7 @@ Nachschlagen:
 | [`printmgr/`](printmgr/README.md) | Druckserver | CUPS, Samba | Ordner "Drucker" mit Assistent, Warteschlangen, Freigaben; ab 2003 R2 "Druckverwaltung" |
 | [`logon/`](logon/README.md) | Windows-Anmeldung (LightDM-Greeter) | LightDM (`liblightdm-gobject`), PAM/winbind | Strg+Alt+Entf, Anmeldedialog mit "Anmelden an:", Herunterfahren |
 | [`plymouth/`](plymouth/README.md) | Startbildschirm (Plymouth-Theme) | Plymouth (Script-Plugin) | Startbildschirm aus `ntoskrnl.exe`, drehendes Farbband, Fortschrittsbalken, Kennwortabfrage |
-| [`rdgateway/`](rdgateway/README.md) | Remotedesktop-Gateway (ab 2008) | rdpgw, OIDC / Keycloak | Native RDP-Tunnel über HTTPS, Zielserverliste, MFA über IdP, RemoteApp-Vorlage |
+| [`rdgateway/`](rdgateway/README.md) | Remotedesktop-Gateway (ab 2008) | rdpgw, OIDC / Keycloak | Native RDP-Tunnel über HTTPS, Zielserverliste, MFA über IdP, RemoteApp-Vorlage, Farm-Zuordnung, Drain und RAIL-Sitzungsinventar |
 | [`remoteapp/`](remoteapp/README.md) | RemoteApp-Manager (Zusatz, bei Windows erst ab 2008) | weston-rail (`weston-mirror`, `weston-rail-web`) | einrichten, Port, Programme veröffentlichen, RDP-Dateien, Web- und Anwendungsgruppen (NSS/AD) |
 | [`rras/`](rras/README.md) | Routing und RAS | Kernel-Routing, nftables, WireGuard/OpenVPN/strongSwan | Routingschnittstellen, statische Routen, Paketfilter, NAT mit Adresspool, adressgebundener Portweiterleitung, Hairpin und Basisfirewall, VPN-Server mit Clientverwaltung |
 | [`secpol/`](secpol/README.md) | Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) | wie `dsadmin` (GPO-Sicherheitseinstellungen) | drei Konsolen über `--local`, `--domain`, `--dc` |

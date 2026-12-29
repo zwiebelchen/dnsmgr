@@ -66,7 +66,7 @@ ITEMS = (
     r("app", "Anwendungsserver", "Application server", "srv03", "Apache / Anwendungsruntime", mode="external", until="srv16"),
     r("terminal", "Terminal- / Remotedesktopdienste", "Terminal / Remote Desktop Services", "2k", "xrdp", "xrdp", "xrdp.service", "termsvc"),
     s("remoteapp", "RemoteApp und Webzugriff", "RemoteApp and web access", "srv08", "weston-rail", "", "weston-rail-broker.service", "remoteapp", mode="wizard", parent="terminal"),
-    s("rdgateway", "Remotedesktop-Gateway", "Remote Desktop gateway", "srv08", "rdpgw / OIDC", "", "", "rdgateway", mode="wizard", parent="terminal",
+    s("rdgateway", "Remotedesktop-Gateway / Verbindungsbroker", "Remote Desktop gateway / connection broker", "srv08", "rdpgw / OIDC / SQLite", "", "", "rdgateway", mode="wizard", parent="terminal",
       note="Konsole erstellt einen separaten Compose-Dienst; kein automatischer Start.", en_note="Console creates a separate Compose service; no automatic start."),
     r("routing", "Routing und Remotezugriff", "Routing and remote access", "2k", "nftables / VPN", "nftables", "ice2k-rras.service", "rras", mode="wizard"),
     s("radius", "RADIUS / Netzwerkrichtlinien", "RADIUS / network policy", "2k", "FreeRADIUS", "freeradius", "freeradius.service", "ias", parent="routing"),

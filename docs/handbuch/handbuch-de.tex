@@ -790,6 +790,13 @@ Ab Server 2008 führt der Server-Manager den Rollendienst RD-Gateway; im RemoteA
 Keine ungeprüften Zertifikate: authentication level:i:1 lehnt Authentifizierungsfehler ab. Keine beliebigen Ziele, Smartcards oder Geräteumleitung. Secrets und private TLS-Schlüssel liegen im privaten Deployment-Ordner. Direkte RDP-Zugriffe von außen sperren, Gateway-Egress und Docker-Firewall begrenzen. DNS, Firewall, Apache und laufende Dienste bleiben unverändert. Stoppen kann Sitzungen trennen. Status und Logs in der Konsole; Details in \file{rdgateway/README.md}. Live-Tests mit mstsc und Keycloak stehen aus.
 \end{achtung}
 
+\subsection*{Connection Broker und Farm}
+Im RD-Gateway-Assistenten für einen neuen Ordner \ui{Farm / Connection Broker} wählen. Ein zweiter vertraulicher Keycloak-Client benötigt exakt \prog{https://gateway.example.org:8443/callback}, Standard Flow, PKCE S256 und MFA (auch bestehende SSO-Sitzungen testen). Beide Clients müssen dieselben berechtigten Benutzer zulassen. Über \ui{Connection Broker...} Bind-Adresse, Port und zweite Client-ID/Secret eingeben, Konfiguration erzeugen und Benutzerdienst starten. Gunicorn verwendet TLS mit demselben Gateway-Zertifikat und einem separaten HTTPS-Port. Benutzer öffnen die Broker-Adresse und wählen Verbinden.
+
+Neue Benutzer werden nach Anzahl der Reservierungen auf erreichbare, nicht in Wartung befindliche Hosts verteilt. Wiederkehrende Benutzer erhalten dauerhaft den gleichen Host (OIDC-Issuer und Subject); der lokale Weston-Broker stellt dort die Sitzung wieder her. Ein ausgeschalteter oder entfernter Host führt nicht automatisch zu einer neuen Sitzung. \ui{Host in Wartung} verhindert neue Zuweisungen; nach bestätigter echter Abmeldung kann der Administrator eine Reservierung freigeben. Die signierte Zieladresse ist kein Login-Token und nicht an den Portal-Subject gebunden; weiterhin separate Gateway- und Host-Anmeldung.
+
+\ui{RAIL-Sitzungen (SSH)} liest die tatsächlichen Sitzungen je Host über ein dediziertes SSH-Konto mit geprüftem Host-Key und ausschließlich erlaubtem \prog{sudo -n /usr/local/bin/weston-rail-sessions --json}. Fehler werden als unbekannt angezeigt, nicht als leere Sitzungsliste. Kein automatischer Logoff; die Zuordnung von Anzeigename und NSS-Konto muss administrativ geprüft werden. Keine automatische Übernahme von vorbestehenden Sitzungen, keine Live-Migration oder native Microsoft-Broker-Redirection; das bestehende Web Access und der Feed bleiben separat. Die SQLite-Reservierungen sichern; keine Replikation/HA. Details zum Benutzerdienst, SSH-Rechten und Abnahmetest in \file{rdgateway/README.md}.
+
 \subsection*{Im Browser: Web Access}\label{sec:webaccess}
 Mit Web Access starten Benutzer die Programme im Browser, ganz ohne RDP-Client.
 \begin{enumerate}

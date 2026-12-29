@@ -1,0 +1,15 @@
+[Unit]
+Description=ice2k RD Connection Broker (%I)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/rdgateway-broker serve %f
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
