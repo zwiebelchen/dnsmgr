@@ -66,6 +66,29 @@ redundantem, gemeinsamem SAN-Speicher; der Projektinhaber hat diese
 Kombination bereits eingesetzt. Die Profile sind Alternativen, keine
 gleichzeitig auf dieselbe Ressource anzuwendenden Mechanismen.
 
+### Samba-Version und Paketbasis
+
+Samba 4.25 ist eine stabile Release-Reihe, seit 4.25.0 vom 24.09.2026.
+Debian 13 bietet über `trixie-backports` bereits Samba 4.25.4
+(Stand 29.12.2026; Paketversion und Architektur vor der Installation prüfen).
+Die bevorzugte Ziel- und Testbasis für Punkt 31 ist daher die aktuelle
+gepatchte Samba-4.25-Reihe oder eine später validierte stabile Version aus
+den offiziellen Distributionspaketen, einschließlich passender CTDB-,
+Winbind- und VFS-Pakete. Kein eigener Samba-Build erforderlich. Die
+Installation aus Backports ist eine ausdrückliche Administratorentscheidung
+mit Paket-/Update-Vorschau; keine stillen Upgrades vorhandener DCs oder
+Dateiserver. Alle Clusterknoten sollen eine kompatible, konsistente
+Paketversion verwenden. Ältere unterstützte Installationen bei Inventarisierung
+und normalen Funktionen weiter verwalten; fehlende Features deaktivieren.
+
+Die stabile Release-Reihe darf nicht mit der Reife jeder neuen Funktion
+gleichgesetzt werden: Persistent Handles/Continuous Availability sind in
+4.25 weiterhin als experimentell dokumentiert. Wir integrieren sie als
+explizit aktivierbare und getestete Option für dedizierte SMB-only-Freigaben,
+mit tatsächlicher `testparm`-/Versionsprüfung (nicht nur anhand der
+Versionsnummer). Standard-Freigaben behalten die bisherigen Locking-
+und Interoperabilitätseinstellungen. Keine automatische CA-Aktivierung.
+
 | Profil | Einsatz und Grenzen |
 |---|---|
 | CTDB + OCFS2/O2CB | Zwei oder mehr Samba-Dateiserver auf derselben dedizierten SAN-LUN. OCFS2 koordiniert Dateizugriffe über O2CB; CTDB koordiniert SMB-Zustand und Public IPs. Keine eigene Datenreplikation/Array-HA. Debian 13 bietet ocfs2-tools; Kernelmodul, Tools, Version und Support auf jeder Zielplattform prüfen. |
@@ -138,7 +161,7 @@ Quorum-/Dienst-/Datenintegritätsprüfung, dann nächster Knoten.
 - [Keepalived: VRRP/Healthchecks](https://keepalived.org/documentation/user-guide/configuration-synopsis/)
 - [ClusterLabs: Pacemaker Explained](https://clusterlabs.org/projects/pacemaker/doc/3.0/Pacemaker_Explained/html/)
 - [Kea: HA hook](https://kea.readthedocs.io/en/stable/arm/hooks.html)
-- [CTDB](https://ctdb.samba.org/) und [Samba 4.25 Release](https://lists.samba.org/archive/samba-announce/2026/000735.html)
+- [CTDB](https://ctdb.samba.org/), [Samba 4.25 Release](https://www.samba.org/samba/history/samba-4.25.0.html), [Samba in trixie-backports](https://packages.debian.org/trixie-backports/samba), [CTDB in trixie-backports](https://packages.debian.org/trixie-backports/ctdb), [smb.conf](https://www.samba.org/samba/docs/current/man-html/smb.conf.5.html), [Debian Backports](https://backports.debian.org/Instructions/)
 - [OCFS2-Planung](https://docs.oracle.com/en/operating-systems/oracle-linux/8/ocfs2/planning-ocfs2-cluster_concept.html), [O2CB Self-Fencing](https://docs.oracle.com/en/operating-systems/oracle-linux/8/ocfs2/configure-fenced-node-behavior_task.html), [Debian ocfs2-tools](https://packages.debian.org/trixie/admin/ocfs2-tools)
 - [CTDB Lock-Kohärenz-Test](https://ctdb.samba.org/manpages/ping_pong.1.html), [CTDB-Cluster-Mutex](https://ctdb.samba.org/manpages/ctdb.7.html)
 - [Ceph SMB](https://docs.ceph.com/en/tentacle/mgr/smb/)
