@@ -9,7 +9,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import webbrowser
 
-from deploycore import IPA_IMAGE, KC_IMAGE, PG_IMAGE, ipa_config, DeployError
+from deploycore import IPA_IMAGE, KC_IMAGE, PG_IMAGE, ipa_config, keycloak_config, DeployError
 
 
 def privileged(role, action, data=None):
@@ -39,7 +39,7 @@ def open_deploy(parent, role, de=True):
     win = tk.Toplevel(parent)
     win.title("FreeIPA – " + tr("Container-Einrichtung", "Container setup") if role == "freeipa"
               else "Keycloak – " + tr("Container-Einrichtung", "Container setup"))
-    win.geometry("840x700")
+    win.geometry("860x780")
     frame = ttk.Frame(win, padding=12)
     frame.pack(fill="both", expand=True)
     frame.columnconfigure(1, weight=1)
@@ -60,33 +60,55 @@ def open_deploy(parent, role, de=True):
                     fields[key].set(p)
             ttk.Button(frame, text="…", command=choose).grid(row=row, column=2)
 
-    ttk.Label(frame, text=tr("Lokaler FreeIPA-Server (Podman / systemd)", "Local FreeIPA server (Podman / systemd)"),
-              font=("TkDefaultFont", 15, "bold")).grid(row=0, columnspan=3, sticky="w", pady=4)
-    add(1, "host", "IPA FQDN", "ipa1.ipa.example.org")
-    add(2, "domain", "IPA DNS / Realm", "ipa.example.org")
-    add(3, "ad_domain", tr("AD-Domäne (falls vorhanden)", "AD domain (if applicable)"))
-    add(4, "ip", tr("Vorhandene lokale IPv4-Adresse", "Existing local IPv4 address"))
-    add(5, "image", "Image", IPA_IMAGE)
-    add(6, "admin", tr("IPA-Admin-Kennwort", "IPA admin password"), secret=True)
-    add(7, "dm", tr("Directory Manager-Kennwort", "Directory Manager password"), secret=True)
-    add(8, "forwarder", tr("DNS-Forwarder (optional)", "DNS forwarder (optional)"))
-    dns = tk.BooleanVar(value=True)
-    ttk.Checkbutton(frame, text=tr("IPA DNS (keine Reverse-Zone automatisch)",
-                                    "IPA DNS (no automatic reverse zone)"),
-                    variable=dns).grid(row=9, columnspan=3, sticky="w")
-    ttk.Label(frame, text=tr("Eigene IP und passende vorwärts/rückwärts DNS-Einträge erforderlich. "
-        "Hostzeit muss synchron sein. Kein Eingriff in Samba, PAM, SSSD, DNS oder Firewall. "
-        "Podman aus Debian; keine Docker-Daemon-Änderung. Nur internes Netz.",
-        "Dedicated IP and matching forward/reverse DNS required; host time must be synchronized. "
-        "No changes to Samba, PAM, SSSD, DNS or firewall. Podman from Debian; no Docker daemon changes. "
-        "Internal network only."), wraplength=780).grid(row=10, columnspan=3, sticky="w", pady=8)
+    if role == "freeipa":
+        ttk.Label(frame, text=tr("Lokaler FreeIPA-Server (Podman / systemd)", "Local FreeIPA server (Podman / systemd)"),
+                  font=("TkDefaultFont", 15, "bold")).grid(row=0, columnspan=3, sticky="w", pady=4)
+        add(1, "host", "IPA FQDN", "ipa1.ipa.example.org")
+        add(2, "domain", "IPA DNS / Realm", "ipa.example.org")
+        add(3, "ad_domain", tr("AD-Domäne (falls vorhanden)", "AD domain (if applicable)"))
+        add(4, "ip", tr("Vorhandene lokale IPv4-Adresse", "Existing local IPv4 address"))
+        add(5, "image", "Image", IPA_IMAGE)
+        add(6, "admin", tr("IPA-Admin-Kennwort", "IPA admin password"), secret=True)
+        add(7, "dm", tr("Directory Manager-Kennwort", "Directory Manager password"), secret=True)
+        add(8, "forwarder", tr("DNS-Forwarder (optional)", "DNS forwarder (optional)"))
+        dns = tk.BooleanVar(value=True)
+        ttk.Checkbutton(frame, text=tr("IPA DNS (keine Reverse-Zone automatisch)",
+                                        "IPA DNS (no automatic reverse zone)"),
+                        variable=dns).grid(row=9, columnspan=3, sticky="w")
+        hint = tr("Eigene IP und passende vorwärts/rückwärts DNS-Einträge erforderlich. "
+            "Hostzeit muss synchron sein. Kein Eingriff in Samba, PAM, SSSD, DNS oder Firewall. "
+            "Podman aus Debian; keine Docker-Daemon-Änderung. Nur internes Netz.",
+            "Dedicated IP and matching forward/reverse DNS required; host time must be synchronized. "
+            "No changes to Samba, PAM, SSSD, DNS or firewall. Podman from Debian; no Docker daemon changes. "
+            "Internal network only.")
+        hintrow = 10
+    else:
+        ttk.Label(frame, text=tr("Lokale Verbunddienste (Docker Compose)", "Local federation services (Docker Compose)"),
+                  font=("TkDefaultFont", 15, "bold")).grid(row=0, columnspan=3, sticky="w", pady=4)
+        add(1, "host", "Keycloak FQDN", "sso.example.org")
+        add(2, "ip", tr("Vorhandene lokale IPv4-Adresse", "Existing local IPv4 address"))
+        add(3, "port", "HTTPS port", "443")
+        add(4, "image", "Keycloak image", KC_IMAGE)
+        add(5, "pg_image", "PostgreSQL image", PG_IMAGE)
+        add(6, "admin_user", tr("Bootstrap-Administrator", "Bootstrap administrator"), "bootstrap-admin")
+        add(7, "admin", tr("Bootstrap-Kennwort", "Bootstrap password"), secret=True)
+        add(8, "cert", tr("TLS-Zertifikat (PEM inkl. Kette)", "TLS certificate (PEM/full chain)"), browse=True)
+        add(9, "key", tr("TLS-Schlüssel (PEM)", "TLS private key (PEM)"), browse=True)
+        add(10, "ca", tr("CA-Bündel (optional, z.B. LDAPS)", "CA bundle (optional, e.g. LDAPS)"), browse=True)
+        hint = tr("Produktionsmodus, PostgreSQL 17 ohne öffentlichen Datenbank-Port. Eigene IP/DNS und "
+                  "gültiges Zertifikat erforderlich; der Assistent ändert keine Firewall. "
+                  "Nach dem Start dauerhaften Administrator in Keycloak anlegen und Bootstrap-Daten entfernen.",
+                  "Production mode, PostgreSQL 17 without a published DB port. Dedicated IP/DNS and trusted TLS "
+                  "required; no firewall changes. Create permanent administrator in Keycloak and remove bootstrap data.")
+        hintrow = 11
+    ttk.Label(frame, text=hint, wraplength=780).grid(row=hintrow, columnspan=3, sticky="w", pady=8)
     bar = ttk.Frame(frame)
-    bar.grid(row=11, columnspan=3, sticky="ew")
+    bar.grid(row=hintrow+1, columnspan=3, sticky="ew")
     bar2 = ttk.Frame(frame)
-    bar2.grid(row=12, columnspan=3, sticky="ew")
+    bar2.grid(row=hintrow+2, columnspan=3, sticky="ew")
     output = tk.Text(frame, height=13, wrap="word", state="disabled")
-    output.grid(row=13, columnspan=3, sticky="nsew", pady=8)
-    frame.rowconfigure(13, weight=1)
+    output.grid(row=hintrow+3, columnspan=3, sticky="nsew", pady=8)
+    frame.rowconfigure(hintrow+3, weight=1)
 
     def show(value):
         output.configure(state="normal")
@@ -126,8 +148,8 @@ def open_deploy(parent, role, de=True):
             engine[0] = res
             show(res)
             if res["packages"] and messagebox.askyesno("Container", tr(
-                "Fehlende Pakete aus den konfigurierten Debian-Quellen installieren?\n",
-                "Install missing packages from configured Debian sources?\n") + ", ".join(res["packages"]), parent=win):
+                "Fehlende Pakete aus den konfigurierten APT-Quellen installieren? Paketinstallation kann Dienste starten.\n",
+                "Install missing packages from configured APT sources? Package installation may start services.\n") + ", ".join(res["packages"]), parent=win):
                 job("install-engine", {"packages":res["packages"]}, callback=detected_after)
             elif role == "keycloak" and res["installed"] and not res["running"]:
                 ask_start()
@@ -155,26 +177,28 @@ def open_deploy(parent, role, de=True):
         job("status", callback=received)
 
     def create():
-        if not engine[0].get("running"):
+        if not engine[0].get("running") or (role == "keycloak" and not engine[0].get("compose")):
             messagebox.showinfo("Container", tr("Zuerst Container-Laufzeit prüfen und bereitstellen.",
                                                 "Check and prepare the container runtime first."), parent=win)
             check_engine()
             return
         data = {k: v.get() for k, v in fields.items()}
-        data["dns"] = dns.get()
+        if role == "freeipa":
+            data["dns"] = dns.get()
         try:
-            ipa_config(data)
+            (ipa_config if role == "freeipa" else keycloak_config)(data)
         except (ValueError, KeyError) as exc:
-            messagebox.showerror("FreeIPA", str(exc), parent=win)
+            messagebox.showerror("Identity setup", str(exc), parent=win)
             return
-        if not messagebox.askyesno("FreeIPA", tr(
-            "Neuen FreeIPA-Server anlegen, Image herunterladen und Dienste auf ausgewählter IP starten? "
+        if not messagebox.askyesno("Identity setup", tr(
+            "Neuen Identitätsserver anlegen, Images herunterladen und Dienste auf ausgewählter IP starten? "
             "DNS, NTP, Backup und Firewall geprüft? Keine bestehende Einrichtung wird überschrieben.",
-            "Create a new FreeIPA server, pull the image and start services on the selected IP? "
+            "Create a new identity server, pull the images and start services on the selected IP? "
             "DNS, NTP, backup and firewall verified? Existing deployment is not overwritten."), parent=win):
             return
         fields["admin"].set("")
-        fields["dm"].set("")
+        if "dm" in fields:
+            fields["dm"].set("")
         def done(res):
             state[0] = res
             show(res)
@@ -193,7 +217,7 @@ def open_deploy(parent, role, de=True):
                     Path(path).write_text(res["ca"])
                     show(tr("Öffentliches CA-Zertifikat gespeichert.", "Public CA certificate saved."))
                 except OSError as exc:
-                    messagebox.showerror("FreeIPA", str(exc), parent=win)
+                    messagebox.showerror("Identity setup", str(exc), parent=win)
             job("ca", callback=saved)
 
     def browser():
@@ -202,13 +226,21 @@ def open_deploy(parent, role, de=True):
         else:
             read_status()
 
+    def clear_bootstrap():
+        if messagebox.askyesno("Keycloak", tr(
+            "Dauerhaften Admin angelegt und Anmeldung geprüft? Bootstrap-Admin in Webverwaltung löschen. "
+            "Bootstrap-Daten aus Compose entfernen und Keycloak neu starten?",
+            "Permanent administrator created and login verified? Delete bootstrap admin in web console. "
+            "Remove bootstrap credentials from Compose and restart Keycloak?"), parent=win):
+            job("clear-bootstrap", callback=lambda res: (state.__setitem__(0,res),show(res)))
+
     for panel, label, callback in [
         (bar, tr("Laufzeit prüfen / installieren", "Check / install runtime"), check_engine),
         (bar, tr("Server einrichten", "Deploy server"), create),
         (bar, "Status", read_status),
         (bar2, tr("Starten", "Start"), lambda: lifecycle("start")),
         (bar2, tr("Stoppen", "Stop"), lambda: lifecycle("stop")),
-        (bar2, tr("CA exportieren", "Export CA"), save_ca),
+        (bar2, tr("CA exportieren", "Export CA") if role=="freeipa" else tr("Bootstrap-Daten entfernen", "Remove bootstrap credentials"), save_ca if role=="freeipa" else clear_bootstrap),
         (bar2, tr("Webverwaltung öffnen", "Open web console"), browser),
     ]:
         b = ttk.Button(panel, text=label, command=callback)

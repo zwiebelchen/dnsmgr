@@ -543,6 +543,11 @@ class Wizard(tk.Toplevel):
                 "FreeIPA jetzt als lokalen Container einrichten? Der Assistent fragt bei fehlendem Podman nach der Installation.",
                 "Set up FreeIPA as a local container now? The wizard asks before installing missing Podman."), parent=self):
                 self.owner.launch("ipamgr", "--setup", "--lang", "en" if self.owner.en else "de")
+        if rc == 0 and self.action == "add" and "adfs" in self.plan.setups:
+            if messagebox.askyesno(self.owner.title(), t(
+                "Keycloak jetzt lokal einrichten? Docker und Compose werden geprüft; fehlende Pakete und Dienststart werden abgefragt.",
+                "Set up local Keycloak now? Docker and Compose are checked; missing packages and daemon start require confirmation."), parent=self):
+                self.owner.launch("adfs", "--setup", "--lang", "en" if self.owner.en else "de")
         self.owner.refresh()
 
     def close(self):

@@ -5,7 +5,7 @@ Server 2003 R2. It administers a **separate** Keycloak instance over its
 HTTPS Admin REST API, using a service account (client credentials).
 It is not a Microsoft AD FS binary/protocol replacement. SAML 2.0 and
 OpenID Connect applications can use existing Samba AD or Windows AD users.
-No root access, no local server configuration changes; credentials are
+Remote administration requires no root access; only the separately authorized local deployment wizard changes the host. API credentials are
 kept in the process only for the current connection.
 
 ## Install / Installation
@@ -25,7 +25,38 @@ sudo make -C ../menu install ONLY=adfs
 The Server 2003 R2 management tools list includes the console when installed.
 An installed management tool does not mean that a federation server is installed.
 
-## Deploy Keycloak separately / Keycloak separat bereitstellen
+## Local deployment wizard / Lokaler Installationsassistent
+
+Choose **Keycloak lokal einrichten / Deploy** in the console, or install the
+federation role in Server Manager and accept its setup prompt. Existing remote
+Keycloak instances remain supported. The wizard checks the local Docker CLI,
+daemon and Compose V2. It offers to install missing packages through the
+configured APT repositories (Debian: docker.io and docker-compose; existing
+Docker CE is not replaced). Debian package installation may start services.
+If Docker is installed but stopped the wizard offers to start and enable it.
+No command line is required for these steps.
+
+Select an existing dedicated IPv4 address, matching forward/reverse DNS name,
+HTTPS port, pinned release tags, and a valid PEM certificate chain and matching
+unencrypted private key. Optionally select the private HTTPS/LDAPS CA bundle.
+DNS, certificates and firewall are prerequisites, not created automatically.
+Supply a temporary administrator password. The wizard pulls the images,
+pins their digests, generates a random PostgreSQL 17 password, creates a
+root-private Compose deployment in /var/lib/ice2k/identity/keycloak and starts
+both services. Production HTTPS only, database not published. It will not
+overwrite a previous or partial deployment. Docker administrators are
+root-equivalent and may inspect container environment secrets.
+
+Use Status, Start, Stop and Open web console in the wizard. Readiness includes
+a TLS-verified OIDC discovery request. In Keycloak create and test a permanent
+admin and delete the temporary bootstrap administrator; then select Remove
+bootstrap credentials. This removes the bootstrap environment values and
+recreates Keycloak, causing a brief outage (it does not delete the account).
+Back up PostgreSQL and the protected deployment files. Do not expose the admin
+interface to untrusted networks. Live installation and recovery still require
+testing on a Debian host.
+
+## Alternative: existing instance / manual Compose example
 
 Use an existing supported Keycloak server or adapt the accompanying
 `compose.yaml` for Docker Compose. Review and pin supported actual Keycloak

@@ -29,7 +29,11 @@ def main():
         if action == "status":
             return core.ipa_status()
         return core.ipa_action(action)
-    raise core.DeployError("Role not implemented.")
+    if action == "create":
+        return core.create_keycloak(req["data"])
+    if action == "status":
+        return core.keycloak_status()
+    return core.keycloak_action(action)
 
 
 if __name__ == "__main__":

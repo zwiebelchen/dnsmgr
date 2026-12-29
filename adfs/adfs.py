@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Independent desktop console for Keycloak federation services."""
+import argparse
+import locale
+import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from concurrent.futures import ThreadPoolExecutor
@@ -7,14 +10,20 @@ from pathlib import Path
 import webbrowser
 
 from kcapi import Keycloak, ApiError
+try:
+    from deployui import open_deploy
+except ModuleNotFoundError:
+    sys.path.append(str(Path(__file__).resolve().parent.parent / "common" / "identitydeploy"))
+    from deployui import open_deploy
 
 
 class Console(tk.Tk):
-    def __init__(self):
+    def __init__(self, de=True):
         super().__init__()
         self.title("Verbunddienste / Federation · Keycloak")
         self.geometry("900x660")
         self.minsize(680, 560)
+        self.de = de
         self.api = None
         self.realm = None
         self.executor = ThreadPoolExecutor(max_workers=1)
@@ -26,6 +35,9 @@ class Console(tk.Tk):
         base = ttk.Frame(self, padding=16)
         base.pack(fill="both", expand=True)
         ttk.Label(base, text="Keycloak · Verbunddienste", font=("TkDefaultFont", 18, "bold")).pack(anchor="w")
+        setup = ttk.Frame(base)
+        setup.pack(fill="x")
+        self.button(setup, "Keycloak lokal einrichten / Deploy", lambda:open_deploy(self,"keycloak",self.de), remote=False)
         conn = ttk.LabelFrame(base, text="HTTPS-Verbindung / Connection", padding=8)
         conn.pack(fill="x", pady=8)
         conn.columnconfigure(1, weight=1)
@@ -406,4 +418,10 @@ class Console(tk.Tk):
 
 
 if __name__ == "__main__":
-    Console().mainloop()
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--setup",action="store_true")
+    parser.add_argument("--lang",choices=("de","en"),default="de" if (locale.getlocale()[0] or "").startswith("de") else "en")
+    args=parser.parse_args()
+    console=Console(args.lang=="de")
+    if args.setup: console.after(100,lambda:open_deploy(console,"keycloak",console.de))
+    console.mainloop()

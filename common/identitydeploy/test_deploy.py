@@ -47,5 +47,46 @@ class FreeIPATest(unittest.TestCase):
             self.assertFalse(r["running"])
 
 
+
+
+class KeycloakTest(unittest.TestCase):
+    def config(self, **kw):
+        return keycloak_config(dict(host="sso.example.com", ip="192.0.2.10", port="8443",
+            image=KC_IMAGE, pg_image=PG_IMAGE, admin_user="bootstrap-admin",
+            admin="long$literal$pass", cert="/tmp/cert", key="/tmp/key", ca="/tmp/ca") | kw)
+
+    def test_compose_production_and_secret(self):
+        cfg = self.config()
+        compose = keycloak_compose(cfg, "kc@sha256:"+"a"*64, "pg@sha256:"+"b"*64, "dbpass$literal", "project")
+        services = compose["services"]
+        self.assertNotIn("ports", services["db"])
+        self.assertEqual(services["keycloak"]["command"], ["start"])
+        self.assertEqual(services["keycloak"]["ports"], ["192.0.2.10:8443:8443/tcp"])
+        env=services["keycloak"]["environment"]
+        self.assertEqual(env["KC_HTTP_ENABLED"], "false")
+        self.assertEqual(env["KC_HOSTNAME"], "https://sso.example.com:8443")
+        self.assertEqual(env["KC_BOOTSTRAP_ADMIN_PASSWORD"], "long$$literal$$pass")
+        self.assertTrue(all(v["read_only"] for v in services["keycloak"]["volumes"]))
+        remove_bootstrap(compose)
+        self.assertNotIn("KC_BOOTSTRAP_ADMIN_PASSWORD", env)
+        self.assertIn("KC_DB_PASSWORD", env)
+
+    def test_invalid_keycloak(self):
+        for kw in [{"port":"0"},{"image":"quay.io/keycloak/keycloak:latest"},
+                   {"pg_image":"docker.io/library/postgres:18"},{"ip":"0.0.0.0"}]:
+            with self.subTest(kw=kw), self.assertRaises(DeployError):
+                self.config(**kw)
+
+    def test_tls_pair_and_name(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            cert, key = str(Path(tmp)/"cert"),str(Path(tmp)/"key")
+            subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+                            "-subj","/CN=sso.example.com","-addext","subjectAltName=DNS:sso.example.com",
+                            "-keyout",key,"-out",cert], capture_output=True, check=True)
+            validate_tls(self.config(cert=cert,key=key,ca=cert))
+            with self.assertRaises(DeployError):
+                validate_tls(self.config(host="different.example.com", cert=cert,key=key,ca=cert))
+
 if __name__ == "__main__":
     unittest.main()

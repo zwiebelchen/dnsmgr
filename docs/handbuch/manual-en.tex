@@ -380,7 +380,15 @@ This uses Samba's forest-trust support; it does not create child domains. Comman
 
 
 \section{Federation services with Keycloak (adfs)}
-From Server 2003 R2, \prog{adfs} is a standalone management console for Keycloak federation services. Installing \texttt{ice2k-adfs} intentionally does not deploy the federation server: run Keycloak separately with a database and valid HTTPS certificate. A Docker Compose example and setup steps are in the \texttt{adfs/} source directory or \texttt{/usr/share/doc/ice2k-adfs/}. Select actual pinned versions and certificates before starting. No development mode or publicly exposed database port.
+From Server 2003 R2, \prog{adfs} is a standalone management console for Keycloak. The \texttt{ice2k-adfs} package now includes a graphical local deployment wizard: select \ui{Deploy} in the console, or add the federation role in Server Manager and accept the setup prompt. An existing remote Keycloak instance can still be connected.
+
+\begin{itemize}
+\item Docker CLI, daemon and Compose V2 are checked. Missing packages are installed from the configured APT repositories only after confirmation (Debian: docker.io, docker-compose; existing Docker CE is not replaced). Package installation may start services. If Docker is installed but stopped, the wizard offers to start and enable it at boot.
+\item Select an existing dedicated IPv4 address, matching forward/reverse DNS name, HTTPS port, image versions, valid PEM certificate chain and matching unencrypted key. Optional CA bundle for private HTTPS and LDAPS. DNS, certificates and firewall are not provisioned automatically.
+\item The wizard pulls images, pins their digests and starts production-mode Keycloak with PostgreSQL 17 and a random database password. No development HTTP mode or published database port. Compose files are protected under \texttt{/var/lib/ice2k/identity/keycloak}; an existing deployment is not overwritten. Docker administrators can inspect container secrets.
+\item Status (including verified HTTPS discovery), start, stop and the web console are available graphically. Create a permanent administrator in Keycloak, test login and delete the temporary admin; then select \ui{Remove bootstrap credentials} (Keycloak restarts; the wizard does not delete the account). Back up the database and protected configuration. Live installation and recovery still require testing on Debian.
+\end{itemize}
+
 
 \begin{enumerate}
 \item In Keycloak, create an application realm and a confidential OIDC client with a service account. Grant only the required target-realm administration rights (realm, clients, users); creating a realm from \texttt{master} requires separate permissions. Disable interactive login flows for this service account.

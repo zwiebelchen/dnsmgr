@@ -380,7 +380,15 @@ Die Funktion nutzt Sambas Forest-Trust-Unterstützung; sie erzeugt keine unterge
 
 
 \section{Verbunddienste mit Keycloak (adfs)}
-Ab Server 2003 R2 steht \prog{adfs} als eigenständige Verwaltungskonsole für den Verbunddienst Keycloak bereit. Die Installation von \texttt{ice2k-adfs} installiert bewusst nicht den Verbundserver: Keycloak läuft separat mit Datenbank und gültigem HTTPS-Zertifikat. Ein Docker-Compose-Beispiel und die Einrichtungsschritte liegen im Quellverzeichnis \texttt{adfs/} bzw. unter \texttt{/usr/share/doc/ice2k-adfs/}. Versionen und Zertifikate müssen vor dem Start gewählt werden. Kein Entwicklungsmodus und kein öffentlich erreichbarer Datenbank-Port.
+Ab Server 2003 R2 steht \prog{adfs} als eigenständige Verwaltungskonsole für Keycloak bereit. Das Paket \texttt{ice2k-adfs} enthält nun einen grafischen lokalen Installationsassistenten: \ui{Keycloak lokal einrichten}, oder in der Server-Verwaltung die Rolle Verbunddienste hinzufügen und den angebotenen Assistenten öffnen. Alternativ kann weiterhin ein vorhandener Keycloak-Server verbunden werden.
+
+\begin{itemize}
+\item Docker-CLI, Daemon und Compose V2 werden geprüft. Fehlende Pakete werden ausschließlich nach Bestätigung aus den konfigurierten APT-Quellen installiert (Debian: docker.io, docker-compose; vorhandenes Docker CE wird nicht ersetzt). Die Paketinstallation kann Dienste starten. Ist Docker installiert, aber nicht aktiv, wird das Starten und Aktivieren beim Systemstart angeboten.
+\item Eine vorhandene eigene IPv4-Adresse, passender DNS-Name (vorwärts/rückwärts), HTTPS-Port, Image-Versionen, gültige PEM-Zertifikatskette und passender unverschlüsselter Schlüssel sind auszuwählen. Optional CA-Bündel für privates HTTPS und LDAPS. DNS, Zertifikat und Firewall werden nicht automatisch eingerichtet.
+\item Der Assistent lädt die Images, fixiert deren Digests und startet Keycloak im Produktionsmodus mit PostgreSQL 17 und zufälligem Datenbankkennwort. Kein HTTP-Entwicklungsmodus, kein veröffentlichter Datenbank-Port. Die Compose-Datei liegt root-geschützt unter \texttt{/var/lib/ice2k/identity/keycloak}; vorhandene Einrichtungen werden nicht überschrieben. Docker-Administratoren können Container-Geheimnisse einsehen.
+\item Status (inklusive HTTPS-Discovery-Prüfung), Start, Stopp und Webverwaltung sind grafisch erreichbar. Einen dauerhaften Administrator in Keycloak anlegen, Anmeldung testen und temporären Admin löschen; anschließend \ui{Bootstrap-Daten entfernen} wählen (Keycloak startet neu; das Konto wird nicht vom Assistenten gelöscht). Datenbank und private Konfiguration sichern. Live-Installation und Wiederherstellung müssen noch auf Debian getestet werden.
+\end{itemize}
+
 
 \begin{enumerate}
 \item In Keycloak einen Anwendungs-Realm und einen vertraulichen OIDC-Client mit Dienstkonto anlegen. Nur benötigte Verwaltungsrechte im Ziel-Realm vergeben (Realm, Clients, Benutzer); die Neuanlage eines Realms aus \texttt{master} benötigt gesonderte Rechte. Keine interaktiven Login-Flows für das Dienstkonto.

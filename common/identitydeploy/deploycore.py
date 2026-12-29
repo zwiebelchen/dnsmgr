@@ -175,9 +175,16 @@ def engine_status(role):
     compose = present and run([*DOCKER, "compose", "version"], check=False).returncode == 0
     ready = present and run([*DOCKER, "info", "--format", "{{.ServerVersion}}"], check=False).returncode == 0
     # Never install docker.io over an existing upstream Docker CE installation.
-    packages = [] if present else ["docker.io"]
+    ce = installed("docker-ce") or installed("docker-ce-cli")
+    packages = [] if present else ["docker-ce" if ce else "docker.io"]
+    if present and not ready and run(["/usr/bin/systemctl", "show", "docker.service",
+                                      "--property=LoadState", "--value"], check=False).stdout.strip() == "not-found":
+        if ce:
+            packages.append("docker-ce")
+        elif installed("docker-cli") or installed("docker.io"):
+            packages.append("docker.io")
     if not compose:
-        packages.append("docker-compose-plugin" if installed("docker-ce") or installed("docker-ce-cli") else "docker-compose")
+        packages.append("docker-compose-plugin" if ce else "docker-compose")
     return {"engine": "Docker (local system daemon)", "installed": present, "compose": compose,
             "running": ready, "packages": packages}
 
@@ -289,3 +296,181 @@ def ipa_action(action):
         raise DeployError("Unknown action.")
     run(["/usr/bin/systemctl", action, IPA_UNIT], timeout=None)
     return ipa_status()
+
+
+def keycloak_config(data):
+    host, ip = fqdn(data["host"]), ipv4(data["ip"])
+    try:
+        port = int(data["port"])
+    except (ValueError, TypeError) as exc:
+        raise DeployError("Invalid HTTPS port.") from exc
+    if not 1 <= port <= 65535:
+        raise DeployError("Invalid HTTPS port.")
+    pg = image(data["pg_image"], "docker.io/library/postgres")
+    if not re.fullmatch(r"17(?:\.[0-9]+)?", pg.rsplit(":", 1)[1]):
+        raise DeployError("This deployment uses PostgreSQL 17 data layout.")
+    kc = image(data["image"], "quay.io/keycloak/keycloak")
+    if not re.fullmatch(r"26\.[0-9]+\.[0-9]+", kc.rsplit(":", 1)[1]):
+        raise DeployError("Select an explicit Keycloak 26 release.")
+    user = data["admin_user"].strip()
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", user):
+        raise DeployError("Invalid bootstrap administrator name.")
+    return {"host": host, "ip": ip, "port": port, "image": kc, "pg_image": pg,
+            "admin_user": user, "admin": password(data["admin"]),
+            "cert": data["cert"], "key": data["key"], "ca": data.get("ca",""),
+            "url": "https://" + host + (f":{port}" if port != 443 else "")}
+
+
+def validate_tls(cfg):
+    files = [Path(cfg["cert"]), Path(cfg["key"])]
+    if cfg["ca"]:
+        files.append(Path(cfg["ca"]))
+    if not all(p.is_file() and 0 < p.stat().st_size <= 1024*1024 for p in files):
+        raise DeployError("Select existing PEM certificate, key and optional CA bundle.")
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    try:
+        ctx.load_cert_chain(cfg["cert"], cfg["key"], password=lambda: "")
+        if cfg["ca"]:
+            ssl.create_default_context(cafile=cfg["ca"])
+    except (OSError, ssl.SSLError) as exc:
+        raise DeployError("Invalid or encrypted TLS key/certificate, mismatched key, or invalid CA bundle.") from exc
+    p = run(["/usr/bin/openssl", "x509", "-in", cfg["cert"], "-noout", "-checkhost", cfg["host"]])
+    if "does match certificate" not in p.stdout:
+        raise DeployError("Certificate does not match the selected DNS hostname.")
+    run(["/usr/bin/openssl", "x509", "-in", cfg["cert"], "-noout", "-checkend", "0"])
+
+
+def compose_value(s):
+    # Compose interpolates dollars in YAML and JSON values. Preserve literal secrets.
+    return s.replace("$", "$$")
+
+
+def keycloak_compose(cfg, kc_digest, pg_digest, db_secret, project):
+    env = {"KC_HOSTNAME": cfg["url"], "KC_HTTP_ENABLED": "false",
+           "KC_HTTPS_CERTIFICATE_FILE": "/certs/tls.crt", "KC_HTTPS_CERTIFICATE_KEY_FILE": "/certs/tls.key",
+           "KC_DB": "postgres", "KC_DB_URL": "jdbc:postgresql://db:5432/keycloak",
+           "KC_DB_USERNAME": "keycloak", "KC_DB_PASSWORD": compose_value(db_secret),
+           "KC_BOOTSTRAP_ADMIN_USERNAME": compose_value(cfg["admin_user"]),
+           "KC_BOOTSTRAP_ADMIN_PASSWORD": compose_value(cfg["admin"])}
+    mounts = [{"type":"bind", "source":"./"+src,"target":"/certs/"+dst,"read_only":True,
+               "bind":{"create_host_path":False}} for src, dst in (("tls.crt","tls.crt"),("tls.key","tls.key"))]
+    if cfg["ca"]:
+        mounts.append({"type":"bind","source":"./ca.crt","target":"/certs/ca.crt","read_only":True,
+                       "bind":{"create_host_path":False}})
+        env["KC_TRUSTSTORE_PATHS"] = "/certs/ca.crt"
+    return {"name": project, "services": {
+        "db": {"image": pg_digest, "restart":"unless-stopped",
+               "environment":{"POSTGRES_DB":"keycloak","POSTGRES_USER":"keycloak",
+                              "POSTGRES_PASSWORD":compose_value(db_secret)},
+               "volumes":["db:/var/lib/postgresql/data"],
+               "healthcheck":{"test":["CMD","pg_isready","-U","keycloak","-d","keycloak"],
+                              "interval":"10s","timeout":"5s","retries":15}},
+        "keycloak": {"image": kc_digest, "command":["start"], "restart":"unless-stopped",
+                     "depends_on":{"db":{"condition":"service_healthy"}},
+                     "environment":env, "volumes":mounts,
+                     "ports":[f"{cfg['ip']}:{cfg['port']}:8443/tcp"]}},
+        "volumes":{"db":{}}}
+
+
+def docker_digest(tag):
+    run([*DOCKER, "pull", tag], timeout=None)
+    raw = json.loads(run([*DOCKER, "image", "inspect", tag]).stdout)
+    digests = raw[0].get("RepoDigests", [])
+    for item in digests:
+        digest = item.rsplit("@", 1)[-1]
+        if re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            return tag.rsplit(":",1)[0] + "@" + digest
+    raise DeployError("Could not verify image digest.")
+
+
+def compose_cmd(directory, *args):
+    return [*DOCKER, "compose", "--project-directory", str(directory), "-f", str(directory / "compose.yaml"), *args]
+
+
+def copy_cert(src, dst):
+    # Private 0700 host directory; file-level read-only bind mount must be
+    # readable by the non-root Keycloak container UID (including userns remap).
+    with open(src, "rb") as f, open(dst, "xb") as target:
+        shutil.copyfileobj(f, target)
+    os.chmod(dst, 0o444)
+
+
+def create_keycloak(data):
+    cfg = keycloak_config(data)
+    engine = engine_status("keycloak")
+    if not (engine["running"] and engine["compose"]):
+        raise DeployError("Docker daemon and Compose V2 must be ready.")
+    validate_tls(cfg)
+    if (BASE / "keycloak").exists():
+        raise DeployError("Existing or partial deployment; no overwrite.")
+    local_network(cfg["host"], cfg["ip"], [(cfg["port"],"tcp")])
+    kc, pg = docker_digest(cfg["image"]), docker_digest(cfg["pg_image"])
+    project = "ice2k-keycloak-" + secrets.token_hex(8)
+    directory = prepare_directory("keycloak")
+    cfgfile = keycloak_compose(cfg, kc, pg, secrets.token_urlsafe(36), project)
+    copy_cert(cfg["cert"], directory / "tls.crt")
+    copy_cert(cfg["key"], directory / "tls.key")
+    if cfg["ca"]:
+        copy_cert(cfg["ca"], directory / "ca.crt")
+    private_file(directory / "compose.yaml", json.dumps(cfgfile, indent=2) + "\n")
+    private_file(directory / "deployment.json", json.dumps({
+        "url": cfg["url"], "image": kc, "database_image": pg, "project":project
+    }, indent=2))
+    run(compose_cmd(directory, "config", "--quiet"))
+    run(compose_cmd(directory, "up", "-d", "--no-build", "--pull", "never"), timeout=None)
+    return keycloak_status()
+
+
+def keycloak_status():
+    import urllib.request
+    directory = BASE / "keycloak"
+    if not (directory / "deployment.json").is_file() or not (directory / "compose.yaml").is_file():
+        return {"deployed": False, "partial": directory.exists()}
+    cfg = json.loads((directory / "deployment.json").read_text())
+    ps = run(compose_cmd(directory, "ps", "--all", "--format", "json"), check=False)
+    ready = False
+    if ps.returncode == 0:
+        try:
+            ca = directory / "ca.crt"
+            ctx = ssl.create_default_context()
+            if ca.exists():
+                ctx.load_verify_locations(cafile=str(ca))
+            # Verify real HTTPS, including issuer identity; no insecure fallback.
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+            with opener.open(cfg["url"] + "/realms/master/.well-known/openid-configuration", timeout=5) as response:
+                ready = json.load(response)["issuer"] == cfg["url"] + "/realms/master"
+        except (OSError, ValueError, KeyError):
+            pass
+    compose = json.loads((directory / "compose.yaml").read_text())
+    bootstrap = "KC_BOOTSTRAP_ADMIN_PASSWORD" in compose["services"]["keycloak"]["environment"]
+    return {"deployed": True, "ready": ready, "url": cfg["url"], "bootstrap_pending": bootstrap,
+            "services": ps.stdout.strip() if ps.returncode == 0 else "Docker/Compose status unavailable"}
+
+
+def remove_bootstrap(compose):
+    env = compose["services"]["keycloak"]["environment"]
+    for key in ("KC_BOOTSTRAP_ADMIN_USERNAME", "KC_BOOTSTRAP_ADMIN_PASSWORD"):
+        env.pop(key, None)
+    return compose
+
+
+def keycloak_action(action):
+    directory = BASE / "keycloak"
+    if not (directory / "deployment.json").is_file() or not (directory / "compose.yaml").is_file():
+        raise DeployError("No assistant-managed Keycloak deployment.")
+    if action == "clear-bootstrap":
+        if not keycloak_status()["ready"]:
+            raise DeployError("Keycloak HTTPS is not ready. Check certificate and service first.")
+        cfg = remove_bootstrap(json.loads((directory / "compose.yaml").read_text()))
+        tmp = directory / (".compose-" + secrets.token_hex(8))
+        private_file(tmp, json.dumps(cfg, indent=2) + "\n")
+        os.replace(tmp, directory / "compose.yaml")
+        run(compose_cmd(directory, "config", "--quiet"))
+        run(compose_cmd(directory, "up", "-d", "--no-deps", "--no-build", "--pull", "never", "keycloak"), timeout=None)
+    elif action == "start":
+        run(compose_cmd(directory, "up", "-d", "--no-build", "--pull", "never"), timeout=None)
+    elif action == "stop":
+        run(compose_cmd(directory, "stop"), timeout=None)
+    else:
+        raise DeployError("Unknown action.")
+    return keycloak_status()

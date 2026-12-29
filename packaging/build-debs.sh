@@ -314,9 +314,9 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=adfs >/dev/null
 		install -D -m 644 "$ROOT/adfs/README.md" "$stage/usr/share/doc/$pkg/README.md"
 		install -m 644 "$ROOT/adfs/compose.yaml" "$ROOT/adfs/.env.example" "$stage/usr/share/doc/$pkg/"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, ca-certificates" "$recommends" all
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, openssl, ca-certificates, iproute2" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " Eigenständige Desktop-Konsole für Keycloak über HTTPS und Admin-REST; MFA pro Anwendung." >> "$stage/DEBIAN/control"
+		echo " Keycloak-Konsole für HTTPS/Admin-REST, MFA und lokale Docker-Compose-Einrichtung." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = owa ]; then
 		pkg=ice2k-owa
 		debarch=all
