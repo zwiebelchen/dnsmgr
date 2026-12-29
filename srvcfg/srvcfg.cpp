@@ -631,6 +631,12 @@ long SrvCfgWindow::onShowAtStart(FXObject*, FXSelector, void*) {
 }
 
 int main(int argc, char* argv[]) {
+	// Ab 2008 übernimmt der eigenständige Rollen- und Feature-Manager.
+	// Ohne das optionale Paket bleibt die bisherige Serververwaltung erreichbar.
+	if (ice2kedition::tools() >= ice2kedition::Srv08 && commandExists("servermgr")) {
+		execlp("servermgr", "servermgr", (char*)NULL);
+		perror("servermgr");
+	}
 	FXApp application("SrvCfg", "Ice2KProj");
 	app = &application;
 	application.init(argc, argv);

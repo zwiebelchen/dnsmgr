@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Server Manager – Roles and Features
+Name[de]=Server-Manager – Rollen und Features
+Comment=Inspect and prepare local server roles and features
+Comment[de]=Lokale Serverrollen und Features prüfen und einrichten
+Exec=servermgr
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-servermgr.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

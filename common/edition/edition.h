@@ -1,4 +1,4 @@
-// edition.h -- systemweiter Versionsschalter: Windows 2000 bis Server 2022
+// edition.h -- systemweiter Versionsschalter: Windows 2000 bis Server 2025
 //
 // Eine Datei für alle Programme, /etc/ice2k/edition:
 //
@@ -30,7 +30,7 @@ namespace ice2kedition {
 static const char* const EDITION_FILE = "/etc/ice2k/edition";
 
 // Zeitlich geordnet -- mit < und >= vergleichbar.
-enum Version { Win2k, Srv03, Srv03R2, Srv08, Srv08R2, Srv12, Srv12R2, Srv16, Srv19, Srv22 };
+enum Version { Win2k, Srv03, Srv03R2, Srv08, Srv08R2, Srv12, Srv12R2, Srv16, Srv19, Srv22, Srv25 };
 
 struct VersionInfo { Version version; const char* key; const char* name; };
 
@@ -46,6 +46,7 @@ inline const VersionInfo* versionTable(int& count) {
 		{ Srv16,   "srv16",   "Windows Server 2016" },
 		{ Srv19,   "srv19",   "Windows Server 2019" },
 		{ Srv22,   "srv22",   "Windows Server 2022" },
+		{ Srv25,   "srv25",   "Windows Server 2025" },
 	};
 	count = (int)(sizeof(t) / sizeof(t[0]));
 	return t;

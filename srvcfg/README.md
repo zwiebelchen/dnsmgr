@@ -96,3 +96,7 @@ Funktionen (außer "Domänencontroller") sind eigenes Material.
 ```sh
 cd srvcfg && make && ./srvcfg
 ```
+
+## Ab Windows Server 2008: Rollen und Features
+
+Mit `tools=srv08` oder höher startet `srvcfg` den eigenständigen [Server-Manager](../servermgr/README.md), sofern `ice2k-servermgr` installiert ist. Die bisherigen Versionen und ihre Assistenten bleiben erhalten. Ab 2003 ist der neue Rollenkatalog über die Informationen zu Serverfunktionen erreichbar.

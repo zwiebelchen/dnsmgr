@@ -20,6 +20,8 @@ int main() {
 	Version v = Win2k;
 	CHECK(parse("Server 2003 R2", v) && v == Srv03R2);
 	CHECK(parse("2022", v) && v == Srv22);
+	CHECK(parse("2025", v) && v == Srv25);
+	CHECK(!parse("2028", v));
 	CHECK(parse("win2k3", v) && v == Srv03);
 	CHECK(parse("2k8r2", v) && v == Srv08R2);
 	CHECK(parse("win2k", v) && v == Win2k);

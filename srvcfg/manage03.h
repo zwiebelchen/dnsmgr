@@ -579,6 +579,10 @@ public:
 		} else if (t == "iesec") {
 			ice2kui::information(this, MBOX_OK, "Verstärkte Sicherheitskonfiguration", "Diese Einstellung betrifft nur den Internet Explorer und hat hier keine Entsprechung.");
 		} else if (t == "roles") {
+			if (commandExists("servermgr")) {
+				launchWithArg("servermgr", "--roles");
+				return 1;
+			}
 			FXString s = "Diese Funktionen kennt der Serverkonfigurations-Assistent:\n";
 			for (auto& r : ROLES) { FXString d = r.description; d.substitute('\n', ' '); s += FXString("\n") + r.name + (r.program ? "" : "  (hier nicht verfügbar)"); }
 			ice2kui::information(this, MBOX_OK, "Informationen zu Serverfunktionen", "%s", s.text());

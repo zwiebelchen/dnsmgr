@@ -68,7 +68,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|servermgr) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -144,7 +144,8 @@ remoteapp|RemoteApp-Manager (Einrichtung und Programme für weston-rail)|git, ip
 rras|Routing und RAS (nftables, WireGuard/OpenVPN/strongSwan)|iproute2, nftables, wireguard-tools, openssl
 secpol|Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller)|samba, ldb-tools, ldap-utils
 services|Dienste (systemd)|
-srvcfg|Konfiguration des Servers|
+srvcfg|Konfiguration des Servers|ice2k-servermgr
+servermgr|Server-Manager für Rollen und Features (lokale APT-Installation)|
 termsvc|Terminaldienstekonfiguration (xrdp)|xrdp, xorgxrdp, libpam-winbind, libnss-winbind
 tsadmin|Terminaldiensteverwaltung (Sitzungen von xrdp, RemoteApp, Konsole und SSH)|iproute2, xrdp
 logon|Windows-2000-Anmeldung als LightDM-Greeter|icoutils, imagemagick, python3
@@ -265,6 +266,15 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		cp "$ROOT/packaging/ice2k-logon.postinst" "$stage/DEBIAN/postinst"
 		cp "$ROOT/packaging/ice2k-logon.postrm" "$stage/DEBIAN/postrm"
 		chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
+	elif [ "$prog" = servermgr ]; then
+		pkg=ice2k-servermgr
+		debarch=all
+		make -C "$ROOT/servermgr" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
+		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=servermgr >/dev/null
+		install -D -m 644 "$ROOT/servermgr/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, apt, dpkg" "$recommends" all
+		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+		echo " Versionsabhängiger Rollenkatalog, Paketstatus, geprüfte APT-Pläne." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = adfs ]; then
 		pkg=ice2k-adfs
 		debarch=all

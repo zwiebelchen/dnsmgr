@@ -50,7 +50,8 @@ Nachschlagen:
 | [`rras/`](rras/README.md) | Routing und RAS | Kernel-Routing, nftables, WireGuard/OpenVPN/strongSwan | Routingschnittstellen, statische Routen, Paketfilter, NAT mit Adresspool, adressgebundener Portweiterleitung, Hairpin und Basisfirewall, VPN-Server mit Clientverwaltung |
 | [`secpol/`](secpol/README.md) | Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) | wie `dsadmin` (GPO-Sicherheitseinstellungen) | drei Konsolen über `--local`, `--domain`, `--dc` |
 | [`services/`](services/README.md) | Dienste | systemd | auflisten, starten/beenden, Starttyp, Konto, Wiederherstellung, Abhängigkeiten |
-| [`srvcfg/`](srvcfg/README.md) | Konfiguration des Servers | Zustand aus smb.conf, systemd und `/etc/ice2k` | Startseite mit Verweisen auf die übrigen Programme |
+| [`srvcfg/`](srvcfg/README.md) | Konfiguration des Servers | Zustand aus smb.conf, systemd und `/etc/ice2k` | bis 2003 Startseite und Assistent; ab 2008 Weiterleitung an servermgr |
+| [`servermgr/`](servermgr/README.md) | Rollen- und Featureverwaltung / Server-Manager | APT, dpkg, systemd, vorhandene Fachprogramme | Versionen 2000 bis 2025, Rollendienste, Mehrfachauswahl, Paketvorschau, Bestätigung und Ergebnis, Erstkonfiguration |
 | [`termsvc/`](termsvc/README.md) | Terminaldienstekonfiguration | xrdp, PAM/winbind | Terminaldienste einrichten |
 | [`tsadmin/`](tsadmin/README.md) | Terminaldiensteverwaltung | xrdp, logind, weston-rail | Sitzungen anzeigen, trennen, abmelden, Nachrichten senden |
 
@@ -77,11 +78,10 @@ tools=srv03r2       # Funktionsumfang der Verwaltungsprogramme (Vorgabe: wie win
 ```
 
 Werte: `2k`, `srv03`, `srv03r2`, `srv08`, `srv08r2`, `srv12`, `srv12r2`,
-`srv16`, `srv19`, `srv22`. Zum Ausprobieren gehen die Umgebungsvariablen
+`srv16`, `srv19`, `srv22`, `srv25`. Zum Ausprobieren gehen die Umgebungsvariablen
 `ICE2K_WINDOWS` und `ICE2K_TOOLS` vor, z.B. `ICE2K_TOOLS=srv03 dnsmgr`.
 Im Code heißt es immer "mindestens Version X" -- eine Funktion gilt damit
-auch für alle späteren Versionen. Umgesetzt sind bisher 2000 und Teile
-von 2003.
+auch für alle späteren Versionen. Der Rollenkatalog umfasst alle Profile bis 2025; die Fachprogramme haben einen unterschiedlichen Funktionsstand.
 
 ## Stand gegenüber "Start → Programme → Verwaltung"
 
@@ -249,7 +249,7 @@ Dazu kommt in vorhandenen Programmen:
 
 ### 4. Ab Windows Server 2008
 
-- Server-Manager mit Rollen und Features
+- **Server-Manager mit Rollen und Features** ([`servermgr/`](servermgr/README.md)): lokaler Katalog, Paketstatus, geprüfte APT-Pläne, Rollendienste, Erstkonfiguration und Verweise auf Fachprogramme; Remote-Installation und Offline-Images offen
 - Remotedesktopdienste als vollständige Rolle; der RemoteApp-Manager ist der
   vorgezogene Anfang
 - **Hyper-V-Manager** ([`hvmgr/`](hvmgr/README.md)), vorgezogen und benutzbar.
@@ -309,7 +309,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/sysrun/`](common/sysrun/) | Befehle als Benutzer oder root ausführen | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard03.h`](common/ui/wizard03.h) | Bausteine für Fenster und Assistenten im Stil von Server 2003: Kopfleiste, Verweise, Überschriften, laufender Balken | `srvcfg`, `dcpromo` |
 | [`common/exchange/`](common/exchange/) | Exchange-Daten im AD: Proxyadressen (`SMTP:`, `XMPP:`), Empfängerrichtlinien samt Adressvorlagen, virtuelle IM-Server -- GUI-frei, header-only | `exadmin`, `dsadmin` |
-| [`common/edition/`](common/edition/) | Versionsschalter Windows 2000 bis Server 2022 (`/etc/ice2k/edition`) -- header-only, mit Test | `logon`, `dnsmgr`, `srvcfg`, `dcpromo` |
+| [`common/edition/`](common/edition/) | Versionsschalter Windows 2000 bis Server 2025 (`/etc/ice2k/edition`) -- header-only, mit Test | `logon`, `dnsmgr`, `srvcfg`, `dcpromo` |
 | [`common/svcprobe/`](common/svcprobe/) | Prüfung, ob der verwaltete Dienst läuft, samt einheitlichem Meldungstext (`svcprobe`); Rückfrage "installieren?" bzw. "starten?", wenn er fehlt oder steht (`svcprompt`) | `dnsmgr`, `dhcpmgr`, `compmgmt`, `rras` |
 
 Alle Programme teilen sich denselben Grundaufbau:
@@ -365,6 +365,7 @@ cd secpol && make && ./secpol --domain
 cd gpmc && make && ./gpmc
 cd rras && make && ./rras
 cd srvcfg && make && ./srvcfg
+# separat: cd servermgr && make && python3 servermgr.py
 cd eventvwr && make && ./eventvwr
 cd dfs && make && ./dfs
 cd fsrm && make && ./fsrm
@@ -391,6 +392,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | Programm | Pakete |
 |---|---|
 | adfs | `python3`, `python3-tk`, `ca-certificates`; separat: Keycloak mit PostgreSQL |
+| servermgr | `python3`, `python3-tk`, `apt`, `dpkg`; Änderungen via i2ksudo |
 | dsadmin, secpol, gpmc, domadmin, dssite, dcpromo | `samba`, `ldb-tools`, `ldap-utils` |
 | dnsmgr | `bind9`, `bind9-utils` |
 | dhcpmgr | `kea-dhcp4-server` |

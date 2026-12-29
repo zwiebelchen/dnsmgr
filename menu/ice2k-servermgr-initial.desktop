@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Server Initial Setup
+Name[de]=Aufgaben der Server-Erstkonfiguration
+Comment=Inspect local server and open configuration tools
+Comment[de]=Lokalen Server prüfen und Konfigurationsprogramme öffnen
+Exec=servermgr --initial
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-servermgr-initial.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

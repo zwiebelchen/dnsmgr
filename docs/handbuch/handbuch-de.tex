@@ -1,5 +1,5 @@
 \documentclass[11pt,openany,oneside,numbers=noenddot]{scrbook}
-\usepackage[ngerman]{babel}
+\usepackage[ngerman,provide=*]{babel}
 \usepackage{ice2kdoc}
 \hypersetup{pdftitle={ice2k-Serververwaltung -- Administrationshandbuch},pdflang={de-DE}}
 \newenvironment{hinweis}{\begin{notebox}{Hinweis}}{\end{notebox}}
@@ -24,6 +24,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \section{Die Programme im Überblick}
 \begin{longtab}{L{25mm}L{67mm}L{58mm}}{\textbf{Befehl} & \textbf{Programm} & \textbf{Unterbau}}
 \prog{srvcfg} & Konfiguration des Servers, ab 2003 Serververwaltung & startet die übrigen Programme \\
+\prog{servermgr} & Server-Manager, Rollen und Features & APT, dpkg, systemd; Fachprogramme \\
 \prog{dcpromo} & Assistent zum Installieren von Active Directory & Samba \\
 \prog{dsadmin} & Active Directory-Benutzer und -Computer & Samba, LDAP \\
 \prog{domadmin} & Active Directory-Domänen und -Vertrauensstellungen & Samba \\
@@ -169,7 +170,7 @@ Die Datei \file{/etc/ice2k/edition} legt fest, welcher Windows-Version die Progr
 windows=srv03
 tools=srv03r2
 \end{lstlisting}
-\prog{windows} bestimmt das Aussehen (etwa der Anmeldung), \prog{tools} den Funktionsumfang der Verwaltungsprogramme. Fehlt \prog{tools}, gilt der Wert von \prog{windows}. Gültig sind \prog{2k}, \prog{srv03}, \prog{srv03r2}, \prog{srv08}, \prog{srv08r2}, \prog{srv12}, \prog{srv12r2}, \prog{srv16}, \prog{srv19} und \prog{srv22}. Umgesetzt sind bisher 2000 und Teile von 2003.
+\prog{windows} bestimmt das Aussehen (etwa der Anmeldung), \prog{tools} den Funktionsumfang der Verwaltungsprogramme. Fehlt \prog{tools}, gilt der Wert von \prog{windows}. Gültig sind \prog{2k}, \prog{srv03}, \prog{srv03r2}, \prog{srv08}, \prog{srv08r2}, \prog{srv12}, \prog{srv12r2}, \prog{srv16}, \prog{srv19}, \prog{srv22} und \prog{srv25}. Der Rollenkatalog des Server-Managers umfasst alle Profile; die Fachprogramme haben einen unterschiedlichen Funktionsstand.
 
 Für Mail gibt es einen eigenen Schalter: \prog{exchange=2003} schaltet Outlook Web Access und den System-Manager auf Exchange 2003 um.
 
@@ -232,6 +233,20 @@ Fehlt der Dienst zu einem Programm, bietet es an, ihn zu installieren. Ist er be
 
 Mit \prog{tools=srv03} erscheint stattdessen die \ui{Serververwaltung} (Abbildung~\ref{fig:serververwaltung}). \ui{Funktion hinzufügen oder entfernen} öffnet den Serverkonfigurations-Assistenten. Er zeigt alle Serverfunktionen mit \ui{Konfiguriert: Ja/Nein}, startet das passende Programm und prüft danach das Ergebnis.
 \shot{serververwaltung}{Serververwaltung wie in Windows Server 2003}
+
+\section{Rollen und Features (Server-Manager)}
+\prog{servermgr} ist ein eigenständiges lokales Programm mit deutscher und englischer Oberfläche. Ab dem Funktionsprofil \prog{srv08} startet \prog{srvcfg} den neuen Manager, wenn er installiert ist (Paket \prog{ice2k-servermgr}). Die klassischen Serverkonfigurations-Assistenten für 2000 und 2003 bleiben bestehen. Die 2000-/2003-Profile zeigen Serverfunktionen und ergänzende Komponenten, 2008/R2 getrennte Rollen- und Featureassistenten, ab 2012 eine gemeinsame Auswahl. Die Liste berücksichtigt Rollendienste und den Einführungszeitpunkt bis 2025; nicht integrierte Komponenten sind als solche gekennzeichnet. Das Profil in der Oberfläche gilt nur für die Sitzung.
+
+\begin{enumerate}
+\item \prog{servermgr} starten; optional \prog{--initial}, \prog{--roles}, \prog{--features} oder \prog{--all}. \prog{--wizard} öffnet direkt die Auswahl. Die Erstkonfiguration zeigt Rechnername, Zeitzone, Adressen und AD-Rolle und öffnet vorhandene Programme.
+\item In der Rollen- und Featureliste eine oder mehrere Komponenten über die Auswahlspalte oder Leertaste markieren. Rollendienste beziehen ihre übergeordnete Rolle ein. Paket- und Dienststatus sind getrennt von der eigentlichen Einrichtung.
+\item \ui{Prüfen} erstellt einen APT-Simulationsplan mit Abhängigkeiten und benötigten Fachprogrammen. Erst \ui{Übernehmen} und eine Bestätigung führen zur Installation mit \prog{i2ksudo}. APT-Maintainerskripte können Dienste starten oder neu starten. Der Plan wird unmittelbar vorher erneut geprüft; Paketentfernungen bei einer Installation werden abgelehnt.
+\item Besonders sensible Rollen (DC, DNS, DHCP, Dateiserver, RRAS, PKI, SAN, Keycloak) bereiten nur die Verwaltungsprogramme vor. Verwenden Sie anschließend die angebotenen Fachprogramme zur Konfiguration. Der Ergebnisbericht ist ein Paketbericht, kein Nachweis einer fertig eingerichteten Rolle. Die Paketquelle für die ice2k-Pakete muss bereits eingerichtet sein.
+\item Direkte Entfernung ist nur für isolierte Verwaltungspakete (gpmc und perfmon) möglich, sofern keine weiteren Pakete betroffen sind; kein Purge oder Autoremove. DC und RRAS werden im Fachprogramm zurückgebaut. Andere produktive Dienste müssen separat außer Betrieb genommen werden.
+\end{enumerate}
+
+Die Rolleninstallation ist lokal, noch nicht für andere Rechner oder Offline-Images verfügbar. Es werden keine Netzwerkadressen, Domänen, Speicher oder Freigaben automatisch umkonfiguriert. Für die Funktionsprofile und genaue Beschränkungen siehe auch \prog{servermgr/README.md}.
+
 
 \input{netz-de}
 

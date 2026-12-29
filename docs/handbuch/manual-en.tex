@@ -24,6 +24,7 @@ Some features of Windows Server 2003 are available as well. The edition switch t
 \section{The programs at a glance}
 \begin{longtab}{L{25mm}L{67mm}L{58mm}}{\textbf{Command} & \textbf{Program} & \textbf{Based on}}
 \prog{srvcfg} & Configure Your Server, from 2003 Manage Your Server & starts the other programs \\
+\prog{servermgr} & Server Manager, roles and features & APT, dpkg, systemd; dedicated tools \\
 \prog{dcpromo} & Active Directory Installation Wizard & Samba \\
 \prog{dsadmin} & Active Directory Users and Computers & Samba, LDAP \\
 \prog{domadmin} & Active Directory Domains and Trusts & Samba \\
@@ -169,7 +170,7 @@ The file \file{/etc/ice2k/edition} determines which version of Windows the progr
 windows=srv03
 tools=srv03r2
 \end{lstlisting}
-\prog{windows} controls the appearance (such as the logon), \prog{tools} the range of functions in the administrative tools. If \prog{tools} is missing, the value of \prog{windows} is used. Valid values are \prog{2k}, \prog{srv03}, \prog{srv03r2}, \prog{srv08}, \prog{srv08r2}, \prog{srv12}, \prog{srv12r2}, \prog{srv16}, \prog{srv19} and \prog{srv22}. So far, 2000 and parts of 2003 are implemented.
+\prog{windows} controls the appearance (such as the logon), \prog{tools} the range of functions in the administrative tools. If \prog{tools} is missing, the value of \prog{windows} is used. Valid values are \prog{2k}, \prog{srv03}, \prog{srv03r2}, \prog{srv08}, \prog{srv08r2}, \prog{srv12}, \prog{srv12r2}, \prog{srv16}, \prog{srv19}, \prog{srv22} and \prog{srv25}. The Server Manager role catalogue covers all profiles; dedicated tools have different levels of functionality.
 
 Mail has its own switch: \prog{exchange=2003} changes Outlook Web Access and System Manager to Exchange 2003.
 
@@ -232,6 +233,20 @@ If the service behind a program is missing, the program offers to install it. If
 
 With \prog{tools=srv03} you get \ui{Serververwaltung} \en{Manage Your Server} instead (Figure~\ref{fig:serververwaltung}). \ui{Funktion hinzufügen oder entfernen} \en{Add or remove a role} opens a wizard. It lists all server roles with \ui{Konfiguriert: Ja/Nein} \en{Configured: Yes/No}, starts the matching program and checks the result.
 \shot{serververwaltung}{Manage Your Server as in Windows Server 2003}
+
+\section{Roles and features (Server Manager)}
+\prog{servermgr} is a separate local tool with German and English interfaces. Starting with the \prog{srv08} tool profile, \prog{srvcfg} starts the new manager if installed (package \prog{ice2k-servermgr}). The original project tools for 2000 and 2003 remain available. Profiles 2000/2003 show server functions and supplementary components; 2008/R2 use separate role and feature selections, and 2012 onward uses a combined selection. The catalogue considers role services and introduction dates up to 2025. Unintegrated components are marked as such. The selected profile in the window only changes the current session.
+
+\begin{enumerate}
+\item Launch \prog{servermgr}, optionally with \prog{--initial}, \prog{--roles}, \prog{--features} or \prog{--all}. \prog{--wizard} opens the selection directly. Initial setup shows the host name, time zone, addresses, AD role and links to installed administration tools.
+\item Select one or more items via the selection column or space bar. Role services include their parent role. Package and service status are separate from actual configuration.
+\item \ui{Review} runs an APT simulation with dependencies and required administration tools. Only \ui{Apply} and explicit confirmation invoke \prog{i2ksudo}. Package maintainer scripts may start or restart services. The plan is rechecked immediately before applying and installation that would remove packages is rejected.
+\item Sensitive roles (DC, DNS, DHCP, file server, RRAS, PKI, SAN, Keycloak) only prepare the administration tools. Use the offered dedicated tools to configure them afterwards. The result is a package report, not proof of completed role configuration. The ice2k package repository must already be configured.
+\item Direct removal is limited to isolated administration packages (gpmc and perfmon) when no additional packages are affected. No purge or autoremove. Demote/decommission AD and routing in their dedicated tools. Other production services must be decommissioned separately.
+\end{enumerate}
+
+Installation targets only the local machine, not remote servers or offline images. Network addresses, domains, storage and shares are not reconfigured automatically. For profiles and detailed limitations see \prog{servermgr/README.md}.
+
 
 \input{netz-en}
 
