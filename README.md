@@ -206,7 +206,7 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 **Gesamtstruktur-Vertrauensstellungen** können ab Server 2003 in `domadmin` an der Stammdomäne angelegt werden (ein- und beidseitig, Samba-Trust-CLI). Die Namensraumprüfung ist lesend; ein Test zwischen zwei echten Gesamtstrukturen steht noch aus.
 
-**Schattenkopien** mit "Vorherige Versionen" für die Clients sind da
+**Schattenkopien** mit "Vorherige Versionen" für die Clients und opt-in Remote-VSS (FSRVP via Samba/Snapper auf geeigneten Dateiserver-Freigaben) sind da
 ([`common/shadow/`](common/shadow/README.md)), ebenso der **Ressourcen-Manager für
 Dateiserver** ([`fsrm/`](fsrm/README.md)), **DFS** mit domänenbasierten Stämmen und
 Replikation ([`dfs/`](dfs/README.md)) und die **Sicherung** mit Automatischer
@@ -219,7 +219,6 @@ Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Von den Neuerungen 
 | Befehlszeilentools `dsquery`, `dsadd`, `dsmod`, `gpresult`, `schtasks` | vorhandene Kerne, systemd-Timer |
 | Active Directory-Verbunddienste (AD FS, R2) | offen, z.B. Keycloak |
 | Datenträgerverwaltung: iSCSI-Ziele verbinden, Multipath erkennen (statt Speicher-Manager für SANs, R2) | open-iscsi, multipath-tools |
-| VSS: Schattenkopien von Freigaben, die Windows-Programme selbst auslösen | Samba FSRVP (`fss_agent`), Snapper |
 | ADAM (AD-Anwendungsmodus) | OpenLDAP |
 | Dienste für UNIX: UNIX-Attribute in AD (NFS-Freigaben sind da, siehe `compmgmt`) | RFC 2307 |
 | Anwendungspools (IIS 6.0) | PHP-FPM-Pools |
@@ -288,7 +287,7 @@ Rückmeldungen von echten Servern sind hier besonders nützlich.
 | Ereignisanzeige | Protokoll leeren mit vorherigem Speichern |
 | Datenträgerverwaltung | LVM-Volumes (nur Befehlsvorschau) |
 | DFS | Windows-Clients auf domänenbasierten Stämmen (geprüft mit `smbclient` und zwei Domänencontrollern), Syncthing als Dienst unter systemd und in der Fassung von Debian 13, große Bestände |
-| Schattenkopien | LVM-Thin-Pool (nur mit nachgestellten LVM-Befehlen), Zeitplan unter laufendem systemd, Windows-Explorer (geprüft mit `smbclient`), Freigaben auf einem Domänencontroller |
+| Schattenkopien | FSRVP/Snapper (Windows-Backupsoftware), LVM-Thin-Pool (nur mit nachgestellten LVM-Befehlen), Zeitplan unter laufendem systemd, Windows-Explorer (geprüft mit `smbclient`), Freigaben auf einem Domänencontroller |
 
 ## Gemeinsame Bausteine
 

@@ -93,6 +93,23 @@ int main(int argc, char** argv) {
 	CHECK(applyShares(conf, {}, "") == conf);
 	CHECK(ownDir("/.shadowcopy") && ownDir("/var/lib/ice2k/shadowcopy/x-1") && !ownDir(".snapshots"));
 
+	// FSRVP: independent Snapper provider, preservation of existing VFS,
+	// foreign configs, special shares and scheduled shadow-copy sync.
+	auto configs=parseSnapperConfigs("vss,/srv/daten\n\"quoted\",\"/srv/a,b\"\nwrong,relative\n");
+	CHECK(configs.size()==2 && configs[1].second=="/srv/a,b");
+	std::string vss,e;
+	CHECK(planVss(conf,"Daten","acl_xattr",true,vss,e));
+	CHECK(vss.find("registry shares = yes")!=std::string::npos && vss.find("include = registry")!=std::string::npos);
+	CHECK(vss.find("vfs objects = acl_xattr snapper")!=std::string::npos);
+	CHECK(applyShares(vss,all,"acl_xattr").find("vfs objects = acl_xattr snapper")!=std::string::npos);
+	std::string disabled;
+	CHECK(planVss(vss,"Daten","acl_xattr",false,disabled,e) && disabled.find("# ice2k-fsrvp: managed")==std::string::npos);
+	CHECK(!planVss(conf,"hand","",true,vss,e));
+	CHECK(!planVss(conf,"sysvol","",true,vss,e));
+	CHECK(!planVss(conf,"Daten","shadow_copy2",true,vss,e));
+	CHECK(!planVss("[global]\ninclude = /etc/samba/extra.conf\n[data]\npath = /srv\n","data","",true,vss,e));
+	CHECK(!planVss("[global]\n[data]\npath = /srv\nvfs objects = snapper\n","data","",false,vss,e));
+
 	printf(failed ? "%d Fehler\n" : "shadowcore: alles in Ordnung\n", failed);
 	return failed != 0;
 }

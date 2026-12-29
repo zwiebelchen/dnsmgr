@@ -96,6 +96,74 @@ public:
 	}
 };
 
+// FSRVP uses a separate, opt-in Snapper backend for individual shares.
+class VssDialog : public Dlg {
+	mmc::List* list;
+	FXTextField* name;
+	FXButton *prepare,*activate,*deactivate;
+	std::vector<VssShare> shares;
+	VssShare* selected() {
+		int i=list->currentRow(); return i>=0 && i<(int)shares.size()?&shares[i]:nullptr;
+	}
+	void update() {
+		auto* s=selected();
+		setOn(prepare,s && s->available && !s->backend.empty() && s->config.empty());
+		setOn(activate,s && s->available && !s->backend.empty() && !s->config.empty());
+		setOn(deactivate,s && s->managed && s->active);
+	}
+	void reload() {
+		std::string e;
+		list->clearItems(); shares.clear();
+		getApp()->beginWaitCursor();
+		bool ok=loadVss(root,shares,e);
+		getApp()->endWaitCursor();
+		if (!ok) { fail(e); update(); return; }
+		for (auto& s:shares) list->appendItem(fx(s.name+"\t"+s.path+"\t"+s.config+"\t"+s.status));
+		if (!shares.empty()) list->selectRow(0);
+		update();
+	}
+	void change(bool enable) {
+		auto* s=selected(); if (!s) return;
+		const VssShare copy=*s;
+		if (question(this,MBOX_YES_NO,"Remote-VSS (FSRVP)",
+			enable?"FSRVP für %s aktivieren? Samba-Registry-Shares werden ggf. eingeschaltet.\nSnapper-Berechtigungen separat auf Backupkonten begrenzen.":"FSRVP für %s deaktivieren? Snapper-Konfiguration und Snapshots bleiben erhalten.",
+			copy.name.c_str())!=MBOX_CLICKED_YES) return;
+		std::string e;
+		getApp()->beginWaitCursor(); bool ok=setVss(root,copy,enable,e); getApp()->endWaitCursor();
+		if (!ok) fail(e);
+		reload();
+	}
+public:
+	VssDialog(FXWindow* owner):Dlg(owner,"Remote-VSS (FSRVP)") {
+		button(buttons(),"Schließen",[this]{finish(true);},BUTTON_DEFAULT|BUTTON_INITIAL);
+		text(this,"Windows-Backupsoftware kann Snapshots per FSRVP anfordern.\n"
+		          "Eigenes Btrfs-Untervolume oder eingehängtes LVM-Thin-Volume je Freigabe erforderlich.\n"
+		          "Normale Schattenkopien und Snapper bleiben getrennt.");
+		list=listBox(this,205,{{"Freigabe",115},{"Pfad",210},{"Snapper",135},{"Status",200}});
+		list->setTarget(on([this]{update();},SEL_CHANGED));
+		FXHorizontalFrame* r=row(this);
+		label(r,"Neue Snapper-Konfiguration:");
+		name=field(r,"ice2k-vss");
+		prepare=button(r,"Anlegen",[this]{
+			auto* s=selected(); if (!s) return;
+			VssShare copy=*s;
+			if (question(this,MBOX_YES_NO,"Snapper","Snapper-Konfiguration für %s anlegen? Keine automatische Berechtigungsvergabe.",copy.path.c_str())!=MBOX_CLICKED_YES) return;
+			std::string e; getApp()->beginWaitCursor();
+			bool ok=prepareVss(root,copy,trimmed(name->getText()),e);
+			getApp()->endWaitCursor(); if (!ok) fail(e); reload();
+		});
+		r=row(this);
+		activate=button(r,"FSRVP aktivieren",[this]{change(true);});
+		deactivate=button(r,"FSRVP deaktivieren",[this]{change(false);});
+		button(r,"Aktualisieren",[this]{reload();});
+		text(this,"Keine automatische Rechtevergabe, kein VSS für lokale Windows-Datenträger.\n"
+		          "Backupkonto und gegebenenfalls Computerkonto in Snapper berechtigen; Handbuch beachten.");
+		setWidth(720); setHeight(390);
+		update();
+	}
+	void create() override { Dlg::create(); reload(); }
+};
+
 // ---------------------------------------------------------------------
 // Register
 // ---------------------------------------------------------------------
@@ -111,6 +179,7 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	onBtn = btn(r, "&Aktivieren", [this] { turnOn(); });
 	offBtn = btn(r, "&Deaktivieren", [this] { turnOff(); });
 	setBtn = btn(r, "&Einstellungen...", [this] { settings(); });
+	btn(row(this), "Remote-VSS (FSRVP)...", [this] { VssDialog(this).execute(PLACEMENT_OWNER); reload(); });
 	note = text(this, " \n ");
 	FXVerticalFrame* g = group(this, "Schattenkopien des ausgewählten Volumes", LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	r = row(g, LAYOUT_FILL_X | LAYOUT_FILL_Y);

@@ -481,6 +481,16 @@ Das Volume muss btrfs verwenden oder in einem LVM-Thin-Pool liegen. Bei ext4 ode
 Schattenkopien ersetzen keine Sicherung (Kapitel~\ref{ch:sicherung}): Sie liegen auf demselben Volume. \ui{Deaktivieren} löscht alle Kopien des Volumes. LVM ist noch nicht auf echter Hardware erprobt.
 \end{achtung}
 
+\subsection*{Remote-VSS für Backupsoftware (FSRVP)}
+Im Schattenkopien-Dialog öffnet \ui{Remote-VSS (FSRVP)...} die Verwaltung für Snapper-Freigaben. Auf einem eigenständigen Samba-Dateiserver oder AD-Mitglied (nicht dem DC) die Pakete \prog{snapper} und \prog{samba-vfs-modules} installieren. Die Freigabe muss exakt einem Btrfs-Untervolume oder ext4/XFS-Thin-LV-Mountpunkt entsprechen.
+\begin{enumerate}
+\item Freigabe wählen und ggf. eine Snapper-Konfiguration mit eindeutigem Namen anlegen. Anders als bei den Zeitplan-Schattenkopien wird hier kein anderer Snapshot-VFS gleichzeitig verwendet.
+\item \ui{FSRVP aktivieren}. Die GUI ergänzt \prog{snapper} in den VFS-Modulen und die Samba-Registry-Einstellungen; \prog{testparm} prüft die Konfiguration. Vorhandene fremde Snapshot-VFS und nicht aktive Registry-Einstellungen werden nicht überschrieben.
+\item Das Backupkonto (ggf. zusätzlich das AD-Computerkonto von DiskShadow) gezielt mit Samba-Backuprechten und Snapper \prog{ALLOW\_USERS}/\prog{ALLOW\_GROUPS} sowie bei Bedarf \prog{SYNC\_ACL=yes} berechtigen. Keine automatische Rechtevergabe. Samba bei Bedarf im Wartungsfenster neu starten.
+\item Mit Windows-Backupsoftware bzw. DiskShadow Snapshot anfordern, lesen und freigeben; mit \prog{snapper list} kontrollieren. Deaktivieren lässt Snapper-Konfiguration und Snapshots bestehen.
+\end{enumerate}
+Dies unterstützt SMB-Remote-Snapshots, nicht den vollständigen lokalen Windows-VSS-Dienst oder Anwendungs-Writer. Keine garantierte anwendungsübergreifende Konsistenz. Reale Windows-/FSRVP-Tests stehen noch aus; Snapper-Platzverbrauch separat überwachen.
+
 \section{Datenträgerverwaltung (diskmgmt)}
 Basisdatenträger sind Platten mit Partitionen, dynamische Datenträger entsprechen LVM. Rechtsklick in der grafischen Ansicht zeigt, was an der Stelle möglich ist: Partition erstellen, formatieren, erweitern, verkleinern oder löschen, bei LVM auch spiegeln und reparieren. An die Stelle von Laufwerkbuchstaben tritt der Ordner, unter dem das Laufwerk eingehängt wird; er kommt in \file{/etc/fstab}.
 \begin{achtung}

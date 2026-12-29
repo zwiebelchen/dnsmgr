@@ -49,6 +49,50 @@ Clients: ab Windows Vista eingebaut. Windows 2000 und XP brauchen den
   sind nachempfunden.
 - **Keine Sicherung:** Die Kopien liegen auf demselben Volume.
 
+## Remote-VSS: Windows-Backupsoftware (FSRVP)
+
+Die vorhandenen zeitgesteuerten Schattenkopien sind kein vollständiger Windows-VSS-Dienst.
+Ab Server 2003 bietet das Register zusätzlich **Remote-VSS (FSRVP)...**:
+Samba empfängt die Remote-Snapshot-Anfragen und reicht sie über `vfs_snapper`
+an Snapper/D-Bus weiter. Es werden keine eigenen Windows-VSS-Writer implementiert.
+
+1. Auf einem eigenständigen Samba-Dateiserver oder AD-Mitglied installieren:
+   `apt install snapper samba-vfs-modules btrfs-progs lvm2`. Nicht auf dem AD-DC.
+2. Eine normale Freigabe mit einem eigenen Btrfs-Untervolume oder exakt dem
+   Mountpunkt eines ext4/XFS-Thin-LVs vorbereiten. Keine Pfad-Aliase, Root,
+   Bind-Mounts oder Unterordner eines Thin-LVs. Kein anderes Snapshot-VFS
+   auf dieser Freigabe; bestehende zeitgesteuerte Snapshots bleiben unabhängig.
+3. Im Dialog Freigabe wählen. Vorhandene Snapper-Konfiguration mit exakt
+   passendem Pfad wird erkannt; andernfalls mit eindeutigem Namen anlegen.
+   Die neue Konfiguration aktiviert keine automatischen Snapper-Zeitpläne.
+4. FSRVP aktivieren: Die GUI ergänzt bestehende VFS-Module um `snapper`
+   und, falls noch nicht aktiv, `registry shares = yes` und
+   `include = registry` in [global]. Vorhandene nicht aktive Registry-Daten,
+   externe Includes und abweichende Snapshot-VFS werden nicht überschrieben.
+   `testparm` prüft die Änderung; Sicherung: `smb.conf.ice2k-fsrvp`.
+   Bei Bedarf Samba im Wartungsfenster neu starten und Clients neu verbinden.
+5. Berechtigungen gezielt setzen, z.B.
+   `snapper -c ice2k-vss set-config ALLOW_USERS=backupfachkonto SYNC_ACL=yes`.
+   Das Konto muss auf Linux/NSS auflösbar sein, Samba-seitig die erforderlichen
+   Backuprechte besitzen und auf die Freigabe zugreifen können. DiskShadow
+   authentifiziert sich zunächst ggf. mit einem AD-Computerkonto, das ebenfalls
+   geeignet berechtigt werden muss. Keine Freigabe an allgemeine Benutzergruppen.
+   Der Dialog vergibt absichtlich keine Rechte automatisch.
+6. Mit `snapper -c ice2k-vss list` und einem geeigneten FSRVP-Client (z.B.
+   DiskShadow auf einem unterstützten Windows Server) einen Snapshot anfordern,
+   lesen und wieder freigeben. Auf beiden Backend-Typen und mit den tatsächlich
+   eingesetzten Backupkonten testen. Snapper-Platzverbrauch separat überwachen.
+
+Deaktivieren entfernt nur das von ice2k hinzugefügte VFS-Modul; globale
+Registry-Einstellungen, Snapper-Konfiguration und Snapshots bleiben bestehen.
+Snapper und der interne Zeitplan sind getrennte Snapshot-Verwaltungen.
+Kein lokaler Windows-VSS-Provider, keine Linux-Anwendungs-Writer, keine
+garantierte anwendungs- oder volumenübergreifende Konsistenz. FSRVP-Live-Tests
+stehen noch aus.
+
+Referenz: [Samba vfs_snapper](https://www.samba.org/samba/docs/current/man-html/vfs_snapper.8.html),
+[Snapper (Debian)](https://manpages.debian.org/trixie/snapper/snapper.8.en.html).
+
 ## Test
 
 ```sh

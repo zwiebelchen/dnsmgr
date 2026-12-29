@@ -206,6 +206,10 @@ static void rewrite(std::vector<std::string>& s, const Target* t, const std::str
 		if (l.key == "vfsobjects" || l.key == "vfsobject") { mods = modules(l.value); has = true; }
 		if (l.key == "shadow:snapdir") (ownDir(l.value) ? own : foreign) = true;
 	}
+	// FSRVP shares have their own snapshot provider; never overwrite it
+	// when the older volume-based Previous Versions configuration changes.
+	if (std::find(mods.begin(), mods.end(), "snapper") != mods.end() ||
+	    std::find(mods.begin(), mods.end(), "shell_snap") != mods.end()) return;
 	const bool loaded = has && std::find(mods.begin(), mods.end(), "shadow_copy2") != mods.end();
 	// Von Hand eingerichtet (auch ohne snapdir, dann gilt die Vorgabe .snapshots)
 	if (foreign || (loaded && !own)) return;
@@ -338,5 +342,247 @@ bool disable(const Runner& run, const Volume& v, std::string& error) {
 
 bool create(const Runner& run, const Volume& v, std::string& error) { std::string o; return script(run, { "create", v.mount }, o, error); }
 bool remove(const Runner& run, const Volume& v, const std::string& c, std::string& error) { std::string o; return script(run, { "delete", v.mount, c }, o, error); }
+
+// ---------------------------------------------------------------------
+// FSRVP: exact Snapper config per share, never mix snapshot providers.
+// ---------------------------------------------------------------------
+static constexpr const char* VSS_MARKER = "# ice2k-fsrvp: managed";
+static bool hasModule(const std::vector<std::string>& mods, const std::string& name) {
+	return std::find(mods.begin(),mods.end(),name)!=mods.end();
+}
+static bool otherSnapshot(const std::vector<std::string>& mods) {
+	return hasModule(mods,"shadow_copy") || hasModule(mods,"shadow_copy2") ||
+	       hasModule(mods,"shell_snap") || hasModule(mods,"btrfs") || hasModule(mods,"zfs_fsrvp");
+}
+static bool safeConfigName(const std::string& s) {
+	return !s.empty() && s.size()<=64 && s[0]!='-' && s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos;
+}
+std::vector<std::pair<std::string,std::string>> parseSnapperConfigs(const std::string& csv) {
+	std::vector<std::pair<std::string,std::string>> out;
+	for (const auto& line : lines(csv)) {
+		std::vector<std::string> fields; std::string value; bool quoted=false;
+		for (size_t i=0;i<line.size();++i) {
+			char c=line[i];
+			if (c=='"') {
+				if (quoted && i+1<line.size() && line[i+1]=='"') { value+='"'; ++i; }
+				else quoted=!quoted;
+			} else if (c==','&&!quoted) { fields.push_back(value); value.clear(); }
+			else value+=c;
+		}
+		fields.push_back(value);
+		if (!quoted && fields.size()==2 && safeConfigName(fields[0]) &&
+		    !fields[1].empty() && fields[1][0]=='/' && fields[1].find_first_of("\r\n\t")==std::string::npos)
+			out.emplace_back(fields[0],fields[1]);
+	}
+	return out;
+}
+
+struct VssSection {
+	std::vector<std::string> raw;
+	std::string name;
+};
+static std::vector<VssSection> vssSections(const std::string& conf) {
+	std::vector<VssSection> sections(1);
+	for (const auto& raw : lines(conf)) {
+		auto l=parseLine(raw);
+		if (l.section) { sections.emplace_back(); sections.back().name=lower(l.value); }
+		sections.back().raw.push_back(raw);
+	}
+	return sections;
+}
+static std::vector<std::string> sectionMods(const VssSection& s, const std::string& def) {
+	auto mods=modules(def);
+	for (const auto& raw:s.raw) {
+		auto l=parseLine(raw);
+		if (l.key=="vfsobjects" || l.key=="vfsobject") mods=modules(l.value);
+	}
+	return mods;
+}
+static bool managedVss(const VssSection& s) {
+	return std::any_of(s.raw.begin(),s.raw.end(),[](const std::string& l){return trim(l)==VSS_MARKER;});
+}
+static bool registrySettings(const std::vector<VssSection>& sections, bool& active, std::string& error) {
+	int globals=0, registry=0, include=0;
+	for (const auto& s:sections) {
+		if (s.name=="global") ++globals;
+		for (const auto& raw:s.raw) {
+			auto l=parseLine(raw);
+			if (l.key=="include") {
+				if (s.name!="global" || lower(l.value)!="registry") {
+					error="Externe smb.conf-Includes bitte manuell konfigurieren; keine automatische Änderung."; return false;
+				}
+				++include;
+			}
+			if (s.name=="global" && l.key=="registryshares") {
+				if (!truthy(l.value)) { error="registry shares ist explizit deaktiviert."; return false; }
+				++registry;
+			}
+			if (l.key=="configbackend") { error="Explizites config backend wird nicht automatisch geändert."; return false; }
+		}
+	}
+	if (globals!=1 || registry>1 || include>1 || registry!=include) {
+		error="Genau ein [global]-Abschnitt und entweder beide oder keine Registry-Einstellungen erforderlich."; return false;
+	}
+	active=registry==1; return true;
+}
+bool planVss(const std::string& conf, const std::string& share, const std::string& defaultVfs,
+             bool enable, std::string& result, std::string& error) {
+	auto sections=vssSections(conf);
+	auto eligible=sharesOf(conf);
+	if (std::count_if(eligible.begin(),eligible.end(),[&](const Share& s){return lower(s.name)==lower(share);})!=1) {
+		error="Keine eindeutige normale Dateifreigabe."; return false;
+	}
+	bool registry=false;
+	if (enable && !registrySettings(sections,registry,error)) return false;
+	int found=0;
+	for (auto& s:sections) {
+		if (s.name=="global" && enable&&!registry) {
+			s.raw.push_back("\tregistry shares = yes");
+			s.raw.push_back("\tinclude = registry");
+		}
+		if (s.name!=lower(share)) continue;
+		++found;
+		auto mods=sectionMods(s,defaultVfs);
+		const bool has=hasModule(mods,"snapper"), managed=managedVss(s);
+		if (enable) {
+			if (otherSnapshot(mods) || has || managed) { error="Andere Snapshot-VFS oder bereits vorhandene Snapper-Konfiguration; nicht überschreiben."; return false; }
+			mods.push_back("snapper");
+		} else {
+			if (!managed || !has) { error="Nur von ice2k aktivierte FSRVP-Freigaben werden geändert."; return false; }
+			mods.erase(std::remove(mods.begin(),mods.end(),"snapper"),mods.end());
+		}
+		std::vector<std::string> renamed;
+		for (const auto& raw:s.raw) {
+			auto l=parseLine(raw);
+			if (l.key=="vfsobjects" || l.key=="vfsobject" || trim(raw)==VSS_MARKER) continue;
+			renamed.push_back(raw);
+		}
+		if (enable || mods!=modules(defaultVfs)) renamed.push_back("\tvfs objects = "+joined(mods));
+		if (enable) renamed.push_back(VSS_MARKER);
+		s.raw=std::move(renamed);
+	}
+	if (found!=1) { error="Freigabe nicht eindeutig."; return false; }
+	result.clear();
+	for (const auto& s:sections) for (const auto& raw:s.raw) result+=raw+"\n";
+	return true;
+}
+
+static bool snapperConfigs(const Runner& run, std::vector<std::pair<std::string,std::string>>& configs,std::string& error) {
+	std::string out,err;
+	if (run({"env","LC_ALL=C","snapper","--csvout","--no-headers","list-configs","--columns","config,subvolume"},"",out,err)!=0) {
+		error="Snapper nicht verfügbar: Paket snapper installieren und D-Bus prüfen.\n"+trim(err); return false;
+	}
+	configs=parseSnapperConfigs(out); return true;
+}
+static std::string vssBackend(const Runner& run,const std::string& path) {
+	std::string out,err;
+	// Only exact Btrfs subvolumes or roots of ext4/XFS thin LVs. No
+	// global root filesystem, path symlinks, bind mounts or nested shares.
+	if (path=="/" || path.find_first_of("\r\n\t")!=std::string::npos) return {};
+	if (run({"realpath","-e","--",path},"",out,err)!=0 || trim(out)!=path) return {};
+	if (run({"findmnt","-n","-o","FSTYPE","-T",path},"",out,err)!=0) return {};
+	const std::string fs=trim(out);
+	if (fs=="btrfs") {
+		if (run({"stat","-c","%i","--",path},"",out,err)==0 && trim(out)=="256" &&
+		    run({"btrfs","subvolume","show",path},"",out,err)==0) return "btrfs";
+		return {};
+	}
+	if (fs!="ext4" && fs!="xfs") return {};
+	if (!script(run,{"probe"},out,err)) return {};
+	for (const auto& v:parseProbe(out)) if (v.mount==path && v.kind=="thin" && v.fstype==fs) return "lvm("+fs+")";
+	return {};
+}
+
+bool loadVss(const Runner& run, std::vector<VssShare>& shares, std::string& error) {
+	std::string conf, out,err;
+	if (!readConf(run,conf)) { error="smb.conf konnte nicht gelesen werden."; return false; }
+	std::vector<std::pair<std::string,std::string>> configs;
+	if (!snapperConfigs(run,configs,error)) return false;
+	auto sections=vssSections(conf);
+	auto def=defaultVfs(run);
+	shares.clear();
+	for (const auto& sh:sharesOf(conf)) {
+		VssShare x; x.name=sh.name; x.path=sh.path;
+		for (const auto& s:sections) if (s.name==lower(sh.name)) {
+			auto mods=sectionMods(s,def);
+			x.active=hasModule(mods,"snapper"); x.managed=managedVss(s);
+			x.available=!otherSnapshot(mods) && !x.active && !x.managed;
+		}
+		for (const auto& p:configs) if (p.second==x.path) x.config=p.first;
+		x.backend=vssBackend(run,x.path);
+		if (x.active) x.status=x.managed?"Aktiv (ice2k)":"Aktiv (extern)";
+		else if (!x.available) x.status="Andere Snapshot-VFS";
+		else if (x.backend.empty()) x.status="Kein geeignetes Volume";
+		else if (x.config.empty()) x.status="Snapper-Konfiguration fehlt";
+		else x.status="Bereit";
+		shares.push_back(std::move(x));
+	}
+	return true;
+}
+
+static bool standaloneVss(const Runner& run,std::string& error) {
+	std::string out,err;
+	if (run({"testparm","-s","--parameter-name=server role"},"",out,err)!=0 ||
+	    (lower(trim(out))!="standalone server" && lower(trim(out))!="member server")) {
+		error="FSRVP wird hier nur auf Samba-Dateiservern (Standalone/Mitglied), nicht auf AD-DCs eingerichtet."; return false;
+	}
+	if (run({"sh","-c","find /usr/lib /usr/lib64 -path '*/samba/vfs/snapper.so' -print -quit 2>/dev/null | grep -q ."},"",out,err)!=0) {
+		error="Samba-Modul snapper.so fehlt (samba-vfs-modules)."; return false;
+	}
+	return true;
+}
+
+bool prepareVss(const Runner& run,const VssShare& share,const std::string& config,std::string& error) {
+	std::vector<VssShare> current;
+	if (!standaloneVss(run,error) || !loadVss(run,current,error)) return false;
+	for (const auto& x:current) if (x.name==share.name && x.path==share.path && x.available && x.config.empty() && !x.backend.empty()) {
+		if (!safeConfigName(config)) { error="Konfigurationsname: Buchstaben, Ziffern, _ und - (max. 64)."; return false; }
+		std::string out,err;
+		if (run({"snapper","-c",config,"create-config","-f",x.backend,x.path},"",out,err)!=0) { error="Snapper-Konfiguration fehlgeschlagen: "+trim(err); return false; }
+		if (run({"snapper","-c",config,"set-config","TIMELINE_CREATE=no","TIMELINE_CLEANUP=no","NUMBER_CLEANUP=no","EMPTY_PRE_POST_CLEANUP=no"},"",out,err)!=0) {
+			error="Konfiguration angelegt, aber automatische Snapper-Zeitpläne konnten nicht deaktiviert werden. Bitte manuell prüfen: "+trim(err); return false;
+		}
+		return true;
+	}
+	error="Freigabe nicht geeignet oder Snapper-Konfiguration existiert bereits."; return false;
+}
+
+bool setVss(const Runner& run,const VssShare& share,bool enable,std::string& error) {
+	std::string conf,out,err,hash,neu;
+	if (enable && !standaloneVss(run,error)) return false;
+	if (enable) {
+		std::vector<VssShare> current;
+		if (!loadVss(run,current,error)) return false;
+		if (std::none_of(current.begin(),current.end(),[&](const VssShare& x){
+			return x.name==share.name && x.path==share.path && x.available && !x.config.empty() && !x.backend.empty();
+		})) { error="Keine passende vorbereitete Snapper-Konfiguration."; return false; }
+	}
+	if (run({"sha256sum",SMB_CONF},"",hash,err)!=0 || !readConf(run,conf)) { error="smb.conf nicht lesbar."; return false; }
+	if (enable) {
+		bool registry=false;
+		if (!registrySettings(vssSections(conf),registry,error)) return false;
+		if (!registry && (run({"net","conf","list"},"",out,err)!=0 || !trim(out).empty())) {
+			error="Registry enthält bereits Einstellungen oder ist nicht lesbar. Bitte Registry-Shares manuell prüfen/aktivieren."; return false;
+		}
+	}
+	if (!planVss(conf,share.name,defaultVfs(run),enable,neu,error)) return false;
+	// Atomic replacement, validated with Samba; fail if anyone edited the
+	// file in the meantime, refuse symlink configurations.
+	const std::string digest=hash.substr(0,hash.find(' '));
+	if (run({"sh","-c",
+		"set -eu; f=$1; [ -f \"$f\" ] && [ ! -L \"$f\" ]; "
+		"exec 9>/run/lock/ice2k-fsrvp.lock; flock -x 9; "
+		"t=$(mktemp /etc/samba/.ice2k-fsrvp.XXXXXX); trap 'rm -f -- \"$t\"' EXIT; "
+		"cat >\"$t\"; testparm -s \"$t\" >/dev/null; "
+		"[ \"$(sha256sum \"$f\" | cut -d' ' -f1)\" = \"$2\" ]; "
+		"cp -p -- \"$f\" \"$f.ice2k-fsrvp\"; chmod --reference=\"$f\" \"$t\"; chown --reference=\"$f\" \"$t\"; mv -fT -- \"$t\" \"$f\"",
+		"sh",SMB_CONF,digest},neu,out,err)!=0) {
+		error="smb.conf nicht geändert (Validierung, gleichzeitige Änderung oder Rechte): "+trim(err); return false;
+	}
+	if (run({"smbcontrol","all","reload-config"},"",out,err)!=0) {
+		error="Konfiguration gespeichert; Samba-Reload fehlgeschlagen. Dienst im Wartungsfenster prüfen."; return false;
+	}
+	return true;
+}
 
 } // namespace shadow

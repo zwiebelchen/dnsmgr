@@ -481,6 +481,16 @@ The volume must use btrfs or be in an LVM thin pool. It does not work with ext4 
 Shadow copies are not a backup (chapter~\ref{ch:backup}): they are on the same volume. \ui{Deaktivieren} \en{Disable} deletes all copies of the volume. LVM has not been tested on real hardware yet.
 \end{achtung}
 
+\subsection*{Remote VSS for backup software (FSRVP)}
+In the shadow-copy dialog, \ui{Remote-VSS (FSRVP)...} opens the Snapper share manager. Install \prog{snapper} and \prog{samba-vfs-modules} on a standalone Samba file server or AD member (not a DC). The share must exactly match a Btrfs subvolume or an ext4/XFS thin-LV mount point.
+\begin{enumerate}
+\item Select the share and, if necessary, create a uniquely named Snapper configuration. Unlike the scheduled shadow copies, this does not use another snapshot VFS at the same time.
+\item Select \ui{FSRVP aktivieren} (Enable FSRVP). The GUI adds the \prog{snapper} VFS module and Samba registry settings; \prog{testparm} validates the configuration. Existing foreign snapshot providers and inactive registry data are not overwritten.
+\item Grant the backup account (and, where necessary, the DiskShadow AD computer account) the specific Samba backup rights and Snapper \prog{ALLOW\_USERS}/\prog{ALLOW\_GROUPS}, with \prog{SYNC\_ACL=yes} if needed. No automatic permission grants. Restart Samba in a maintenance window if necessary.
+\item Request, read and release a snapshot with Windows backup software or DiskShadow; check with \prog{snapper list}. Disabling FSRVP preserves the Snapper configuration and snapshots.
+\end{enumerate}
+This supports remote SMB snapshots, not the complete local Windows VSS service or application writers. Cross-application consistency is not guaranteed. Live Windows/FSRVP tests remain outstanding; monitor Snapper space usage separately.
+
 \section{Disk Management (diskmgmt)}
 Basic disks are disks with partitions; dynamic disks correspond to LVM. Right-click in the graphical view to see what is possible there: create, format, extend, shrink or delete partitions, and with LVM also mirror and repair. Instead of drive letters there is the folder where the volume is mounted; it is added to \file{/etc/fstab}.
 \begin{achtung}

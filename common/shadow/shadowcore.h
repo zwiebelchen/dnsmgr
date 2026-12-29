@@ -67,4 +67,16 @@ bool remove(const Runner& run, const Volume& v, const std::string& copy, std::st
 // smb.conf an die eingeschalteten Volumes anpassen; except gilt als ausgeschaltet
 bool syncShares(const Runner& run, std::string& error, const std::string& except = "");
 
+// Separate Windows remote VSS (FSRVP) via Samba vfs_snapper.
+struct VssShare {
+	std::string name, path, config, backend, status;
+	bool active = false, managed = false, available = false;
+};
+std::vector<std::pair<std::string,std::string>> parseSnapperConfigs(const std::string& csv);
+bool planVss(const std::string& conf, const std::string& share, const std::string& defaultVfs,
+             bool enable, std::string& result, std::string& error);
+bool loadVss(const Runner& run, std::vector<VssShare>& shares, std::string& error);
+bool prepareVss(const Runner& run, const VssShare& share, const std::string& config, std::string& error);
+bool setVss(const Runner& run, const VssShare& share, bool enable, std::string& error);
+
 } // namespace shadow
