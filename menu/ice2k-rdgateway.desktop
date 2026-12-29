@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Remote Desktop Gateway
+Name[de]=Remotedesktop-Gateway
+Comment=Configure an OIDC-protected Remote Desktop Gateway
+Comment[de]=RD-Gateway mit OIDC und Zielserverliste verwalten
+Exec=rdgateway
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-rdgateway.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

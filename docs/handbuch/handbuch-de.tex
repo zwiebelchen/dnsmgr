@@ -778,6 +778,18 @@ Mit RemoteApp erscheint nur das Fenster eines Programms auf dem Client. Windows 
 Der Sitzungshost verwendet zunächst ein selbstsigniertes Zertifikat. Die RDP-Dateien enthalten deshalb \prog{authentication level:i:0}, der Client prüft den Server also nicht. Mit einem eigenen Zertifikat setzen Sie den Wert auf 2.
 \end{hinweis}
 
+\subsection*{Remotedesktop-Gateway (rdgateway)}
+Ab Server 2008 führt der Server-Manager den Rollendienst RD-Gateway; im RemoteApp-Manager öffnet \ui{RD-Gateway...} die separate Konsole. \prog{ice2k-rdgateway} erzeugt eine private Docker-Compose-Konfiguration für rdpgw v3.2.1 (MS-TSGU); Docker und Compose V2 müssen separat bereitstehen. Die Konsole als berechtigter Nicht-root-Deployment-Benutzer starten.
+\begin{enumerate}
+\item Dedizierten DNS-Namen, erreichbare IPv4-Bind-Adresse und HTTPS-Port, vertrauenswürdiges PEM-Zertifikat samt Schlüssel vorbereiten. Der Standard ist Loopback. Sitzungshosts benötigen eigene vertrauenswürdige Zertifikate mit passendem DNS-Namen.
+\item In Keycloak einen vertraulichen OIDC-Client mit Standard Flow und exakt \prog{https://gateway.example.org/callback} (ggf. Port), den Scopes openid/profile/email und Browser-MFA (TOTP/WebAuthn) einrichten. Den Clientzugang auf berechtigte Nutzer beschränken und unberechtigte Anmeldung testen.
+\item DNS-Namen und Ports der Sitzungshosts, Issuer-URL, Client-ID/Secret und TLS-Dateien eintragen. Optional einen auf allen Hosts veröffentlichten RemoteApp-Alias wählen. Neue private Konfiguration erzeugen; danach bewusst starten.
+\item Gateway-Website im Browser öffnen, anmelden, Ziel auswählen und die RDP-Datei in mstsc öffnen. Der Gateway-Token gilt fünf Minuten und ist an Client-IP und Ziel gebunden; der Sitzungshost kontrolliert weiterhin Anmeldung und Anwendungsrechte.
+\end{enumerate}
+\begin{achtung}
+Keine ungeprüften Zertifikate: authentication level:i:1 lehnt Authentifizierungsfehler ab. Keine beliebigen Ziele, Smartcards oder Geräteumleitung. Secrets und private TLS-Schlüssel liegen im privaten Deployment-Ordner. Direkte RDP-Zugriffe von außen sperren, Gateway-Egress und Docker-Firewall begrenzen. DNS, Firewall, Apache und laufende Dienste bleiben unverändert. Stoppen kann Sitzungen trennen. Status und Logs in der Konsole; Details in \file{rdgateway/README.md}. Live-Tests mit mstsc und Keycloak stehen aus.
+\end{achtung}
+
 \subsection*{Im Browser: Web Access}\label{sec:webaccess}
 Mit Web Access starten Benutzer die Programme im Browser, ganz ohne RDP-Client.
 \begin{enumerate}

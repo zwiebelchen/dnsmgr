@@ -169,6 +169,18 @@ Check manually with `sudo weston-rail-access --validate /etc/weston-rail/apps.co
 See [Weston RAIL access policy](https://github.com/zwiebelchen/weston-mirror/blob/freerdp3-debian13/README-RAIL.md)
 for more details.
 
+## RD-Gateway / RD Gateway (DE/EN)
+
+Über **RD-Gateway...** oder `rdgateway` lässt sich ein echter MS-TSGU-Gateway
+für Windows-RDP-Clients neben dem bisherigen Sitzungshost einrichten.
+Siehe [rdgateway](../rdgateway/README.md). OIDC/Keycloak übernimmt die
+Gateway-Anmeldung (inklusive MFA); der Zielhost prüft weiterhin PAM bzw. NLA.
+Die direkte RDP-Datei-Funktion und das bestehende Web Access bleiben unverändert.
+
+Open **RD-Gateway...** or run `rdgateway` for the separate MS-TSGU gateway.
+It uses OIDC/MFA at the gateway and the existing authentication on the session
+host, not a replacement for the existing RAIL broker or direct RDP path.
+
 ## Was fehlt
 
 - Dialoge des Originals: RemoteApp-Manager und RemoteApp-Assistent aus Server

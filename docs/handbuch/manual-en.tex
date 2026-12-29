@@ -778,6 +778,18 @@ With RemoteApp, only the window of one program appears on the client. Windows ha
 The session host starts out with a self-signed certificate. The RDP files therefore contain \prog{authentication level:i:0}, which means the client does not verify the server. Once you use your own certificate, set the value to 2.
 \end{hinweis}
 
+\subsection*{Remote Desktop Gateway (rdgateway)}
+From Server 2008 the Server Manager lists the RD Gateway role service; \ui{RD-Gateway...} opens the separate console from RemoteApp. \prog{ice2k-rdgateway} creates a private Docker Compose deployment for rdpgw v3.2.1 (MS-TSGU); provide Docker and Compose V2 separately. Run the console as an authorised non-root deployment owner.
+\begin{enumerate}
+\item Prepare a dedicated DNS name, reachable IPv4 binding and HTTPS port, trusted PEM certificate and key. The default binding is loopback. Session hosts require their own trusted certificates matching their DNS names.
+\item In Keycloak create a confidential OIDC client with standard flow and exact \prog{https://gateway.example.org/callback} (including any port), openid/profile/email scopes and required browser MFA (TOTP/WebAuthn). Restrict admission to authorised users and test denied access.
+\item Enter the approved session host DNS names and ports, issuer URL, client ID/secret and TLS files. Optionally select a published RemoteApp alias common to all targets. Create a new private deployment; start it explicitly.
+\item Open the gateway site in a browser, authenticate, select a target and open the downloaded RDP file in mstsc. The gateway token expires after five minutes and is bound to the client IP and destination. The session host still checks login and application permissions.
+\end{enumerate}
+\begin{achtung}
+No unverified certificates: authentication level:i:1 refuses authentication failures. No arbitrary destinations, smartcards or device redirection. The private deployment directory contains secrets and TLS keys. Block direct external RDP; limit gateway egress and Docker forwarding. No changes to DNS, firewall, Apache or existing services. Stopping may disconnect sessions. Status and logs are available in the console; details in \file{rdgateway/README.md}. Live mstsc and Keycloak tests remain outstanding.
+\end{achtung}
+
 \subsection*{In the browser: Web Access}\label{sec:webaccess}
 With Web Access, users start the programs in their browser, without any RDP client.
 \begin{enumerate}

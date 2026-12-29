@@ -375,7 +375,7 @@ class RemoteApp : public FXMainWindow {
 protected:
 	RemoteApp() {}
 public:
-	enum { ID_PARTS = FXMainWindow::ID_LAST, ID_APPS, ID_INSTALL, ID_START, ID_STOP, ID_PORT, ID_ADD, ID_EDIT, ID_REMOVE, ID_RDP, ID_PUBLISH, ID_BROWSER, ID_TSADMIN, ID_ACCESS, ID_REFRESH };
+	enum { ID_PARTS = FXMainWindow::ID_LAST, ID_APPS, ID_INSTALL, ID_START, ID_STOP, ID_PORT, ID_ADD, ID_EDIT, ID_REMOVE, ID_RDP, ID_PUBLISH, ID_BROWSER, ID_TSADMIN, ID_GATEWAY, ID_ACCESS, ID_REFRESH };
 	RemoteApp(FXApp* a);
 	virtual void create();
 	long onCommand(FXObject*, FXSelector, void*);
@@ -425,6 +425,7 @@ RemoteApp::RemoteApp(FXApp* a) : FXMainWindow(a, programTitle(), NULL, NULL, DEC
 	h = new FXHorizontalFrame(g, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
 	button(h, "&Web Access veröffentlichen...", ID_PUBLISH);
 	button(h, "Im Browser öff&nen", ID_BROWSER);
+	button(h, "RD-&Gateway...", ID_GATEWAY);
 	webNote = new FXLabel(h, " ", NULL, JUSTIFY_LEFT | LAYOUT_CENTER_Y);
 
 	g = new FXGroupBox(this, "RemoteApp-Programme", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,6,10, 0,6);
@@ -805,6 +806,9 @@ long RemoteApp::onCommand(FXObject*, FXSelector sel, void*) {
 	case ID_PUBLISH: publishWeb(); break;
 	case ID_BROWSER:
 		if (fork() == 0) { setsid(); execlp("xdg-open", "xdg-open", web.url().c_str(), (char*)NULL); _exit(127); }
+		return 1;
+	case ID_GATEWAY:
+		if (fork() == 0) { setsid(); execlp("rdgateway", "rdgateway", (char*)NULL); _exit(127); }
 		return 1;
 	case ID_TSADMIN:
 		if (fork() == 0) { setsid(); execlp("tsadmin", "tsadmin", (char*)NULL); _exit(127); }
