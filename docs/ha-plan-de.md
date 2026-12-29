@@ -139,6 +139,8 @@ Multichannel, normales CTDB-Failover und CA. Kein produktiver CA-Standard.
 
 ## Eigene Cluster-Verwaltung (Punkt 17)
 
+Der erweiterte Stand enthält Zwei-Knoten-Quorum mit QNetd/ffsplit, IPMI-Fencing, kontrollierte Tests, einfache VIP-/Web-Ressourcen, Constraints und einen separaten Keepalived-Unicast-Assistenten. Live-Abnahme weiterhin offen; siehe [clustermgr](../clustermgr/README.md).
+
 Das neue Unterprojekt `clustermgr` enthält den ersten Pacemaker-Pilot (siehe [README](../clustermgr/README.md)). Im weiteren Ausbau soll es vorhandene Hosts
 inventarisieren und den Besitzer jeder HA-Ressource eindeutig anzeigen:
 Knoten, Quorum/Zeuge, Fencing, Ressourcen/Ressourcengruppen, Netze, VIPs,

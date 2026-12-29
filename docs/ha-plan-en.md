@@ -133,6 +133,8 @@ separately. Do not enable experimental CA by default in production.
 
 ## Cluster management (item 17)
 
+The extended implementation includes two-node QNetd/ffsplit, IPMI fencing, controlled tests, simple VIP/web resources, constraints and a separate Keepalived unicast wizard. Live acceptance remains outstanding; see [clustermgr](../clustermgr/README.md).
+
 The new subproject `clustermgr` includes the first Pacemaker pilot (see [README](../clustermgr/README.md)). Further work should inventory existing
 hosts and show the unambiguous owner of each HA resource: nodes,
 quorum/witness, fencing, resources/resource groups, networks, VIPs,

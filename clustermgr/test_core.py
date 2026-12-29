@@ -37,7 +37,7 @@ class Tests(unittest.TestCase):
             with self.assertRaises(core.Error):core.vip_args(data|{"ip":ip})
     def test_names_and_password(self):
         self.assertEqual(core.nodes("a b c"),["a","b","c"])
-        for value in ("a b","a b a","a b --force","a b c..example"):
+        for value in ("a","a b a","a b --force","a b c..example"):
             with self.assertRaises(core.Error):core.nodes(value)
         with self.assertRaises(core.Error):core.password("test:longpassword")
     def test_new_node_guard(self):
