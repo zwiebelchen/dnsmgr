@@ -16,6 +16,35 @@ static int mock(const std::vector<std::string>& args,std::string& out) {
 	if(args[0]=="readlink") {out=args.back()+"\n";return 0;}
 	return 1;
 }
+static const std::string nvmeTopology=R"({"blockdevices":[
+{"name":"nvme0n1","kname":"nvme0n1","path":"/dev/nvme0n1","type":"disk","tran":"nvme","size":1000},
+{"name":"nvme1n1","kname":"nvme1n1","path":"/dev/nvme1n1","type":"disk","tran":"nvme","size":1000,"children":[{"name":"nvme1n1p1","kname":"nvme1n1p1","path":"/dev/nvme1n1p1","type":"part","size":500}]},
+{"name":"nvme2n1","kname":"nvme2n1","path":"/dev/nvme2n1","type":"disk","tran":"nvme","size":1000},
+{"name":"nvme3n1","kname":"nvme3n1","path":"/dev/nvme3n1","type":"disk","tran":"nvme","size":1000},
+{"name":"nvme4n1","kname":"nvme4n1","path":"/dev/nvme4n1","type":"disk","tran":"nvme","size":1000}
+]})";
+static int nvmeMock(const std::vector<std::string>& a,std::string& o) {
+    if(a[0]=="lsblk"){o=nvmeTopology;return 0;}
+    if(a[0]=="cat") {
+        if(a.back()=="/sys/class/block/nvme0n1/device/transport"){o="pcie\n";return 0;}
+        if(a.back()=="/sys/class/block/nvme1n1/device/transport"){o="tcp\n";return 0;}
+        if(a.back()=="/sys/class/nvme/nvme2/transport"){o="rdma\n";return 0;}
+        if(a.back()=="/sys/class/nvme/nvme3/transport"){o="pcie\n";return 0;}
+        return 1;
+    }
+    if(a[0]=="readlink"){
+        if(a.back()=="/sys/class/block/nvme2n1"){o="/sys/devices/virtual/nvme-subsystem/nvme-subsys2/nvme2n1\n";return 0;}
+        if(a.back()=="/sys/class/block/nvme3n1"){o="/sys/devices/virtual/nvme-subsystem/nvme-subsys3/nvme3n1\n";return 0;}
+        o=a.back()+"\n";return 0;
+    }
+    if(a[0]=="ls"){
+        if(a.back()=="/sys/class/nvme-subsystem/nvme-subsys2"){o="nvme2\nnvme2n1\n";return 0;}
+        if(a.back()=="/sys/class/nvme-subsystem/nvme-subsys3"){o="nvme3\nnvme3n1\n";return 0;}
+        return 1;
+    }
+    if(a[0]=="pvs"){o=R"({"report":[{"pv":[{"pv_name":"/dev/nvme1n1p1","vg_name":"nvmesan","pv_size":"500","pv_free":"0"}]}]})";return 0;}
+    return 1;
+}
 int main() {
 	auto d=disk::sanDevices(topology);
 	assert(d.size()==5);
@@ -37,5 +66,28 @@ int main() {
 	for(auto invalid:{"-x","192.0.2.5:0","a:65536","a;echo","[invalid]:3260","host:","host/path","[2001:db8::1]:bad"}) assert(san::discovery(invalid).empty());
 	assert(!san::discovery("storage.local:3260").empty());
 	assert(!san::discovery("[2001:db8::1]").empty());
+    auto nvme=disk::sanProtection(nvmeMock);
+    assert(nvme.ok);
+    assert(!disk::sanProtected(nvme,"/dev/nvme0n1",nvmeMock));
+    assert(!disk::sanProtected(nvme,"/dev/nvme3n1",nvmeMock));
+    for(auto v:{"/dev/nvme1n1","/dev/nvme1n1p1","/dev/nvme2n1","/dev/nvme4n1","/dev/nvmesan/lv","nvmesan"})assert(disk::sanProtected(nvme,v,nvmeMock));
+    auto ds=disk::sanDevices(nvmeTopology,nvmeMock);
+    assert(ds.size()==4); // tcp disk + partition, rdma head, unknown disk
+    auto nt=disk::parseNvmeDiscovery(R"({"records":[{"trtype":"tcp","traddr":"192.0.2.5","trsvcid":"4420","subnqn":"nqn.2026-01.example:storage","subtype":"nvme subsystem","treq":"not specified","tcp_sectype":"none"},{"trtype":"rdma","traddr":"2001:db8::1","trsvcid":"4420","subnqn":"nqn.2026-01.example:storage","subtype":"nvme subsystem","treq":"required"}]})");
+    assert(nt.size()==2);
+    assert(!san::nvmeDiscover("tcp","192.0.2.5","4420","").empty());
+    assert(!san::nvmeDiscover("rdma","2001:db8::1","4420","2001:db8::2").empty());
+    assert(san::nvmeDiscover("tcp","0.0.0.0","4420","").empty());
+    assert(san::nvmeDiscover("tcp","--foo","4420","").empty());
+    assert(san::nvmeDiscover("fc","192.0.2.5","4420","").empty());
+    assert(san::nvmeDiscover("tcp","192.0.2.5","65536","").empty());
+    auto nc=san::nvmeConnect(nt[0],"192.0.2.6");
+    assert(!nc.empty()&&std::find(nc.begin(),nc.end(),"connect-all")==nc.end()&&std::find(nc.begin(),nc.end(),"--config=none")!=nc.end());
+    assert(san::nvmeConnect(nt[1],"").empty());
+    auto secure=nt[0];secure.sectype="tls1.3";assert(san::nvmeConnect(secure,"").empty());
+    auto np=disk::parseNvmePaths(R"({"Subsystems":[{"Name":"nvme-subsys0","NQN":"nqn.2026-01.example:storage"},{"Paths":[{"Name":"nvme1","Transport":"tcp","Address":"traddr=192.0.2.5,trsvcid=4420","State":"live","ANAState":"optimized"}]}]})");
+    assert(np.size()==1&&np[0].subsystem=="nvme-subsys0"&&np[0].ana=="optimized");
+    auto np2=disk::parseNvmePaths(R"([{"HostNQN":"host","Subsystems":[{"Name":"nvme-subsys1","NQN":"nqn.2026-01.example:other","Paths":[{"Name":"nvme2","Transport":"fc","Address":"nn-0x11:pn-0x12","State":"live"}]}]}])");
+    assert(np2.size()==1&&np2[0].transport=="fc"&&np2[0].subsystem=="nvme-subsys1");
 	std::cout<<"SAN inventory, protection and iSCSI command tests: OK\n";
 }

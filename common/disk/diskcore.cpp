@@ -10,6 +10,7 @@
 #include <memory>
 #include <functional>
 #include <sstream>
+#include <regex>
 
 namespace disk {
 
@@ -334,18 +335,50 @@ static std::string partitionPath(const std::string& disk, int number) {
 
 // Recognize SAN disks even if multipathd is stopped. A disk that contains
 // an mpath child is an underlying path, never a separate capacity/device.
-static bool sanTree(const Json& n) {
-	const auto type=n["type"].str(), tran=n["tran"].str();
-	if(type=="mpath" || tran=="fc" || tran=="fcoe" || tran=="iscsi") return true;
-	for(const auto& ch:n["children"].arr) if(sanTree(ch)) return true;
-	return false;
+// NVMe "TRAN=nvme" alone does not distinguish PCIe and fabrics. Read
+// actual kernel transport; unknown namespaces remain protected. For native
+// multipath heads, every controller of the corresponding subsystem must
+// be verified PCIe before the namespace is treated as a local disk.
+static std::string nvmeTransport(const std::string& k,Runner run) {
+    if(!run || !std::regex_match(k,std::regex("nvme[0-9]+(c[0-9]+)?n[0-9]+"))) return "";
+    std::string raw;
+    auto readTransport=[&](const std::string& file){
+        std::string out;
+        if(run({"cat",file},out)!=0)return std::string();
+        auto l=splitLines(out);return l.size()==1?l[0]:std::string();
+    };
+    auto direct=readTransport("/sys/class/block/"+k+"/device/transport");
+    if(!direct.empty())return direct;
+    if(run({"readlink","-f","--","/sys/class/block/"+k},raw)!=0)return "";
+    std::smatch m;
+    if(!std::regex_search(raw,m,std::regex("/(nvme-subsys[0-9]+)/"))) {
+        if(std::regex_search(raw,m,std::regex("/nvme/(nvme[0-9]+)/")))return readTransport("/sys/class/nvme/"+m[1].str()+"/transport");
+        return "";
+    }
+    const auto sub=m[1].str();
+    if(run({"ls","-1","--","/sys/class/nvme-subsystem/"+sub},raw)!=0)return "";
+    std::set<std::string> types;
+    for(const auto& l:splitLines(raw))if(std::regex_match(l,std::regex("nvme[0-9]+"))) {
+        auto t=readTransport("/sys/class/nvme/"+l+"/transport");
+        if(t.empty())return "";
+        types.insert(t);
+    }
+    if(types.size()==1)return *types.begin();
+    return types.empty()?"":"mixed";
+}
+static bool sanTree(const Json& n,Runner run) {
+    const auto type=n["type"].str(), tran=n["tran"].str(), k=n["kname"].str();
+    if(type=="mpath" || tran=="fc" || tran=="fcoe" || tran=="iscsi" || tran=="tcp" || tran=="rdma") return true;
+    if(type=="disk" && (tran=="nvme" || k.rfind("nvme",0)==0) && nvmeTransport(k,run)!="pcie")return true;
+    for(const auto& ch:n["children"].arr) if(sanTree(ch,run)) return true;
+    return false;
 }
 static void addPathAliases(const Json& n, std::set<std::string>& paths) {
 	for(const auto& p:{n["path"].str(),n["kname"].str().empty() ? "" : "/dev/"+n["kname"].str()})
 		if(!p.empty()) paths.insert(p);
 	if(n["kname"].str().rfind("dm-",0)==0 && !n["name"].str().empty()) paths.insert("/dev/mapper/"+n["name"].str());
 }
-std::vector<SanDevice> sanDevices(const std::string& raw) {
+std::vector<SanDevice> sanDevices(const std::string& raw,Runner run) {
 	auto root=parseJson(raw);
 	std::vector<SanDevice> result;
 	std::set<std::string> seen;
@@ -353,20 +386,64 @@ std::vector<SanDevice> sanDevices(const std::string& raw) {
 		auto path=n["path"].str();
 		auto type=n["type"].str();
 		if(!path.empty() && (type=="disk" || type=="mpath" || type=="part") && seen.insert(path).second)
-			result.push_back({path,n["kname"].str(),n["name"].str(),type,n["tran"].str(),n["wwn"].str(),n["hctl"].str(),n["size"].u64()});
+			{
+                auto tran=n["tran"].str();
+                if(type=="disk" && (tran=="nvme" || n["kname"].str().rfind("nvme",0)==0)) {
+                    auto t=nvmeTransport(n["kname"].str(),run);tran=t.empty()?"nvme (unbekannt)":"nvme/"+t;
+                }
+                result.push_back({path,n["kname"].str(),n["name"].str(),type,tran,n["wwn"].str(),n["hctl"].str(),n["size"].u64()});
+            }
 		for(const auto& ch:n["children"].arr) walk(ch);
 	};
-	for(const auto& d:root["blockdevices"].arr) if(sanTree(d)) walk(d);
+	for(const auto& d:root["blockdevices"].arr) if(sanTree(d,run)) walk(d);
 	return result;
 }
-static std::set<std::string> sanPaths(const Json& root) {
+static std::set<std::string> sanPaths(const Json& root,Runner run) {
 	std::set<std::string> paths;
 	std::function<void(const Json&)> walk=[&](const Json& n){
 		addPathAliases(n,paths);
 		for(const auto& ch:n["children"].arr) walk(ch);
 	};
-	for(const auto& d:root["blockdevices"].arr) if(sanTree(d)) walk(d);
+	for(const auto& d:root["blockdevices"].arr) if(sanTree(d,run)) walk(d);
 	return paths;
+}
+static Json parseNvmeJson(const std::string& raw) {
+    auto start=raw.find_first_of("{[");if(start==std::string::npos)return Json();
+    auto body=raw.substr(start);return JsonParser(body).parse();
+}
+std::vector<NvmeTarget> parseNvmeDiscovery(const std::string& raw) {
+    auto root=parseNvmeJson(raw);
+    std::vector<NvmeTarget> out;
+    auto record=[&](const Json& n){
+        auto get=[&](const char* a,const char* b){auto v=n[a].str();return v.empty()?n[b].str():v;};
+        NvmeTarget t{get("trtype","Transport"),get("traddr","Address"),get("trsvcid","Service"),get("subnqn","NQN"),get("subtype","Subtype"),get("treq","TREQ"),get("tcp_sectype","sectype")};
+        if(!t.transport.empty()&&!t.address.empty()&&!t.nqn.empty())out.push_back(t);
+    };
+    for(const auto& n:root["records"].arr)record(n);
+    for(const auto& n:root["Records"].arr)record(n);
+    return out;
+}
+std::vector<NvmePath> parseNvmePaths(const std::string& raw) {
+    auto root=parseNvmeJson(raw);
+    std::vector<NvmePath> out;
+    std::function<void(const Json&,std::string,std::string)> walk;
+    walk=[&](const Json& n,std::string sub,std::string nqn){
+        if(n["Name"].str().rfind("nvme-subsys",0)==0)sub=n["Name"].str();
+        if(!n["NQN"].str().empty())nqn=n["NQN"].str();
+        if(!n["Transport"].str().empty() && std::regex_match(n["Name"].str(),std::regex("nvme[0-9]+"))) {
+            auto ana=n["ANAState"].str();if(ana.empty())ana=n["ANA State"].str();
+            out.push_back({sub,nqn,n["Name"].str(),n["Transport"].str(),n["Address"].str(),n["State"].str(),ana});
+        }
+        // Older nvme-cli JSON puts Name/NQN and Paths in adjacent entries.
+        for(const auto& v:n.arr){
+            if(v["Name"].str().rfind("nvme-subsys",0)==0)sub=v["Name"].str();
+            if(!v["NQN"].str().empty())nqn=v["NQN"].str();
+            walk(v,sub,nqn);
+        }
+        for(const auto& v:n.obj)if(v.second.kind==Json::OBJ||v.second.kind==Json::ARR)walk(v.second,sub,nqn);
+    };
+    walk(root,"","");
+    return out;
 }
 static std::string canonical(Runner run,const std::string& path) {
 	std::string out;
@@ -405,7 +482,7 @@ SanProtection sanProtection(Runner run) {
 	if(run({"lsblk","-J","-b","-o","NAME,KNAME,PATH,TYPE,TRAN"},raw)!=0) return p;
 	auto root=parseJson(raw);
 	if(root["blockdevices"].kind!=Json::ARR) return p;
-	auto paths=sanPaths(root);
+	auto paths=sanPaths(root,run);
 	std::set<std::string> groups;
 	if(!paths.empty()) {
 		std::string pvRaw;
@@ -482,7 +559,7 @@ Snapshot collect(Runner run) {
 	std::string pvOut;
 	const int pvRc=run({ "pvs", "--reportformat", "json", "--units", "b", "-o", "pv_name,vg_name,pv_size,pv_free" }, pvOut);
 	snap.pvs = parsePvs(pvOut);
-	auto protectedPaths=sanPaths(root);
+	auto protectedPaths=sanPaths(root,run);
 	if(!protectedPaths.empty() && (pvRc!=0 || parseJson(pvOut)["report"].kind!=Json::ARR)) {
 		snap.error="SAN erkannt: LVM nicht lesbar; Datenträgeränderungen gesperrt. SAN-Anzeige öffnen.";
 		return snap;

@@ -120,12 +120,57 @@ inline std::vector<std::string> rescan(const Session& s) {
 	if (!digits(s.id) || s.id.size()>10) return {};
 	return {"timeout","60","iscsiadm","-m","session","-r",s.id,"--rescan"};
 }
+// NVMe-oF: explicit TCP/RDMA address, port and one discovered subsystem;
+// no connect-all, no persistent discovery, no automatic disconnect.
+inline bool nvmeIp(const std::string& s) {
+    in_addr a{};in6_addr b{};
+    if(inet_pton(AF_INET,s.c_str(),&a)==1)return a.s_addr!=0&&!IN_MULTICAST(ntohl(a.s_addr))&&a.s_addr!=INADDR_BROADCAST;
+    return inet_pton(AF_INET6,s.c_str(),&b)==1&&!IN6_IS_ADDR_UNSPECIFIED(&b)&&!IN6_IS_ADDR_MULTICAST(&b);
+}
+inline bool nvmePort(const std::string& s) {
+    return digits(s)&&s.size()<=5&&std::stoi(s)>0&&std::stoi(s)<=65535;
+}
+inline bool nvmeNqn(const std::string& n) {
+    return n.rfind("nqn.",0)==0&&n.size()>4&&n.size()<=223&&
+        n.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:-_")==std::string::npos;
+}
+inline std::vector<std::string> nvmeEndpoint(const std::string& t,const std::string& address,const std::string& service,const std::string& source) {
+    if((t!="tcp"&&t!="rdma")||!nvmeIp(address)||!nvmePort(service)||(!source.empty()&&!nvmeIp(source)))return {};
+    std::vector<std::string> args={"-t",t,"-a",address,"-s",service,"--config=none"};
+    if(!source.empty()){args.push_back("-w");args.push_back(source);}
+    return args;
+}
+inline std::vector<std::string> nvmeDiscover(const std::string& t,const std::string& a,const std::string& port,const std::string& source) {
+    auto e=nvmeEndpoint(t,a,port,source);if(e.empty())return {};
+    std::vector<std::string> v={"timeout","45","nvme","discover","-o","json","--no-nbft"};
+    v.insert(v.end(),e.begin(),e.end());return v;
+}
+inline bool nvmeAllowed(const disk::NvmeTarget& t) {
+    if(nvmeEndpoint(t.transport,t.address,t.service,"").empty()||!nvmeNqn(t.nqn))return false;
+    // Do not connect a discovery controller or a secure-channel-required
+    // target using this non-authenticated bootstrap path. Unknown flags stop.
+    if(!t.sectype.empty()&&t.sectype!="none"&&t.sectype!="0")return false;
+    return (t.subtype=="nvme subsystem"||t.subtype=="NVMe subsystem") &&
+        (t.security=="not specified"||t.security=="not required"||t.security=="not specified (0)"||t.security=="not required (2)"||t.security=="not specified, SQ flow control disable supported"||t.security=="not required, SQ flow control disable supported");
+}
+inline bool sameNvme(const disk::NvmeTarget& a,const disk::NvmeTarget& b) {
+    return a.transport==b.transport&&a.address==b.address&&a.service==b.service&&a.nqn==b.nqn&&a.subtype==b.subtype&&a.security==b.security&&a.sectype==b.sectype;
+}
+inline std::vector<std::string> nvmeConnect(const disk::NvmeTarget& t,const std::string& source) {
+    if(!nvmeAllowed(t))return {};
+    auto e=nvmeEndpoint(t.transport,t.address,t.service,source);if(e.empty())return {};
+    std::vector<std::string> v={"timeout","60","nvme","connect","-n",t.nqn};
+    v.insert(v.end(),e.begin(),e.end());return v;
+}
 struct State {
 	std::vector<Map> maps;
 	std::vector<Path> paths;
 	std::vector<Target> nodes;
 	std::vector<Session> sessions;
 	std::vector<disk::SanDevice> devices;
+	std::vector<disk::NvmePath> nvmePaths;
+	std::string nvmeHost, nvmeMultipath;
+	bool nvmeOk=false;
 	bool mapsOk=false, pathsOk=false, nodesOk=false, sessionsOk=false, devicesOk=false;
 };
 inline State collect(disk::Runner run) {
@@ -146,7 +191,12 @@ inline State collect(disk::Runner run) {
 	if(rc==0) s.sessions=parseSessions(raw);
 	raw.clear();
 	s.devicesOk=run({"timeout","15","lsblk","-J","-b","-o","NAME,KNAME,PATH,TYPE,SIZE,TRAN,WWN,HCTL"},raw)==0;
-	if(s.devicesOk) s.devices=disk::sanDevices(raw);
+	if(s.devicesOk) s.devices=disk::sanDevices(raw,run);
+    raw.clear();
+    s.nvmeOk=run({"timeout","15","nvme","list-subsys","-o","json"},raw)==0;
+    if(s.nvmeOk)s.nvmePaths=disk::parseNvmePaths(raw);
+    raw.clear();if(run({"cat","/etc/nvme/hostnqn"},raw)==0)s.nvmeHost=raw;
+    raw.clear();if(run({"cat","/sys/module/nvme_core/parameters/multipath"},raw)==0)s.nvmeMultipath=raw;
 	return s;
 }
 }

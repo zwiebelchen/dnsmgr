@@ -384,7 +384,7 @@
             const go = load(S, list, () => get().then(v => v.disks));
             return list.el;
         };
-        return [TITLE("Speicher"), ui.tabs([["Volumes", volumes], ["Datenträger", disks], ["Speicherreplikat", () => window.haViews.drbd(S)]])];
+        return [TITLE("Speicher"), ui.tabs([["Volumes", volumes], ["Datenträger", disks], ["Speicherreplikat", () => window.haViews.drbd(S)], ["SAN / NVMe-oF", () => window.haViews.san(S)]])];
     } });
 
     // ---- Virtuelle Computer ----------------------------------------------------------------

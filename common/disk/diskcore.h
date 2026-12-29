@@ -101,7 +101,12 @@ struct SanDevice {
 	std::string path, kernel, name, type, transport, wwid, hctl;
 	uint64_t size = 0;
 };
-std::vector<SanDevice> sanDevices(const std::string& lsblkJson);
+std::vector<SanDevice> sanDevices(const std::string& lsblkJson, Runner run = nullptr);
+struct NvmeTarget { std::string transport, address, service, nqn, subtype, security, sectype; };
+struct NvmePath { std::string subsystem, nqn, controller, transport, address, state, ana; };
+std::vector<NvmeTarget> parseNvmeDiscovery(const std::string& json);
+std::vector<NvmePath> parseNvmePaths(const std::string& json);
+
 struct SanProtection {
 	bool ok = false;
 	std::vector<std::string> paths, groups;

@@ -27,7 +27,7 @@ implementiert, aber der reale Zwei-DC-Test steht weiterhin aus.
 | 7 | 39 | JIT/PAM | **Implementiert (lokaler Pilot):** Admin Center / lokale Benutzer, sudo-Aufgaben 5–120 Minuten, Prüfung, Genehmigung, Audit, Entzug; AD-TTL/Bastion-Forest, zentraler Workflow und Live-Abnahme offen |
 | 8 | 40 | Admin Center | Vorhandenes Cockpit-basiertes WAC-Unterprojekt erweitern; gemeinsame APIs für Cluster, RemoteApp, Container, Speicher und Mehrserver-Administration  **Implementiert:** ausgewählter Server, Cluster/SMB-Worker mit Bestätigung, DRBD-Status, Docker/Podman Start/Stopp, Compose- und RD-Gateway/Broker-Inventar; echte Mehrserver-Abnahme offen |
 | 9 | 41 | Storage Migration Service | **Implementiert (Linux/Samba-Pilot):** Admin Center / Dateifreigabe, SSH-rrsync-Lesezugriff, gepinnter Hostkey, Inventar/Vorschau, privates Staging, ACL/xattr/ID, Vergleich; kein automatischer Cutover/Windows-SMB, Live-Abnahme offen |
-| 10 | 57 | NVMe/NVMe-oF und SAN | Bestehendes FC/iSCSI/DM-Multipath-Inventar erweitern: NVMe-TCP/RDMA/FC nach Backend, native Multipath/ANA, Controller/Namespaces, Verbindungen und Health |
+| 10 | 57 | NVMe/NVMe-oF und SAN | **Implementiert (Initiator-Basis):** Datenträgerverwaltung/Computerverwaltung, TCP/RDMA Discovery und Einzelverbindung, FC-Inventar, Kernel-Multipath/ANA und Health, Namespace-Schutz; WAC Inventar; keine TLS/DH-CHAP-Konfiguration, Persistenz, Array-Provisionierung, Live-Abnahme |
 
 Die übrigen Pakete bleiben im Backlog, insbesondere Punkt 2
 (CA-Enterprise-Vorlagen/Netzwerkanforderungen/AD-Veröffentlichung).

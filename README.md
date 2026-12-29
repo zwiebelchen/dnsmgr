@@ -28,7 +28,7 @@ Nachschlagen:
 | [`dcpromo/`](dcpromo/README.md) | Active Directory installieren | Samba als AD-Domänencontroller | neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden; ab 2003 zusätzlicher schreibbarer DC (SYSVOL über sysvolmgr einrichten) |
 | [`dfs/`](dfs/README.md) | Verteiltes Dateisystem (DFS) | Samba (`msdfs`), Active Directory, Syncthing | eigenständige und domänenbasierte Stämme, Verknüpfungen, Replikate, Replikation der Inhalte |
 | [`dhcpmgr/`](dhcpmgr/README.md) | DHCP | Kea DHCP | Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen |
-| [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM, open-iscsi, multipath-tools | SAN-Inventar, iSCSI-Initiator; Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien; ab 2016 Speicherreplikat (DRBD 9) |
+| [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM, open-iscsi, multipath-tools, nvme-cli | SAN-Inventar, iSCSI- und NVMe-oF-Initiator; Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien; ab 2016 Speicherreplikat (DRBD 9) |
 | [`dnsmgr/`](dnsmgr/README.md) | DNS | BIND9, samba-tool dns | Datei- und Active Directory-integrierte Zonen, alle gängigen Datensatztypen |
 | [`ipamgr/`](ipamgr/README.md) | Linux-Identitätsverwaltung (Zusatz) | FreeIPA über Kerberos/RPC | lokale Container-Einrichtung (Podman), native Benutzer/Gruppen, Hosts, HBAC, sudo, Trust- und OTP-Inventar, kontrollierter OTP-Pilot; IPA-Client für RPC erforderlich |
 | [`adfs/`](adfs/README.md) | Verbunddienste (Server 2003 R2) | Keycloak Admin REST, LDAPS | AD-Benutzer und -Gruppen, OIDC/PKCE und SAML 2.0; lokaler Docker-Compose-Assistent oder externer Keycloak |
@@ -226,7 +226,7 @@ Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Stand weiterer Neue
 | Active Directory-Schema: Klassen und Attribute, auch deaktivieren | LDAP |
 | Befehlszeilentools `dsquery`, `dsadd`, `dsmod`, `gpresult`, `schtasks` | vorhandene Kerne, systemd-Timer |
 | Active Directory-Verbunddienste (AD FS, R2) | [`adfs`](adfs/README.md): Keycloak-Verwaltung, AD über LDAPS, OIDC und SAML; kein WS-Federation/WS-Trust, Praxistest offen |
-| SAN-Speicher (R2) | [`diskmgmt`](diskmgmt/README.md) und Computerverwaltung: FC/iSCSI, WWID, Multipath-Status, iSCSI-Discovery/Anmeldung und Sitzungs-Rescan; LUN-Provisionierung und Logout bewusst nicht implementiert |
+| SAN-Speicher (R2) | [`diskmgmt`](diskmgmt/README.md) und Computerverwaltung: FC/iSCSI, WWID, Multipath-Status, iSCSI-Discovery/Anmeldung und Sitzungs-Rescan, NVMe-TCP/RDMA-Discovery/Verbindung und ANA/Health; LUN-Provisionierung und Logout bewusst nicht implementiert |
 | ADAM (AD-Anwendungsmodus) | OpenLDAP |
 | Dienste für UNIX | [`compmgmt`](compmgmt/README.md): NFS-Freigaben und Clients; [`dsadmin`](dsadmin/README.md): RFC 2307 UID/GID, Home, Shell, GECOS; NSS/idmap-Konfiguration separat |
 | Anwendungspools (IIS 6.0) | PHP-FPM-Pools |

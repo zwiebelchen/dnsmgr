@@ -246,3 +246,5 @@ Interrupted transfers retain staging and job for retry. No automatic
 cutover, native SMB transfer from Windows server or guaranteed
 application-consistent snapshot. Live SSH/rrsync/ACL and large transfer
 acceptance outstanding.
+
+**SAN / NVMe-oF:** Register im vorhandenen Speicher-Werkzeug zeigt Multipath, iSCSI-Sitzungen, NVMe-Subsysteme/ANA, Namespace-Inventar und Kernel-Multipath auf dem gewählten Server. Nur Status; Discovery/Verbindung und Schutz in diskmgmt/compmgmt. / Existing Storage tab provides selected-server read-only DM-multipath, iSCSI, NVMe subsystem/ANA, namespace and kernel multipath inventory. Configure connections in diskmgmt/compmgmt.

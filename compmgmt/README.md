@@ -182,7 +182,7 @@ Löschen) werden übersprungen -- die reine Linux-Kontoverwaltung
 
 ## SAN-Speicher
 
-Unter **Datenspeicher → Datenträgerverwaltung → SAN-Speicher / iSCSI...** steht derselbe SAN-Dialog wie in [diskmgmt](../diskmgmt/README.md) bereit: FC-/iSCSI-Geräte, Multipath-WWIDs und Pfadstatus, iSCSI-Discovery, Anmeldung und Sitzungs-Rescan. Erkannte SAN-Pfade und beteiligte Volumegruppen bleiben von gewöhnlichen Partitions- und LVM-Aktionen ausgeschlossen. Kein automatischer Logout oder Array-Provisionierung.
+Unter **Datenspeicher → Datenträgerverwaltung → SAN-Speicher / iSCSI / NVMe-oF...** steht derselbe SAN-Dialog wie in [diskmgmt](../diskmgmt/README.md) bereit: FC-/iSCSI-/NVMe-oF-Geräte, Multipath-WWIDs und Pfadstatus, iSCSI-Discovery, Anmeldung und Sitzungs-Rescan sowie NVMe-TCP/RDMA-Discovery, explizite Verbindung, ANA/Health und Namespace-Inventar. Erkannte SAN-Pfade und beteiligte Volumegruppen bleiben von gewöhnlichen Partitions- und LVM-Aktionen ausgeschlossen. Kein automatischer Logout oder Array-Provisionierung.
 
 ## SMB3 / Datei-HA (ab Server 2012)
 

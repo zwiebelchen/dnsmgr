@@ -13,9 +13,9 @@ je Datenträger ("Datenträger 0 / Basis / 256 MB / Online") und farbigen
 Balken je Abschnitt, darunter die Legende. Eine Auswahl in der Liste
 markiert den Abschnitt in der Grafik und umgekehrt.
 
-## SAN-Speicher und iSCSI-Initiator
+## SAN-Speicher, iSCSI- und NVMe-oF-Initiator
 
-Über **SAN-Speicher / iSCSI...** in der Datenträgerverwaltung (auch in der
+Über **SAN-Speicher / iSCSI / NVMe-oF...** in der Datenträgerverwaltung (auch in der
 Computerverwaltung) steht eine gemeinsame Verwaltung für hostseitig
 angeschlossene SAN-Datenträger bereit.
 
@@ -23,8 +23,8 @@ angeschlossene SAN-Datenträger bereit.
   Schreibschutz, Anzahl aktiver Pfade und Hersteller über multipathd.
 - **Multipath-Pfade:** einzelne SCSI-Pfade samt H:C:T:L, WWID, DM- und
   Checker-Status. Auch fehlgeschlagene Pfade werden angezeigt.
-- **FC / iSCSI-Geräte:** Kernel-Inventar aus lsblk, dedupliziert nach
-  Gerätepfad; einzelne FC- und iSCSI-Pfade sowie Multipath-Maps und Partitionen.
+- **SAN-Geräte:** Kernel-Inventar aus lsblk, dedupliziert nach
+  Gerätepfad; einzelne FC-, iSCSI- und NVMe-oF-Pfade sowie Multipath-Maps und Partitionen.
 - **iSCSI-Ziele:** vorhandene Node-Einträge; Portal mit DNS-Namen, IPv4 oder
   bracketed IPv6 (zum Beispiel [2001:db8::1]:3260) angeben. SendTargets
   Discover mit -o new legt nur neue Einträge an, ohne existierende Nodes
@@ -45,7 +45,7 @@ FC-Zoning und Storage-Array-Provisionierung bleiben der jeweiligen
 System-/Storage-Verwaltung vorbehalten. Passwörter werden nicht abgefragt,
 angezeigt oder auf der Befehlszeile übergeben.
 
-**Schutz vor Verwechslung:** Erkannte FC-/iSCSI-Geräte und Multipath-Maps
+**Schutz vor Verwechslung:** Erkannte FC-/iSCSI-/NVMe-oF-Geräte sowie NVMe-Namensräume mit unbekanntem Transport und Multipath-Maps
 einschließlich ihrer zugrunde liegenden Pfade erscheinen nur im SAN-Dialog,
 nicht als partitionierbare Basisdatenträger. LVM-Gruppen mit mindestens
 einem erkannten SAN-PV werden ebenfalls aus der bearbeitbaren Ansicht
@@ -58,9 +58,62 @@ sind nicht kontrollierbar. Ein Cluster-Dateisystem oder eine gemeinsame
 LVM-Gruppe braucht weiterhin eigene Cluster-Koordination.
 
 Kein Ersatz für die Array-Verwaltung (LUN-Provisionierung, Replikation,
-Controller-HA usw.) oder native NVMe-oF-Verwaltung. Die Parser und
+Controller-HA usw.) oder herstellerspezifische SAN-Array-Provisionierung. Die Parser und
 Befehlsbildung werden mit `common/disk/test_sancore.cpp` geprüft; die
 echte Anmeldung und FC-Multipath-Failover müssen am Test-SAN geprüft werden.
+
+
+### NVMe-oF (DE)
+
+- Register **NVMe-oF-Pfade**: Subsystem/NQN, Controller, Transport,
+  Adresse, State, sofern vorhanden ANA sowie native Kernel-Multipath-
+  Einstellung und Host-NQN. Auf ausgewähltem Controller SMART/Health
+  lesen. Unter **SAN-Geräte** Namespace-/Partitionsinventar.
+- Fehlendes nvme-cli nach Debian-APT-Vorschau und Bestätigung installieren;
+  Host-NQN und ggf. Paketdienständerungen am Host prüfen.
+- Register **NVMe-oF-Ziele**: TCP oder RDMA, Discovery-IP (literal IPv4
+  oder IPv6), Port (meist 4420), optional lokale Quell-IP eingeben.
+  Discovery ohne persistente Controller oder Connect-All. Ausgewählten
+  NVMe-Subsystem-Eintrag prüfen, Verbindung bestätigen. Discovery wird
+  vor Verbindung erneut geprüft, nur freigegebene Namespace-LUNs verbinden.
+  Zusätzliche Pfade einzeln anhand der zugehörigen Storage-Adresse bzw.
+  Quell-IP verbinden. Keine automatische Persistenz oder Multipath-
+  Umschaltung. FC-NVMe nur Inventar, kein FC-Zoning.
+- Dieser Verbindungsassistent ist nur für isolierte, vertrauenswürdige
+  Storage-Netze ohne erforderliche TLS/DH-CHAP-Konfiguration gedacht.
+  Er lädt keine bestehende JSON-Konfiguration; unklare/erforderliche
+  Transport-Sicherheit wird abgelehnt. Keine Authentifizierungsgeheimnisse,
+  kein automatisches Connect-All, Disconnect oder Namespace-Provisioning.
+- NVMe-oF und unbekannter NVMe-Transport werden aus normaler
+  Partitions-/LVM-Verwaltung ausgeschlossen. Kernel-Transport wird über
+  sysfs geprüft, bei nativen Multipath-Heads alle Controller; nachweislich
+  PCIe-lokale NVMe bleiben bearbeitbar. Schutz gilt auch für beteiligte VG.
+  Keine globale Sperre. Test am realen SAN/NVMe-oF-Target ausstehend.
+- Im Admin Center unter Speicher → SAN / NVMe-oF Status und Namespace-
+  Inventar auf ausgewähltem Server (read-only).
+
+### NVMe-oF (EN)
+
+In Disk Management / Computer Management, **SAN-Speicher / iSCSI / NVMe-oF**:
+NVMe-oF paths show subsystem/NQN, controller, transport, address, state,
+ANA if reported, kernel native multipath and host NQN; select a controller
+to read SMART/health. SAN devices includes namespace/partition inventory.
+Install nvme-cli from Debian sources after APT preview and confirmation.
+In NVMe-oF targets choose TCP or RDMA, literal IPv4/IPv6 discovery address,
+port (usually 4420), optional local source address. Discover without
+persistent controller or connect-all; select and confirm exactly one I/O
+subsystem; rediscovery verifies the entry before connection. Connect
+additional paths individually. No automatic persistence, multipath
+setting change, FC discovery/zoning, disconnect or namespace provisioning.
+FC NVMe is inventory only. Intended for trusted isolated storage networks
+without mandatory TLS/DH-CHAP; existing JSON config is not loaded, unclear
+or required transport security is blocked. No secrets passed via GUI.
+Kernel sysfs transport checked including all controllers for multipath
+heads; fabric/unknown NVMe devices and participating LVM groups protected
+from normal disk edits, confirmed PCIe local drives remain editable.
+Not a global storage lock. Admin Center Storage → SAN / NVMe-oF provides
+selected-server read-only inventory. Real SAN, ANA failover and GUI
+acceptance outstanding.
 
 ## Abbildung auf Linux
 

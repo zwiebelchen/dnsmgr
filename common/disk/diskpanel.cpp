@@ -306,10 +306,10 @@ FXIMPLEMENT(DiskPanel, FXVerticalFrame, DiskPanelMap, ARRAYNUMBER(DiskPanelMap))
 DiskPanel::DiskPanel(FXComposite* p, FXuint opts)
 	: FXVerticalFrame(p, opts, 0,0,0,0, 0,0,0,0, 0,0) {
 	auto* sanBar = new FXHorizontalFrame(this, LAYOUT_FILL_X, 0,0,0,0, 4,4,3,3);
-	new FXButton(sanBar, "SAN-Speicher / iSCSI...", NULL, this, ID_SAN, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
+	new FXButton(sanBar, "SAN-Speicher / iSCSI / NVMe-oF...", NULL, this, ID_SAN, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
     if (ice2kedition::tools() >= ice2kedition::Srv16 && haops::available(haops::Dialog::Replica))
         new FXButton(sanBar,"Speicherreplikat...",NULL,this,ID_REPLICA,BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
-	new FXLabel(sanBar, "FC-/iSCSI- und Multipath-Geräte: separate, schreibgeschützte Anzeige.", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
+	new FXLabel(sanBar, "FC-/iSCSI-/NVMe-oF und Multipath: geschützte Anzeige.", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
 	FXSplitter* split = new FXSplitter(this, SPLITTER_VERTICAL | SPLITTER_TRACKING | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	FXPacker* top = new FXPacker(split, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,160, 0,0,0,0);
 	volumes = new FXIconList(top, this, ID_VOLUMES, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
@@ -890,7 +890,7 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 		}
 	}
 	if (any) new FXMenuSeparator(&menu);
-	new FXMenuCommand(&menu, "SAN-Speicher / iSCSI...", NULL, this, ID_SAN);
+	new FXMenuCommand(&menu, "SAN-Speicher / iSCSI / NVMe-oF...", NULL, this, ID_SAN);
     if (ice2kedition::tools() >= ice2kedition::Srv16 && haops::available(haops::Dialog::Replica))
         new FXMenuCommand(&menu,"Speicherreplikat...",NULL,this,ID_REPLICA);
 	new FXMenuCommand(&menu, "&Festplatten neu einlesen", NULL, this, ID_RESCAN);   // Text 2057

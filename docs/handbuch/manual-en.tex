@@ -623,14 +623,22 @@ Basic disks are disks with partitions; dynamic disks correspond to LVM. Right-cl
 Before every change the program shows the commands it is about to run. Read this preview. Deleted or formatted volumes cannot be recovered. The LVM commands have not been tested on real hardware yet.
 \end{achtung}
 
-\subsection*{SAN storage and iSCSI initiator}
-The \ui{SAN-Speicher / iSCSI...} button in \prog{diskmgmt} and Computer Management shows FC/iSCSI devices, multipath maps with WWID, size, state and active path count, and individual paths with checker state. Depending on the environment, configure \prog{open-iscsi} and \prog{multipath-tools} separately; the console never enables services without approval.
+\subsection*{SAN storage, iSCSI and NVMe-oF}
+The \ui{SAN-Speicher / iSCSI / NVMe-oF...} button in \prog{diskmgmt} and Computer Management shows FC/iSCSI devices, multipath maps with WWID, size, state and active path count, and individual paths with checker state. Depending on the environment, configure \prog{open-iscsi} and \prog{multipath-tools} separately; the console never enables services without approval.
 \begin{enumerate}
 \item In \ui{iSCSI-Ziele} \en{iSCSI Targets}, enter a portal and select \ui{Suchen / SendTargets}. New node records are added without overwriting existing records or logging in automatically.
 \item Select the target and configured iSCSI interface and confirm \ui{Ausgewähltes Ziel verbinden} \en{Connect Selected Target}. Only connect LUNs allocated to this initiator. Configure CHAP and automatic login at startup separately.
 \item In \ui{iSCSI-Sitzungen} \en{iSCSI Sessions}, select an active session and rescan when needed. \ui{Aktualisieren} \en{Refresh} also reads multipath status again.
 \end{enumerate}
-Detected FC/iSCSI paths, multipath maps and participating LVM groups (including local disks with PVs in those groups) are deliberately excluded from normal disk modifications. The topology is checked again before executing a command plan, and changes are blocked if the check cannot establish a safe state. This is not a global storage lock. LUN creation, array management, FC zoning, logout, map flushing and cluster coordination remain outside this console. Testing against a real SAN is outstanding.
+Detected FC/iSCSI/NVMe-oF paths, unknown NVMe transport, multipath maps and participating LVM groups (including local disks with PVs in those groups) are deliberately excluded from normal disk modifications. The topology is checked again before executing a command plan, and changes are blocked if the check cannot establish a safe state. This is not a global storage lock. LUN creation, array management, FC zoning, logout, map flushing and cluster coordination remain outside this console. Testing against a real SAN is outstanding.
+
+\subsection*{NVMe-oF initiator}
+In the same SAN dialog, \ui{NVMe-oF-Pfade} shows subsystem/NQN, controller, transport, path address, state and ANA (if reported), host NQN and kernel multipath. Read SMART/health for selected controller. Namespace/partition inventory under SAN devices. Install missing nvme-cli after APT preview and confirmation.
+\begin{enumerate}
+\item In \ui{NVMe-oF-Ziele}, enter transport tcp or rdma, literal discovery IP, port (usually 4420) and optional local source IP. Explicitly start discovery.
+\item Connect only the selected admissible NVMe subsystem. Entry rechecked. Only namespaces assigned to this host, additional paths individually. No automatic persistence, multipath switch, connect-all or disconnect.
+\end{enumerate}
+Trusted isolated SAN networks without mandatory TLS/DH-CHAP setup only; unknown security blocked. FC NVMe inventory only. Kernel sysfs transport protects fabric/unknown NVMe and participating VGs; verified local PCIe NVMe remains editable. Admin Center Storage -- SAN / NVMe-oF is inventory only. No LUN provisioning or zoning. Live NVMe-oF, ANA/failover and GUI tests outstanding.
 
 \section{File Server Resource Manager (fsrm)}\label{sec:fsrm}
 This program came with Windows Server 2003 R2. It limits the space of folders, keeps unwanted file types out and creates reports on what is stored.

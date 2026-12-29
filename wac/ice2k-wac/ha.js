@@ -88,6 +88,21 @@
             ...section("Replikation",table(["Ressource","Peer","Verbindung","Peer-Rolle","Replikation","Peer-Disk","Out of sync"],arr(d.resources).flatMap(r=>arr(r.connections).flatMap(c=>arr(c.peer_devices).map(x=>[r.name,c.name||c["peer-node-id"],c["connection-state"],c["peer-role"],x["replication-state"],x["peer-disk-state"],x["out-of-sync"]]))))),
             d.legacy ? block(d.legacy) : null]);
     };
+    haViews.san=function(S){
+        const dest=h("div"),commands=[
+            ["DM-Multipath-Maps",["timeout","15","multipathd","show","maps"]],
+            ["FC/iSCSI-Pfade",["timeout","15","multipathd","show","paths"]],
+            ["iSCSI-Sitzungen",["timeout","15","iscsiadm","-m","session"]],
+            ["NVMe-Subsysteme / ANA",["timeout","15","nvme","list-subsys","-o","json"]],
+            ["NVMe-Namespaces",["timeout","15","nvme","list","-o","json"]],
+            ["NVMe native Multipath",["cat","/sys/module/nvme_core/parameters/multipath"]]];
+        for(const [name,args] of commands){
+            const out=h("div",null,"Wird abgefragt …");
+            ui.put(dest,section(name,out));
+            S.busy(S.run(args,{admin:true})).then(t=>{if(S.alive())ui.fill(out,block(t.trim()||"Keine Einträge."));},ex=>{if(S.alive())ui.fill(out,h("p",{class:"note"},"Nicht verfügbar: "+ui.message(ex)));});
+        }
+        return [h("div",{class:"commands"},button("Aktualisieren",S.reload)),h("p",{class:"note"},"Nur Inventar auf ausgewähltem Server. Discovery/Verbindungen und geschützte Datenträgerverwaltung in diskmgmt/compmgmt."),dest];
+    };
     haViews.migration=function(S){
         const out=h("div",null,"Wird abgefragt …"),field=(name,label,value="")=>({name,label,value});
         const perform=(a,d)=>{if(!S.alive())throw new Error("Serveransicht gewechselt.");return S.busy(query(S,"migration",a,d));};
