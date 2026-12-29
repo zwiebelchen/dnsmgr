@@ -314,13 +314,13 @@ class Manager(tk.Tk):
         self.set_text(self.detail, text)
         self.manage_button.state(["!disabled"] if item.tool and item.mode != "external" else ["disabled"])
 
-    def launch(self, program):
+    def launch(self, program, *args):
         path = shutil.which(program)
         if not path:
             messagebox.showinfo(self.title(), self.tr("Programm nicht installiert: ", "Program not installed: ") + program, parent=self)
             return
         try:
-            subprocess.Popen([path], start_new_session=True, stdin=subprocess.DEVNULL,
+            subprocess.Popen([path, *args], start_new_session=True, stdin=subprocess.DEVNULL,
                              env={**os.environ, "ICE2K_TOOLS": self.edition})
         except OSError as e:
             messagebox.showerror(self.title(), str(e), parent=self)
@@ -538,6 +538,11 @@ class Wizard(tk.Toplevel):
                 if item.tool and item.tool not in seen:
                     seen.add(item.tool)
                     ttk.Button(tools, text=item.tool + " …", command=lambda p=item.tool: self.owner.launch(p)).pack(side="left", padx=3)
+        if rc == 0 and self.action == "add" and "freeipa" in self.plan.setups:
+            if messagebox.askyesno(self.owner.title(), t(
+                "FreeIPA jetzt als lokalen Container einrichten? Der Assistent fragt bei fehlendem Podman nach der Installation.",
+                "Set up FreeIPA as a local container now? The wizard asks before installing missing Podman."), parent=self):
+                self.owner.launch("ipamgr", "--setup", "--lang", "en" if self.owner.en else "de")
         self.owner.refresh()
 
     def close(self):

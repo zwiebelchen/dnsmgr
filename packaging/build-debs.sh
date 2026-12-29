@@ -295,9 +295,9 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		make -C "$ROOT/ipamgr" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
 		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=ipamgr >/dev/null
 		install -D -m 644 "$ROOT/ipamgr/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-ipalib, python3-ipaclient, python3-gssapi, krb5-user, ca-certificates, openssh-client" "$recommends" all
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-ipalib, python3-ipaclient, python3-gssapi, krb5-user, ca-certificates, openssh-client, iproute2" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " FreeIPA-Verwaltung über Kerberos/RPC; expliziter SSH-Assistent für Server und Trust." >> "$stage/DEBIAN/control"
+		echo " FreeIPA-Verwaltung über Kerberos/RPC; lokaler Podman-Assistent und SSH-Assistent für Trust." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = rdgateway ]; then
 		pkg=ice2k-rdgateway
 		debarch=all

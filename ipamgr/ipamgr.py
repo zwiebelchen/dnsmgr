@@ -12,6 +12,11 @@ import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from core import TABLES, TOKEN_FIELDS
 from setupui import open_setup
+try:
+    from deployui import open_deploy
+except ModuleNotFoundError:
+    sys.path.append(str(Path(__file__).resolve().parent.parent / "common" / "identitydeploy"))
+    from deployui import open_deploy
 
 class App:
     def __init__(self, root, lang):
@@ -26,6 +31,7 @@ class App:
         controls=ttk.Frame(root,padding=10);controls.pack(fill="x")
         self.connect=ttk.Button(controls,text=self.t("Verbinden / erneuern","Connect / refresh identity"),command=self.login);self.connect.pack(side="left")
         ttk.Button(controls,text=self.t("Einrichtung / Trust","Setup / Trust"),command=lambda:open_setup(root,self.de)).pack(side="left",padx=6)
+        ttk.Button(controls,text=self.t("Lokalen IPA-Server einrichten","Deploy local IPA server"),command=lambda:open_deploy(root,"freeipa",self.de)).pack(side="left",padx=6)
         self.web=ttk.Button(controls,text=self.t("FreeIPA-Webverwaltung","FreeIPA web console"),command=self.open_web,state="disabled");self.web.pack(side="right")
         self.identity_text=tk.StringVar(value=self.t("Nicht verbunden – Kerberos-Ticket mit kinit beziehen.","Not connected – obtain a Kerberos ticket with kinit."))
         ttk.Label(root,textvariable=self.identity_text,padding=(10,0)).pack(fill="x")
@@ -201,7 +207,10 @@ class App:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--lang",choices=("de","en"),default="de" if (locale.getlocale()[0] or "").startswith("de") else "en")
+    parser.add_argument("--setup",action="store_true")
     args=parser.parse_args()
-    root=tk.Tk();App(root,args.lang);root.mainloop()
+    root=tk.Tk();App(root,args.lang)
+    if args.setup: root.after(100,lambda:open_deploy(root,"freeipa",args.lang=="de"))
+    root.mainloop()
 
 if __name__=="__main__":main()

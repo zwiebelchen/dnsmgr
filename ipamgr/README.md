@@ -180,3 +180,70 @@ References:
 - https://www.freeipa.org/page/Releases/4.8.0
 - https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/installing_trust_between_idm_and_ad/setting-up-a-trust
 - https://github.com/privacyidea/privacyidea-credential-provider
+
+## Local container installation / Lokale Container-Einrichtung (DE/EN)
+
+**DE:** Im Server-Manager nach Rolleninstallation oder in ipamgr **Lokalen
+IPA-Server einrichten** öffnen. Der Assistent fragt mit i2ksudo nach
+Administratorberechtigung. **Laufzeit prüfen / installieren** prüft rootful
+Podman und fragt bei fehlendem Paket ausdrücklich vor APT-Installation aus
+den konfigurierten Debian-Quellen. Der FreeIPA-Server stammt aus dem
+offiziellen FreeIPA-Container (AlmaLinux 9 als Vorgabe; Basisimage wählbar).
+Podman ist daemonlos; das systemd-basierte Image benötigt so keine globale
+Docker-Userns-/Cgroup-Umstellung. Debian 13 stellt keinen FreeIPA-Server als
+natives Paket bereit.
+
+Im Netzwerk-/DNS-Manager zuerst eine dedizierte vorhandene IPv4-Adresse
+und passenden FQDN mit A/PTR konfigurieren; IPA- und AD-Domänen müssen
+getrennt sein. Host-Zeit synchronisieren. Der Assistent prüft die lokale
+IP, Vorwärts-/Rückwärts-Auflösung, Portkonflikte und NTP. Admin- und
+Directory-Manager-Kennwort verdeckt eingeben; optional integriertes DNS
+mit separatem Forwarder, keine automatisch erzeugte Reverse-Zone. Nach
+Bestätigung Image laden (Digest festhalten), privaten persistenten
+Datenordner unter /var/lib/ice2k/identity/freeipa erzeugen und
+systemd-Quadlet-Dienst starten. Status wiederholt prüfen bis ipactl bereit
+ist; dann wird die Bootstrap-Optionsdatei gelöscht. Keine Kennwörter in
+Compose-Variablen oder im GUI-Protokoll. Die CA exportieren und im Browser
+bzw. auf Client vertrauen; Webverwaltung öffnen und native OTP-Testkonten
+einrichten. Stop/Start nur nach Bestätigung; Dienst ist für Systemstart
+vorgesehen. Sichere Offline-Sicherung des Datenordners bei gestopptem
+Container; kein automatisches Löschen/Upgrade. Bei Teilfehlern keine
+Neuinstallation über bestehenden Daten.
+
+Firewall-Regeln/IP/DNS-Weiterleitung selbst mit vorhandenen GUIs prüfen,
+nur internes Netz. Der Container veröffentlicht IPA-Basisports, nicht
+zusätzlich die für AD-Trust notwendigen breiten RPC-/SMB-Ports. Der
+bisherige dedizierte RPM-/SSH-Trust-Assistent bleibt verfügbar;
+Container-Trust ist gesondert zu qualifizieren. Kein automatischer
+IPA-Client-Beitritt auf dem bisherigen Samba-Host. Kein Nachweis einer
+Windows-Domänen-MFA: Kennwort plus OTP funktioniert bei OTP-fähigen
+IPA-Anmeldeverfahren; Windows über natives IPA-Kerberos ist ein
+gesonderter, upstream nicht unterstützter Integrationspfad. Native
+Samba-AD-Trust-Konten bekommen dadurch kein OTP. Für Windows im isolierten
+Test mit nativen IPA-Konten Kennwort+OTP, Ablehnung ohne/falsches OTP,
+Replay und Offline-Anmeldung prüfen. Kein RC4-/Passwort-Fallback aktivieren.
+
+**EN:** From Server Manager after role installation or in ipamgr open
+**Deploy local IPA server**. The GUI checks rootful Podman and prompts
+before installing missing packages from configured Debian APT sources
+using i2ksudo. The official FreeIPA AlmaLinux 9 container is the default;
+no native Debian IPA server package and no global Docker daemon changes.
+Prepare an existing dedicated IPv4 address, matching forward/reverse DNS,
+separate IPA and AD domains and synchronized host time using the existing
+administration tools. The wizard checks those prerequisites and port
+conflicts. Enter hidden admin/Directory Manager passwords and optionally
+integrated DNS with an explicit forwarder. Confirm image pull, digest pin,
+private persistent directory, and systemd Quadlet start. Refresh status
+until ipactl is ready; bootstrap options are then deleted. Export the
+public CA and use the IPA web console for native OTP enrollment. Stop/start
+are explicit; boot start is configured. Back up the stopped data directory;
+no automatic deletion, upgrade or overwrite of partial setups.
+Keep the service on an internal network; explicitly review DNS/firewall.
+AD-trust RPC/SMB ports are not published by this base deployment; the existing
+dedicated RPM/SSH trust wizard remains separate. No automatic host enrollment.
+Password+OTP is valid for OTP-capable IPA logins but not proof that Windows
+or Samba AD trust logons require MFA. The upstream direct Windows Kerberos
+integration is unsupported; test actual native IPA Windows logon including
+wrong/missing OTP, reuse and offline behavior, without weak fallback.
+See [official container](https://github.com/freeipa/freeipa-container) and
+[Windows authentication](https://www.freeipa.org/page/Windows_authentication_against_FreeIPA).
