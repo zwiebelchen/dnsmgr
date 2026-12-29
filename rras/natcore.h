@@ -5,6 +5,8 @@
 #pragma once
 
 #include <cctype>
+#include <cstdint>
+#include <arpa/inet.h>
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
@@ -19,6 +21,7 @@ struct Iface {
 	std::string name;
 	Kind kind = PUBLIC;
 	bool firewall = false;                 // Basisfirewall auf einer öffentlichen Schnittstelle
+	std::string poolFirst, poolLast;        // optionaler statischer IPv4-SNAT-Pool
 	bool guarded() const { return kind == FIREWALL || (kind == PUBLIC && firewall); }
 };
 struct Port {
@@ -28,6 +31,8 @@ struct Port {
 	std::string targetPort;                // leer = wie port
 	std::string text;
 	bool on = true;
+	std::string publicAddress;             // leer = bisherige Zuordnung nach Schnittstelle
+	bool hairpin = false;                  // nur mit expliziter öffentlicher Adresse und DNAT
 };
 struct Config {
 	std::vector<Iface> ifaces;
@@ -54,10 +59,14 @@ inline Config parse(const std::string& text) {
 			i.name = f[1];
 			i.kind = f[2] == "private" ? PRIVATE : f[2] == "firewall" ? FIREWALL : PUBLIC;
 			i.firewall = f[3] == "1";
+			if (f.size() >= 5) i.poolFirst = f[4];
+			if (f.size() >= 6) i.poolLast = f[5];
 			c.ifaces.push_back(i);
 		} else if (f[0] == "port" && f.size() >= 8) {
 			Port p;
 			p.iface = f[1]; p.on = f[2] == "1"; p.proto = f[3]; p.port = f[4]; p.target = f[5]; p.targetPort = f[6]; p.text = f[7];
+			if (f.size() >= 9) p.publicAddress = f[8];
+			if (f.size() >= 10) p.hairpin = f[9] == "1";
 			c.ports.push_back(p);
 		}
 	}
@@ -65,39 +74,96 @@ inline Config parse(const std::string& text) {
 }
 inline std::string save(const Config& c) {
 	std::string s = "# Adressübersetzung, von ice2k \"Routing und RAS\" verwaltet.\n";
-	for (auto& i : c.ifaces) s += "iface|" + i.name + "|" + (i.kind == PRIVATE ? "private" : i.kind == FIREWALL ? "firewall" : "public") + "|" + (i.firewall ? "1" : "0") + "\n";
+	for (auto& i : c.ifaces) s += "iface|" + i.name + "|" + (i.kind == PRIVATE ? "private" : i.kind == FIREWALL ? "firewall" : "public") + "|" + (i.firewall ? "1" : "0") + "|" + i.poolFirst + "|" + i.poolLast + "\n";
 	for (auto p : c.ports) {
 		for (char& ch : p.text) if (ch == '|' || ch == '\n') ch = ' ';
-		s += "port|" + p.iface + "|" + (p.on ? "1" : "0") + "|" + p.proto + "|" + p.port + "|" + p.target + "|" + p.targetPort + "|" + p.text + "\n";
+		s += "port|" + p.iface + "|" + (p.on ? "1" : "0") + "|" + p.proto + "|" + p.port + "|" + p.target + "|" + p.targetPort + "|" + p.text + "|" + p.publicAddress + "|" + (p.hairpin ? "1" : "0") + "\n";
 	}
 	return s;
 }
 
 inline bool range(const std::string& s, int& a, int& b) {
-	char rest = 0;
-	const int n = sscanf(s.c_str(), "%d-%d%c", &a, &b, &rest);
-	if (n == 1 && s.find_first_not_of("0123456789") == std::string::npos) b = a;
-	else if (n != 2 || s.find_first_not_of("0123456789-") != std::string::npos) return false;
-	return a > 0 && b >= a && b < 65536;
+	auto port = [](const std::string& p, int& out) {
+		if (p.empty() || p.size() > 5 || p.find_first_not_of("0123456789") != std::string::npos ||
+		    (p.size() > 1 && p[0] == '0')) return false;
+		out = std::stoi(p);
+		return out > 0 && out <= 65535;
+	};
+	const size_t dash = s.find('-');
+	if (dash == std::string::npos) { if (!port(s, a)) return false; b = a; return true; }
+	return port(s.substr(0, dash), a) && port(s.substr(dash + 1), b) && b >= a;
 }
-inline bool ipv4(const std::string& s) {
-	int a, b, c, d; char rest = 0;
-	return sscanf(s.c_str(), "%d.%d.%d.%d%c", &a, &b, &c, &d, &rest) == 4 && s.find_first_not_of("0123456789.") == std::string::npos && a > 0 && a < 224 && b >= 0 && b < 256 && c >= 0 && c < 256 && d >= 0 && d < 256;
+inline bool ipv4(const std::string& s, uint32_t* numeric = nullptr) {
+	in_addr addr{};
+	if (inet_pton(AF_INET, s.c_str(), &addr) != 1 || s.find('\0') != std::string::npos) return false;
+	const uint32_t n = ntohl(addr.s_addr);
+	if ((n >> 24) == 0 || (n >> 24) >= 224) return false;
+	if (numeric) *numeric = n;
+	return true;
 }
+
+inline bool usablePublic(const std::string& s, uint32_t* numeric = nullptr) {
+	uint32_t n;
+	if (!ipv4(s, &n) || (n >> 24) == 127 || (n >> 16) == 0xa9fe) return false;
+	if (numeric) *numeric = n;
+	return true;
+}
+
+inline bool privateIface(const Config& c) {
+	for (auto& i : c.ifaces) if (i.kind == PRIVATE) return true;
+	return false;
+}
+
+inline std::string poolProblem(const Iface& i) {
+	if (i.poolFirst.empty() && i.poolLast.empty()) return "";
+	if (i.kind != PUBLIC) return "Ein Adresspool gehört nur zu einer öffentlichen NAT-Schnittstelle.";
+	uint32_t a, b;
+	if (!usablePublic(i.poolFirst, &a) || (!i.poolLast.empty() && !usablePublic(i.poolLast, &b)))
+		return "Geben Sie eine gültige IPv4-Startadresse und optional eine Endadresse ein.";
+	if (!i.poolLast.empty() && (b < a || (a >> 24) != (b >> 24) || (a <= 0xa9feffffu && b >= 0xa9fe0000u)))
+		return "Der Pool muss aufsteigend sein, im selben ersten IPv4-Oktett liegen und Link-Local-Adressen ausschließen.";
+	return "";
+}
+
 // Leer, wenn der Eintrag in Ordnung ist. self: Stelle des bearbeiteten Eintrags
 inline std::string problem(const Config& c, const Port& p, int self = -1) {
 	int a, b, x, y;
+	const Iface* iface = c.find(p.iface);
+	if (!iface || iface->kind == PRIVATE) return "Wählen Sie eine öffentliche oder Firewall-Schnittstelle.";
+	if (p.proto != "tcp" && p.proto != "udp") return "Nur TCP und UDP sind erlaubt.";
 	if (!range(p.port, a, b)) return "Geben Sie einen Port oder Bereich zwischen 1 und 65535 ein, zum Beispiel 443 oder 5000-5010.";
 	if (!p.target.empty() && !ipv4(p.target)) return "Geben Sie die private Adresse als IPv4-Adresse ein, zum Beispiel 192.168.1.20.";
+	if (!p.publicAddress.empty() && !usablePublic(p.publicAddress)) return "Geben Sie eine gültige öffentliche IPv4-Zieladresse ein.";
+	if (p.hairpin && (iface->kind != PUBLIC || p.target.empty() || p.publicAddress.empty() || !privateIface(c)))
+		return "Hairpin benötigt eine öffentliche IPv4-Adresse, ein Weiterleitungsziel und mindestens eine private Schnittstelle.";
 	if (!p.targetPort.empty()) {
 		if (p.target.empty()) return "Ein anderer Zielport ist nur bei einer Weiterleitung möglich.";
 		if (!range(p.targetPort, x, y) || (a == b ? x != y : true)) return "Der Zielport muss ein einzelner Port sein. Bei einem Bereich lassen Sie ihn leer.";
 	}
 	for (size_t i = 0; i < c.ports.size(); i++) {
 		const Port& q = c.ports[i];
-		if ((int)i == self || q.iface != p.iface || q.proto != p.proto || !range(q.port, x, y) || x > b || y < a) continue;
-		return "Port " + q.port + " ist schon vergeben" + (q.text.empty() ? "." : " (" + q.text + ").");
+		if ((int)i == self || q.proto != p.proto || !range(q.port, x, y) || x > b || y < a) continue;
+		// Different explicit destination addresses may use the same port.
+		const bool sameAddress = p.publicAddress.empty() || q.publicAddress.empty() || p.publicAddress == q.publicAddress;
+		if (q.iface == p.iface && sameAddress)
+			return "Port " + q.port + " ist schon vergeben" + (q.text.empty() ? "." : " (" + q.text + ").");
+		// Two hairpin rules for the same address/port cannot be disambiguated by WAN interface.
+		if (p.hairpin && q.hairpin && p.publicAddress == q.publicAddress)
+			return "Diese Hairpin-Zieladresse und dieser Port sind schon vergeben.";
 	}
+	return "";
+}
+
+inline std::string configProblem(const Config& c) {
+	for (size_t k = 0; k < c.ifaces.size(); ++k) {
+		const auto& i = c.ifaces[k];
+		if (i.name.empty() || i.name.size() > 15 || i.name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:@-") != std::string::npos)
+			return "Ungültiger Schnittstellenname.";
+		for (size_t j = 0; j < k; ++j) if (c.ifaces[j].name == i.name) return "Doppelte Schnittstelle.";
+		if (auto issue = poolProblem(i); !issue.empty()) return issue;
+	}
+	for (size_t k = 0; k < c.ports.size(); ++k)
+		if (auto issue = problem(c, c.ports[k], (int)k); !issue.empty()) return issue;
 	return "";
 }
 
@@ -108,14 +174,39 @@ inline std::string nft(const Config& c, const std::vector<std::string>& vpnPorts
 	std::string s = "# Von ice2k \"Routing und RAS\" erzeugt -- nicht von Hand ändern.\n" + T + "\ndelete " + T + "\n";
 	if (!c.active()) return s;
 	std::string pre, post, fwd, in;
+	std::string privateSet;
+	for (auto& i : c.ifaces) if (i.kind == PRIVATE) {
+		if (!privateSet.empty()) privateSet += ", ";
+		privateSet += "\"" + i.name + "\"";
+	}
+	if (!privateSet.empty()) privateSet = "{ " + privateSet + " }";
 	for (auto& i : c.ifaces) {
 		if (i.kind == PRIVATE) continue;
 		const std::string from = "\t\tiifname \"" + i.name + "\" ";
-		if (i.kind == PUBLIC) post += "\t\toifname \"" + i.name + "\" meta nfproto ipv4 masquerade\n";
+		if (i.kind == PUBLIC) {
+			const std::string outside = "\t\toifname \"" + i.name + "\" meta nfproto ipv4 ";
+			if (i.poolFirst.empty()) post += outside + "masquerade\n";
+			else post += outside + "snat ip to " + i.poolFirst +
+				(i.poolLast.empty() || i.poolLast == i.poolFirst ? "" : "-" + i.poolLast) + "\n";
+		}
 		for (auto& p : c.ports) {
 			if (!p.on || p.iface != i.name) continue;
-			if (p.target.empty()) { if (i.guarded()) in += from + p.proto + " dport " + p.port + " accept\n"; }
-			else if (i.kind == PUBLIC) pre += from + p.proto + " dport " + p.port + " dnat ip to " + p.target + (p.targetPort.empty() ? "" : ":" + p.targetPort) + "\n";
+			const std::string address = p.publicAddress.empty() ? "" : "ip daddr " + p.publicAddress + " ";
+			const std::string matcher = address + p.proto + " dport " + p.port;
+			if (p.target.empty()) { if (i.guarded()) in += from + matcher + " accept\n"; }
+			else if (i.kind == PUBLIC) {
+				const std::string dnat = " dnat ip to " + p.target + (p.targetPort.empty() ? "" : ":" + p.targetPort) + "\n";
+				pre += from + matcher + dnat;
+				if (p.hairpin && !privateSet.empty() && !p.publicAddress.empty()) {
+					const std::string local = "\t\tiifname " + privateSet + " ";
+					pre += local + matcher + dnat;
+					// Limit source translation to these explicitly reflected DNAT tuples.
+					// Server sees the gateway address, so replies traverse conntrack even on the same LAN.
+					post += local + "oifname " + privateSet + " ct status dnat ip daddr " + p.target +
+						" meta l4proto " + p.proto + " ct original ip daddr " + p.publicAddress +
+						" ct original proto-dst " + p.port + " masquerade\n";
+				}
+			}
 		}
 		// Unverlangtes aus dem Internet kommt nicht ins private Netz.
 		// "ipsec": entschlüsselte Pakete eines VPN-Tunnels
@@ -179,7 +270,12 @@ inline std::vector<Mapping> mappings(const std::string& conntrack) {
 		}
 		if (src.size() < 2 || dst.size() < 2) continue;
 		sport.resize(2); dport.resize(2);
-		if (dst[1] != src[0]) {            // Quelle übersetzt: von innen nach außen
+		if (dst[1] != src[0] && src[1] != dst[0]) { // DNAT and SNAT, e.g. hairpin
+			m.direction = "Hairpin / doppelt";
+			m.inside = src[1]; m.insidePort = sport[1];
+			m.outside = dst[0]; m.outsidePort = dport[0];
+			m.remote = src[0]; m.remotePort = sport[0];
+		} else if (dst[1] != src[0]) {     // Quelle übersetzt: von innen nach außen
 			m.direction = "Ausgehend";
 			m.inside = src[0]; m.insidePort = sport[0];
 			m.outside = dst[1]; m.outsidePort = dport[1];

@@ -425,7 +425,12 @@ The server connects a private network to the internet. It needs two network conn
 \item When enabling, choose the role \ui{Internetverbindungsserver} \en{Internet connection server} and select the interface that leads to the internet.
 \item On the computers in the private network, set the private address of the server as the default gateway, most easily through DHCP (option 003).
 \end{enumerate}
-Connections from outside into the private network are blocked. To make exceptions, go to \ui{IP-Routing\then Netzwerkadressübersetzung (NAT)} \en{Network Address Translation}: \ui{Eigenschaften} \en{Properties} of the public interface, \ui{Hinzufügen...} \en{Add}, then enter the port and the target computer. From inside, a forwarded service can only be reached at its private address. \ui{Zuordnungen anzeigen...} \en{Show Mappings} lists the current connections.
+Connections from outside into the private network are blocked. To make exceptions, go to \ui{IP-Routing\then Netzwerkadressübersetzung (NAT)} \en{Network Address Translation}: \ui{Eigenschaften} \en{Properties} of the public interface, \ui{Hinzufügen...} \en{Add}, then enter the port and the target computer. An exact public IPv4 address can also be specified; leaving it blank preserves the previous interface-wide mapping. \ui{Zuordnungen anzeigen...} \en{Show Mappings} lists the current connections.
+\begin{itemize}
+\item \ui{Öffentlicher IPv4-Adresspool (SNAT)} \en{Public IPv4 address pool}: enter the first and optionally the last address. Blank retains dynamic masquerading. The addresses must already be routed by the provider or configured on the WAN; RRAS does not configure those addresses or routes.
+\item \ui{Hairpin-NAT}: mark the LAN interfaces as private. Specify the exact public IPv4 address and private forwarding target, then enable hairpin. The service becomes reachable at its public address from inside; the target sees the gateway address as source for that connection. Direct LAN traffic remains unchanged.
+\end{itemize}
+Existing settings are unchanged without a pool or hairpin. Existing connections may retain old mappings after changes. The new rules have C++ test coverage; run the isolated packet test \texttt{test\_nat\_netns.sh} on a system where network Netlink is allowed.
 \begin{achtung}
 The \ui{Basisfirewall} \en{Basic Firewall} also protects the server itself and blocks everything that you do not open as a port, including SSH. The program therefore asks whether SSH should stay open. If Docker or \prog{ufw} runs on the server, its rules may block forwarding; the program points this out.
 \end{achtung}

@@ -106,6 +106,34 @@ Aktualisieren und Eigenschaften.
   ufw) die Weiterleitung, sagt das Programm es. Kern mit Test: `natcore.h`,
   `test_nat.cpp`; geprüft mit echten Paketen zwischen Netzwerk-Namensräumen,
   IPv6-Regeln nur geladen, nicht mit Paketen geprüft.
+  - **Öffentlicher IPv4-Adresspool**: Eigenschaften der öffentlichen
+    NAT-Schnittstelle, erste Adresse und optional letzte Adresse. Ohne Pool
+    bleibt das bisherige Masquerading; sonst statisches SNAT auf diese
+    Adresse bzw. den aufsteigenden Bereich. Die Adressen müssen bereits auf
+    den Router geroutet bzw. passend auf der WAN-Schnittstelle konfiguriert
+    sein; RRAS ändert weder IP-Adressen noch Provider-Routing, ARP oder
+    Subnetzmaske. Die Eingabe prüft die Adresssyntax, nicht das Routing oder
+    die Adressverfügbarkeit.
+  - **Adressgebundene Weiterleitungen**: zusätzlich zum Port die öffentliche
+    IPv4-Adresse angeben. Auf unterschiedlichen Adressen darf derselbe Port
+    unterschiedlich weitergeleitet werden. Eine leere Adresse behält die
+    bisherige schnittstellenweite Zuordnung.
+  - **Hairpin-NAT** pro Weiterleitung aktivieren: öffentliche Ziel-IPv4
+    angeben, Computer im privaten Netz auswählen und die beteiligten
+    LAN-Schnittstellen vorher als privat eintragen. Das gleiche Ziel ist
+    über die öffentliche Adresse von innen erreichbar. Nur zu dieser
+    DNAT-Verbindung gehörende Pakete von einer privaten zu einer privaten
+    Schnittstelle werden zusätzlich auf die Gateway-Adresse umgesetzt
+    (Backend sieht den Router als Quelle). Direkte LAN-Verbindungen bleiben
+    unverändert. Kein Eingriff in andere nftables-Tabellen; Regeln anderer
+    Firewalls können weiter blockieren. Bestehende Conntrack-Sitzungen
+    behalten ihre bisherigen Zuordnungen bis zum Ende.
+  - Alte Konfigurationsdateien bleiben lesbar und behalten dynamisches NAT
+    ohne Hairpin. Der Test test_nat.cpp prüft die Regelgenerierung; das
+    Skript ./test_nat_netns.sh (iproute2, nftables, curl, Python3, g++,
+    Benutzer-/Netzwerk-Namespaces) testet Pool, DNAT, Hairpin und Negativfälle
+    in isolierten Netzen. Der neue Pakettest war in der Build-Umgebung wegen
+    gesperrtem Netlink nicht ausführbar; auf einem Testsystem nachholen.
 - **Statische Routen** werden sofort gesetzt (`ip route add`) und in
   `/etc/ice2k/rras-routes` gemerkt.
 - **Beim Systemstart** setzt die Unit `ice2k-rras.service` die
@@ -128,8 +156,6 @@ Die gewählte Rolle merkt sich `/etc/ice2k/rras.conf`.
   aber gültig.
 - Routingprotokolle (RIP, OSPF) -- unter Linux wäre FRR der
   naheliegende Unterbau.
-- NAT: Adresspool mit mehreren öffentlichen Adressen; Zugriff von innen über
-  die öffentliche Adresse ("Hairpin").
 - "LAN- und Einwählrouting" unterscheidet sich derzeit nur im
   gespeicherten Zustand, solange es keine Einwahl gibt.
 

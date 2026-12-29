@@ -1313,16 +1313,34 @@ static nat::Config loadNat() { return nat::parse(readFileUnprivileged(RRAS_NAT))
 
 // Schreibt und lädt die Regeln. warning: Etwas anderes blockiert die Weiterleitung
 static bool applyNat(const nat::Config& c, FXString& errorMsg, std::string& warning) {
+	if (auto issue = nat::configProblem(c); !issue.empty()) { errorMsg = issue.c_str(); return false; }
 	const std::string old = readFileUnprivileged(RRAS_NAT_NFT);
-	if (!writeFileAsRoot(RRAS_NAT_NFT, nat::nft(c, loadVpnPorts()), errorMsg)) return false;
+	const std::string oldConfig = readFileUnprivileged(RRAS_NAT);
+	if (!writeFileAsRoot(RRAS_NAT_NFT, nat::nft(c, loadVpnPorts()), errorMsg)) {
+		FXString restoreError;
+		if (!writeFileAsRoot(RRAS_NAT_NFT, old, restoreError))
+			errorMsg += "\nWARNUNG: Vorherige Regeldatei konnte nicht wiederhergestellt werden.";
+		return false;
+	}
 	std::string out;
 	if (runAsRootCaptured({ FXString("nft"), FXString("-f"), FXString(RRAS_NAT_NFT) }, out) != 0) {
 		FXString e;
-		writeFileAsRoot(RRAS_NAT_NFT, old, e);
 		errorMsg = FXString("Die Adressübersetzung konnte nicht geladen werden:\n") + svcprobe::trimmed(out).c_str();
+		if (!writeFileAsRoot(RRAS_NAT_NFT, old, e))
+			errorMsg += "\nWARNUNG: Vorherige Regeldatei konnte nicht wiederhergestellt werden.";
 		return false;
 	}
-	if (!writeFileAsRoot(RRAS_NAT, nat::save(c), errorMsg)) return false;
+	if (!writeFileAsRoot(RRAS_NAT, nat::save(c), errorMsg)) {
+		// Avoid keeping active rules that could not be saved for the next boot.
+		FXString restoreError;
+		if (!writeFileAsRoot(RRAS_NAT, oldConfig, restoreError))
+			errorMsg += "\nWARNUNG: Vorherige Konfiguration konnte nicht wiederhergestellt werden.";
+		const std::string restore = old.empty() ? nat::nft(nat::Config{}, {}) : old;
+		if (!writeFileAsRoot(RRAS_NAT_NFT, restore, restoreError) ||
+		    runAsRootCaptured({ FXString("nft"), FXString("-f"), FXString(RRAS_NAT_NFT) }, out) != 0)
+			errorMsg += "\nWARNUNG: Vorherige Regeln konnten nicht wiederhergestellt werden.";
+		return false;
+	}
 	out.clear();
 	if (c.active() && runAsRootCaptured({ FXString("nft"), FXString("list"), FXString("ruleset") }, out) == 0) {
 		const std::string by = nat::blockedBy(out);
@@ -1900,7 +1918,7 @@ void RrasWindow::showFor(FXTreeItem* item) {
 			return;
 		}
 		if (item == natItem) {
-			setColumns({ { "Schnittstelle", 180 }, { "Typ", 160 }, { "IP-Adresse", 160 }, { "Basisfirewall", 100 }, { "Weiterleitungen", 110 } });
+			setColumns({ { "Schnittstelle", 180 }, { "Typ", 160 }, { "IP-Adresse", 140 }, { "SNAT-Pool", 170 }, { "Basisfirewall", 100 }, { "Weiterleitungen", 110 } });
 			const nat::Config c = loadNat();
 			const std::vector<IfaceInfo> have = listInterfaces();
 			shownNat.clear();
@@ -1909,7 +1927,7 @@ void RrasWindow::showFor(FXTreeItem* item) {
 				for (auto& h : have) if (h.name == i.name) address = h.address.empty() ? "-" : h.address;
 				int n = 0;
 				for (auto& p : c.ports) n += p.iface == i.name && p.on;
-				itemList->appendItem((i.name + "\t" + nat::kindText(i.kind) + "\t" + address + "\t" + (i.kind == nat::PRIVATE ? "-" : i.guarded() ? "aktiviert" : "aus") + "\t" + (i.kind == nat::PRIVATE ? "-" : std::to_string(n))).c_str(), icoNetwork, icoNetwork);
+				itemList->appendItem((i.name + "\t" + nat::kindText(i.kind) + "\t" + address + "\t" + (i.kind != nat::PUBLIC ? "-" : i.poolFirst.empty() ? "Masquerade" : i.poolFirst + (i.poolLast.empty() ? "" : "-" + i.poolLast)) + "\t" + (i.kind == nat::PRIVATE ? "-" : i.guarded() ? "aktiviert" : "aus") + "\t" + (i.kind == nat::PRIVATE ? "-" : std::to_string(n))).c_str(), icoNetwork, icoNetwork);
 				shownNat.push_back(i.name);
 			}
 			statusbar->setText(c.active() ? " Adressübersetzung aktiv" : " Rechtsklick auf den Knoten: Neue Schnittstelle... Die öffentliche Schnittstelle führt ins Internet.");
