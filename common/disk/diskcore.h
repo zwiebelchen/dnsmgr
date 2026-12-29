@@ -96,6 +96,18 @@ struct Snapshot {
 // einspielen kann.
 typedef int (*Runner)(const std::vector<std::string>& args, std::string& out);
 
+// Individual FC/iSCSI paths and multipath maps are intentionally inventory-only.
+struct SanDevice {
+	std::string path, kernel, name, type, transport, wwid, hctl;
+	uint64_t size = 0;
+};
+std::vector<SanDevice> sanDevices(const std::string& lsblkJson);
+struct SanProtection {
+	bool ok = false;
+	std::vector<std::string> paths, groups;
+};
+SanProtection sanProtection(Runner run);
+bool sanProtected(const SanProtection& protection, const std::string& value, Runner run);
 Snapshot collect(Runner run);
 
 // Hilfsfunktionen, auch für die Oberfläche.

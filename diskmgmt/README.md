@@ -13,6 +13,55 @@ je Datenträger ("Datenträger 0 / Basis / 256 MB / Online") und farbigen
 Balken je Abschnitt, darunter die Legende. Eine Auswahl in der Liste
 markiert den Abschnitt in der Grafik und umgekehrt.
 
+## SAN-Speicher und iSCSI-Initiator
+
+Über **SAN-Speicher / iSCSI...** in der Datenträgerverwaltung (auch in der
+Computerverwaltung) steht eine gemeinsame Verwaltung für hostseitig
+angeschlossene SAN-Datenträger bereit.
+
+- **LUNs / Multipath:** Alias, WWID, Kernel-Gerät, DM-Status, Größe,
+  Schreibschutz, Anzahl aktiver Pfade und Hersteller über multipathd.
+- **Multipath-Pfade:** einzelne SCSI-Pfade samt H:C:T:L, WWID, DM- und
+  Checker-Status. Auch fehlgeschlagene Pfade werden angezeigt.
+- **FC / iSCSI-Geräte:** Kernel-Inventar aus lsblk, dedupliziert nach
+  Gerätepfad; einzelne FC- und iSCSI-Pfade sowie Multipath-Maps und Partitionen.
+- **iSCSI-Ziele:** vorhandene Node-Einträge; Portal mit DNS-Namen, IPv4 oder
+  bracketed IPv6 (zum Beispiel [2001:db8::1]:3260) angeben. SendTargets
+  Discover mit -o new legt nur neue Einträge an, ohne existierende Nodes
+  zu überschreiben oder automatisch anzumelden. Danach den Ziel-Eintrag,
+  das konfigurierte iSCSI-Interface (z. B. default) wählen und Verbindung
+  bestätigen. Nur auf diesen Initiator zugewiesene LUNs verbinden.
+- **iSCSI-Sitzungen:** aktive Sitzungen anzeigen und gezielt nach neuen
+  LUNs suchen (Rescan). Kein Logout, Auswerfen, Map-Flush, Zoning,
+  LUN-Erstellen/Löschen oder Formatieren in dieser Konsole.
+
+Voraussetzungen sind ein passend eingerichteter Host, bei iSCSI open-iscsi
+und bei DM-Multipath multipath-tools, laufende Dienste, HBA/iSCSI-Zugriff,
+passende Multipath-Regeln, Initiator-ACL und gegebenenfalls CHAP. Diese
+Pakete und deren Dienste werden bewusst nicht automatisch installiert oder
+aktiviert (das kann auf einem laufenden SAN neue Maps erzeugen). CHAP,
+automatischer Login nach Neustart, Multipath-Konfiguration, Target-ACL,
+FC-Zoning und Storage-Array-Provisionierung bleiben der jeweiligen
+System-/Storage-Verwaltung vorbehalten. Passwörter werden nicht abgefragt,
+angezeigt oder auf der Befehlszeile übergeben.
+
+**Schutz vor Verwechslung:** Erkannte FC-/iSCSI-Geräte und Multipath-Maps
+einschließlich ihrer zugrunde liegenden Pfade erscheinen nur im SAN-Dialog,
+nicht als partitionierbare Basisdatenträger. LVM-Gruppen mit mindestens
+einem erkannten SAN-PV werden ebenfalls aus der bearbeitbaren Ansicht
+ausgenommen, einschließlich beteiligter lokaler PV-Platten. Vor Ausführung
+der gewöhnlichen Datenträger-Befehlspläne wird die Topologie nochmals
+geprüft; bei nicht lesbarer Topologie bzw. LVM-Abfrage mit erkanntem SAN
+wird die Änderung gesperrt. Keine globale Sperre des Betriebssystems:
+andere Programme und zeitgleiche Änderungen an der Storage-Topologie
+sind nicht kontrollierbar. Ein Cluster-Dateisystem oder eine gemeinsame
+LVM-Gruppe braucht weiterhin eigene Cluster-Koordination.
+
+Kein Ersatz für die Array-Verwaltung (LUN-Provisionierung, Replikation,
+Controller-HA usw.) oder native NVMe-oF-Verwaltung. Die Parser und
+Befehlsbildung werden mit `common/disk/test_sancore.cpp` geprüft; die
+echte Anmeldung und FC-Multipath-Failover müssen am Test-SAN geprüft werden.
+
 ## Abbildung auf Linux
 
 | Windows 2000 | Hier |

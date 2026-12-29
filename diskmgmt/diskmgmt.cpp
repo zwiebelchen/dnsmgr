@@ -63,7 +63,7 @@ public:
 			"Datenträgerverwaltung (ice2k)\n\n"
 			"Datenträger, Partitionen und LVM. Basisdatenträger sind Platten mit\n"
 			"klassischer Partitionstabelle; dynamische Datenträger sind LVM-Volumes.\n\n"
-			"Diese Fassung zeigt nur an; Änderungen folgen.");
+			"Partitionen und LVM lassen sich nach Befehlsvorschau ändern.\nSAN-Speicher: Inventar und iSCSI-Initiator; keine LUN-Partitionierung.");
 		return 1;
 	}
 	virtual ~DiskMgmtWindow() {}

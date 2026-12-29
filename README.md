@@ -27,7 +27,7 @@ Nachschlagen:
 | [`dcpromo/`](dcpromo/README.md) | Active Directory installieren | Samba als AD-Domänencontroller | neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden; ab 2003 zusätzlicher schreibbarer DC (SYSVOL separat) |
 | [`dfs/`](dfs/README.md) | Verteiltes Dateisystem (DFS) | Samba (`msdfs`), Active Directory, Syncthing | eigenständige und domänenbasierte Stämme, Verknüpfungen, Replikate, Replikation der Inhalte |
 | [`dhcpmgr/`](dhcpmgr/README.md) | DHCP | Kea DHCP | Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen |
-| [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM | Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien |
+| [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM, open-iscsi, multipath-tools | SAN-Inventar, iSCSI-Initiator; Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien |
 | [`dnsmgr/`](dnsmgr/README.md) | DNS | BIND9, samba-tool dns | Datei- und Active Directory-integrierte Zonen, alle gängigen Datensatztypen |
 | [`adfs/`](adfs/README.md) | Verbunddienste (Server 2003 R2) | Keycloak Admin REST, LDAPS | AD-Benutzer und -Gruppen, OIDC/PKCE und SAML 2.0; Keycloak separat bereitstellen |
 | [`domadmin/`](domadmin/README.md) | AD-Domänen und -Vertrauensstellungen | samba-tool domain trust/level/fsmo, ldb | externe und ab Server 2003 Gesamtstruktur-Vertrauensstellungen, UPN-Suffixe, Betriebsmaster |
@@ -219,7 +219,7 @@ Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Stand weiterer Neue
 | Active Directory-Schema: Klassen und Attribute, auch deaktivieren | LDAP |
 | Befehlszeilentools `dsquery`, `dsadd`, `dsmod`, `gpresult`, `schtasks` | vorhandene Kerne, systemd-Timer |
 | Active Directory-Verbunddienste (AD FS, R2) | [`adfs`](adfs/README.md): Keycloak-Verwaltung, AD über LDAPS, OIDC und SAML; kein WS-Federation/WS-Trust, Praxistest offen |
-| Datenträgerverwaltung: iSCSI-Ziele verbinden, Multipath erkennen (statt Speicher-Manager für SANs, R2) | open-iscsi, multipath-tools |
+| SAN-Speicher (R2) | [`diskmgmt`](diskmgmt/README.md) und Computerverwaltung: FC/iSCSI, WWID, Multipath-Status, iSCSI-Discovery/Anmeldung und Sitzungs-Rescan; LUN-Provisionierung und Logout bewusst nicht implementiert |
 | ADAM (AD-Anwendungsmodus) | OpenLDAP |
 | Dienste für UNIX | [`compmgmt`](compmgmt/README.md): NFS-Freigaben und Clients; [`dsadmin`](dsadmin/README.md): RFC 2307 UID/GID, Home, Shell, GECOS; NSS/idmap-Konfiguration separat |
 | Anwendungspools (IIS 6.0) | PHP-FPM-Pools |

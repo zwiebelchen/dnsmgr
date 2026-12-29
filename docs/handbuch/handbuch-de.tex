@@ -525,6 +525,15 @@ Basisdatenträger sind Platten mit Partitionen, dynamische Datenträger entsprec
 Vor jeder Änderung zeigt das Programm die Befehle, die es ausführen wird. Lesen Sie diese Vorschau. Gelöschte oder formatierte Datenträger lassen sich nicht wiederherstellen. Die LVM-Befehle sind noch nicht auf echter Hardware erprobt.
 \end{achtung}
 
+\subsection*{SAN-Speicher und iSCSI-Initiator}
+Die Schaltfläche \ui{SAN-Speicher / iSCSI...} in \prog{diskmgmt} und der Computerverwaltung zeigt FC-/iSCSI-Geräte, Multipath-Maps mit WWID, Größe, Zustand und Anzahl aktiver Pfade sowie einzelne Pfade mit Checker-Status. Voraussetzung sind je nach Umgebung separat eingerichtete \prog{open-iscsi} und \prog{multipath-tools}; die Konsole schaltet keine Dienste ungefragt ein.
+\begin{enumerate}
+\item Unter \ui{iSCSI-Ziele} das Portal angeben und \ui{Suchen / SendTargets} wählen. Neue Node-Einträge werden angelegt, vorhandene Einträge nicht überschrieben; keine automatische Anmeldung.
+\item Ziel und konfiguriertes iSCSI-Interface wählen und \ui{Ausgewähltes Ziel verbinden} bestätigen. Anmeldung nur an für diesen Initiator freigegebenen LUNs. CHAP und automatische Anmeldung beim Systemstart separat konfigurieren.
+\item Unter \ui{iSCSI-Sitzungen} eine aktive Sitzung auswählen und bei Bedarf neu einlesen. \ui{Aktualisieren} liest auch den Multipath-Zustand erneut.
+\end{enumerate}
+Erkannte FC-/iSCSI-Pfade, Multipath-Maps und beteiligte LVM-Gruppen (auch lokale PV-Platten in diesen Gruppen) sind in der normalen Datenträgerverwaltung bewusst nicht bearbeitbar. Vor einem Befehlsplan wird die Topologie nochmals geprüft; bei unklarer Lage wird die Aktion gesperrt. Das ist keine globale Storage-Sperre. LUN-Erstellung, Array-Verwaltung, FC-Zoning, Logout, Map-Flush und Cluster-Koordination erfolgen außerhalb dieser Konsole. Der Praxistest an echtem SAN steht aus.
+
 \section{Ressourcen-Manager für Dateiserver (fsrm)}\label{sec:fsrm}
 Das Programm kam mit Windows Server 2003 R2. Es begrenzt den Platz von Ordnern, hält unerwünschte Dateitypen fern und erstellt Berichte über den Bestand.
 \shot[0.8]{fsrm}{Ressourcen-Manager für Dateiserver}

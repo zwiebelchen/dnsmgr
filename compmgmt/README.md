@@ -179,3 +179,7 @@ Löschen) werden übersprungen -- die reine Linux-Kontoverwaltung
 - Kein Sync über PAM (`pam_smbpass`) -- ändert ein Benutzer sein
   Passwort außerhalb von `compmgmt` (z.B. per `passwd`), läuft der
   Samba-Hash auseinander, bis er hier erneut gesetzt wird.
+
+## SAN-Speicher
+
+Unter **Datenspeicher → Datenträgerverwaltung → SAN-Speicher / iSCSI...** steht derselbe SAN-Dialog wie in [diskmgmt](../diskmgmt/README.md) bereit: FC-/iSCSI-Geräte, Multipath-WWIDs und Pfadstatus, iSCSI-Discovery, Anmeldung und Sitzungs-Rescan. Erkannte SAN-Pfade und beteiligte Volumegruppen bleiben von gewöhnlichen Partitions- und LVM-Aktionen ausgeschlossen. Kein automatischer Logout oder Array-Provisionierung.

@@ -919,6 +919,16 @@ static bool editFstab(Runner run, const Step& s, std::string& log) {
 }
 
 bool execute(const Plan& plan, Runner run, std::string& log) {
+	const auto protectedSan=sanProtection(run);
+	if(!protectedSan.ok) { log+="SAN-Sicherheitsprüfung fehlgeschlagen: keine Datenträgeränderung.\n"; return false; }
+	for(const auto& step:plan.steps) {
+		if(sanProtected(protectedSan,step.device,run) || sanProtected(protectedSan,step.disk,run)) {
+			log+="SAN-Datenträger werden nur angezeigt; Änderung gesperrt.\n";return false;
+		}
+		for(const auto& arg:step.argv) if(sanProtected(protectedSan,arg,run)) {
+			log+="SAN-Datenträger oder beteiligte Volumegruppe: Änderung gesperrt.\n";return false;
+		}
+	}
 	for (auto& s : plan.steps) {
 		if (s.kind == Step::FSTAB_SET || s.kind == Step::FSTAB_REMOVE) {
 			if (!editFstab(run, s, log)) return false;

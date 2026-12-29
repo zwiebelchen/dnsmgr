@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <memory>
 #include <functional>
 #include <sstream>
@@ -331,10 +332,121 @@ static std::string partitionPath(const std::string& disk, int number) {
 	return disk + (isdigit((unsigned char)last) ? "p" : "") + std::to_string(number);
 }
 
+// Recognize SAN disks even if multipathd is stopped. A disk that contains
+// an mpath child is an underlying path, never a separate capacity/device.
+static bool sanTree(const Json& n) {
+	const auto type=n["type"].str(), tran=n["tran"].str();
+	if(type=="mpath" || tran=="fc" || tran=="fcoe" || tran=="iscsi") return true;
+	for(const auto& ch:n["children"].arr) if(sanTree(ch)) return true;
+	return false;
+}
+static void addPathAliases(const Json& n, std::set<std::string>& paths) {
+	for(const auto& p:{n["path"].str(),n["kname"].str().empty() ? "" : "/dev/"+n["kname"].str()})
+		if(!p.empty()) paths.insert(p);
+	if(n["kname"].str().rfind("dm-",0)==0 && !n["name"].str().empty()) paths.insert("/dev/mapper/"+n["name"].str());
+}
+std::vector<SanDevice> sanDevices(const std::string& raw) {
+	auto root=parseJson(raw);
+	std::vector<SanDevice> result;
+	std::set<std::string> seen;
+	std::function<void(const Json&)> walk=[&](const Json& n){
+		auto path=n["path"].str();
+		auto type=n["type"].str();
+		if(!path.empty() && (type=="disk" || type=="mpath" || type=="part") && seen.insert(path).second)
+			result.push_back({path,n["kname"].str(),n["name"].str(),type,n["tran"].str(),n["wwn"].str(),n["hctl"].str(),n["size"].u64()});
+		for(const auto& ch:n["children"].arr) walk(ch);
+	};
+	for(const auto& d:root["blockdevices"].arr) if(sanTree(d)) walk(d);
+	return result;
+}
+static std::set<std::string> sanPaths(const Json& root) {
+	std::set<std::string> paths;
+	std::function<void(const Json&)> walk=[&](const Json& n){
+		addPathAliases(n,paths);
+		for(const auto& ch:n["children"].arr) walk(ch);
+	};
+	for(const auto& d:root["blockdevices"].arr) if(sanTree(d)) walk(d);
+	return paths;
+}
+static std::string canonical(Runner run,const std::string& path) {
+	std::string out;
+	if(run({"readlink","-f","--",path},out)!=0) return path;
+	auto lines=splitLines(out);
+	return lines.empty()?path:lines[0];
+}
+static bool protectedPv(const std::set<std::string>& paths,const std::string& p,Runner run) {
+	return paths.count(p) || paths.count(canonical(run,p));
+}
+static std::set<std::string> sanGroups(const std::set<std::string>& paths,const std::vector<PvInfo>& pvs,Runner run) {
+	std::set<std::string> groups;
+	if(!paths.empty()) for(const auto& pv:pvs)
+		if(!pv.vg.empty() && protectedPv(paths,pv.name,run)) groups.insert(pv.vg);
+	return groups;
+}
+static bool protectedTree(const Json& n,const std::set<std::string>& paths) {
+	std::set<std::string> aliases;
+	addPathAliases(n,aliases);
+	for(const auto& a:aliases) if(paths.count(a)) return true;
+	for(const auto& ch:n["children"].arr) if(protectedTree(ch,paths)) return true;
+	return false;
+}
+// If a local disk participates in a VG spanning SAN storage, protect its
+// entire block tree (including the parent of a protected partition).
+static void expandProtected(const Json& root,std::set<std::string>& paths) {
+	std::function<void(const Json&)> walk=[&](const Json& n){
+		addPathAliases(n,paths);
+		for(const auto& ch:n["children"].arr) walk(ch);
+	};
+	for(const auto& d:root["blockdevices"].arr) if(protectedTree(d,paths)) walk(d);
+}
+SanProtection sanProtection(Runner run) {
+	SanProtection p;
+	std::string raw;
+	if(run({"lsblk","-J","-b","-o","NAME,KNAME,PATH,TYPE,TRAN"},raw)!=0) return p;
+	auto root=parseJson(raw);
+	if(root["blockdevices"].kind!=Json::ARR) return p;
+	auto paths=sanPaths(root);
+	std::set<std::string> groups;
+	if(!paths.empty()) {
+		std::string pvRaw;
+		// If LVM cannot be queried, do not allow potentially shared writes.
+		// Missing LVM tools also fail closed when SAN is present.
+		if(run({"pvs","--reportformat","json","--units","b","-o","pv_name,vg_name,pv_size,pv_free"},pvRaw)!=0 ||
+		    parseJson(pvRaw)["report"].kind!=Json::ARR) return p;
+		auto pvs=parsePvs(pvRaw);
+		groups=sanGroups(paths,pvs,run);
+		for(const auto& pv:pvs) if(groups.count(pv.vg)) {
+			paths.insert(pv.name); paths.insert(canonical(run,pv.name));
+		}
+	}
+	expandProtected(root,paths);
+	p.paths.assign(paths.begin(),paths.end());
+	p.groups.assign(groups.begin(),groups.end());
+	p.ok=true;return p;
+}
+bool sanProtected(const SanProtection& p,const std::string& value,Runner run) {
+	if(!p.ok) return true;
+	auto has=[&](const std::string& v) { return std::find(p.paths.begin(),p.paths.end(),v)!=p.paths.end(); };
+	std::string v=value;
+	// dd-style of=/dev/... options are also checked.
+	auto eq=v.find('=');
+	if(eq!=std::string::npos && v.substr(eq+1).rfind("/dev/",0)==0) v=v.substr(eq+1);
+	if(v.rfind("/dev/",0)==0) {
+		if(has(v) || (!p.paths.empty() && has(canonical(run,v)))) return true;
+		for(const auto& g:p.groups) {
+			std::string encoded;
+			for(char c:g) { encoded+=c; if(c=='-') encoded+='-'; }
+			if(v=="/dev/"+g || v.rfind("/dev/"+g+"/",0)==0 || v.rfind("/dev/mapper/"+encoded+"-",0)==0) return true;
+		}
+	}
+	for(const auto& g:p.groups) if(v==g || v.rfind(g+"/",0)==0) return true;
+	return false;
+}
+
 Snapshot collect(Runner run) {
 	Snapshot snap;
 	std::string raw;
-	if (run({ "lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,RM,RO,MODEL,VENDOR,TRAN,SERIAL,MOUNTPOINT" }, raw) != 0) {
+	if (run({ "lsblk", "-J", "-b", "-o", "NAME,KNAME,PATH,TYPE,SIZE,RM,RO,MODEL,VENDOR,TRAN,SERIAL,MOUNTPOINT" }, raw) != 0) {
 		snap.error = "lsblk ist fehlgeschlagen.";
 		return snap;
 	}
@@ -368,8 +480,23 @@ Snapshot collect(Runner run) {
 	std::vector<LvInfo> lvs = parseLvs(lvOut);
 	std::vector<PvSegment> pvsegs = parsePvSegments(segOut);
 	std::string pvOut;
-	run({ "pvs", "--reportformat", "json", "--units", "b", "-o", "pv_name,vg_name,pv_size,pv_free" }, pvOut);
+	const int pvRc=run({ "pvs", "--reportformat", "json", "--units", "b", "-o", "pv_name,vg_name,pv_size,pv_free" }, pvOut);
 	snap.pvs = parsePvs(pvOut);
+	auto protectedPaths=sanPaths(root);
+	if(!protectedPaths.empty() && (pvRc!=0 || parseJson(pvOut)["report"].kind!=Json::ARR)) {
+		snap.error="SAN erkannt: LVM nicht lesbar; Datenträgeränderungen gesperrt. SAN-Anzeige öffnen.";
+		return snap;
+	}
+	const auto protectedGroups=sanGroups(protectedPaths,snap.pvs,run);
+	for(const auto& pv:snap.pvs) if(protectedGroups.count(pv.vg)) {
+		protectedPaths.insert(pv.name); protectedPaths.insert(canonical(run,pv.name));
+	}
+	expandProtected(root,protectedPaths);
+	snap.pvs.erase(std::remove_if(snap.pvs.begin(),snap.pvs.end(),[&](const PvInfo& p){
+		return protectedGroups.count(p.vg) || (!protectedPaths.empty() && protectedPv(protectedPaths,p.name,run));
+	}),snap.pvs.end());
+	pvsegs.erase(std::remove_if(pvsegs.begin(),pvsegs.end(),[&](const PvSegment& p){return protectedGroups.count(p.vg);}),pvsegs.end());
+	lvs.erase(std::remove_if(lvs.begin(),lvs.end(),[&](const LvInfo& l){return protectedGroups.count(l.vg);}),lvs.end());
 	snap.pvsegs = pvsegs;
 	auto lvByName = [&](const std::string& vg, const std::string& lv) -> const LvInfo* {
 		for (auto& l : lvs) if (l.vg == vg && l.name == lv) return &l;
@@ -378,6 +505,7 @@ Snapshot collect(Runner run) {
 
 	int cdIndex = 0;
 	for (auto& d : root["blockdevices"].arr) {
+		if (protectedTree(d, protectedPaths)) continue; // SAN panel only
 		std::string type = d["type"].str();
 		std::string path = d["path"].str();
 		uint64_t size = d["size"].u64();

@@ -2,6 +2,7 @@
 #include "../remote/remote.h"
 #include "../mmc/ask.h"
 #include "diskpanel.h"
+#include "sanpanel.h"
 
 #include <algorithm>
 #include <unistd.h>
@@ -293,6 +294,7 @@ FXDEFMAP(DiskPanel) DiskPanelMap[] = {
 	FXMAPFUNCS(SEL_COMMAND, DiskPanel::ID_CONVERT, DiskPanel::ID_DELETE_VOL, DiskPanel::onDynamicAction),
 	FXMAPFUNCS(SEL_COMMAND, DiskPanel::ID_ADD_MIRROR, DiskPanel::ID_RESYNC, DiskPanel::onMirrorAction),
 	FXMAPFUNC(SEL_COMMAND, DiskPanel::ID_PROPERTIES, DiskPanel::onProperties),
+	FXMAPFUNC(SEL_COMMAND, DiskPanel::ID_SAN, DiskPanel::onSan),
 	FXMAPFUNC(SEL_DOUBLECLICKED, DiskPanel::ID_VOLUMES, DiskPanel::onOpenProperties),
 	FXMAPFUNC(SEL_DOUBLECLICKED, DiskPanel::ID_MAP, DiskPanel::onOpenProperties),
 };
@@ -300,6 +302,9 @@ FXIMPLEMENT(DiskPanel, FXVerticalFrame, DiskPanelMap, ARRAYNUMBER(DiskPanelMap))
 
 DiskPanel::DiskPanel(FXComposite* p, FXuint opts)
 	: FXVerticalFrame(p, opts, 0,0,0,0, 0,0,0,0, 0,0) {
+	auto* sanBar = new FXHorizontalFrame(this, LAYOUT_FILL_X, 0,0,0,0, 4,4,3,3);
+	new FXButton(sanBar, "SAN-Speicher / iSCSI...", NULL, this, ID_SAN, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
+	new FXLabel(sanBar, "FC-/iSCSI- und Multipath-Geräte: separate, schreibgeschützte Anzeige.", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
 	FXSplitter* split = new FXSplitter(this, SPLITTER_VERTICAL | SPLITTER_TRACKING | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	FXPacker* top = new FXPacker(split, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,160, 0,0,0,0);
 	volumes = new FXIconList(top, this, ID_VOLUMES, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
@@ -357,6 +362,7 @@ void DiskPanel::reload() {
 }
 
 FXString DiskPanel::statusText() const {
+	if (!snap.error.empty()) return FXString(snap.error.c_str());
 	int basic = 0, dynamic = 0;
 	for (auto& d : snap.disks) { if (d.cdrom) continue; if (d.dynamic) dynamic++; else basic++; }
 	// "Basisfestplatten: " / "Dynamische Festplatten: " (dmdskres.dll 53355/53357)
@@ -879,6 +885,7 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 		}
 	}
 	if (any) new FXMenuSeparator(&menu);
+	new FXMenuCommand(&menu, "SAN-Speicher / iSCSI...", NULL, this, ID_SAN);
 	new FXMenuCommand(&menu, "&Festplatten neu einlesen", NULL, this, ID_RESCAN);   // Text 2057
 	bool propsPossible = d >= 0 && (s < 0 || (snap.disks[d].segments[s].kind != disk::SEG_UNALLOCATED &&
 	                                          snap.disks[d].segments[s].kind != disk::SEG_FREE));
@@ -889,6 +896,11 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 	menu.create();
 	menu.popup(NULL, ev->root_x, ev->root_y);
 	getApp()->runModalWhileShown(&menu);
+	return 1;
+}
+
+long DiskPanel::onSan(FXObject*, FXSelector, void*) {
+	if (sanDialog(this,runAsRoot)) reload();
 	return 1;
 }
 
