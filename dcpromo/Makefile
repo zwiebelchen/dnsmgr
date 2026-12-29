@@ -1,4 +1,4 @@
-.PHONY: clean install install-boot uninstall
+.PHONY: clean install install-boot install-demotion uninstall
 
 CC = g++
 
@@ -38,7 +38,7 @@ $(EXECUTABLE): $(OBJECTS)
 clean:
 	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE)
 
-install: install-boot
+install: install-boot install-demotion
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)
 
 # Startreihenfolge auf einem Domaenencontroller (siehe README): samba-ad-dc
@@ -56,7 +56,11 @@ install-boot:
 		$(DESTDIR)$(SYSTEMDDIR)/lightdm.service.d/ice2k-wait-dc.conf
 	@if [ -z "$(DESTDIR)" ]; then systemctl daemon-reload 2>/dev/null || true; fi
 
+install-demotion:
+	install -D -m 644 demotion/demote.py $(DESTDIR)$(LIBDIR)/dcpromo/demote.py
+
 uninstall:
+	rm -f $(LIBDIR)/dcpromo/demote.py
 	rm -f $(PREFIX)/bin/$(EXECUTABLE) $(LIBDIR)/ice2k-wait-own-ip $(LIBDIR)/ice2k-wait-dc
 	rm -f $(SYSTEMDDIR)/samba-ad-dc.service.d/ice2k-wait-ip.conf $(SYSTEMDDIR)/lightdm.service.d/ice2k-wait-dc.conf
 
@@ -65,3 +69,4 @@ uninstall:
 .PHONY: test
 test:
 	$(CC) -Wall -Wextra -std=c++17 test_joincore.cpp -o test_joincore && ./test_joincore
+	python3 -m unittest discover -s demotion -v

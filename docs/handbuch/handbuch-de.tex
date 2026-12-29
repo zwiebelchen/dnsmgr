@@ -283,8 +283,21 @@ AD-Datenbank und AD-DNS werden per DRS repliziert. \textbf{SYSVOL} muss nach dem
 Rufen Sie \prog{dcpromo} auf dem Domänencontroller erneut auf. Es bietet dann an:
 \begin{itemize}
 \item die Windows-2000-Kompatibilität aufzuheben. Das geht nur in diese Richtung.
-\item \ui{Active Directory entfernen...} nur bei nachweisbarem Einzel-DC. \textbf{Alle Konten und Richtlinien der Domäne gehen verloren.} Bei Replikat-DCs, mehreren DCs oder unklarer Topologie ist die lokale Löschung gesperrt; regulär mit \prog{samba-tool domain demote} herunterstufen.
+\item \ui{Active Directory entfernen...} nur bei nachweisbarem Einzel-DC. \textbf{Alle Konten und Richtlinien der Domäne gehen verloren.} Bei Replikat-DCs, mehreren DCs oder unklarer Topologie ist die lokale Löschung gesperrt; stattdessen den regulären Assistenten unten verwenden.
 \end{itemize}
+
+\subsection*{Zusätzlichen DC regulär herabstufen}
+Nur für mit \prog{dcpromo} hinzugefügte schreibbare Samba-DCs mit BIND9-DLZ, ursprünglicher Standalone-Konfiguration und genau einer Domäne in der Gesamtstruktur. Kein letzter DC, kein RODC und keine erzwungene Entfernung eines ausgefallenen DCs.
+\begin{enumerate}
+\item Eine extern gespeicherte, geprüfte AD-Sicherung und lokale Anmeldung sicherstellen. Alle sieben FSMO-Rollen müssen auf anderen DCs liegen. Einen gesunden verbleibenden schreibbaren Global Catalog mit DNS, SYSVOL und NETLOGON prüfen; Replikation in beide Richtungen kontrollieren. DNS des lokalen Servers ausschließlich auf die IPv4-Adresse dieses Partners einstellen. SYSVOL-Quelle und Timer auf dem zu entfernenden DC deaktivieren; gegebenenfalls PDC, Quelle, Empfänger und SSH-Schlüssel umstellen. Wartungsfenster ohne parallele Verwaltungsänderungen.
+\item Auf der Statusseite \ui{Zusätzlichen DC herabstufen...} wählen. Den anderen DC per FQDN, Domänenadministratorkonto und Kennwort angeben. \ui{Nur prüfen} zunächst aktiviert lassen; Protokoll lesen.
+\item Zum Ausführen die Option deaktivieren, eigenen vollständigen FQDN eintippen und externe Sicherung, SYSVOL/DNS des Partners und lokale Anmeldung ausdrücklich bestätigen. Der Helfer repliziert alle AD- und DNS-Partitionen zum Partner, prüft erneut und ruft die reguläre Samba-Herabstufung auf. NTDS-Metadaten und Computerkonto werden am Partner kontrolliert.
+\item Samba- und BIND-Dienste werden gestoppt, die ursprüngliche Standalone-Konfiguration wiederhergestellt und nur die erzeugten BIND-DLZ-Einträge entfernt. Das AD-Computerkonto bleibt bestehen; keine automatische Einrichtung als Mitgliedsserver.
+\item Auf dem verbleibenden DC \prog{samba-tool drs showrepl}, \prog{samba-tool fsmo show}, \prog{samba-tool ntacl sysvolcheck}, DNS-SRV, Client-Anmeldung und Gruppenrichtlinien prüfen. Auf dem ehemaligen DC lokale Anmeldung, PAM/NSS/Kerberos/NTP, Freigaben und DNS prüfen; benötigte Standalone-Dienste bewusst starten.
+\end{enumerate}
+\begin{achtung}
+Unter \file{/var/lib/samba/ice2k-demotion} liegen \file{state.json}, Konfigurationskopien und in \file{retired-data} die alten AD-Daten (kein konsistentes AD-Backup). Persistente Startsperren verhindern den Wiederanlauf des alten DCs; bei einem unvollständigen Vorgang ist auch BIND gesperrt. Bei Fehlern beide DCs prüfen, bei Unsicherheit den Alt-DC isolieren; nicht erneut herabstufen oder die alte AD-Datenbank starten. Wiederverwendung nur nach kontrollierter Bereinigung oder Neuinstallation. Unit- und Planungsprüfungen sind vorhanden; echter Samba/BIND-Zwei-DC-Test steht aus.
+\end{achtung}
 
 \section{Benutzer und Computer (dsadmin)}
 \shot{dsadmin}{Active Directory-Benutzer und -Computer}
@@ -1044,7 +1057,7 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \chapter{Bekannte Grenzen}\label{ch:grenzen}
 \begin{itemize}
 \item \textbf{Andere Server:} Jedes Fenster verwaltet einen Server, und nicht alle Programme können sich verbinden (Abschnitt~\ref{sec:remote}).
-\item \textbf{AD-Replikation:} \prog{dcpromo} unterstützt zusätzliche schreibbare DCs ab 2003; SYSVOL-Dateisynchronisation vom PDC ist vorhanden, echter Zwei-DC-Test und FRS-/DFS-R-Kompatibilität fehlen. Grafische reguläre Herabstufung von Replikat-DCs und Unterdomänen fehlen noch.
+\item \textbf{AD-Replikation:} \prog{dcpromo} unterstützt zusätzliche schreibbare DCs ab 2003; SYSVOL-Dateisynchronisation vom PDC ist vorhanden, echter Zwei-DC-Test und FRS-/DFS-R-Kompatibilität fehlen. Reguläre Herabstufung zusätzlicher DCs ist im Assistenten vorhanden; echter Zwei-DC-Test und Unterdomänen fehlen.
 \item \textbf{Oberfläche nur auf Deutsch.}
 \item \textbf{Hyper-V-Manager:} geprüft in Emulation mit Linux, nicht mit KVM, Windows-Gästen oder einem echten Proxmox-Knoten.
 \item \textbf{Teil II:} Benutzer, Gruppen, Rechte an Freigaben, Softwarepaket und Beitritt eines Linux-Rechners sind an einer Testdomäne nachvollzogen (Samba 4.19). Die Schritte auf aktuellen Windows-Clients beschreiben das übliche Vorgehen und sind nicht nachgeprüft.

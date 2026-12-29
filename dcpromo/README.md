@@ -58,13 +58,59 @@ die Daten, die Sicherung und der Marker
 Daten löschen oder den Zustand per VM-Snapshot zurückdrehen. Erst die
 AD-Metadaten an den Partner-DCs und lokale Dienste prüfen; falls nötig
 regulär mit `samba-tool domain demote` und anschließendem kontrolliertem
-Neuaufsetzen arbeiten. Eine grafische reguläre Herabstufung steht noch aus.
+Neuaufsetzen arbeiten. Der folgende Assistent ist ausschließlich für nachweisbar
+gesund beigetretene zusätzliche DCs vorgesehen.
 
 Ebenfalls weggelassen: individuelle Pfade für Datenbank/Protokolldatei/
 SYSVOL (Windows-NTFS-Pfade wie `C:\WINNT\NTDS` ergeben unter Linux
 keinen Sinn -- Samba nutzt seine eigenen sinnvollen Standardpfade) und
 ein separates DSRM-Kennwort (Samba hat kein echtes Äquivalent zum
 Verzeichnisdienste-Wiederherstellungsmodus).
+
+## Zusätzlichen DC regulär herabstufen (ab Server 2003)
+
+Nur für einen mit diesem Assistenten beigetretenen schreibbaren Samba-DC mit
+BIND9-DLZ und ursprünglicher Standalone-Konfiguration in einer Gesamtstruktur
+mit genau einer Domäne. Kein letzter DC, kein RODC, keine erzwungene Entfernung
+eines toten DCs, keine automatische Umwandlung zum Mitgliedsserver.
+
+1. Im Wartungsfenster externe, getestete AD-Sicherung und lokale Anmeldung
+   sicherstellen. Alle sieben FSMO-Rollen müssen auf anderen DCs liegen.
+   Einen gesunden verbleibenden schreibbaren Global Catalog mit DNS, SYSVOL
+   und NETLOGON prüfen; Replikation in beide Richtungen kontrollieren.
+   DNS-Auflösung des lokalen Servers ausschließlich über die IPv4-Adresse
+   dieses Partners konfigurieren. SYSVOL-Quelle und Timer auf dem zu
+   entfernenden DC deaktivieren; gegebenenfalls PDC/Quelle, Empfänger und
+   SSH-Schlüssel geordnet umstellen. Keine parallelen Verwaltungsänderungen.
+2. Auf der Statusseite **Zusätzlichen DC herabstufen...** wählen;
+   Partner-FQDN, Domänenadministratorkonto und Kennwort eingeben.
+   Zunächst **Nur prüfen** belassen und das Protokoll lesen.
+3. Für die tatsächliche Herabstufung die Prüfung wiederholen lassen,
+   Prüfen-only abwählen, eigenen vollständigen FQDN eintippen und externe
+   Sicherung, SYSVOL/DNS des Partners sowie lokale Anmeldung bestätigen.
+4. Der Helfer repliziert alle AD- und DNS-Partitionen zum Partner, prüft
+   erneut und führt regulär `samba-tool domain demote --server=...` aus.
+   Er verifiziert am Partner die entfernten NTDS-Metadaten und das
+   zurückgestufte Computerkonto. Das Computerkonto bleibt in AD.
+   Lokale Samba- und BIND-Dienste werden gestoppt; die ursprüngliche
+   Standalone-Konfiguration wird wiederhergestellt, nur die erzeugten
+   DLZ-Einträge aus BIND entfernt. Andere BIND-Zonen bleiben bestehen.
+5. Mit `samba-tool drs showrepl`, `samba-tool fsmo show`,
+   `samba-tool ntacl sysvolcheck`, DNS-SRV, Client-Anmeldung und
+   Gruppenrichtlinien auf dem verbleibenden DC prüfen. Auf dem ehemaligen
+   DC PAM/NSS/Kerberos/NTP, lokale Anmeldung, Freigaben und DNS prüfen;
+   nur die benötigten Standalone-Dienste bewusst wieder starten.
+
+Der root-geschützte Ordner `/var/lib/samba/ice2k-demotion` enthält
+`state.json`, Konfigurationskopien und unter `retired-data` die alten
+AD-Daten. Er ist **kein konsistentes AD-Backup**. Persistente systemd-Sperren
+verhindern den Wiederanlauf des alten DCs; bei einem unvollständigen Vorgang
+(Pending-Marker) ist auch BIND gesperrt. Bei Fehlern den Zustand auf beiden
+DCs prüfen, den Alt-DC bei Unsicherheit isolieren und nicht blind erneut
+herabstufen oder die alte AD-Datenbank starten. Wiederverwendung des Hosts
+erfordert kontrollierte Bereinigung oder Neuinstallation; kein automatischer
+Domänenbeitritt. Unit- und Planungsprüfungen vorhanden, echter Zwei-DC-
+Integrationstest mit Samba/BIND noch offen.
 
 ## Der Kompromiss: Windows-2000-kompatibel vs. moderne AD-Integration
 

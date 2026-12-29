@@ -122,7 +122,7 @@ PROGRAMS='
 adfs|Verbunddienste mit Keycloak (LDAP, OIDC, SAML)|
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
 compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
-dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec, ice2k-sysvol
+dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec, ice2k-sysvol, python3-samba
 dfs|Verteiltes Dateisystem (Samba msdfs, Active Directory, Replikation)|samba, python3-samba, syncthing
 dhcpmgr|DHCP-Verwaltung (Kea)|kea-dhcp4-server
 diskmgmt|Datenträgerverwaltung (Partitionen, LVM)|parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
@@ -360,6 +360,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 			# Skripte nach /usr/lib/ice2k, Drop-ins nach /usr/lib/systemd.
 			make -C "$ROOT/dcpromo" -s install-boot DESTDIR="$stage" PREFIX=/usr \
 				SYSTEMDDIR=/usr/lib/systemd/system >/dev/null
+			make -C "$ROOT/dcpromo" -s install-demotion DESTDIR="$stage" PREFIX=/usr >/dev/null
 		fi
 		if [ "$prog" = perfmon ]; then
 			# Dienst für Protokolle und Warnungen

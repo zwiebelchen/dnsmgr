@@ -156,7 +156,8 @@ Werkzeuge kommen aus ice2k selbst und sind nicht Teil dieses Repos.
 Stand der offenen Arbeiten, in der geplanten Reihenfolge. **Bei jeder
 Änderung mitzupflegen.** Einzelne fehlende Befehle stehen im
 [Menüabgleich](docs/menueabgleich.md), weitere Grenzen in der README des
-jeweiligen Programms.
+jeweiligen Programms. Die vollständige [Roadmap bis Server 2025](docs/roadmap.md)
+führt die geplanten funktionalen Meilensteine und bewussten Nicht-Ziele auf.
 
 ### 1. Programme aus Windows 2000
 
@@ -172,7 +173,7 @@ nächsten Abschnitt.
 | DHCP | Bereichsgruppierungen, Multicast, Klassen, freie Optionen |
 | DNS | Zonenübertragungen einschränken, SOA in den Eigenschaften ändern, Register "Schnittstellen", "Erweitert", "Hinweise auf das Stammverzeichnis" |
 | AD-Standorte und -Dienste | Verknüpfungsbrücken, Server verschieben, Zeitpläne |
-| AD-Installation | echter Zwei-DC-Test der SYSVOL-Synchronisation (kein FRS/DFS-R), grafische reguläre Herabstufung zusätzlicher DCs, Unterdomänen und weitere Strukturen |
+| AD-Installation | echter Zwei-DC-Test der SYSVOL-Synchronisation (kein FRS/DFS-R), echter Zwei-DC-Test der regulären Herabstufung (Assistent vorhanden), Unterdomänen und weitere Strukturen |
 | Gruppenrichtlinien | Richtlinien öffentlicher Schlüssel, IP-Sicherheit; lokale Richtlinien werden gespeichert, aber nicht angewendet |
 | Zertifizierungsstelle | Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | DFS | Status überprüfen, Zeitpläne und Topologien der Replikation |

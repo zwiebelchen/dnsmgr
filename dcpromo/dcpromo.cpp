@@ -59,6 +59,7 @@ static bool g_servicesRunning = true;
 static bool g_servicesEnabled = true;
 
 static const char* SMB_CONF = "/etc/samba/smb.conf";
+static const char* DEMOTE_MARKER = "/var/lib/samba/ice2k-demotion";
 static const char* BIND_LOCAL = "/etc/bind/named.conf.local";
 static const char* BIND_OPTIONS = "/etc/bind/named.conf.options";
 static const int BIND_ALT_PORT = 5353; // Port, auf den BIND9 im Win2k-kompatiblen Modus ausweicht
@@ -823,7 +824,8 @@ static void enableDomainLogon(const FXString& netbios, std::string& log) {
 static bool provisionDomain(const FXString& dnsName, const FXString& netbios, const FXString& adminPass,
                              bool win2kCompatible, std::string& log, FXString& errorMsg) {
 	if (runAsRoot({"test","!","-e","/var/lib/samba/private/sam.ldb"})!=0 ||
-	    runAsRoot({"test","!","-e","/var/lib/samba/ice2k-replica-join"})!=0) {
+	    runAsRoot({"test","!","-e","/var/lib/samba/ice2k-replica-join"})!=0 ||
+	    runAsRoot({"test","!","-e",DEMOTE_MARKER})!=0) {
 		errorMsg = "Lokale AD-Daten oder Beitrittsmarker vorhanden. Keine neue Domäne provisionieren.";
 		return false;
 	}
@@ -1083,6 +1085,7 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	// Fail closed if access checks fail, or remnants of a previous join exist.
 	if (runAsRoot({"test","!","-e","/var/lib/samba/private/sam.ldb"}) != 0 ||
 	    runAsRoot({"test","!","-e",JOIN_MARKER}) != 0 ||
+	    runAsRoot({"test","!","-e",DEMOTE_MARKER}) != 0 ||
 	    runAsRoot({"test","!","-e",FXString(SMB_CONF)+BACKUP_SUFFIX}) != 0)
 		return fail("Lokale AD-Daten oder alte Sicherungen vorhanden. Keinen weiteren Beitritt durchführen.");
 	std::string out;
@@ -1180,7 +1183,8 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 // The existing destructive local removal is only permitted if Samba can
 // prove there is exactly one NTDS Settings object in the local forest.
 static bool singleDcRemovalAllowed() {
-	if (runAsRoot({"test","!","-e",JOIN_MARKER})!=0) return false;
+	if (runAsRoot({"test","!","-e",JOIN_MARKER})!=0 ||
+	    runAsRoot({"test","!","-e",DEMOTE_MARKER})!=0) return false;
 	std::string out;
 	const char* script =
 		"from samba.param import LoadParm\n"
@@ -1203,6 +1207,9 @@ static bool singleDcRemovalAllowed() {
 // BIND9-DLZ-Integration wechseln.
 // ---------------------------------------------------------------------
 static bool migrateToModernAd(const FXString& dnsName, std::string& log, FXString& errorMsg) {
+	if (runAsRoot({"test","!","-e",DEMOTE_MARKER})!=0) {
+		errorMsg="Herabstufungsmarker vorhanden. Keine Migration oder Provisionierung vor manueller Prüfung."; return false;
+	}
 	log += "Hebe Funktions-/Gesamtstrukturebene auf 2003 an...\n";
 	std::string out;
 	int rc = runAsRootCaptured({ FXString("samba-tool"), FXString("domain"), FXString("level"), FXString("raise"),
@@ -1298,12 +1305,34 @@ static bool removeActiveDirectory(std::string& log, FXString& errorMsg) {
 // Hintergrund-Thread aus, damit die GUI waehrenddessen bedienbar
 // bleibt und nicht wie abgestuerzt wirkt.
 // ---------------------------------------------------------------------
+static bool demoteReplica(const FXString& partner, const FXString& account, const FXString& pw,
+                          const FXString& host, bool checkOnly, std::string& log, FXString& errorMsg) {
+	const char* helper = access("/usr/lib/ice2k/dcpromo/demote.py", R_OK)==0
+		? "/usr/lib/ice2k/dcpromo/demote.py" : "/usr/local/lib/ice2k/dcpromo/demote.py";
+	if (access(helper,R_OK)!=0) {
+		errorMsg="Herabstufungsmodul fehlt. Aktuelles ice2k-dcpromo-Paket installieren.";
+		return false;
+	}
+	ice2kad::AuthFile auth(pw.text());
+	if (!auth) { errorMsg="Geschützte Kennwortdatei konnte nicht erstellt werden."; return false; }
+	std::vector<FXString> args={"/usr/bin/python3","-Es",helper,checkOnly?"check":"apply",
+		"--partner",partner,"--account",account,"--auth-file",auth.path().c_str()};
+	if (!checkOnly) { args.push_back("--confirm-host"); args.push_back(host); args.push_back("--verified-backup-and-sysvol"); }
+	int rc=runAsRootCaptured(args,log);
+	if (rc!=0) {
+		errorMsg="Herabstufung oder Prüfung fehlgeschlagen. Protokoll prüfen; bei Herabstufungsmarker Alt-DC isolieren und nicht erneut starten.";
+		return false;
+	}
+	return true;
+}
+
 class ProvisionWorker : public FXThread {
 public:
 	bool isMigration = false;
 	bool isRemoval = false;
 	bool isJoin = false;
-	FXString dnsName, netbios, adminPw, realm, sourceDc, joinAccount;
+	bool isDemotion = false, demotionCheck = true;
+	FXString dnsName, netbios, adminPw, realm, sourceDc, joinAccount, confirmHost;
 	bool win2kCompatible = false;
 	std::vector<FXString> missingPkgs;
 
@@ -1315,7 +1344,8 @@ public:
 			ok = installMissingPackages(missingPkgs, log, errorMsg);
 		}
 		if (ok) {
-			if (isRemoval) ok = removeActiveDirectory(log, errorMsg);
+			if (isDemotion) ok = demoteReplica(sourceDc,joinAccount,adminPw,confirmHost,demotionCheck,log,errorMsg);
+			else if (isRemoval) ok = removeActiveDirectory(log, errorMsg);
 			else if (isMigration) ok = migrateToModernAd(realm, log, errorMsg);
 			else if (isJoin) ok = replicaJoin(dnsName, sourceDc, joinAccount, adminPw, log, errorMsg);
 			else ok = provisionDomain(dnsName, netbios, adminPw, win2kCompatible, log, errorMsg);
@@ -1415,6 +1445,7 @@ private:
 	DomainState domainState;
 	bool migrating; // true, wenn PAGE_RUNNING fuer die Migration statt Neuprovisionierung laeuft
 	bool wasJoin = false;
+	bool wasDemotion = false, demotionCheck = true;
 	bool wasRemoval = false; // true, wenn PAGE_RUNNING fuer "Active Directory entfernen" laeuft
 	ProvisionWorker* worker = NULL;
 	time_t runStartTime = 0;
@@ -1440,11 +1471,12 @@ protected:
 public:
 	enum {
 		ID_BACK = FXMainWindow::ID_LAST, ID_NEXT, ID_CANCEL, ID_FINISH, ID_MIGRATE, ID_REMOVE_AD,
-		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_FIXED, ID_JOIN, ID_SYSVOL
+		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_FIXED, ID_JOIN, ID_SYSVOL, ID_DEMOTE
 	};
 
 	long onJoin(FXObject*, FXSelector, void*);
 	long onSysvol(FXObject*, FXSelector, void*);
+	long onDemote(FXObject*, FXSelector, void*);
 	long onWindowClose(FXObject*, FXSelector, void*);
 	long onBack(FXObject*, FXSelector, void*);
 	long onNext(FXObject*, FXSelector, void*);
@@ -1471,6 +1503,7 @@ FXDEFMAP(DcPromoWizard) DcPromoWizardMap[] = {
 	FXMAPFUNC(SEL_CLOSE, 0, DcPromoWizard::onWindowClose),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_JOIN, DcPromoWizard::onJoin),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_SYSVOL, DcPromoWizard::onSysvol),
+	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_DEMOTE, DcPromoWizard::onDemote),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_BACK, DcPromoWizard::onBack),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_NEXT, DcPromoWizard::onNext),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_CANCEL, DcPromoWizard::onCancelBtn),
@@ -1512,6 +1545,7 @@ DcPromoWizard::DcPromoWizard(FXApp* a)
 		btnRemoveAD = new FXButton(p, "&Active Directory entfernen...", NULL, this, ID_REMOVE_AD,
 		                           BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
 		new FXButton(p, "SYSVOL verwalten...", NULL, this, ID_SYSVOL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
+		new FXButton(p, "Zusätzlichen DC herabstufen...", NULL, this, ID_DEMOTE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
 	}
 
 	// --- PAGE_WELCOME ---
@@ -1646,6 +1680,7 @@ void DcPromoWizard::build03() {
 	btnMigrate = new FXButton(p, "&Windows-2000-Kompatibilität aufheben...", NULL, this, ID_MIGRATE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,70,250,23, 2,2,1,1);
 	btnRemoveAD = new FXButton(p, "&Active Directory entfernen...", NULL, this, ID_REMOVE_AD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,101,250,23, 2,2,1,1);
 	new FXButton(p, "SYSVOL verwalten...", NULL, this, ID_SYSVOL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,132,250,23, 2,2,1,1);
+	new FXButton(p, "Zusätzlichen DC herabstufen...", NULL, this, ID_DEMOTE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,163,250,23, 2,2,1,1);
 
 	p = pg[PAGE03_COMPAT];
 	text(p, "Domänencontroller, auf denen Windows Server 2003 ausgeführt wird, implementieren\nSicherheitseinstellungen, die für die sicherere Kommunikation zwischen Clients und\nanderen Servern mit diesen Domänencontrollern erforderlich sind.", 44, 12, face);
@@ -1832,6 +1867,16 @@ void DcPromoWizard::gotoPage(int page) {
 		if (!g_workerResult) {
 			finishLabel->setText("Vorgang fehlgeschlagen oder nur teilweise abgeschlossen.\n"
 				"Details und Hinweise stehen im Protokoll auf der vorigen Seite.");
+		} else if (wasDemotion) {
+			finishLabel->setText(demotionCheck ?
+				"Vorprüfung abgeschlossen. Keine Herabstufung ausgeführt.\n\n"
+				"Das Protokoll enthält den geprüften Partner und die Partitionen.\n"
+				"Für die tatsächliche Herabstufung Assistent erneut öffnen." :
+				"Reguläre Herabstufung abgeschlossen. Die Domäne besteht weiter.\n\n"
+				"Der alte AD-Datenbestand bleibt geschützt erhalten.\n"
+				"Lokale Samba- und DNS-Dienste bleiben bis zur Prüfung aus.\n"
+				"Nicht die alte AD-Datenbank starten oder zurückkopieren.\n"
+				"Partner-DC, DNS, SYSVOL, lokale Anmeldung und Dienste prüfen.");
 		} else if (wasJoin) {
 			finishLabel->setText("AD-Beitritt abgeschlossen; Dienste laufen.\n\n"
 				"Vor produktivem Einsatz: SYSVOL über die Statusseite einrichten,\n"
@@ -2289,7 +2334,7 @@ long DcPromoWizard::onRemoveAD(FXObject*, FXSelector, void*) {
 	}
 	if (!singleDcRemovalAllowed()) {
 		ice2kui::error(this,MBOX_OK,"Entfernen gesperrt",
-			"Ein Einzel-DC ist nicht sicher nachweisbar. Replikat-DCs mit samba-tool domain demote herunterstufen; kein lokales Löschen.");
+			"Ein Einzel-DC ist nicht sicher nachweisbar. Verwenden Sie „Zusätzlichen DC herabstufen...“. Kein lokales Löschen.");
 		return 1;
 	}
 	if (ice2kui::question(this, MBOX_YES_NO, "Active Directory entfernen",
@@ -2314,6 +2359,71 @@ long DcPromoWizard::onRemoveAD(FXObject*, FXSelector, void*) {
 	       "Das Fenster bleibt währenddessen bedienbar.\n\nVerstrichene Zeit: 0 s");
 	worker->start();
 	getApp()->addTimeout(this, ID_POLLTIMER, 300);
+	return 1;
+}
+
+long DcPromoWizard::onDemote(FXObject*, FXSelector, void*) {
+	if (!g_haveRoot || !domainState.isProvisioned || worker) return 1;
+	if (runAsRoot({"test","!","-e",DEMOTE_MARKER})!=0) {
+		ice2kui::error(this,MBOX_OK,"Herabstufung gesperrt","Ein Herabstufungsmarker ist vorhanden. Protokoll und Handbuch prüfen; nicht wiederholen.");
+		return 1;
+	}
+	FXString dom=domainState.realm.lower();
+	std::string own=ice2kjoin::lower(shortHostName())+"."+std::string(dom.text());
+	FXDialogBox dialog(this,"Zusätzlichen Domänencontroller herabstufen",DECOR_TITLE|DECOR_BORDER|DECOR_CLOSE,0,0,640,0);
+	FXVerticalFrame* body=new FXVerticalFrame(&dialog,LAYOUT_FILL_X|LAYOUT_FILL_Y,0,0,0,0,16,16,16,16,0,8);
+	new FXLabel(body,"Reguläre Online-Herabstufung – die Domäne bleibt erhalten.",nullptr,JUSTIFY_LEFT);
+	new FXLabel(body,("Lokaler DC: "+own+"\n"
+		"Nur mit dcpromo zusätzlich beigetretene BIND9-DLZ-DCs.\n"
+		"FSMO-Rollen zuerst übertragen; DNS auf den verbleibenden DC einstellen.\n"
+		"SYSVOL-Automatik und Quellfreigabe vorher deaktivieren.\n"
+		"Lokale Samba-/DNS-Dienste bleiben danach bis zur Prüfung abgeschaltet.").c_str(),nullptr,JUSTIFY_LEFT);
+	FXMatrix* fields=new FXMatrix(body,2,MATRIX_BY_COLUMNS|LAYOUT_FILL_X);
+	auto field=[&](const char* label,const char* initial,FXuint opts=0){
+		new FXLabel(fields,label,nullptr,JUSTIFY_LEFT);
+		auto* f=new FXTextField(fields,36,nullptr,0,FRAME_SUNKEN|LAYOUT_FILL_X|opts);
+		f->setText(initial);return f;
+	};
+	auto* partner=field("Verbleibender DC (FQDN):","");
+	auto* account=field("Domänenadministrator:","Administrator");
+	auto* password=field("Kennwort:","",TEXTFIELD_PASSWD);
+	auto* confirmHost=field("Eigener FQDN (nur Herabstufung):","");
+	auto* preview=new FXCheckButton(body,"Nur prüfen – keine Herabstufung",nullptr,0,CHECKBUTTON_NORMAL|JUSTIFY_LEFT);
+	preview->setCheck(TRUE);
+	auto* attest=new FXCheckButton(body,"Geprüfte externe AD-Sicherung, SYSVOL/DNS am Partner und lokale Anmeldung bestätigt",nullptr,0,CHECKBUTTON_NORMAL|JUSTIFY_LEFT);
+	FXHorizontalFrame* buttons=new FXHorizontalFrame(body,LAYOUT_FILL_X|PACK_UNIFORM_WIDTH);
+	new FXFrame(buttons,LAYOUT_FILL_X);
+	new FXButton(buttons,"Weiter",nullptr,&dialog,FXDialogBox::ID_ACCEPT,BUTTON_NORMAL|BUTTON_DEFAULT);
+	new FXButton(buttons,"Abbrechen",nullptr,&dialog,FXDialogBox::ID_CANCEL,BUTTON_NORMAL);
+	if (!dialog.execute(PLACEMENT_OWNER)) return 1;
+	FXString dc=partner->getText().trim().lower(), user=account->getText().trim(), pw=password->getText();
+	password->setText("");
+	bool checkOnly=preview->getCheck();
+	if (!ice2kjoin::validTarget(dom.text(),dc.text(),shortHostName()) ||
+	    !ice2kad::validAccount(user.text()) || !ice2kad::validSecret(pw.text())) {
+		ice2kui::error(this,MBOX_OK,"Angaben prüfen","Bitte gültigen anderen DC derselben Domäne, Administratorkonto und Kennwort angeben.");
+		return 1;
+	}
+	FXString typed=confirmHost->getText().trim().lower();
+	if (!checkOnly) {
+		if (!attest->getCheck() || std::string(typed.text())!=own) {
+			ice2kui::error(this,MBOX_OK,"Bestätigung fehlt","Eigenen FQDN exakt eingeben und geprüfte externe Sicherung, Partner-SYSVOL/DNS und lokale Anmeldung bestätigen.");
+			return 1;
+		}
+		if (ice2kui::question(this,MBOX_YES_NO,"Herabstufung bestätigen",
+		    "DC %s wird über %s regulär herabgestuft.\n"
+		    "Die Domäne bleibt erhalten; lokale AD-/DNS-Dienste werden gestoppt.\n"
+		    "Bei Teilfehlern nicht neu starten oder erneut herabstufen. Fortfahren?",
+		    own.c_str(),dc.text())!=MBOX_CLICKED_YES) return 1;
+	}
+	wasDemotion=true; demotionCheck=checkOnly; wasRemoval=false; wasJoin=false; migrating=false;
+	worker=new ProvisionWorker();
+	worker->isDemotion=true; worker->demotionCheck=checkOnly; worker->sourceDc=dc;
+	worker->joinAccount=user; worker->adminPw=pw; pw.clear(); worker->confirmHost=typed;
+	g_workerDone=false;
+	gotoPage(PAGE_RUNNING); runStartTime=time(NULL);
+	logSet(checkOnly?"Prüfe Replikation, Rollen, DNS und lokale Konfiguration...":"Reguläre Herabstufung läuft im Hintergrund...");
+	worker->start(); getApp()->addTimeout(this,ID_POLLTIMER,300);
 	return 1;
 }
 
@@ -2393,6 +2503,9 @@ int main(int argc, char* argv[]) {
 	application.create();
 	win->show(PLACEMENT_SCREEN);
 
+	if (g_haveRoot && runAsRoot({"test","-e",DEMOTE_MARKER})==0) {
+		ice2kui::warning(win,MBOX_OK,"Herabstufungsmarker","Eine Herabstufung wurde begonnen oder abgeschlossen.\nBitte Status unter /var/lib/samba/ice2k-demotion und Handbuch prüfen.\nKeine alte AD-Datenbank starten; erneute Provisionierung ist gesperrt.");
+	}
 	if (!g_haveRoot) {
 		ice2kui::warning(win, MBOX_OK, "Keine Root-Rechte",
 			"Es wurden keine Root-Rechte erlangt.\n\n"
