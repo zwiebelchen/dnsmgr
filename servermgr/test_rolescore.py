@@ -73,6 +73,14 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn("kea-dhcp4-server", c.apply_args(p))
         self.assertNotIn("bind9", c.apply_args(p))
 
+    def test_freeipa_only_installs_console(self):
+        for version in VERSIONS:
+            p = c.plan(version, ["freeipa"], inv())
+            self.assertEqual(p.packages, ("ice2k-ipamgr",))
+            self.assertEqual(p.setups, ("freeipa",))
+            self.assertNotIn("freeipa-server", c.apply_args(p))
+            self.assertEqual(c.state(BY_ID["freeipa"], inv(["ice2k-ipamgr"], tools=["ipamgr"])), "setup")
+
     def test_hidden_and_external_rejected(self):
         for version, ids in [("srv03", ["adfs"]), ("srv08", ["clustering"]), ("srv25", [";evil"]), ("srv22", ["task"])]:
             with self.assertRaises(c.PlanError):

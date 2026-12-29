@@ -68,7 +68,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|servermgr|sysvol) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|ipamgr|servermgr|sysvol) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -120,6 +120,7 @@ trap 'rm -rf "$WORK"' EXIT
 # Programm | Paketbeschreibung | Recommends
 PROGRAMS='
 adfs|Verbunddienste mit Keycloak (LDAP, OIDC, SAML)|
+ipamgr|Linux-Identitätsverwaltung mit FreeIPA (Benutzer, Gruppen, OTP)|
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
 compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
 dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec, ice2k-sysvol, python3-samba
@@ -287,6 +288,15 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, apt, dpkg" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
 		echo " Versionsabhängiger Rollenkatalog, Paketstatus, geprüfte APT-Pläne." >> "$stage/DEBIAN/control"
+	elif [ "$prog" = ipamgr ]; then
+		pkg=ice2k-ipamgr
+		debarch=all
+		make -C "$ROOT/ipamgr" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
+		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=ipamgr >/dev/null
+		install -D -m 644 "$ROOT/ipamgr/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-ipalib, python3-ipaclient, python3-gssapi, krb5-user, ca-certificates" "$recommends" all
+		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+		echo " FreeIPA-Verwaltung über Kerberos/RPC; keine automatische Client- oder Server-Einrichtung." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = adfs ]; then
 		pkg=ice2k-adfs
 		debarch=all

@@ -28,6 +28,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \prog{dcpromo} & Assistent zum Installieren von Active Directory & Samba \\
 \prog{dsadmin} & Active Directory-Benutzer und -Computer & Samba, LDAP \\
 \prog{domadmin} & Active Directory-Domänen und -Vertrauensstellungen & Samba \\
+\prog{ipamgr} & Linux-Identitätsverwaltung (Zusatz), OTP-Pilot & FreeIPA, Python/Tk \\
 \prog{adfs} & Verbunddienste (R2), Keycloak-Verwaltung & Keycloak, Python/Tk \\
 \prog{dssite} & Active Directory-Standorte und -Dienste & Samba \\
 \prog{secpol} & Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) & Gruppenrichtlinien \\
@@ -390,6 +391,19 @@ Ab Server 2003 R2 steht \prog{adfs} als eigenständige Verwaltungskonsole für d
 \end{enumerate}
 
 \textbf{Grenzen:} SAML 2.0 und OpenID Connect sind moderne Anwendungs-Verbundprotokolle, kein vollständiger Ersatz für Microsoft AD FS (kein WS-Federation, WS-Trust oder integriertes Windows-Login in dieser Konsole). Gesamtstruktur-Vertrauensstellungen verwaltet weiterhin \prog{domadmin}. REST-Aufrufe werden nur über geprüftes HTTPS ohne Weiterleitungen durchgeführt; echte AD-Anmeldung, Berechtigungen und SAML/OIDC-Interoperabilität sind im Labor noch zu prüfen.
+
+\section{Linux-Identitätsverwaltung (ipamgr)}
+FreeIPA ergänzt Samba AD durch einen separaten Linux-Realm mit LDAP, Kerberos, HBAC-Anmelderechten, sudo-Regeln, DNS, CA und OTP. Es ersetzt nicht den Windows-Domänencontroller. Ein eigenes Paket \prog{ice2k-ipamgr} steht unter Verwaltung und im Server-Manager bereit.
+\begin{enumerate}
+\item Einen unterstützten FreeIPA-Server separat bereitstellen, z.\,B. \texttt{ipa.example.org} neben AD \texttt{ad.example.org}. DNS-Auflösung, Zeitdienst, TLS-CA, Firewall und Sicherung prüfen. Einen dedizierten IPA-Client bzw. Verwaltungsrechner nach Herstelleranleitung einbinden. Debian 13 stellt die Client- und API-Pakete bereit. Nie einen bestehenden AD-DC oder AD-Mitgliedsserver unkontrolliert umkonfigurieren. Das Verwaltungspaket installiert weder einen Server noch führt es einen Domänenbeitritt aus.
+\item Mit \prog{kinit ipaoperator@IPA.EXAMPLE.ORG} (eigenes natives IPA-Verwaltungskonto verwenden) ein Kerberos-Ticket beziehen und mit \prog{klist} prüfen. \prog{ipamgr --lang de} als normaler Benutzer starten, nicht als root. Verbinden; Server, Realm und Kontoname kontrollieren. Der native IPA-RPC-Client verwendet die konfigurierte CA und das vorhandene Ticket, keine Kennwörter oder OTP-Geheimnisse werden gespeichert.
+\item Benutzer und Gruppen suchen, native Konten ohne Initialkennwort anlegen (Kennwort separat mit IPA-Werkzeugen setzen), Gruppen anlegen und Mitgliedschaften ändern. Hosts, HBAC, sudo-Regeln und bestehende Trusts sind zunächst lesende Übersichten. Erweiterte Konfiguration, Trust-Anlage und Client-/Server-Einrichtung erfolgen mit den nativen IPA-Werkzeugen; die Schaltfläche für die Webverwaltung öffnet das IPA-Portal.
+\item Im Register OTP einen nativen Testbenutzer wählen. \ui{OTP vorbereiten} erlaubt Kennwort und OTP parallel; das Kennwort allein funktioniert zunächst weiterhin. Als betroffener Benutzer Token im IPA-Portal registrieren und Anmeldung mit beiden Faktoren an einem OTP-fähigen Client prüfen. Zweiten, unabhängigen Administrator und Wiederherstellung testen.
+\item Erst dann \ui{OTP verpflichtend} wählen, Benutzername und geprüfte OTP-Anmeldung sowie separaten Recovery-Zugang bestätigen. Der Helfer verlangt einen aktiven sichtbaren Token, prüft die Benutzer-Authentifizierungstypen, schließt den aktuellen Administrator und bekannte eingebaute privilegierte Konten/Gruppen aus und setzt für das Pilotkonto nur den Authentifizierungstyp OTP. Neu Kerberos-Ticket, PAM-Anmeldung und Passwort-allein-Ablehnung prüfen. LDAP-Simple-Binds getrennt testen (globale LDAP-OTP-Erzwingung wird nicht verändert); bestehende Sitzungen/Tickets können bestehen bleiben.
+\end{enumerate}
+\begin{achtung}
+FreeIPA-OTP gilt nicht automatisch für AD-Benutzer einer vertrauten Gesamtstruktur. Keycloak kann für LDAPS-föderierte AD-Benutzer bei OIDC-/SAML-Anwendungen OTP oder WebAuthn erzwingen; das schützt keine unabhängigen AD/Kerberos-, SMB- oder Windows-Anmeldungen. Native Windows-2FA kann über Smartcard/PKINIT und geprüfte Zertifikatzuordnung mit vertrauenswürdiger CA/DC-Zertifikaten aufgebaut werden; dies und Keycloak-MFA sind getrennte Arbeitspakete. \prog{ipamgr} verändert weder AD noch PAM oder Keycloak. Unit-Tests mit nachgebildeter IPA-API vorhanden, echte IPA-, Rechte-, OTP- und Trust-Tests stehen aus.
+\end{achtung}
 
 \section{Standorte und Replikation (dssite)}
 \prog{dssite} verwaltet Standorte, Subnetze und die Kosten von Standortverknüpfungen. Unter \ui{NTDS Settings} eines Servers starten Sie mit \ui{Jetzt replizieren} den Abgleich und mit \ui{Topologie prüfen} die Neuberechnung der Verbindungen.

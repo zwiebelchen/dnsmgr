@@ -29,6 +29,7 @@ Nachschlagen:
 | [`dhcpmgr/`](dhcpmgr/README.md) | DHCP | Kea DHCP | Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen |
 | [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM, open-iscsi, multipath-tools | SAN-Inventar, iSCSI-Initiator; Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien |
 | [`dnsmgr/`](dnsmgr/README.md) | DNS | BIND9, samba-tool dns | Datei- und Active Directory-integrierte Zonen, alle gängigen Datensatztypen |
+| [`ipamgr/`](ipamgr/README.md) | Linux-Identitätsverwaltung (Zusatz) | FreeIPA über Kerberos/RPC | native Benutzer/Gruppen, Hosts, HBAC, sudo, Trust- und OTP-Inventar, kontrollierter OTP-Pilot; bestehender IPA-Client erforderlich |
 | [`adfs/`](adfs/README.md) | Verbunddienste (Server 2003 R2) | Keycloak Admin REST, LDAPS | AD-Benutzer und -Gruppen, OIDC/PKCE und SAML 2.0; Keycloak separat bereitstellen |
 | [`domadmin/`](domadmin/README.md) | AD-Domänen und -Vertrauensstellungen | samba-tool domain trust/level/fsmo, ldb | externe und ab Server 2003 Gesamtstruktur-Vertrauensstellungen, UPN-Suffixe, Betriebsmaster |
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt vollständigem Gruppenrichtlinienobjekt-Editor |
@@ -395,6 +396,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 
 | Programm | Pakete |
 |---|---|
+| ipamgr | `python3`, `python3-tk`, `python3-ipalib`, `python3-ipaclient`, `python3-gssapi`, `krb5-user`; separat: eingerichteter FreeIPA-Server und Client |
 | adfs | `python3`, `python3-tk`, `ca-certificates`; separat: Keycloak mit PostgreSQL |
 | servermgr | `python3`, `python3-tk`, `apt`, `dpkg`; Änderungen via i2ksudo |
 | dsadmin, secpol, gpmc, domadmin, dssite, dcpromo | `samba`, `ldb-tools`, `ldap-utils` |

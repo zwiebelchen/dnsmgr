@@ -43,6 +43,19 @@ Die Reihenfolge gilt für Nutzerfunktionen; notwendige kleine
 Voraussetzungen aus zurückgestellten Paketen werden bei Bedarf
 vorgezogen und ausdrücklich dokumentiert.
 
+## Vorgezogene Ergänzung: Linux-Identität und MFA
+
+- FreeIPA als separate Linux-Gesamtstruktur bzw. Kerberos-Realm, nicht als
+  Ersatz für Samba AD oder als zusätzlicher DC. Neues Unterprojekt
+  [ipamgr](../ipamgr/README.md): Kerberos/RPC-Verwaltung nativer IPA-Konten,
+  Gruppen, Host-/HBAC-/sudo-/Trust-Inventar und kontrollierter OTP-Pilot;
+  echter IPA-Integrationstest noch offen.
+- Als nächste MFA-Ausbaustufe Keycloak-MFA für AD-föderierte Anwendungen
+  (OTP/WebAuthn); für native Windows-Anmeldung Smartcard/PKINIT und CA/
+  Zertifikatzuordnung separat im Labor prüfen. Keine Behauptung, dass IPA
+  Trust-OTP oder Keycloak allein Windows-Logon/SMB absichert. Geplante
+  Prioritäten 16, 17, 31 usw. bleiben bestehen.
+
 ## 2000, 2003 und 2003 R2: Lücken schließen
 
 | Nr. | Arbeitspaket | Stand |

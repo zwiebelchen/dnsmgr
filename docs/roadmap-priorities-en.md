@@ -25,3 +25,10 @@ may be brought forward where needed. Each implemented feature needs tests,
 German and English manuals including PDFs, and its own commit.
 
 See the [HA target architecture and service-specific acceptance criteria](ha-plan-en.md).
+
+Additional early item: [ipamgr](../ipamgr/README.md) manages an existing
+separate FreeIPA realm with Kerberos/RPC, native users/groups, host/HBAC/
+sudo/trust inventory and a guarded OTP pilot. Real IPA testing pending.
+Keycloak application MFA and AD smart-card/PKINIT validation are separate
+follow-ups; no claim that an IPA trust or web MFA secures native AD logon.
+The agreed numbered sequence is unchanged.
