@@ -387,10 +387,21 @@ From Server 2003 R2, \prog{adfs} is a standalone management console for Keycloak
 \item In \prog{adfs}, enter the HTTPS URL, authentication realm, client ID, secret and target realm, then connect. Select the public CA certificate file for a private CA. The secret is not saved to disk; enter it again after disconnecting.
 \item Under \ui{Active Directory / LDAP}, add an AD provider with the LDAPS URL, bind DN, low-privilege service account password and user base DN. Keycloak must trust the AD CA. User import is read-only, with no scheduled synchronization. User synchronization and the optional read-only group mapper are separate actions.
 \item Under \ui{Anwendungen / Applications}, add an OIDC client with an exact HTTPS callback URL (authorization code and PKCE S256), or a SAML client with entity ID, HTTPS ACS and the public SP signing certificate. SAML requests must be signed, and responses and assertions are signed. New clients start disabled: verify settings, claims and sign-in before enabling.
-\item Use the discovery or SAML metadata URL and, for confidential OIDC clients, the client secret in the corresponding application. Advanced mappers, MFA, roles, certificate rollover, auditing and deletion remain in the Keycloak web console.
+\item Use the discovery or SAML metadata URL and, for confidential OIDC clients, the client secret in the corresponding application. Advanced mappers, roles, certificate rollover, auditing and deletion remain in the Keycloak web console.
 \end{enumerate}
 
 \textbf{Limits:} SAML 2.0 and OpenID Connect provide modern application federation, not a complete Microsoft AD FS replacement (no WS-Federation, WS-Trust or integrated Windows logon in this console). Forest trusts remain in \prog{domadmin}. REST calls require verified HTTPS without redirects; real AD sign-in, permissions and SAML/OIDC interoperability still require lab testing.
+
+\subsection{Per-application MFA with TOTP and WebAuthn}
+In \ui{MFA / Zweifaktor}, select a disabled OIDC/SAML test client created by this console. Verify a Keycloak 26.x release with the required authenticators; independent administrator, backup and recovery are required. Check realm TOTP (not HOTP) policy and OTP/WebAuthn enrollment actions, HTTPS and WebAuthn RP ID. Securely identify the pilot user, enroll factors in the account portal and inspect counts with \ui{User credentials}. No token secrets or key data are displayed.
+\begin{enumerate}
+\item Choose TOTP, WebAuthn (second factor) or either TOTP/WebAuthn; type client ID and attest to tested enrollment, recovery and protection of alternate access/enrollment paths.
+\item The wizard builds a separate browser flow: required password, enrolled factor in a conditional subflow, explicit denial if the factor subflow did not succeed. No Cookie, SPNEGO or IdP alternate paths. The disabled client is bound only after flow verification; incomplete flows remain unbound. Realm defaults, built-in clients and AD remain unchanged.
+\item Verify policy, enable pilot under \ui{Applications}. MFA configuration is rechecked on enable. Test valid login, wrong/missing factor, existing SSO session, recovery, alternative grants, SAML ECP, token exchange and actual application authorization.
+\end{enumerate}
+\begin{achtung}
+The protected client is intended to deny unregistered factors; enrollment via other clients, account portal and reset paths must be secured separately. Existing sessions/refresh/offline tokens and direct backend access may bypass MFA. Revoke sessions deliberately, verify intended token audience and exchange permissions for all clients. Leave client disabled on failure; no automatic downgrade. Real Keycloak login tests pending. Native Windows logon without smart cards remains a separate privacyIDEA work package.
+\end{achtung}
 
 \section{Linux identity management (ipamgr)}
 FreeIPA complements Samba AD with a separate Linux realm providing LDAP, Kerberos, HBAC host access, sudo rules, DNS, CA and OTP. It does not replace the Windows domain controller. The standalone \prog{ice2k-ipamgr} package is available in administrative tools and Server Manager.

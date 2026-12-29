@@ -387,10 +387,21 @@ Ab Server 2003 R2 steht \prog{adfs} als eigenständige Verwaltungskonsole für d
 \item In \prog{adfs} HTTPS-URL, Auth-Realm, Client-ID, Secret und Ziel-Realm eingeben und verbinden. Bei privater CA deren öffentliche Zertifikatsdatei auswählen. Das Secret wird nicht auf Platte gespeichert; nach Trennen ist eine erneute Eingabe nötig.
 \item Unter \ui{Active Directory / LDAP} einen AD-Provider mit LDAPS-URL, Bind-DN, Kennwort eines gering privilegierten Dienstkontos und Benutzer-Basis-DN anlegen. Keycloak muss der AD-CA vertrauen. Benutzer werden schreibgeschützt importiert; keine automatische Synchronisation. Benutzerabgleich und optionaler schreibgeschützter Gruppenmapper sind gesonderte Aktionen.
 \item Unter \ui{Anwendungen / Applications} einen OIDC-Client mit exakter HTTPS-Callback-URL (Authorization Code und PKCE S256) oder SAML-Client mit Entity-ID, HTTPS-ACS und öffentlichem SP-Signaturzertifikat anlegen. SAML-Anfragen, Antworten und Assertions werden signiert bzw. müssen signiert sein. Neue Clients sind deaktiviert: erst Einstellungen, Claims und Anmeldung prüfen, dann aktivieren.
-\item Discovery- oder SAML-Metadaten-URL sowie bei vertraulichen OIDC-Clients das Client-Secret für die jeweilige Anwendung verwenden. Erweiterte Mapper, MFA, Rollen, Zertifikatswechsel, Audit und Löschvorgänge bleiben der Keycloak-Webverwaltung vorbehalten.
+\item Discovery- oder SAML-Metadaten-URL sowie bei vertraulichen OIDC-Clients das Client-Secret für die jeweilige Anwendung verwenden. Erweiterte Mapper, Rollen, Zertifikatswechsel, Audit und Löschvorgänge bleiben der Keycloak-Webverwaltung vorbehalten.
 \end{enumerate}
 
 \textbf{Grenzen:} SAML 2.0 und OpenID Connect sind moderne Anwendungs-Verbundprotokolle, kein vollständiger Ersatz für Microsoft AD FS (kein WS-Federation, WS-Trust oder integriertes Windows-Login in dieser Konsole). Gesamtstruktur-Vertrauensstellungen verwaltet weiterhin \prog{domadmin}. REST-Aufrufe werden nur über geprüftes HTTPS ohne Weiterleitungen durchgeführt; echte AD-Anmeldung, Berechtigungen und SAML/OIDC-Interoperabilität sind im Labor noch zu prüfen.
+
+\subsection{MFA pro Anwendung mit TOTP und WebAuthn}
+Im Register \ui{MFA / Zweifaktor} einen von der Konsole angelegten, deaktivierten OIDC-/SAML-Testclient wählen. Keycloak-26.x-Version mit den nötigen Authentifizierern prüfen; separates Administratorkonto, Sicherung und Wiederherstellung sind Pflicht. In Keycloak TOTP-Policy (nicht HOTP) und Registrierungsaktionen für OTP und WebAuthn, HTTPS und WebAuthn-RP-ID kontrollieren. Testbenutzer sicher identifizieren, Faktoren im Kontoportal registrieren und mit \ui{Benutzer-Token} Bestand abfragen. Keine Token-Geheimnisse oder Schlüsseldaten in der Oberfläche.
+\begin{enumerate}
+\item TOTP, WebAuthn (zweiter Faktor) oder wahlweise TOTP/WebAuthn wählen; Client-ID und getestete Registrierung, Recovery und Absicherung der alternativen Zugriffs-/Registrierungswege bestätigen.
+\item Der Assistent baut einen separaten Browser-Flow auf: Kennwort erforderlich, registrierter Faktor in einem bedingten Subflow, bei fehlendem Erfolg explizite Ablehnung. Keine Cookie-, SPNEGO- oder IdP-Alternative. Erst nach geprüfter Flow-Struktur wird der deaktivierte Client gebunden; unvollständige Flows bleiben ungebunden. Realm-Standard, eingebaute Clients und AD bleiben unverändert.
+\item Policy prüfen, Testclient unter \ui{Anwendungen} aktivieren. Vor Aktivierung wird die MFA-Konfiguration erneut geprüft. Gültige Anmeldung, falschen/fehlenden Faktor, bestehende SSO-Sitzung, Recovery, alternative Grants, SAML ECP und Token-Exchange sowie tatsächliche Anwendungsberechtigung testen.
+\end{enumerate}
+\begin{achtung}
+Ein geschützter Client verweigert beabsichtigt den Login ohne registrierten Faktor; Registrierung über andere Clients, Kontoportal und Reset-Wege muss separat abgesichert sein. Bestehende Sitzungen/Refresh-/Offline-Token und direkte Backend-Zugriffe können MFA umgehen. Sessions kontrolliert widerrufen, Ziel-Audience und Token-Exchange aller Clients prüfen. Bei Fehlern Client deaktiviert lassen, keine automatische Rückstufung. Reale Keycloak-Logins stehen aus. Windows-Domänenanmeldung ohne Smartcard bleibt ein separates privacyIDEA-Arbeitspaket.
+\end{achtung}
 
 \section{Linux-Identitätsverwaltung (ipamgr)}
 FreeIPA ergänzt Samba AD durch einen separaten Linux-Realm mit LDAP, Kerberos, HBAC-Anmelderechten, sudo-Regeln, DNS, CA und OTP. Es ersetzt nicht den Windows-Domänencontroller. Ein eigenes Paket \prog{ice2k-ipamgr} steht unter Verwaltung und im Server-Manager bereit.

@@ -97,11 +97,76 @@ no insecure HTTP, no development mode and no exposed database port.
   console-created clients (tagged `ice2k.managed`) may be enabled/disabled
   or have their secret viewed; no destructive delete operation.
 - Copy the OIDC discovery or SAML descriptor URL; use the web console for
-  advanced settings, role mappings, token policies, certificate rotation,
-  auditing and MFA. Do not use the management client secret in applications.
+  advanced settings, role mappings, token policies, certificate rotation
+  and auditing. The MFA tab manages the scoped pilot below. Do not use the management client secret in applications.
 - All requests have TLS verification (custom CA optional), no redirects,
   no password grant, no automated write retries. An HTTP/network error
   after a write does not prove it failed: refresh before retrying.
+
+## MFA for applications / MFA für Anwendungen
+
+The **MFA / Zweifaktor** tab supports an explicit per-application pilot
+on Keycloak with native AD federation via LDAPS. Use a supported Keycloak
+26.x release with the conditional subflows and authenticators described in
+its server admin guide (validate the exact release before rollout).
+No global browser flow alteration, no master realm, no AD writes.
+
+1. Create a test OIDC or SAML application using this console; keep it
+   disabled (or explicitly disable an existing managed test application).
+   Prepare a separate verified administrator/recovery path, backup and
+   maintenance window. Restrict the target app, use least-privilege
+   service-account rights for realm authentication configuration, clients
+   and user credential metadata. Do not assign global realm-admin.
+2. In Keycloak Admin check TOTP realm policy (not HOTP) and enabled
+   Configure OTP / WebAuthn Register actions as appropriate; inspect
+   WebAuthn relying party ID/origin, TLS and allowed authenticators. In
+   a controlled enrollment session, verify the person's identity out of
+   band; enroll and test the pilot's authenticator using Keycloak's
+   account console. The MFA tab counts registered OTP and WebAuthn
+   credentials for an exact existing username, not seeds or key material.
+   OTP counts do not distinguish legacy HOTP from TOTP.
+3. Choose TOTP, WebAuthn (second factor, not passwordless), or TOTP OR
+   WebAuthn. Type the selected client ID, affirm enrollment/recovery
+   and bypass/enrollment review. A dedicated native browser flow is
+   installed and verified before binding to the selected client. The
+   flow always asks for username/password and then a conditional factor
+   subflow for a configured credential; a separate deny subflow checks
+   that the factor subflow actually succeeded. A missing factor is
+   intended to deny access rather than prompt enrollment on this protected
+   application. There are no Cookie, Kerberos/SPNEGO or IdP redirect
+   alternatives in this flow. For either mode, either enrolled factor
+   can satisfy the second step. Password+WebAuthn is not smart-card logon.
+4. Verify policy, activate only the reviewed test client using the
+   Applications tab. Enable revalidates the tagged flow shape, conditional
+   denial, browser binding, and grant restrictions. A partially created
+   flow is never bound and will require inspection in the native console.
+   No automatic deletion or downgrade. For a method change disable the
+   app first; previously configured managed flows are retained.
+5. Test a valid password and factor, wrong password/OTP, missing factor,
+   WebAuthn wrong origin/credential, an already existing SSO session,
+   recovery, alternative login routes and actual application authorization.
+   Test OIDC password, implicit, device, CIBA and client credentials denial,
+   SAML ECP denial, and external token exchange and audience checks
+   across *all* applicable clients. Test the Keycloak account portal and
+   reset/enrollment pathways separately: this pilot does NOT prevent
+   password-only enrollment in other clients/portals if those are left
+   accessible. Restrict those paths before production use. Disable the
+   app and revoke existing Keycloak and application sessions/tokens as
+   appropriate; older refresh/offline tokens or SP sessions can persist.
+   Audit enrollment/recovery and make sure no direct backend route avoids
+   MFA. Use a separate realm if required to isolate application access.
+6. In case of failure leave the application disabled, inspect Keycloak
+   Admin and restore only from reviewed backup/configuration. No automatic
+   reconfiguration of realm default flows, admin console, required actions,
+   MFA reset, or user credential deletion. The API tests mock Keycloak
+   Admin REST; actual TOTP/WebAuthn login, denial and backend enforcement
+   are outstanding integration tests.
+
+This is MFA for browser federation only. Native Windows interactive login
+without smart cards is a separate planned privacyIDEA Windows Credential
+Provider pilot; this work does not change Samba AD Kerberos, SMB or LDAP.
+A client credential provider can protect local/RDP interactive logon, but
+not every possible AD authentication path. See the roadmap.
 
 ## Scope / Grenzen
 
@@ -119,3 +184,6 @@ Official references:
 - https://www.keycloak.org/server/containers
 - https://www.keycloak.org/server/configuration-production
 - https://www.keycloak.org/server/keycloak-truststore
+
+- https://www.keycloak.org/docs/latest/server_admin/#_authentication
+- https://www.keycloak.org/securing-apps/token-exchange

@@ -51,8 +51,9 @@ vorgezogen und ausdrücklich dokumentiert.
   Gruppen, Host-/HBAC-/sudo-/Trust-Inventar und kontrollierter OTP-Pilot;
   SSH-Einrichtungsassistent für dedizierte IPA-Server und Samba-initiierte,
   einseitige Forest-Trusts; echter IPA-/Samba-Integrationstest offen.
-- Als nächste MFA-Ausbaustufe Keycloak-MFA für AD-föderierte Anwendungen
-  (OTP/WebAuthn); Windows-Domänenanmeldung ohne Smartcard als eigenes
+- Keycloak-MFA für AD-föderierte OIDC/SAML-Anwendungen implementiert
+  (TOTP, WebAuthn oder alternativ; geprüfter Client-Flow, realer Login-Test offen).
+  Windows-Domänenanmeldung ohne Smartcard als eigenes
   Arbeitspaket (privacyIDEA Credential Provider, TOTP/FIDO2) prüfen.
   Smartcard/PKINIT ausdrücklich zurückgestellt. Keine Behauptung, dass IPA
   Trust-OTP oder Keycloak allein Windows-Logon/SMB absichert. Geplante

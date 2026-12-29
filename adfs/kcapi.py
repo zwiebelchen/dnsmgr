@@ -2,6 +2,7 @@
 import base64
 import binascii
 import json
+import hashlib
 import re
 import ssl
 import time
@@ -221,7 +222,8 @@ class Keycloak:
                 raise ApiError("Invalid client list")
             items.extend({"id": c["id"], "name": c.get("clientId", ""),
                           "protocol": c.get("protocol", ""), "enabled": bool(c.get("enabled")),
-                          "managed": self._managed(c), "public": bool(c.get("publicClient"))}
+                          "managed": self._managed(c), "public": bool(c.get("publicClient")),
+                          "mfa": (c.get("attributes") or {}).get("ice2k.mfa", "")}
                          for c in batch if c.get("id"))
             if len(batch) < 100:
                 return items
@@ -249,7 +251,7 @@ class Keycloak:
                            "saml.server.signature": "true", "saml.assertion.signature": "true",
                            "saml.signature.algorithm": "RSA_SHA256",
                            "saml_assertion_consumer_url_post": acs,
-                           "saml.force.post.binding": "true"},
+                           "saml.force.post.binding": "true", "saml.allow.ecp.flow": "false"},
         })
 
     def _managed_client(self, realm, client_id):
@@ -261,8 +263,224 @@ class Keycloak:
 
     def set_enabled(self, realm, client_id, enabled):
         path, obj = self._managed_client(realm, client_id)
+        if enabled and (obj.get("attributes") or {}).get("ice2k.mfa"):
+            self._verify_mfa(realm, obj, (obj.get("attributes") or {})["ice2k.mfa"])
         # Partial update avoids sending unrelated settings, including secrets.
         self._request("PUT", path, {"enabled": bool(enabled)})
+
+    # Per-application pilot flows. Never modify the realm browser binding,
+    # default required actions, built-in flows or existing unmanaged clients.
+    MFA_FACTORS = {"totp": ("auth-otp-form",),
+                   "webauthn": ("webauthn-authenticator",),
+                   "either": ("auth-otp-form", "webauthn-authenticator")}
+    MFA_MARKER = "ice2k application MFA v1"
+
+    @staticmethod
+    def _mfa_alias(client_id, mode):
+        return "ice2k-mfa-" + mode + "-" + hashlib.sha256(client_id.encode()).hexdigest()[:20]
+
+    def _mfa_paths(self, realm, alias):
+        root = self._target(realm) + "/authentication"
+        return root, root + "/flows/" + segment(alias)
+
+    def _flows(self, realm):
+        rows = self._request("GET", self._target(realm) + "/authentication/flows")
+        if not isinstance(rows, list) or not all(isinstance(x, dict) for x in rows):
+            raise ApiError("Invalid authentication flow inventory")
+        return rows
+
+    def _flow(self, realm, alias):
+        matches = [x for x in self._flows(realm) if x.get("alias") == alias]
+        if len(matches) > 1:
+            raise ApiError("Ambiguous authentication flow")
+        return matches[0] if matches else None
+
+    def _executions(self, realm, alias):
+        _, path = self._mfa_paths(realm, alias)
+        rows = self._request("GET", path + "/executions")
+        if not isinstance(rows, list) or not all(isinstance(x, dict) and isinstance(x.get("level"), int) for x in rows):
+            raise ApiError("Invalid execution inventory")
+        rows = [x for x in rows if x["level"] == 0]
+        if not all(x.get("id") for x in rows):
+            raise ApiError("Execution without ID")
+        return rows
+
+    @staticmethod
+    def _assert_flow(flow, *, top):
+        if (not flow or not flow.get("id") or flow.get("builtIn") is not False
+                or flow.get("topLevel") is not top or flow.get("providerId") != "basic-flow"
+                or flow.get("description") != Keycloak.MFA_MARKER):
+            raise ApiError("Unrecognized or modified MFA flow; inspect in Keycloak Admin")
+        return flow["id"]
+
+    @staticmethod
+    def _assert_steps(rows, expected):
+        actual = [(x.get("authenticationFlow") is True,
+                   x.get("displayName") if x.get("authenticationFlow") else x.get("providerId"),
+                   x.get("requirement")) for x in rows]
+        if actual != expected:
+            raise ApiError("MFA flow does not match the reviewed policy; inspect before enabling")
+        return rows
+
+    def _verify_mfa_flow(self, realm, alias, mode):
+        factors = self.MFA_FACTORS.get(mode)
+        if not factors:
+            raise ApiError("Unknown MFA policy")
+        factor_alias, deny_alias = alias + "-factor", alias + "-deny"
+        flow_id = self._assert_flow(self._flow(realm, alias), top=True)
+        top = self._assert_steps(self._executions(realm, alias), [
+            (False, "auth-username-password-form", "REQUIRED"),
+            (True, factor_alias, "CONDITIONAL"), (True, deny_alias, "CONDITIONAL")])
+        root, _ = self._mfa_paths(realm, alias)
+        for row, name in ((top[1], factor_alias), (top[2], deny_alias)):
+            child_id = row.get("flowId")
+            if not child_id:
+                raise ApiError("Missing MFA subflow binding")
+            child = self._request("GET", root + "/flows/" + segment(child_id))
+            if self._assert_flow(child, top=False) != child_id or child.get("alias") != name:
+                raise ApiError("MFA subflow binding mismatch")
+        req = "ALTERNATIVE" if len(factors) > 1 else "REQUIRED"
+        factor_rows = self._assert_steps(self._executions(realm, factor_alias),
+                           [(False, "conditional-user-configured", "REQUIRED")] +
+                           [(False, f, req) for f in factors])
+        deny_rows = self._assert_steps(self._executions(realm, deny_alias), [
+            (False, "conditional-sub-flow-executed", "REQUIRED"),
+            (False, "deny-access-authenticator", "REQUIRED")])
+        if any(x.get("authenticationConfig") for x in [top[0], *factor_rows, deny_rows[1]]):
+            raise ApiError("Unexpected MFA authenticator configuration")
+        root, _ = self._mfa_paths(realm, alias)
+        config_id = deny_rows[0].get("authenticationConfig")
+        if not config_id:
+            raise ApiError("MFA deny condition has no configuration")
+        config = self._request("GET", root + "/config/" + segment(config_id))
+        if not isinstance(config, dict) or config.get("config") != {
+            "flow_to_check": factor_alias, "check_result": "not-executed"}:
+            raise ApiError("MFA deny condition mismatch")
+        return flow_id
+
+    def _add_execution(self, realm, alias, provider, requirement):
+        root, path = self._mfa_paths(realm, alias)
+        self._request("POST", path + "/executions/execution", {"provider": provider})
+        rows = [x for x in self._executions(realm, alias)
+                if x.get("providerId") == provider and not x.get("authenticationFlow")]
+        if len(rows) != 1 or requirement not in rows[0].get("requirementChoices", []):
+            raise ApiError("Authenticator or requested requirement unavailable; flow left unbound")
+        self._request("PUT", path + "/executions", {"id": rows[0]["id"], "requirement": requirement})
+        return rows[0]["id"]
+
+    def _add_subflow(self, realm, alias, child):
+        _, path = self._mfa_paths(realm, alias)
+        self._request("POST", path + "/executions/flow", {
+            "alias": child, "type": "basic-flow", "description": self.MFA_MARKER})
+        rows = [x for x in self._executions(realm, alias)
+                if x.get("authenticationFlow") is True and x.get("displayName") == child]
+        if len(rows) != 1 or "CONDITIONAL" not in rows[0].get("requirementChoices", []):
+            raise ApiError("Conditional subflow unavailable; flow left unbound")
+        self._request("PUT", path + "/executions", {"id": rows[0]["id"], "requirement": "CONDITIONAL"})
+
+    def _create_mfa_flow(self, realm, alias, mode):
+        root, _ = self._mfa_paths(realm, alias)
+        factor_alias, deny_alias = alias + "-factor", alias + "-deny"
+        if any(self._flow(realm, a) for a in (alias, factor_alias, deny_alias)):
+            # An interrupted or manually edited flow is never resumed blindly.
+            return self._verify_mfa_flow(realm, alias, mode)
+        self._request("POST", root + "/flows", {"alias": alias, "description": self.MFA_MARKER,
+                                                "providerId": "basic-flow", "topLevel": True, "builtIn": False})
+        self._add_execution(realm, alias, "auth-username-password-form", "REQUIRED")
+        self._add_subflow(realm, alias, factor_alias)
+        self._add_execution(realm, factor_alias, "conditional-user-configured", "REQUIRED")
+        factors = self.MFA_FACTORS[mode]
+        for factor in factors:
+            self._add_execution(realm, factor_alias, factor, "ALTERNATIVE" if len(factors) > 1 else "REQUIRED")
+        self._add_subflow(realm, alias, deny_alias)
+        condition = self._add_execution(realm, deny_alias, "conditional-sub-flow-executed", "REQUIRED")
+        self._request("POST", root + "/executions/" + segment(condition) + "/config",
+                      {"alias": alias + "-deny-config", "config": {
+                          "flow_to_check": factor_alias, "check_result": "not-executed"}})
+        self._add_execution(realm, deny_alias, "deny-access-authenticator", "REQUIRED")
+        return self._verify_mfa_flow(realm, alias, mode)
+
+    def _mfa_grants(self, obj):
+        if obj.get("protocol") not in ("openid-connect", "saml"):
+            raise ApiError("MFA pilot requires an OIDC or SAML application")
+        if obj["protocol"] == "saml" and (obj.get("attributes") or {}).get("saml.allow.ecp.flow", "false") != "false":
+            raise ApiError("Disable SAML ECP: it uses a separate non-browser authentication flow")
+        if obj["protocol"] == "openid-connect":
+            if obj.get("standardFlowEnabled") is not True or any(
+                obj.get(k) is not False for k in ("directAccessGrantsEnabled", "implicitFlowEnabled",
+                                                  "serviceAccountsEnabled")):
+                raise ApiError("Disable direct grants, implicit and service accounts; require authorization code flow")
+            attrs = obj.get("attributes") or {}
+            for key in ("oauth2.device.authorization.grant.enabled", "oidc.ciba.grant.enabled",
+                        "standard.token.exchange.enabled"):
+                if attrs.get(key, "false") != "false":
+                    raise ApiError("Disable device, CIBA and standard token exchange grants before MFA")
+
+    def _otp_policy(self, realm, mode):
+        if mode in ("totp", "either"):
+            info = self._request("GET", self._target(realm))
+            if not isinstance(info, dict) or info.get("otpPolicyType") != "totp":
+                raise ApiError("Realm OTP policy must explicitly be TOTP; configure in Keycloak Admin")
+
+    def _verify_mfa(self, realm, obj, mode):
+        self._mfa_grants(obj)
+        self._otp_policy(realm, mode)
+        flow_id = self._verify_mfa_flow(realm, self._mfa_alias(obj["id"], mode), mode)
+        if (obj.get("authenticationFlowBindingOverrides") or {}) != {"browser": flow_id}:
+            raise ApiError("Client's MFA browser binding does not match the verified flow")
+        return flow_id
+
+    def configure_mfa(self, realm, client_id, mode, *, attested=False):
+        if mode not in self.MFA_FACTORS or attested is not True:
+            raise ApiError("Choose an MFA policy and confirm a tested recovery/enrollment plan")
+        path, obj = self._managed_client(realm, client_id)
+        if obj.get("id") != client_id or obj.get("enabled") is not False:
+            raise ApiError("Disable the selected managed application before changing MFA")
+        self._mfa_grants(obj)
+        self._otp_policy(realm, mode)
+        attrs = obj.get("attributes") or {}
+        old = attrs.get("ice2k.mfa")
+        if old:
+            self._verify_mfa(realm, obj, old)
+        elif obj.get("authenticationFlowBindingOverrides"):
+            raise ApiError("Existing custom authentication binding; manage in Keycloak Admin")
+        alias = self._mfa_alias(client_id, mode)
+        flow_id = self._create_mfa_flow(realm, alias, mode)
+        # Re-read before binding. Never bind a partially built flow or enable a client.
+        _, current = self._managed_client(realm, client_id)
+        if current != obj:
+            raise ApiError("Client changed during preparation; inspect the unbound flow before retrying")
+        self._request("PUT", path, {"attributes": {**attrs, "ice2k.mfa": mode},
+                                    "authenticationFlowBindingOverrides": {"browser": flow_id}})
+        _, updated = self._managed_client(realm, client_id)
+        if updated.get("enabled") is not False or (updated.get("attributes") or {}).get("ice2k.mfa") != mode:
+            raise ApiError("MFA write not verified; keep client disabled and inspect")
+        self._verify_mfa(realm, updated, mode)
+
+    def mfa_status(self, realm, client_id):
+        _, obj = self._managed_client(realm, client_id)
+        mode = (obj.get("attributes") or {}).get("ice2k.mfa")
+        if mode:
+            self._verify_mfa(realm, obj, mode)
+        return {"policy": mode or "not managed", "enabled": obj.get("enabled") is True}
+
+    def mfa_credentials(self, realm, username):
+        username = required(username, "Username")
+        if len(username) > 256:
+            raise ApiError("Username too long")
+        root = self._target(realm)
+        users = self._request("GET", root + "/users?" + urlencode({"username": username, "exact": "true", "max": 2}))
+        if not isinstance(users, list) or len(users) != 1 or not users[0].get("id") or users[0].get("username", "").casefold() != username.casefold():
+            raise ApiError("Select exactly one existing user")
+        user = users[0]
+        credentials = self._request("GET", root + "/users/" + segment(user["id"]) + "/credentials")
+        if not isinstance(credentials, list):
+            raise ApiError("Invalid credential inventory")
+        # No seeds, credential IDs, public key blobs or raw credential objects
+        # are returned to the UI. Counts are metadata, not proof of authentication.
+        return {"username": user["username"], "otp": sum(c.get("type") == "otp" for c in credentials),
+                "webauthn": sum(c.get("type") == "webauthn" for c in credentials),
+                "enabled": user.get("enabled") is True}
 
     def client_secret(self, realm, client_id):
         path, obj = self._managed_client(realm, client_id)

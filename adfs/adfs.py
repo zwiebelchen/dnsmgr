@@ -50,6 +50,8 @@ class Console(tk.Tk):
         apps = ttk.Frame(tabs, padding=8)
         tabs.add(ldap, text="Active Directory / LDAP")
         tabs.add(apps, text="Anwendungen / Applications")
+        mfa = ttk.Frame(tabs, padding=8)
+        tabs.add(mfa, text="MFA / Zweifaktor")
         self.providers = self.table(ldap, ("name",), ("LDAP provider",), (400,))
         b = ttk.Frame(ldap)
         b.pack(fill="x", pady=6)
@@ -72,6 +74,21 @@ class Console(tk.Tk):
         b.pack(fill="x")
         self.button(b, "Discovery / SAML metadata", self.discovery)
         self.button(b, "Keycloak Admin", self.open_admin)
+        ttk.Label(mfa, text="MFA pro Anwendung / Per-application MFA (nur verwaltete Testclients / managed pilot clients only)",
+                  wraplength=780).pack(anchor="w", pady=(0, 5))
+        self.mfa_clients = self.table(mfa, ("name", "protocol", "enabled", "policy"),
+                                      ("Client ID / Entity ID", "Protocol", "Enabled", "MFA marker"), (270, 110, 75, 120))
+        b = ttk.Frame(mfa); b.pack(fill="x", pady=6)
+        self.button(b, "TOTP", lambda: self.configure_mfa("totp"))
+        self.button(b, "WebAuthn", lambda: self.configure_mfa("webauthn"))
+        self.button(b, "TOTP oder/or WebAuthn", lambda: self.configure_mfa("either"))
+        self.button(b, "Policy prüfen / Verify", self.verify_mfa)
+        b = ttk.Frame(mfa); b.pack(fill="x", pady=4)
+        self.button(b, "Benutzer-Token / User credentials", self.user_mfa)
+        self.button(b, "Anmeldefaktoren / Account console", self.open_account)
+        ttk.Label(mfa, text="Client zuerst deaktivieren. MFA erzwingt registrierte Faktoren im Browser; "
+                  "Enrollment und Wiederherstellung separat absichern. / Disable client first. "
+                  "Secure enrollment and recovery separately.", wraplength=780).pack(anchor="w")
         self.status = tk.StringVar(value="Nicht verbunden / Not connected")
         ttk.Label(base, textvariable=self.status, wraplength=800).pack(fill="x", pady=(8, 0))
         self.set_actions()
@@ -222,7 +239,7 @@ class Console(tk.Tk):
             self.api.close()
         self.api, self.realm = None, None
         self.secret.set("")
-        for tree in (self.clients, self.providers):
+        for tree in (self.clients, self.providers, self.mfa_clients):
             tree.delete(*tree.get_children())
         self.status.set("Nicht verbunden / Not connected")
         self.set_actions()
@@ -230,13 +247,16 @@ class Console(tk.Tk):
 
     def populate(self, data):
         state, providers, clients = data
-        for tree in (self.clients, self.providers):
+        for tree in (self.clients, self.providers, self.mfa_clients):
             tree.delete(*tree.get_children())
         for p in providers:
             self.providers.insert("", "end", iid=p["id"], values=(p["name"],))
         for c in clients:
             self.clients.insert("", "end", iid=c["id"], values=(
                 c["name"], c["protocol"], "yes" if c["enabled"] else "no", "yes" if c["managed"] else "no"))
+            if c["managed"]:
+                self.mfa_clients.insert("", "end", iid=c["id"], values=(c["name"], c["protocol"],
+                    "yes" if c["enabled"] else "no", c.get("mfa") or "–"))
         self.status.set("Realm: " + self.realm + (" · enabled" if state["enabled"] else " · disabled"))
 
     def refresh(self):
@@ -311,6 +331,46 @@ class Console(tk.Tk):
         if client and messagebox.askyesno("Keycloak", ("Enable" if enabled else "Disable") +
                                           " selected client in realm " + self.realm + "?", parent=self):
             self.mutate(lambda: self.api.set_enabled(self.realm, client, enabled))
+
+    def configure_mfa(self, mode):
+        client = self.selected(self.mfa_clients)
+        if not client:
+            return
+        selected = self.mfa_clients.item(client, "values")
+        if selected[2] != "no":
+            messagebox.showwarning("MFA", "Client zuerst deaktivieren / Disable client first", parent=self)
+            return
+        p = self.form("MFA · " + mode, [
+            ("name", "Client ID genau bestätigen / Type exact client ID", "", ""),
+            ("enrolled", "Testfaktoren sicher registriert / Pilot factors securely enrolled", False, "check"),
+            ("recovery", "Separater Admin und Recovery geprüft / Independent admin and recovery tested", False, "check"),
+            ("bypass", "Alternative Zugriffe und Enrollment abgesichert / Enrollment and bypasses reviewed", False, "check"),
+        ])
+        if not p or p["name"] != selected[0] or not all(p[k] for k in ("enrolled", "recovery", "bypass")):
+            return
+        if messagebox.askyesno("MFA", "Nur diesen deaktivierten Client binden? / Bind only this disabled client?\n"
+                                     + selected[0] + " · " + self.realm, parent=self):
+            self.mutate(lambda: self.api.configure_mfa(self.realm, client, mode, attested=True))
+
+    def verify_mfa(self):
+        client = self.selected(self.mfa_clients)
+        if client:
+            self.run(lambda: self.api.mfa_status(self.realm, client),
+                     lambda result: messagebox.showinfo("MFA",
+                        "Policy: " + result["policy"] + "\nEnabled: " + str(result["enabled"]) +
+                        "\nKonfigurationsprüfung, kein Login-Test / Configuration check, not a login test.", parent=self))
+
+    def user_mfa(self):
+        p = self.form("MFA credentials", [("username", "Benutzername / Username", "", "")])
+        if p:
+            self.run(lambda: self.api.mfa_credentials(self.realm, p["username"]),
+                     lambda r: messagebox.showinfo("MFA",
+                         r["username"] + "\nOTP: " + str(r["otp"]) + "\nWebAuthn: " + str(r["webauthn"]) +
+                         "\nEnabled: " + str(r["enabled"]), parent=self))
+
+    def open_account(self):
+        from kcapi import segment
+        webbrowser.open(self.api.base + "/realms/" + segment(self.realm) + "/account/")
 
     def show_secret(self):
         client = self.selected(self.clients)

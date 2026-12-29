@@ -119,7 +119,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Programm | Paketbeschreibung | Recommends
 PROGRAMS='
-adfs|Verbunddienste mit Keycloak (LDAP, OIDC, SAML)|
+adfs|Verbunddienste mit Keycloak (LDAP, OIDC, SAML, MFA)|
 ipamgr|Linux-Identitätsverwaltung mit FreeIPA (Benutzer, Gruppen, OTP, Setup und Trust)|x-terminal-emulator
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
 compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
@@ -306,7 +306,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		install -m 644 "$ROOT/adfs/compose.yaml" "$ROOT/adfs/.env.example" "$stage/usr/share/doc/$pkg/"
 		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, ca-certificates" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " Eigenständige Desktop-Konsole für Keycloak über HTTPS und Admin-REST." >> "$stage/DEBIAN/control"
+		echo " Eigenständige Desktop-Konsole für Keycloak über HTTPS und Admin-REST; MFA pro Anwendung." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = owa ]; then
 		pkg=ice2k-owa
 		debarch=all

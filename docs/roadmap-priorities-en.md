@@ -30,6 +30,7 @@ Additional early item: [ipamgr](../ipamgr/README.md) manages an existing
 separate FreeIPA realm with Kerberos/RPC, native users/groups, host/HBAC/
 sudo/trust inventory, guarded OTP pilot, SSH setup wizard for dedicated IPA
 servers and Samba-initiated one-way forest trusts. Real IPA testing pending.
-Keycloak application MFA is next; evaluate privacyIDEA Windows Credential
+Keycloak application MFA (TOTP, WebAuthn or either, per-client verified flow)
+is implemented; real login tests pending. Evaluate privacyIDEA Windows Credential
 Provider (TOTP/FIDO2) for Windows logon separately. Smart cards deferred; no claim that an IPA trust or web MFA secures native AD logon.
 The agreed numbered sequence is unchanged.
