@@ -536,6 +536,7 @@ public:
 	void popup(FXObject* at, const std::vector<std::pair<const char*, const char*>>& items) {
 		FXMenuPane menu(this);
 		for (auto& i : items) {
+			if (std::string(i.second) == "adfs" && ice2kedition::tools() < ice2kedition::Srv03R2) continue;
 			if (!commandExists(FXString(i.second).before(' ').text())) continue;
 			FXMenuCommand* m = new FXMenuCommand(&menu, i.first, NULL, this, ID_LINK);
 			targets[m] = std::string("prog:") + i.second;
@@ -567,7 +568,7 @@ public:
 			getApp()->addChore(this, ID_REFRESH);
 		} else if (t == "tools") {
 			popup(sender, { { "Active Directory-Benutzer und -Computer", "dsadmin" }, { "Active Directory-Domänen und -Vertrauensstellungen", "domadmin" },
-				{ "Active Directory-Standorte und -Dienste", "dssite" }, { "Computerverwaltung", "compmgmt" }, { "DHCP", "dhcpmgr" }, { "Dienste", "services" },
+				{ "Active Directory-Standorte und -Dienste", "dssite" }, { "Verbunddienste (Keycloak)", "adfs" }, { "Computerverwaltung", "compmgmt" }, { "DHCP", "dhcpmgr" }, { "Dienste", "services" },
 				{ "DNS", "dnsmgr" }, { "Druckserver", "printmgr" }, { "Ereignisanzeige", "eventvwr" }, { "Gruppenrichtlinienverwaltung", "gpmc" }, { "Hyper-V-Manager", "hvmgr" }, { "Internetauthentifizierungsdienst", "ias" }, { "Internetinformationsdienste-Manager", "inetmgr" }, { "Lokale Sicherheitsrichtlinie", "secpol --local" }, { "Routing und RAS", "rras" },
 				{ "Systemmonitor", "perfmon" }, { "RemoteApp-Manager", "remoteapp" }, { "Terminaldienstekonfiguration", "termsvc" }, { "Terminaldiensteverwaltung", "tsadmin" }, { "Verteiltes Dateisystem (DFS)", "dfs" }, { "Zertifizierungsstelle", "certsrv" } });
 		} else if (t == "more") {

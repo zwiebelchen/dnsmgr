@@ -68,7 +68,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -119,6 +119,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Programm | Paketbeschreibung | Recommends
 PROGRAMS='
+adfs|Verbunddienste mit Keycloak (LDAP, OIDC, SAML)|
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
 compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
 dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec
@@ -264,6 +265,16 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		cp "$ROOT/packaging/ice2k-logon.postinst" "$stage/DEBIAN/postinst"
 		cp "$ROOT/packaging/ice2k-logon.postrm" "$stage/DEBIAN/postrm"
 		chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
+	elif [ "$prog" = adfs ]; then
+		pkg=ice2k-adfs
+		debarch=all
+		make -C "$ROOT/adfs" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
+		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=adfs >/dev/null
+		install -D -m 644 "$ROOT/adfs/README.md" "$stage/usr/share/doc/$pkg/README.md"
+		install -m 644 "$ROOT/adfs/compose.yaml" "$ROOT/adfs/.env.example" "$stage/usr/share/doc/$pkg/"
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, ca-certificates" "$recommends" all
+		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
+		echo " Eigenständige Desktop-Konsole für Keycloak über HTTPS und Admin-REST." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = owa ]; then
 		pkg=ice2k-owa
 		debarch=all

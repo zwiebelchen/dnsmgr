@@ -27,6 +27,7 @@ Some features of Windows Server 2003 are available as well. The edition switch t
 \prog{dcpromo} & Active Directory Installation Wizard & Samba \\
 \prog{dsadmin} & Active Directory Users and Computers & Samba, LDAP \\
 \prog{domadmin} & Active Directory Domains and Trusts & Samba \\
+\prog{adfs} & Federation services (R2), Keycloak administration & Keycloak, Python/Tk \\
 \prog{dssite} & Active Directory Sites and Services & Samba \\
 \prog{secpol} & Security policies (local, domain, domain controller) & Group Policy \\
 \prog{dnsmgr} & DNS & BIND 9, Samba DNS \\
@@ -339,6 +340,20 @@ From \prog{tools=srv03}, the forest root domain also offers transitive forest tr
 \item In trust properties use \ui{Überprüfen} \en{Verify} for outgoing or bidirectional trusts; verify incoming-only trusts on the partner side. \ui{Namensräume prüfen...} \en{Check namespaces} shows DNS namespaces and potential collisions without changing settings. \ui{Vertrauensstellung aufheben} \en{Remove trust} requests partner credentials again and removes both sides.
 \end{enumerate}
 This uses Samba's forest-trust support; it does not create child domains. Command planning has been tested; interoperability between two real forests (Samba or Windows) remains to be tested. Verify Kerberos, groups and access to shares before production use.
+
+
+\section{Federation services with Keycloak (adfs)}
+From Server 2003 R2, \prog{adfs} is a standalone management console for Keycloak federation services. Installing \texttt{ice2k-adfs} intentionally does not deploy the federation server: run Keycloak separately with a database and valid HTTPS certificate. A Docker Compose example and setup steps are in the \texttt{adfs/} source directory or \texttt{/usr/share/doc/ice2k-adfs/}. Select actual pinned versions and certificates before starting. No development mode or publicly exposed database port.
+
+\begin{enumerate}
+\item In Keycloak, create an application realm and a confidential OIDC client with a service account. Grant only the required target-realm administration rights (realm, clients, users); creating a realm from \texttt{master} requires separate permissions. Disable interactive login flows for this service account.
+\item In \prog{adfs}, enter the HTTPS URL, authentication realm, client ID, secret and target realm, then connect. Select the public CA certificate file for a private CA. The secret is not saved to disk; enter it again after disconnecting.
+\item Under \ui{Active Directory / LDAP}, add an AD provider with the LDAPS URL, bind DN, low-privilege service account password and user base DN. Keycloak must trust the AD CA. User import is read-only, with no scheduled synchronization. User synchronization and the optional read-only group mapper are separate actions.
+\item Under \ui{Anwendungen / Applications}, add an OIDC client with an exact HTTPS callback URL (authorization code and PKCE S256), or a SAML client with entity ID, HTTPS ACS and the public SP signing certificate. SAML requests must be signed, and responses and assertions are signed. New clients start disabled: verify settings, claims and sign-in before enabling.
+\item Use the discovery or SAML metadata URL and, for confidential OIDC clients, the client secret in the corresponding application. Advanced mappers, MFA, roles, certificate rollover, auditing and deletion remain in the Keycloak web console.
+\end{enumerate}
+
+\textbf{Limits:} SAML 2.0 and OpenID Connect provide modern application federation, not a complete Microsoft AD FS replacement (no WS-Federation, WS-Trust or integrated Windows logon in this console). Forest trusts remain in \prog{domadmin}. REST calls require verified HTTPS without redirects; real AD sign-in, permissions and SAML/OIDC interoperability still require lab testing.
 
 \section{Sites and replication (dssite)}
 \prog{dssite} manages sites, subnets and the cost of site links. Under \ui{NTDS Settings} of a server, \ui{Jetzt replizieren} \en{Replicate Now} starts replication and \ui{Topologie prüfen} \en{Check Topology} recalculates the connections.

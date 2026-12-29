@@ -1,6 +1,7 @@
 # Desktop-Datei|Programm (Paket)
 ice2k-dsadmin|dsadmin
 ice2k-domadmin|domadmin
+ice2k-adfs|adfs
 ice2k-dssite|dssite
 ice2k-gpmc|gpmc
 ice2k-compmgmt|compmgmt

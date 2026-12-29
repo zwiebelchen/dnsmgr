@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Federation Services (Keycloak)
+Name[de]=Verbunddienste (Keycloak)
+Comment=Manage Keycloak application federation and AD integration
+Comment[de]=Keycloak-Anwendungsverbund und AD-Anbindung verwalten
+Exec=adfs
+Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-adfs.png
+Terminal=false
+Categories=System;X-Ice2k-AdminTools;
+NoDisplay=true

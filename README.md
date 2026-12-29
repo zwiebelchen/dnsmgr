@@ -29,6 +29,7 @@ Nachschlagen:
 | [`dhcpmgr/`](dhcpmgr/README.md) | DHCP | Kea DHCP | Bereiche, Reservierungen, Ausschlussbereiche, Bereichsoptionen |
 | [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM | Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien |
 | [`dnsmgr/`](dnsmgr/README.md) | DNS | BIND9, samba-tool dns | Datei- und Active Directory-integrierte Zonen, alle gängigen Datensatztypen |
+| [`adfs/`](adfs/README.md) | Verbunddienste (Server 2003 R2) | Keycloak Admin REST, LDAPS | AD-Benutzer und -Gruppen, OIDC/PKCE und SAML 2.0; Keycloak separat bereitstellen |
 | [`domadmin/`](domadmin/README.md) | AD-Domänen und -Vertrauensstellungen | samba-tool domain trust/level/fsmo, ldb | externe und ab Server 2003 Gesamtstruktur-Vertrauensstellungen, UPN-Suffixe, Betriebsmaster |
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt vollständigem Gruppenrichtlinienobjekt-Editor |
 | [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie |
@@ -217,7 +218,7 @@ Systemwiederherstellung ([`ntbackup/`](ntbackup/README.md)). Von den Neuerungen 
 | Domäne umbenennen (`rendom`, `gpfixup`) und Domänencontroller umbenennen (`netdom computername`) | `samba-tool domain backup rename` erzeugt nur eine umbenannte Kopie für einen neuen Domänencontroller; Clients müssten neu beitreten |
 | Active Directory-Schema: Klassen und Attribute, auch deaktivieren | LDAP |
 | Befehlszeilentools `dsquery`, `dsadd`, `dsmod`, `gpresult`, `schtasks` | vorhandene Kerne, systemd-Timer |
-| Active Directory-Verbunddienste (AD FS, R2) | offen, z.B. Keycloak |
+| Active Directory-Verbunddienste (AD FS, R2) | [`adfs`](adfs/README.md): Keycloak-Verwaltung, AD über LDAPS, OIDC und SAML; kein WS-Federation/WS-Trust, Praxistest offen |
 | Datenträgerverwaltung: iSCSI-Ziele verbinden, Multipath erkennen (statt Speicher-Manager für SANs, R2) | open-iscsi, multipath-tools |
 | ADAM (AD-Anwendungsmodus) | OpenLDAP |
 | Dienste für UNIX: UNIX-Attribute in AD (NFS-Freigaben sind da, siehe `compmgmt`) | RFC 2307 |
@@ -371,6 +372,7 @@ cd ntbackup && make && ./ntbackup
 cd dssite && make && ./dssite
 cd certsrv && make && ./certsrv
 cd domadmin && make && ./domadmin
+# separat: cd adfs && make && python3 adfs.py
 cd diskmgmt && make && ./diskmgmt
 cd exadmin && make && ./exadmin
 cd tsadmin && make && ./tsadmin
@@ -388,6 +390,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 
 | Programm | Pakete |
 |---|---|
+| adfs | `python3`, `python3-tk`, `ca-certificates`; separat: Keycloak mit PostgreSQL |
 | dsadmin, secpol, gpmc, domadmin, dssite, dcpromo | `samba`, `ldb-tools`, `ldap-utils` |
 | dnsmgr | `bind9`, `bind9-utils` |
 | dhcpmgr | `kea-dhcp4-server` |
