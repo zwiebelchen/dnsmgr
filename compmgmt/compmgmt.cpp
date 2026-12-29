@@ -1093,6 +1093,8 @@ CompMgmt::CompMgmt(FXApp* a)
 	servicesItem = tree->appendItem(svcAppsItem, "Dienste", icoServices, icoServices);
 	addSnapIn("dnsmgr", "DNS", icoDns, icoDnsServer, hostUpper);
 	addSnapIn("rras", "Routing und RAS", icoRras, icoRras, hostUpper + (remote::active() ? "" : " (lokal)"));
+	// SMB-HA assistant performs local-only guarded configuration.
+	if (!remote::active()) addSnapIn("smbmgr", "SMB3 und Dateiserver-HA", icoShared, icoShared, hostUpper);
 	svcPanel = new SvcPanel(rightPane, icoKey);
 	svcPanel->setConsole(console);
 	// Dieselbe Ereignisansicht wie im eigenen Programm (common/evt).

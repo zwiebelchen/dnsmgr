@@ -553,6 +553,11 @@ class Wizard(tk.Toplevel):
                 "Failover-Clusterverwaltung jetzt öffnen? Fehlende Backend-Pakete können nach Bestätigung installiert werden.",
                 "Open failover cluster management now? Missing backend packages can be installed after confirmation."), parent=self):
                 self.owner.launch("clustermgr", "--lang", "en" if self.owner.en else "de")
+        if rc == 0 and self.action == "add" and "smb3" in self.plan.setups:
+            if messagebox.askyesno(self.owner.title(), t(
+                "SMB3-/Datei-HA-Assistent jetzt öffnen? Samba- und CTDB-Pakete nur nach geprüfter APT-Vorschau.",
+                "Open SMB3/file HA wizard now? Samba and CTDB packages only after reviewing APT plan."), parent=self):
+                self.owner.launch("smbmgr", "--lang", "en" if self.owner.en else "de")
         self.owner.refresh()
 
     def close(self):

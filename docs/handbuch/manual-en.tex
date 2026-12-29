@@ -889,6 +889,17 @@ Name not found & Check the DNS record (section DNS). \\
 % =====================================================================
 \chapter{Virtual machines}\label{ch:hyperv}
 
+\section{SMB3 and file server HA (smbmgr)}
+From Server 2012 select the SMB3/file HA role service or open \prog{smbmgr} in local Computer Management. Not an AD domain controller. Status shows version, effective multichannel, encryption, CA, shares, CTDB/public IPs and OCFS2 mounts.
+\begin{enumerate}
+\item Samba 4.25 with CTDB, Winbind and VFS from configured Debian 13 backports: review exact APT plan and matching versions, confirm maintenance. No automatic source additions or DC upgrade. Packages may start services.
+\item Global multichannel and encryption, optional minimum SMB3, per-share encryption. Leave minimum unchanged unless selected. With services stopped, preview/validate testparm effective parameters and keep protected backup; atomic replacement. Includes/registry/inheritance are not edited.
+\item Experimental CA only on 4.25+ with actual \texttt{persistent handles} and \texttt{continuous availability}; dedicated SMB-exclusive subdirectory of verified OCFS2 mount/UUID, no NFS/POSIX writers. Disable kernel oplocks, kernel share modes and posix locking, enable durable handles. Higher latency; CA can be disabled but locking is not silently reverted. No production guarantee.
+\item Preview O2CB/CTDB configuration (nodes/private IPs, separate public IP network, VIPs, mount/UUID). Write new membership/register with prepared kernel. No formatting or automatic mounting of LUNs; test heartbeat/self-fencing and cross-node lock coherence first.
+\item Configure CTDB on existing identical OCFS2 mount, shared lock, identical member SID/idmap/shares, no competing VIP owners. Only new/pristine package config, backups. Systemd mount guard checks UUID and filesystem for CTDB/smbd; disable independent autostart. Start CTDB deliberately, verify all nodes/IPs, enable Samba event. No automatic distribution; inspect partial failures before retrying.
+\end{enumerate}
+Real SAN, Windows, Samba 4.25, CTDB/OCFS2 and persistent handles tests are outstanding. Details: \file{smbmgr/README.md}, \file{docs/ha-plan-en.md}.
+
 \section{Failover cluster management (clustermgr)}
 From Server 2008, Server Manager lists Failover Clustering. The \prog{clustermgr} console uses Pacemaker, Corosync and PCS independently of the GUI.
 \begin{enumerate}

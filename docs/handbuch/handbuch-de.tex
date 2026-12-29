@@ -889,6 +889,17 @@ Name nicht gefunden & DNS-Eintrag prüfen (Abschnitt DNS). \\
 % =====================================================================
 \chapter{Virtuelle Computer}\label{ch:hyperv}
 
+\section{SMB3 und Dateiserver-HA (smbmgr)}
+Ab Server 2012 den Rollendienst SMB3/Dateiserver-HA auswählen, oder lokal in der Computerverwaltung \prog{smbmgr} öffnen. Kein AD-Domänencontroller. Status zeigt Samba-Version, effektive Multichannel-, Verschlüsselungs- und CA-Einstellungen, Freigaben, CTDB/Public-IP und OCFS2-Mounts.
+\begin{enumerate}
+\item Samba 4.25 aus konfigurierten Debian-13-Backports samt CTDB, Winbind und VFS: APT-Plan und gleiche Version prüfen, Wartungsfenster bestätigen. Keine Quellen automatisch hinzufügen, keine DC-Upgrades. Pakete können Dienste starten.
+\item Globale Multichannel- und Verschlüsselungseinstellungen, optional SMB3 als Mindestprotokoll; Verschlüsselung pro Freigabe. Ohne Auswahl keine Änderung des Minimums. Bei gestoppten Diensten testparm-Vorschau, Prüfung effektiver Werte, root-geschützte Sicherung und atomare Dateierneuerung. Includes/Registry/Vererbung bleiben unberührt.
+\item Experimentelle Continuous Availability nur ab 4.25 mit tatsächlichem \texttt{persistent handles} und \texttt{continuous availability}; dedizierter SMB-exklusiver Unterordner eines geprüften OCFS2-Mounts mit UUID, kein NFS/POSIX-Schreiber. Kernel oplocks, kernel share modes und posix locking aus, durable handles an. Mehr Latenz; CA deaktivierbar, Locking nicht blind zurückgesetzt. Keine Produktivgarantie.
+\item O2CB/CTDB-Konfiguration als Vorschau (Knoten/Private-IPs, separate Public-IP-Netze, VIPs, Mount/UUID). Neue O2CB-Mitgliedschaft schreiben/bei vorbereitetem Kernel registrieren. Keine LUN formatieren oder automatisch mounten, Heartbeat/Self-Fencing und cross-node Lock-Kohärenz vorher real testen.
+\item CTDB auf vorhandenem, identischem OCFS2-Mount konfigurieren, gemeinsamer Lock, identische Member-SID/idmap/Freigaben, keine fremden VIP-Besitzer. Nur neue/unveränderte Paketdateien, Sicherungen. Systemd-Mount-Guard prüft UUID und Dateisystem für CTDB/smbd; unabhängigen Autostart deaktivieren. CTDB bewusst starten, alle Knoten und IPs prüfen, Samba-Event aktivieren. Keine automatische Verteilung; Teilfehler vor Wiederholung prüfen.
+\end{enumerate}
+Live-Tests mit echtem SAN, Windows-Clients, Samba 4.25, CTDB/OCFS2 und persistenten Handles bleiben offen. Details: \file{smbmgr/README.md}, \file{docs/ha-plan-de.md}.
+
 \section{Failover-Clusterverwaltung (clustermgr)}
 Ab Server 2008 erscheint das Feature Failover-Clustering im Server-Manager. Die Konsole \prog{clustermgr} verwendet Pacemaker, Corosync und PCS unabhängig von der GUI.
 \begin{enumerate}

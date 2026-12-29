@@ -22,6 +22,7 @@ Nachschlagen:
 
 | Ordner | Dienst | Backend | Umfang |
 |---|---|---|---|
+| [`smbmgr/`](smbmgr/README.md) | SMB3 und Dateiserver-HA (ab 2012) | Samba 4.25, CTDB, OCFS2 | Multichannel, Verschlüsselung, experimentelle CA, APT und CTDB-Assistent auf vorhandenem Shared Storage |
 | [`clustermgr/`](clustermgr/README.md) | Failover-Cluster (ab 2008) | Pacemaker / Corosync / PCS | Pilot: APT-Assistent, Knoten/Cluster, Quorum/Fencing-Inventar, Standby, deaktivierte VIP; Dienstprofile und weitere HA-Schritte dokumentiert |
 | [`certsrv/`](certsrv/README.md) | Zertifizierungsstelle | openssl-CA unter `/etc/ice2k/ca` | einrichten, Zertifikate ausstellen und sperren, Sperrliste |
 | [`compmgmt/`](compmgmt/README.md) | Computerverwaltung | Linux-Benutzer/-Gruppen, Samba, systemd-Journal, Datenträger, systemd | Ereignisanzeige, Lokale Benutzer und Gruppen, Freigegebene Ordner, Datenträgerverwaltung, Dienste -- Ansichten aus `common/`; DHCP, DNS, Routing und RAS als Zweige, die die eigenen Programme öffnen; Symbole wie im Original |

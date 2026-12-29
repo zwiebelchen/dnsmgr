@@ -55,6 +55,8 @@ ITEMS = (
     s("fsrm", "Ressourcen-Manager für Dateiserver", "File server resource manager", "srv03r2", "ice2k-fsrm / Quotas", "", "", "fsrm", mode="wizard", parent="files"),
     s("nfs", "Dienste für UNIX / NFS", "Services for UNIX / NFS", "srv03r2", "Linux NFS", "nfs-kernel-server", "nfs-server.service", "compmgmt", parent="files"),
     s("shadow", "Schattenkopien", "Shadow copies", "srv03", "Btrfs / LVM-Thin", "", "", "diskmgmt", mode="wizard", parent="files"),
+    s("smb3", "SMB3 / Dateiserver-HA", "SMB3 / file server HA", "srv12", "Samba 4.25 / CTDB / OCFS2", "samba ctdb", "ctdb.service", "smbmgr", mode="wizard", parent="files",
+      note="Samba 4.25-Backports-Assistent, CA experimentell; keine automatische LUN-Formatierung.", en_note="Samba 4.25 backports wizard, CA experimental; no automatic LUN formatting."),
     s("iscsiTarget", "iSCSI-Zielserver", "iSCSI target server", "srv12", "Linux LIO / targetcli", "targetcli-fb", "", mode="package", parent="files",
       note="Installiert nur die Verwaltungswerkzeuge, keine LUNs oder Ziel-ACLs.", en_note="Installs tools only; no LUNs or target ACLs."),
     s("dedup", "Datendeduplizierung", "Data deduplication", "srv12", "ZFS / Btrfs", mode="external", parent="files"),

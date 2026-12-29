@@ -87,6 +87,12 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(p.packages,("ice2k-clustermgr",))
             self.assertEqual(p.setups,("clustering",))
 
+    def test_smb3_delegates(self):
+        p=c.plan("srv12",["smb3"],inv())
+        self.assertIn("ice2k-smbmgr",p.packages)
+        self.assertIn("smb3",p.setups)
+        self.assertNotIn("ctdb",p.packages)
+
     def test_hidden_and_external_rejected(self):
         for version, ids in [("srv03", ["adfs"]), ("srv03r2", ["clustering"]), ("srv08", ["adrms"]), ("srv25", [";evil"]), ("srv22", ["task"])]:
             with self.assertRaises(c.PlanError):
