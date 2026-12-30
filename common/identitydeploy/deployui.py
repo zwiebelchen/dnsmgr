@@ -9,7 +9,8 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import webbrowser
 
-from deploycore import IPA_IMAGE, KC_IMAGE, PG_IMAGE, ipa_config, keycloak_config, DeployError
+from deploycore import (IPA_IMAGE, KC_IMAGE, PG_IMAGE, PI_VERSION, PI_DB_IMAGE, PI_PROXY_IMAGE,
+                        ipa_config, keycloak_config, privacyidea_config, DeployError)
 
 
 def privileged(role, action, data=None):
@@ -37,8 +38,8 @@ def open_deploy(parent, role, de=True):
     def tr(g, e):
         return g if de else e
     win = tk.Toplevel(parent)
-    win.title("FreeIPA – " + tr("Container-Einrichtung", "Container setup") if role == "freeipa"
-              else "Keycloak – " + tr("Container-Einrichtung", "Container setup"))
+    service = {"freeipa":"FreeIPA","keycloak":"Keycloak","privacyidea":"privacyIDEA"}[role]
+    win.title(service + " – " + tr("Container-Einrichtung", "Container setup"))
     win.geometry("860x780")
     frame = ttk.Frame(win, padding=12)
     frame.pack(fill="both", expand=True)
@@ -82,6 +83,28 @@ def open_deploy(parent, role, de=True):
             "No changes to Samba, PAM, SSSD, DNS or firewall. Podman from Debian; no Docker daemon changes. "
             "Internal network only.")
         hintrow = 10
+    elif role == "privacyidea":
+        ttk.Label(frame, text="privacyIDEA " + PI_VERSION + " (Docker Compose)",
+                  font=("TkDefaultFont", 15, "bold")).grid(row=0, columnspan=3, sticky="w", pady=4)
+        add(1, "host", "privacyIDEA FQDN", "mfa.example.org")
+        add(2, "ip", tr("Vorhandene lokale IPv4-Adresse", "Existing local IPv4 address"))
+        add(3, "port", "HTTPS port", "443")
+        add(4, "db_image", "MariaDB image", PI_DB_IMAGE)
+        add(5, "proxy_image", "Caddy image", PI_PROXY_IMAGE)
+        add(6, "admin_user", tr("Bootstrap-Administrator", "Bootstrap administrator"), "bootstrap-admin")
+        add(7, "admin", tr("Bootstrap-Kennwort", "Bootstrap password"), secret=True)
+        add(8, "cert", tr("TLS-Zertifikat (PEM inkl. Kette)", "TLS certificate (PEM/full chain)"), browse=True)
+        add(9, "key", tr("TLS-Schlüssel (PEM)", "TLS private key (PEM)"), browse=True)
+        add(10, "ca", tr("CA-Bündel (optional, z.B. LDAPS)", "CA bundle (optional, e.g. LDAPS)"), browse=True)
+        hint = tr("Baut die festgelegte offizielle privacyIDEA-Version aus dem Quellcode (Internet, Zeit und Speicher erforderlich). "
+                  "MariaDB ohne öffentlichen Datenbank-Port, TLS über Caddy. Eigenes DNS, IP, NTP und Zertifikat erforderlich. "
+                  "LDAPS-Resolver und TOTP im Webportal einrichten; optionales CA-Bündel dort als /certs/ca.crt verwenden. "
+                  "Datenbank und Schlüssel gemeinsam sichern.",
+                  "Builds the pinned official privacyIDEA release from source (internet, time and space required). "
+                  "MariaDB without public DB port, TLS via Caddy. Dedicated DNS, IP, NTP and certificate required. "
+                  "Configure LDAPS resolver and TOTP in web console; optional CA bundle available as /certs/ca.crt. "
+                  "Back up database and keys together.")
+        hintrow = 11
     else:
         ttk.Label(frame, text=tr("Lokale Verbunddienste (Docker Compose)", "Local federation services (Docker Compose)"),
                   font=("TkDefaultFont", 15, "bold")).grid(row=0, columnspan=3, sticky="w", pady=4)
@@ -151,14 +174,14 @@ def open_deploy(parent, role, de=True):
                 "Fehlende Pakete aus den konfigurierten APT-Quellen installieren? Paketinstallation kann Dienste starten.\n",
                 "Install missing packages from configured APT sources? Package installation may start services.\n") + ", ".join(res["packages"]), parent=win):
                 job("install-engine", {"packages":res["packages"]}, callback=detected_after)
-            elif role == "keycloak" and res["installed"] and not res["running"]:
+            elif role in ("keycloak", "privacyidea") and res["installed"] and not res["running"]:
                 ask_start()
         job("engine", callback=detected)
 
     def detected_after(res):
         engine[0] = res
         show(res)
-        if role == "keycloak" and res["installed"] and not res["running"]:
+        if role in ("keycloak", "privacyidea") and res["installed"] and not res["running"]:
             ask_start()
 
     def ask_start():
@@ -177,7 +200,7 @@ def open_deploy(parent, role, de=True):
         job("status", callback=received)
 
     def create():
-        if not engine[0].get("running") or (role == "keycloak" and not engine[0].get("compose")):
+        if not engine[0].get("running") or (role in ("keycloak", "privacyidea") and not engine[0].get("compose")):
             messagebox.showinfo("Container", tr("Zuerst Container-Laufzeit prüfen und bereitstellen.",
                                                 "Check and prepare the container runtime first."), parent=win)
             check_engine()
@@ -186,7 +209,7 @@ def open_deploy(parent, role, de=True):
         if role == "freeipa":
             data["dns"] = dns.get()
         try:
-            (ipa_config if role == "freeipa" else keycloak_config)(data)
+            {"freeipa":ipa_config,"keycloak":keycloak_config,"privacyidea":privacyidea_config}[role](data)
         except (ValueError, KeyError) as exc:
             messagebox.showerror("Identity setup", str(exc), parent=win)
             return
@@ -227,11 +250,12 @@ def open_deploy(parent, role, de=True):
             read_status()
 
     def clear_bootstrap():
-        if messagebox.askyesno("Keycloak", tr(
-            "Dauerhaften Admin angelegt und Anmeldung geprüft? Bootstrap-Admin in Webverwaltung löschen. "
-            "Bootstrap-Daten aus Compose entfernen und Keycloak neu starten?",
-            "Permanent administrator created and login verified? Delete bootstrap admin in web console. "
-            "Remove bootstrap credentials from Compose and restart Keycloak?"), parent=win):
+        if messagebox.askyesno(service, tr(
+            "Dauerhaften Admin angelegt und Anmeldung geprüft? Bootstrap-Admin in der Webverwaltung löschen. "
+            "Bootstrap-Daten aus der lokalen Einrichtung entfernen? Dieser Vorgang löscht KEIN Benutzerkonto.",
+            "Permanent administrator created and login verified? Delete bootstrap admin in the web console. "
+            "Remove bootstrap credentials from the local deployment? This does NOT delete any user account."),
+            parent=win, default="no"):
             job("clear-bootstrap", callback=lambda res: (state.__setitem__(0,res),show(res)))
 
     for panel, label, callback in [

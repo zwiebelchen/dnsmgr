@@ -229,11 +229,57 @@ Anbindung an FreeIPA ist upstream ausdrücklich nicht unterstützt; sie ersetzt
 keinen AD-Domänencontroller.
 
 Für native **interaktive** Windows-Anmeldungen gibt es in `adfs` das Register
-**Windows-Anmeldung / Logon**. Der Linux-Server nutzt einen vorhandenen
-privacyIDEA-Dienst; der Windows-Client braucht den privacyIDEA Credential
+**Windows-Anmeldung / Logon**. Der Linux-Server nutzt einen vorhandenen oder per integriertem Assistenten
+bereitgestellten privacyIDEA-Dienst; der Windows-Client braucht den privacyIDEA Credential
 Provider mit Filter (Konfigurationsschema v3.8.0.0). Das ist keine neue
 Domänen-Authentifizierungsmethode: Der Provider prüft den separaten TOTP-Faktor,
 Windows prüft weiterhin das AD-Kennwort. Smartcards werden nicht benötigt.
+
+### Lokale Server-Einrichtung / Local server setup
+
+**privacyIDEA lokal einrichten / Deploy** im selben Register bietet:
+- Erkennung der Docker-Engine und Compose v2; nach Zustimmung APT-Installation
+  der fehlenden Pakete (auch Git/OpenSSL), danach ggf. Docker starten/aktivieren.
+  Docker 24+ und Compose 2.24+ erforderlich.
+- Vorhandene dedizierte IPv4-Adresse, FQDN mit passendem A/PTR, synchronisierte
+  Hostzeit, HTTPS-Port, PEM-Zertifikat mit Kette und privater Schlüssel,
+  optionales CA-Bündel, Bootstrap-Admin und Kennwort.
+- Bau des offiziellen privacyIDEA-Release 3.14 aus dem festgelegten Commit
+  `31db0ecd87bbbb00b7ca43bd70d4a7f4fb846842` (kein inoffizielles fertiges Image).
+  Internetzugang zu GitHub, Image-Registries und Build-Abhängigkeiten, Zeit und
+  ausreichend Speicher erforderlich. Build-Abhängigkeiten/Base-Images werden
+  upstream bestimmt; der Build ist nicht bitreproduzierbar.
+- MariaDB 10.11 und Caddy 2 per Digest, separate Init/Web/Cron-Rollen.
+  Nur die gewählte HTTPS-Adresse wird veröffentlicht; kein DB-/HTTP-Port.
+  Keine Firewall-Änderung; Docker-Portfreigaben explizit im Netz begrenzen.
+- Status (verifiziertes HTTPS-Health-Endpunkt), Start, Stopp, Webportal.
+  Dauerhaften Administrator separat anlegen und testen, Bootstrap-Konto in
+  Webverwaltung löschen und erst dann Bootstrap-Daten im Assistenten entfernen.
+- LDAP/LDAPS-Resolver, Realm, TOTP-Enrollment und Policies im Webportal
+  konfigurieren. Optionales CA-Bündel wird als /certs/ca.crt für den Resolver
+  bereitgestellt; nie Zertifikatsprüfung abschalten.
+- Datenbank (konsistenter MariaDB-Dump) und alle Dateien/Schlüssel unter
+  /var/lib/ice2k/identity/privacyidea gemeinsam sicher aufbewahren. Ohne
+  Schlüssel sind Token nicht wiederherstellbar. Kein automatisches Backup,
+  Upgrade, Entfernen oder Überschreiben bereits existierender Teilinstallation.
+  Realer Docker-Build, Start, LDAPS und Windows-Logon noch nicht getestet.
+
+English: use the **Deploy** button in the Windows logon tab. The wizard asks
+before installing missing packages from configured APT repositories or enabling
+Docker. Requires Docker 24+, Compose 2.24+, Git, OpenSSL, synchronized host
+time, matching forward/reverse DNS, an existing dedicated IPv4 and a trusted
+PEM certificate/key. Builds official privacyIDEA 3.14 from the pinned commit
+above, requiring internet, disk space and time; upstream build dependencies
+are not fully reproducible. MariaDB 10.11 and Caddy 2 are pinned by digest.
+Only TLS is published, no database or cleartext HTTP port. Restrict the
+published port in your network. Check HTTPS status, create/test a permanent
+admin and delete the bootstrap account via the web UI before removing
+bootstrap credentials. Configure LDAPS/TOTP/realm/policies in that UI
+(optional CA at /certs/ca.crt). Back up a consistent MariaDB dump together
+with all files/keys in the deployment directory above; no automatic backups,
+upgrades or partial-deployment overwrite. Live container/AD/Windows tests pending.
+
+### Pilot-Client
 
 1. Einen getrennten privacyIDEA-Testdienst mit gültigem HTTPS und LDAPS zu Samba
    AD konfigurieren. Die Schaltfläche **privacyIDEA-Verwaltung** öffnet dessen
@@ -268,18 +314,17 @@ Windows prüft weiterhin das AD-Kennwort. Smartcards werden nicht benötigt.
    nicht auf produktive Clients verteilen.
 
 **Grenze:** Der API-Pilot allein beweist weder echte Windows-MFA noch
-vollständige Erzwingung; GPO-Rollout, automatisches Server-/MSI-Deployment,
+vollständige Erzwingung; GPO-Rollout, automatisches MSI-Deployment,
 Offline-Token-Regeln und native Ende-zu-Ende-Tests fehlen. Kein Schutz von
 direktem Kerberos, NTLM, SMB, LDAP, Dienstkonten oder anderen nicht vom
 Credential Provider erfassten Wegen. Nicht auf DCs oder produktiven Rechnern
-anwenden. Serverinstallation: upstream unterstützt PyPI und Docker; siehe
-offizielle privacyIDEA-Installationsdokumentation. Keine automatischen
+anwenden. Serverinstallation: siehe lokalen Assistenten oben. Keine automatischen
 Modifikationen am Samba-AD oder FreeIPA.
 
 English: FreeIPA remains the primary manager for OTP-capable IPA accounts;
 its trust does not enforce OTP on native Samba-AD logons. The existing
 `adfs` console offers an independent **Windows-Anmeldung / Logon** pilot
-for an existing HTTPS privacyIDEA service and Windows Credential Provider
+for a wizard-deployed or existing HTTPS privacyIDEA service and Windows Credential Provider
 configuration schema 3.8.0.0. Configure a separate LDAPS-backed pilot realm
 in the privacyIDEA web UI (button), TOTP enrollment and OTP-only policy
 `otppin=none` only for this dedicated client realm, with no bypass for
@@ -295,7 +340,7 @@ remote logon/unlock, RDP/NLA, wrong AD password, missing/wrong OTP, network
 failure and recovery. Only then attest and export the enforcement .reg
 for that single test PC. The filter excludes alternatives for logon/unlock;
 CredUI deliberately retains alternatives. Recovery .reg disables the filter.
-No automatic server/MSI deployment, GPO rollout, offline token management,
+No automatic MSI deployment, GPO rollout, offline token management,
 or real client test yet. Direct Kerberos/NTLM/SMB/LDAP and service accounts
 are not protected by a Windows credential provider. No smartcards; no changes
 to Samba AD or FreeIPA.

@@ -119,6 +119,7 @@ class Console(tk.Tk):
         ttk.Button(windows, text="…", command=lambda: self.choose(self.pi_ca)).grid(row=5, column=2)
         b = ttk.Frame(windows)
         b.grid(row=6, columnspan=3, sticky="w", pady=6)
+        self.button(b, "privacyIDEA lokal einrichten / Deploy", lambda:open_deploy(self,"privacyidea",self.de), remote=False)
         self.button(b, "privacyIDEA-Verwaltung", self.pi_admin, remote=False)
         self.button(b, "Provider / Download", lambda: webbrowser.open(PROVIDER_DOWNLOAD), remote=False)
         self.button(b, "Provider-Dokumentation", lambda: webbrowser.open(PROVIDER_DOCS), remote=False)

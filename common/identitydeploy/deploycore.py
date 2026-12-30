@@ -11,11 +11,18 @@ import socket
 import ssl
 import subprocess
 import time
+import fcntl
+import contextlib
 
 BASE = Path("/var/lib/ice2k/identity")
 IPA_IMAGE = "quay.io/freeipa/freeipa-server:almalinux-9"
 KC_IMAGE = "quay.io/keycloak/keycloak:26.8.4"
 PG_IMAGE = "docker.io/library/postgres:17"
+PI_VERSION = "3.14"
+PI_COMMIT = "31db0ecd87bbbb00b7ca43bd70d4a7f4fb846842"
+PI_SOURCE = "https://github.com/privacyidea/privacyidea.git"
+PI_DB_IMAGE = "docker.io/library/mariadb:10.11"
+PI_PROXY_IMAGE = "docker.io/library/caddy:2"
 IPA_UNIT = "ice2k-freeipa.service"
 IPA_QUADLET = Path("/etc/containers/systemd/ice2k-freeipa.container")
 DOCKER = ["/usr/bin/docker", "--host", "unix:///var/run/docker.sock"]
@@ -169,7 +176,7 @@ def engine_status(role):
         ready = present and run([*PODMAN, "info", "--format", "json"], check=False).returncode == 0
         return {"engine": "Podman (daemonless)", "installed": present, "compose": None,
                 "running": ready, "packages": [] if present else ["podman"]}
-    if role != "keycloak":
+    if role not in ("keycloak", "privacyidea"):
         raise DeployError("Invalid role.")
     present = Path(DOCKER[0]).is_file()
     compose = present and run([*DOCKER, "compose", "version"], check=False).returncode == 0
@@ -185,6 +192,10 @@ def engine_status(role):
             packages.append("docker.io")
     if not compose:
         packages.append("docker-compose-plugin" if ce else "docker-compose")
+    if role == "privacyidea":
+        for package, binary in (("git", "/usr/bin/git"), ("openssl", "/usr/bin/openssl")):
+            if not Path(binary).is_file():
+                packages.append(package)
     return {"engine": "Docker (local system daemon)", "installed": present, "compose": compose,
             "running": ready, "packages": packages}
 
@@ -208,7 +219,7 @@ def install_engine(role, expected):
 
 
 def start_engine(role):
-    if role != "keycloak":
+    if role not in ("keycloak", "privacyidea"):
         raise DeployError("Podman has no daemon to start.")
     if not engine_status(role)["installed"]:
         raise DeployError("Docker is not installed.")
@@ -474,3 +485,272 @@ def keycloak_action(action):
     else:
         raise DeployError("Unknown action.")
     return keycloak_status()
+
+
+def privacyidea_config(data):
+    host, ip = fqdn(data["host"]), ipv4(data["ip"])
+    try:
+        port = int(data["port"])
+    except (ValueError, TypeError) as exc:
+        raise DeployError("Invalid HTTPS port.") from exc
+    if not 1 <= port <= 65535:
+        raise DeployError("Invalid HTTPS port.")
+    db = image(data["db_image"], "docker.io/library/mariadb")
+    if not re.fullmatch(r"10\.11(?:\.[0-9]+)?", db.rsplit(":", 1)[1]):
+        raise DeployError("Use MariaDB 10.11 LTS.")
+    proxy = image(data["proxy_image"], "docker.io/library/caddy")
+    if not re.fullmatch(r"2(?:\.[0-9]+){0,2}", proxy.rsplit(":", 1)[1]):
+        raise DeployError("Use Caddy 2.")
+    user = data["admin_user"].strip()
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", user):
+        raise DeployError("Invalid bootstrap administrator name.")
+    return {"host": host, "ip": ip, "port": port, "db_image": db, "proxy_image": proxy,
+            "admin_user": user, "admin": password(data["admin"]),
+            "cert": data["cert"], "key": data["key"], "ca": data.get("ca",""),
+            "url": "https://" + host + (f":{port}" if port != 443 else "")}
+
+
+PI_COMMON_SECRETS = ("enckey", "secret_key", "pi_pepper", "mariadb_password",
+                     "audit_key_private", "audit_key_public")
+
+
+def privacyidea_compose(cfg, pi_image, db_image, proxy_image, project):
+    # Upstream v3.14's three container roles and file-based secrets. Our
+    # dedicated TLS proxy is the ONLY published port; no localhost HTTP port.
+    common_env = {"PI_DB_USER": "pi", "PI_DB_HOST": "db", "PI_DB_NAME": "pi",
+                  "PI_DB_PASSWORD_FILE": "/run/secrets/mariadb_password",
+                  "PI_ENCFILE": "/run/secrets/enckey", "PI_PEPPER_FILE": "/run/secrets/pi_pepper",
+                  "PI_SECRET_KEY_FILE": "/run/secrets/secret_key",
+                  "PRIVACYIDEA_PI_BASE_URL": cfg["url"], "PRIVACYIDEA_SQLALCHEMY_POOL_RECYCLE": "250"}
+    def role(env, extra=()):
+        result = {"image": pi_image, "environment": {**common_env, **env},
+                  "secrets": list(PI_COMMON_SECRETS + tuple(extra))}
+        if cfg["ca"]:
+            result["volumes"] = [{"type":"bind", "source":"./ca.crt",
+                                  "target":"/certs/ca.crt", "read_only":True,
+                                  "bind":{"create_host_path":False}}]
+        return result
+    db = {"image": db_image, "restart": "unless-stopped",
+          "environment": {"MARIADB_USER": "pi", "MARIADB_DATABASE": "pi",
+                          "MARIADB_PASSWORD_FILE": "/run/secrets/mariadb_password",
+                          "MARIADB_ROOT_PASSWORD_FILE": "/run/secrets/mariadb_root_password"},
+          "secrets": ["mariadb_password", "mariadb_root_password"],
+          "volumes": ["db:/var/lib/mysql"],
+          "healthcheck": {"test": ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"],
+                          "interval":"5s","timeout":"5s","retries":15,"start_period":"30s"}}
+    init = role({"PI_INIT_ONLY":"true", "PI_CREATE_TABLES":"true", "PI_RUN_MIGRATIONS":"true",
+                 "PI_BOOTSTRAP_ADMIN": cfg["admin_user"]}, ("bootstrap_admin_password",))
+    init["depends_on"] = {"db":{"condition":"service_healthy"}}
+    init["healthcheck"] = {"disable": True}
+    web = role({"PI_CREATE_TABLES":"false","PI_RUN_MIGRATIONS":"false","PI_WORKERS":"4"})
+    web["healthcheck"] = {"test": ["CMD", "python3", "-c",
+        "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz/readyz', timeout=3)"],
+        "interval":"10s", "timeout":"5s", "retries":6, "start_period":"15s"}
+    cron = role({"PI_CRON_MODE":"true","PRIVACYIDEA_PI_NODE":"pi-cron"})
+    for svc in (web, cron):
+        svc["restart"] = "unless-stopped"
+        svc["depends_on"] = {"pi-init":{"condition":"service_completed_successfully"}}
+    cron["healthcheck"] = {"disable":True}
+    proxy = {"image":proxy_image, "restart":"unless-stopped",
+             "ports":[f"{cfg['ip']}:{cfg['port']}:8443/tcp"],
+             "volumes":[{"type":"bind", "source":"./"+s, "target":t,
+                         "read_only":True, "bind":{"create_host_path":False}}
+                        for s,t in (("Caddyfile","/etc/caddy/Caddyfile"),
+                                    ("tls.crt","/certs/tls.crt"),("tls.key","/certs/tls.key"))],
+             "depends_on":{"pi":{"condition":"service_healthy"}}}
+    proxy["volumes"] += ["proxy-data:/data", "proxy-config:/config"]
+    return {"name":project,"services":{"db":db,"pi-init":init,"pi":web,"pi-cron":cron,"proxy":proxy},
+            "secrets":{n:{"file":"./secrets/"+n} for n in
+                       PI_COMMON_SECRETS + ("mariadb_root_password","bootstrap_admin_password")},
+            "volumes":{"db":{},"proxy-data":{},"proxy-config":{}}}
+
+
+def privacyidea_caddy(cfg):
+    # Explicit cert, no ACME calls or wildcard listeners on the host.
+    return ("{\n  auto_https off\n  admin off\n}\n"
+            f"https://{cfg['host']}:8443 {{\n"
+            "  tls /certs/tls.crt /certs/tls.key\n"
+            "  reverse_proxy pi:8080\n}\n")
+
+
+def privacyidea_secrets(directory, admin):
+    target = directory / "secrets"
+    target.mkdir(mode=0o700)
+    # File-level readable inside nonroot containers (uid 65532); host parent
+    # directory is root-only, just like upstream's documented secret layout.
+    with open(target / "enckey", "xb") as f:
+        f.write(secrets.token_bytes(96))
+    for name,value in (("pi_pepper",secrets.token_urlsafe(32)),
+                       ("secret_key",secrets.token_hex(32)),
+                       ("mariadb_password",secrets.token_urlsafe(32)),
+                       ("mariadb_root_password",secrets.token_urlsafe(32)),
+                       ("bootstrap_admin_password",admin)):
+        private_file(target / name, value + "\n")
+    run(["/usr/bin/openssl","genrsa","-out",str(target/"audit_key_private"),"3072"])
+    run(["/usr/bin/openssl","rsa","-in",str(target/"audit_key_private"),"-pubout",
+         "-out",str(target/"audit_key_public")])
+    for file in target.iterdir():
+        os.chmod(file, 0o444)
+
+
+def docker_version_at_least(args, min_version):
+    result = run(args, check=False)
+    m = re.search(r"(?<![0-9])v?(\d+)\.(\d+)(?:\.(\d+))?", result.stdout)
+    return result.returncode == 0 and bool(m) and tuple(int(x or 0) for x in m.groups()) >= min_version
+
+
+def privacyidea_engine_ready():
+    status = engine_status("privacyidea")
+    if status["packages"] or not (status["running"] and status["compose"]):
+        raise DeployError("Prepare Docker, Compose, git and OpenSSL first.")
+    if not docker_version_at_least([*DOCKER,"version","--format","{{.Server.Version}}"], (24,0,0)):
+        raise DeployError("Docker Engine 24 or newer is required.")
+    if not docker_version_at_least([*DOCKER,"compose","version","--short"], (2,24,0)):
+        raise DeployError("Docker Compose 2.24 or newer is required.")
+
+
+def privacyidea_build(directory, tag):
+    source = directory / "source"
+    # Exact official release commit, not a mutable branch or third-party image.
+    run(["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "clone", "--depth", "1",
+         "--branch", "v"+PI_VERSION, "--", PI_SOURCE, str(source)], timeout=None)
+    sha = run(["/usr/bin/git","-C",str(source),"rev-parse","HEAD"]).stdout.strip()
+    if sha != PI_COMMIT:
+        raise DeployError("Upstream release commit differs from the reviewed commit. Refused.")
+    run([*DOCKER, "build", "--tag", tag, "--build-arg", "GIT_VERSION="+PI_VERSION,
+         "--file",str(source/"deploy/docker/Dockerfile"),str(source)], timeout=None)
+    return privacyidea_image_id(tag)
+
+
+def privacyidea_image_id(tag):
+    ident = run([*DOCKER, "image", "inspect", "--format", "{{.Id}}", tag]).stdout.strip()
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", ident):
+        raise DeployError("Cannot verify built privacyIDEA image ID.")
+    return ident
+
+
+def privacyidea_dir():
+    directory = BASE / "privacyidea"
+    if not directory.exists():
+        return directory
+    if directory.is_symlink() or directory.stat().st_uid != 0 or directory.stat().st_mode & 0o077:
+        raise DeployError("privacyIDEA deployment must be a private root-owned directory.")
+    return directory
+
+
+@contextlib.contextmanager
+def privacyidea_lock():
+    # A separate lock serializes lifecycle operations even when GUI instances
+    # run concurrently. Never put secrets into its contents.
+    BASE.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if BASE.is_symlink() or BASE.stat().st_uid != 0 or BASE.stat().st_mode & 0o077:
+        raise DeployError("Deployment base must be private and root-owned.")
+    fd = os.open(BASE / ".privacyidea.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd,"r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def create_privacyidea(data):
+    cfg = privacyidea_config(data)
+    privacyidea_engine_ready()
+    validate_tls(cfg)
+    with privacyidea_lock():
+        if privacyidea_dir().exists():
+            raise DeployError("Existing or partial deployment; never overwrite existing secrets.")
+        local_network(cfg["host"], cfg["ip"], [(cfg["port"],"tcp")])
+        if run(["/usr/bin/timedatectl","show","-p","NTPSynchronized","--value"],check=False).stdout.strip() != "yes":
+            raise DeployError("Host time must be synchronized for OTP.")
+        directory = prepare_directory("privacyidea")
+        project = "ice2k-privacyidea-" + secrets.token_hex(8)
+        tag = project + ":" + PI_VERSION
+        image_id = privacyidea_build(directory, tag)
+        db, proxy = docker_digest(cfg["db_image"]), docker_digest(cfg["proxy_image"])
+        copy_cert(cfg["cert"],directory/"tls.crt")
+        copy_cert(cfg["key"],directory/"tls.key")
+        if cfg["ca"]:
+            copy_cert(cfg["ca"],directory/"ca.crt")
+        validate_tls({**cfg,"cert":str(directory/"tls.crt"),"key":str(directory/"tls.key"),
+                      "ca":str(directory/"ca.crt") if cfg["ca"] else ""})
+        privacyidea_secrets(directory,cfg["admin"])
+        private_file(directory/"Caddyfile",privacyidea_caddy(cfg),0o444)
+        compose = privacyidea_compose(cfg,tag,db,proxy,project)
+        private_file(directory/"compose.yaml",json.dumps(compose,indent=2)+"\n")
+        private_file(directory/"deployment.json",json.dumps({
+            "url":cfg["url"],"version":PI_VERSION,"source_commit":PI_COMMIT,
+            "image":tag,"image_id":image_id,"project":project,"db":db,"proxy":proxy},indent=2))
+        run(compose_cmd(directory,"config","--quiet"))
+        run(compose_cmd(directory,"up","-d","--no-build","--pull","never"),timeout=None)
+        return privacyidea_status()
+
+
+def privacyidea_status():
+    import urllib.request
+    directory = privacyidea_dir()
+    if not (directory/"deployment.json").is_file() or not (directory/"compose.yaml").is_file():
+        return {"deployed":False,"partial":directory.exists()}
+    cfg = json.loads((directory/"deployment.json").read_text())
+    ps = run(compose_cmd(directory,"ps","--all","--format","json"),check=False)
+    ready = False
+    if ps.returncode == 0:
+        try:
+            ctx = ssl.create_default_context()
+            if (directory/"ca.crt").is_file():
+                ctx.load_verify_locations(cafile=str(directory/"ca.crt"))
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self,*args,**kwargs):
+                    return None
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),
+                                                 urllib.request.HTTPSHandler(context=ctx))
+            with opener.open(cfg["url"]+"/healthz/readyz",timeout=8) as response:
+                ready = response.status == 200 and response.geturl() == cfg["url"]+"/healthz/readyz"
+        except (OSError,ValueError):
+            pass
+    return {"deployed":True,"ready":ready,"url":cfg["url"],"version":cfg["version"],
+            "source_commit":cfg["source_commit"],"bootstrap_pending":
+            (directory/"secrets/bootstrap_admin_password").exists(),
+            "services":ps.stdout.strip() if ps.returncode == 0 else "Docker/Compose status unavailable"}
+
+
+def privacyidea_remove_bootstrap(compose):
+    init = compose["services"]["pi-init"]
+    init["environment"].pop("PI_BOOTSTRAP_ADMIN",None)
+    init["secrets"] = [s for s in init["secrets"] if s != "bootstrap_admin_password"]
+    compose["secrets"].pop("bootstrap_admin_password",None)
+    return compose
+
+
+def privacyidea_action(action):
+    with privacyidea_lock():
+        directory = privacyidea_dir()
+        if not (directory/"deployment.json").is_file() or not (directory/"compose.yaml").is_file():
+            raise DeployError("No complete assistant-managed privacyIDEA deployment.")
+        cfg = json.loads((directory/"deployment.json").read_text())
+        if action in ("start","clear-bootstrap"):
+            if privacyidea_image_id(cfg["image"]) != cfg["image_id"]:
+                raise DeployError("Local image ID changed; no silent rebuild or upgrade.")
+        if action == "start":
+            run(compose_cmd(directory,"up","-d","--no-build","--pull","never"),timeout=None)
+        elif action == "stop":
+            run(compose_cmd(directory,"stop"),timeout=None)
+        elif action == "clear-bootstrap":
+            if not privacyidea_status()["ready"]:
+                raise DeployError("Verify HTTPS and permanent administrator login first.")
+            compose = privacyidea_remove_bootstrap(json.loads((directory/"compose.yaml").read_text()))
+            tmp = directory / (".compose-"+secrets.token_hex(8))
+            private_file(tmp,json.dumps(compose,indent=2)+"\n")
+            os.replace(tmp,directory/"compose.yaml")
+            run(compose_cmd(directory,"config","--quiet"))
+            run(compose_cmd(directory,"up","-d","--no-deps","--force-recreate","--no-build",
+                            "--pull","never","pi-init"),timeout=None)
+            run(compose_cmd(directory,"wait","pi-init"),timeout=None)
+            container = run(compose_cmd(directory,"ps","--all","-q","pi-init")).stdout.strip()
+            if not re.fullmatch(r"[a-f0-9]{12,64}",container):
+                raise DeployError("Cannot verify completed init container.")
+            status = run([*DOCKER,"inspect","--format","{{.State.Status}} {{.State.ExitCode}}",container]).stdout.strip()
+            if status != "exited 0":
+                raise DeployError("Initialization did not complete successfully. Bootstrap secret retained.")
+            (directory/"secrets/bootstrap_admin_password").unlink(missing_ok=True)
+        else:
+            raise DeployError("Unknown action.")
+        return privacyidea_status()

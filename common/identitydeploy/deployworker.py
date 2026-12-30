@@ -15,7 +15,7 @@ def main():
     os.umask(0o077)
     req = json.load(sys.stdin)
     role, action = req["role"], req["action"]
-    if role not in ("freeipa", "keycloak"):
+    if role not in ("freeipa", "keycloak", "privacyidea"):
         raise core.DeployError("Invalid role.")
     if action == "engine":
         return core.engine_status(role)
@@ -29,6 +29,12 @@ def main():
         if action == "status":
             return core.ipa_status()
         return core.ipa_action(action)
+    if role == "privacyidea":
+        if action == "create":
+            return core.create_privacyidea(req["data"])
+        if action == "status":
+            return core.privacyidea_status()
+        return core.privacyidea_action(action)
     if action == "create":
         return core.create_keycloak(req["data"])
     if action == "status":

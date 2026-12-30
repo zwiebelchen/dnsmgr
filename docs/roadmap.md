@@ -54,7 +54,8 @@ vorgezogen und ausdrücklich dokumentiert.
 - Keycloak-MFA für AD-föderierte OIDC/SAML-Anwendungen implementiert
   (TOTP, WebAuthn oder alternativ; geprüfter Client-Flow, realer Login-Test offen).
   Windows-Domänenanmeldung ohne Smartcard: privacyIDEA-TOTP-Pilot in adfs
-  mit HTTPS-API-Prüfung und Windows-Provider-Profilen; Server-/MSI-Installation,
+  mit HTTPS-API-Prüfung und Windows-Provider-Profilen; lokaler Container-Assistent
+  für privacyIDEA 3.14 implementiert. Echter Container-Test, MSI-Installation,
   GPO-Rollout und echte Windows-Anmeldung offen.
   Smartcard/PKINIT ausdrücklich zurückgestellt. Keine Behauptung, dass IPA
   Trust-OTP oder Keycloak allein Windows-Logon/SMB absichert. Geplante
