@@ -1316,9 +1316,9 @@ void DhcpManager::treeMenu(FXMenuPane* menu) {
 		new FXMenuCommand(menu, "&Statistik anzeigen...", NULL, this, ID_SERVERSTATS);
 		new FXMenuSeparator(menu);
 		new FXMenuCommand(menu, "Neuer B&ereich...", NULL, this, ID_NEWSCOPE);
-		new FXMenuCommand(menu, "Adresskonfliktprüfung (IPv4)...", NULL, this, ID_PINGCHECK);
+		new FXMenuCommand(menu, "&Konflikterkennung...", NULL, this, ID_PINGCHECK);
 		if (ice2kedition::tools() >= ice2kedition::Srv12)
-			new FXMenuCommand(menu, "DHCP-Failover...", NULL, this, ID_HA);
+			new FXMenuCommand(menu, "&Failover konfigurieren...", NULL, this, ID_HA);
 		if (ice2kedition::tools() >= ice2kedition::Srv03) {
 			new FXMenuSeparator(menu);
 			new FXMenuCommand(menu, "Si&chern...", NULL, this, ID_BACKUP);
@@ -1912,8 +1912,8 @@ static bool keaWorker(FXWindow* owner, const std::vector<FXString>& args, json::
 	try {
 		if (rc == 0) { result = json::parse(output).as_object(); return true; }
 	} catch (...) {}
-	ice2kui::error(owner, MBOX_OK, "DHCP – Kea", "%s", output.empty()
-		? "Worker nicht verfügbar. ice2k-dhcpmgr auf dem Zielserver aktualisieren." : output.c_str());
+	ice2kui::error(owner, MBOX_OK, "DHCP", "%s", output.empty()
+		? "Das Hilfsprogramm des DHCP-Managers fehlt. Installieren Sie auf dem Server das Paket ice2k-dhcpmgr neu." : output.c_str());
 	return false;
 }
 
@@ -2063,138 +2063,155 @@ long DhcpManager::onIPv6(FXObject*, FXSelector sel, void*) {
 
 static bool offerKeaUpgrade(FXWindow* owner) {
 	using namespace ice2kui;
-	if (question(owner, MBOX_YES_NO, "Kea 3.x",
-	    "Kea 3.x aus Debian Trixie-Backports wird benötigt.\nAPT-Plan anzeigen? Bestehende Dienste können beim Upgrade neu starten.") != MBOX_CLICKED_YES) return false;
+	if (question(owner, MBOX_YES_NO, "DHCP",
+	    "Dafür ist Kea 3 nötig. Es steht in den Debian-13-Backports.\n\nMöchten Sie nachsehen, welche Pakete dafür installiert würden?") != MBOX_CLICKED_YES) return false;
 	json::object plan;
 	if (!keaWorker(owner, {"ping-install-plan"}, plan)) return false;
-	Dlg preview(owner, "APT-Vorschau – Kea 3.x");
-	text(&preview, "Wartungsfenster: Paketänderungen prüfen. Keine Paketquelle wird automatisch hinzugefügt.");
-	FXText* report = new FXText(&preview, NULL, 0, TEXT_READONLY | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,650,260);
+	Dlg preview(owner, "Kea 3 installieren");
+	text(&preview, "Folgende Pakete werden installiert oder aktualisiert. Der DHCP-Dienst fällt dabei kurz aus.");
+	FXPacker* f = new FXPacker(&preview, FIELD, 0,0,0,0, 0,0,0,0);
+	FXText* report = new FXText(f, NULL, 0, TEXT_READONLY | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,620,240);
 	report->setText(fx(dhcp::str(plan, "preview")));
-	preview.okCancel([] { return true; });
+	FXHorizontalFrame* b = preview.buttons();
+	preview.button(b, "&Installieren", [&] { preview.finish(true); });
+	preview.button(b, "Abbrechen", [&] { preview.finish(false); }, BUTTON_DEFAULT | BUTTON_INITIAL);
 	if (!preview.execute(PLACEMENT_OWNER)) return false;
-	if (question(owner, MBOX_YES_NO, "Kea aktualisieren",
-	    "Geprüften APT-Plan jetzt ausführen? Die DHCP-Dienste können vorübergehend ausfallen.") != MBOX_CLICKED_YES) return false;
 	json::object installed;
-	return keaWorker(owner, {"ping-install", fx(dhcp::str(plan,"revision"))}, installed);
+	owner->getApp()->beginWaitCursor();
+	const bool ok = keaWorker(owner, {"ping-install", fx(dhcp::str(plan,"revision"))}, installed);
+	owner->getApp()->endWaitCursor();
+	return ok;
 }
 
+// Registerkarte "Erweitert" der IPv4-Eigenschaften (dhcpsnap.dll, Dialog 19100)
 long DhcpManager::onPingCheck(FXObject*, FXSelector, void*) {
 	using namespace ice2kui;
-	if (!g_haveRoot) {
-		error(this, MBOX_OK, "DHCP", "Administratorrechte auf dem Zielserver erforderlich.");
-		return 1;
-	}
+	if (!needRoot(this)) return 1;
 	json::object state;
 	if (!keaWorker(this, {"ping-status"}, state)) return 1;
 	if (dhcp::str(state, "library").empty() || dhcp::str(state, "version").rfind("3.", 0) != 0) {
 		if (!offerKeaUpgrade(this) || !keaWorker(this, {"ping-status"}, state)) return 1;
 	}
-	Dlg dlg(this, "DHCP – Adresskonfliktprüfung (IPv4)");
-	text(&dlg, fx("Server: " + remote::hostname() + "  |  Kea " + dhcp::str(state, "version")));
-	text(&dlg, "Kea prüft geeignete IPv4-Adressen vor dem Angebot.\nFehlende Ping-Antworten beweisen nicht, dass die Adresse frei ist.");
-	FXCheckButton* enabled = new FXCheckButton(&dlg, "Ping-Check aktivieren");
-	enabled->setCheck(state.at("enabled").is_bool() && state.at("enabled").as_bool());
-	FXHorizontalFrame* r = row(&dlg);
-	label(r, "Ping-Versuche (1–5):");
-	FXTextField* count = field(r, json::serialize(state.at("requests")), 6);
-	r = row(&dlg);
-	label(r, "Wartezeit je Versuch (50–2000 ms):");
-	FXTextField* timeout = field(r, json::serialize(state.at("timeout")), 8);
-	if (!state.at("overrides").as_array().empty())
-		text(&dlg, "Hinweis: Bereichsspezifische Ping-Check-Einstellungen haben Vorrang. Sie werden nicht überschrieben.");
-	if (state.at("ha").as_bool())
-		text(&dlg, "HA: Partnerwartung einleiten, Zielserver stoppen; gleiche Änderung auf beiden Knoten.");
-	dlg.okCancel([] { return true; });
-	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
-	if (question(this, MBOX_YES_NO, "DHCP", "Konfiguration sichern, Hook prüfen und bei laufendem Dienst neu starten?") != MBOX_CLICKED_YES) return 1;
-	json::object result;
-	if (keaWorker(this, {"ping-apply", fx(dhcp::str(state,"revision")), enabled->getCheck() ? "on" : "off",
-	                      count->getText().trim(), timeout->getText().trim()}, result)) {
-		information(this, MBOX_OK, "DHCP", "Adresskonfliktprüfung gespeichert.\nSicherung: %s", dhcp::str(result,"backup").c_str());
-		loadScopes();
-	}
+	const bool was = state.at("enabled").is_bool() && state.at("enabled").as_bool();
+	Dlg dlg(this, "Eigenschaften von IPv4");
+	FXHorizontalFrame* b = dlg.buttons();
+	FXTabBook* t = new FXTabBook(&dlg, NULL, 0, TABBOOK_NORMAL | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
+	new FXTabItem(t, "Erweitert", NULL, TAB_TOP_NORMAL, 0,0,0,0, 8,8,2,2);
+	FXVerticalFrame* p = new FXVerticalFrame(t, FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10, 0,6);
+	text(p, "Geben Sie an, wie oft der DHCP-Server versuchen soll, Konflikte für eine\nIP-Adresse zu erkennen, bevor der Server die Adresse einem Client als Lease\nzuweist. 0 schaltet die Erkennung aus.");
+	FXMatrix* m = new FXMatrix(p, 2, MATRIX_BY_COLUMNS, 0,0,0,0, 0,0,0,0, 10,6);
+	label(m, "Anzahl der &Konflikterkennungsversuche:");
+	FXTextField* count = field(m, was ? json::serialize(state.at("requests")) : "0", 6);
+	label(m, "&Wartezeit je Versuch (Millisekunden):");
+	FXTextField* timeout = field(m, json::serialize(state.at("timeout")), 6);
+	if (!state.at("overrides").as_array().empty()) text(p, "Einzelne Bereiche haben eigene Einstellungen. Diese bleiben unverändert.");
+	if (state.at("ha").as_bool()) text(p, "Stellen Sie auf dem Failoverpartner dasselbe ein.");
+	auto save = [&] {
+		const std::string n = trimmed(count->getText());
+		const bool on = n != "0" && !n.empty();
+		json::object result;
+		if (!on && !was) return true;
+		return keaWorker(&dlg, {"ping-apply", fx(dhcp::str(state,"revision")), on ? "on" : "off", on ? fx(n) : fx(json::serialize(state.at("requests"))), timeout->getText().trim()}, result);
+	};
+	dlg.button(b, "OK", [&] { if (save()) dlg.finish(true); }, BUTTON_DEFAULT | BUTTON_INITIAL);
+	dlg.button(b, "Abbrechen", [&] { dlg.finish(false); });
+	if (dlg.execute(PLACEMENT_OWNER)) loadScopes();
 	return 1;
 }
 
+static std::string haStateName(const std::string& s) {
+	static const char* n[][2] = { { "hot-standby", "Normal" }, { "load-balancing", "Normal" }, { "partner-down", "Partner ausgefallen" }, { "partner-in-maintenance", "Partner wird gewartet" }, { "in-maintenance", "Wird gewartet" },
+	                              { "waiting", "Wartet auf den Partner" }, { "syncing", "Gleicht Leases ab" }, { "ready", "Bereit" }, { "communication-recovery", "Verbindung wird wiederhergestellt" }, { "terminated", "Beendet" }, { "backup", "Sicherung" }, { "unavailable", "Nicht erreichbar" } };
+	for (auto& x : n) if (s == x[0]) return x[1];
+	return s.empty() ? "Unbekannt" : s;
+}
 long DhcpManager::onHA(FXObject*, FXSelector, void*) {
 	using namespace ice2kui;
 	if (!needRoot(this)) return 1;
 	json::object state;
 	if (!keaWorker(this, {"ha-status"}, state)) return 1;
 	if (state.at("configured").as_bool()) {
-		Dlg dlg(this, "DHCP-Failover – Partnerstatus");
-		text(&dlg, fx("Server: " + remote::hostname() + "  |  Kea " + dhcp::str(state,"version")));
-		text(&dlg, "Lokaler Zustand und zuletzt bekannte Partnerdaten; bei unterbrochener Kommunikation nicht als aktuell behandeln.");
-		FXText* report = new FXText(&dlg, NULL, 0, TEXT_READONLY | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,700,390);
+		Dlg dlg(this, "Eigenschaften von IPv4 - Failover");
+		dlg.button(dlg.buttons(), "Schließen", [&] { dlg.finish(true); }, BUTTON_DEFAULT | BUTTON_INITIAL);
+		FXLabel* mode = text(&dlg, " ");
+		mmc::List* servers = listBox(&dlg, 90, { { "Server", 130 }, { "Rolle", 90 }, { "Adresse", 200 }, { "Zustand", 190 } });
+		FXLabel* note = text(&dlg, " ");
+		auto s = [](const json::value& v, const char* k) -> std::string { return v.is_object() ? dhcp::str(v.as_object(), k) : ""; };
 		auto display = [&] {
-			std::string out = "Konfigurations-Prüfsumme: " + dhcp::str(state,"fingerprint") + "\n";
-			for (const char* key : {"this-server-name","mode","peers","runtime","runtime-error"})
-				if (auto* v = state.if_contains(key)) out += std::string(key) + ": " + json::serialize(*v) + "\n\n";
-			report->setText(fx(out));
+			mode->setText(dhcp::str(state, "mode") == "load-balancing" ? "Modus: Lastenausgleich" : "Modus: Hot Standby");
+			json::value local, partner;
+			if (auto* r = state.if_contains("runtime")) if (r->is_array() && r->as_array().size() == 1) {
+				boost::system::error_code e1, e2;
+				if (auto* x = r->as_array()[0].find_pointer("/ha-servers/local", e1)) local = *x;
+				if (auto* x = r->as_array()[0].find_pointer("/ha-servers/remote", e2)) partner = *x;
+			}
+			servers->clearItems();
+			const std::string me = dhcp::str(state, "this-server-name");
+			if (auto* a = state.if_contains("peers")) for (auto& p : a->as_array()) {
+				const bool own = s(p, "name") == me;
+				bool touch = true;
+				if (!own && partner.is_object()) if (auto* x = partner.as_object().if_contains("in-touch")) touch = !x->is_bool() || x->as_bool();
+				const std::string z = own ? s(local, "state") : touch ? s(partner, "last-state") : "unavailable";
+				const std::string role = s(p, "role");
+				servers->appendItem(fx(s(p, "name") + (own ? " (dieser)" : "") + "\t" + (role == "primary" ? "Primär" : role == "secondary" ? "Sekundär" : role == "standby" ? "Standby" : role) + "\t" + s(p, "url") + "\t" + haStateName(z)), icoServer, icoServer);
+			}
+			const std::string err = dhcp::str(state, "runtime-error");
+			note->setText(fx(err.empty() ? "Bevor Sie den Partner neu starten, wählen Sie hier \"Partner warten\"." : "Der Zustand ließ sich nicht abfragen: " + err));
 		};
 		display();
 		FXHorizontalFrame* buttons = row(&dlg);
-		dlg.button(buttons, "Aktualisieren", [&] { if (keaWorker(this, {"ha-status"}, state)) display(); });
-		dlg.button(buttons, "Partnerwartung starten", [&] {
-			if (question(this, MBOX_YES_NO, "DHCP-Failover",
-			    "Dieser Server soll alle DHCP-Anfragen übernehmen, während der Partner gewartet wird. Fortfahren?") == MBOX_CLICKED_YES &&
-			    keaWorker(this, {"ha-maintenance-start"}, state)) {
-				display();
-				information(this, MBOX_OK, "DHCP-Failover", "Kea meldet Partnerwartung. Vor dem Stoppen den Partnerzustand separat kontrollieren.");
-			}
+		dlg.button(buttons, "&Aktualisieren", [&] { if (keaWorker(&dlg, {"ha-status"}, state)) display(); });
+		dlg.button(buttons, "&Partner warten", [&] {
+			if (question(&dlg, MBOX_YES_NO, "DHCP", "Dieser Server beantwortet dann alle Anfragen allein, bis der Partner zurück ist. Möchten Sie fortfahren?") == MBOX_CLICKED_YES &&
+			    keaWorker(&dlg, {"ha-maintenance-start"}, state)) display();
 		});
-		dlg.button(buttons, "Wartung abbrechen", [&] {
-			if (question(this, MBOX_YES_NO, "DHCP-Failover", "Partnerwartung beenden, solange beide Server erreichbar sind?") == MBOX_CLICKED_YES &&
-			    keaWorker(this, {"ha-maintenance-cancel"}, state)) display();
-		});
-		dlg.okCancel([] { return true; });
+		dlg.button(buttons, "&Wartung beenden", [&] { if (keaWorker(&dlg, {"ha-maintenance-cancel"}, state)) display(); });
 		dlg.execute(PLACEMENT_OWNER);
 		return 1;
 	}
 	if (dhcp::str(state,"version").rfind("3.",0) != 0 || dhcp::str(state,"ha-library").empty() || dhcp::str(state,"lease-library").empty()) {
 		if (!offerKeaUpgrade(this) || !keaWorker(this, {"ha-status"}, state)) return 1;
 	}
-	Dlg dlg(this, "DHCP-Failover – Konfiguration vorbereiten");
-	text(&dlg, "Zwei Kea-3.x-Server, gleiche Bereiche/Optionen/Subnetz-IDs.\nBeide Dienste vor der Einrichtung anhalten. Der Partner benötigt eine leere Lease-Datenbank.");
-	auto fieldRow = [&](const char* title, const std::string& value) {
-		FXHorizontalFrame* r = row(&dlg);
-		label(r, title, 190);
-		return field(r, value, 38);
+	Dlg dlg(this, "Failover konfigurieren");
+	text(&dlg, "Zwei DHCP-Server teilen sich die Bereiche. Fällt einer aus, verteilt der andere weiter Adressen.\n"
+	           "Beenden Sie zuerst auf beiden Servern den DHCP-Dienst, und führen Sie diesen Schritt dann auf\n"
+	           "beiden mit denselben Angaben aus. Bereiche und Optionen müssen übereinstimmen.");
+	auto fieldRow = [&](FXComposite* p, const char* title, const std::string& value, FXint cols = 34) {
+		FXHorizontalFrame* r = row(p);
+		label(r, title, 180);
+		return field(r, value, cols);
 	};
-	FXTextField* first = fieldRow("Name primärer Knoten:", remote::hostname());
-	FXTextField* second = fieldRow("Name Partner:", "");
-	FXTextField* ip1 = fieldRow("HA-Adresse primär (IPv4):", "");
-	FXTextField* ip2 = fieldRow("HA-Adresse Partner (IPv4):", "");
-	FXTextField* port = fieldRow("HA-TCP-Port:", "8005");
-	FXHorizontalFrame* r = row(&dlg); label(r,"Dieser Server ist:",190);
-	FXComboBox* role = new FXComboBox(r, 25, NULL, 0, COMBOBOX_STATIC | FIELD);
-	role->appendItem("Primärer Knoten"); role->appendItem("Partner"); role->setNumVisible(2); role->setCurrentItem(0);
-	r = row(&dlg); label(r,"Betriebsmodus:",190);
-	FXComboBox* mode = new FXComboBox(r, 25, NULL, 0, COMBOBOX_STATIC | FIELD);
-	mode->appendItem("Hot-Standby"); mode->appendItem("Load-Balancing (Poolteilung)"); mode->setNumVisible(2); mode->setCurrentItem(0);
-	FXCheckButton* autoFail = new FXCheckButton(&dlg, "Automatisches Failover nach Kea-Partnererkennung aktivieren");
-	autoFail->setCheck(FALSE);
-	FXTextField* ca = fieldRow("HA-CA-Zertifikat:", "/etc/kea/ha/ca.crt");
-	FXTextField* cert = fieldRow("Lokales TLS-Zertifikat:", "/etc/kea/ha/server.crt");
-	FXTextField* key = fieldRow("Lokaler TLS-Schlüssel:", "/etc/kea/ha/server.key");
-	text(&dlg, "Eigene HA-CA und gegenseitige TLS-Authentifizierung verwenden.\nTCP-Port per Firewall ausschließlich zwischen den beiden Knoten erlauben.");
-	dlg.okCancel([] { return true; });
-	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
-	if (question(this, MBOX_YES_NO, "DHCP-Failover",
-	    "Lokale Konfiguration sichern und vorbereiten, ohne den Dienst zu starten?\n"
-	    "Auf dem Partner identische Werte mit anderer lokaler Rolle verwenden. Vor Start Prüfsummen vergleichen.") != MBOX_CLICKED_YES) return 1;
+	FXVerticalFrame* g = group(&dlg, "Server");
+	FXTextField* first = fieldRow(g, "&Name des ersten Servers:", remote::hostname());
+	FXTextField* ip1 = fieldRow(g, "&IPv4-Adresse:", "");
+	FXTextField* second = fieldRow(g, "Name des &zweiten Servers:", "");
+	FXTextField* ip2 = fieldRow(g, "IP&v4-Adresse:", "");
+	FXHorizontalFrame* r = row(g); label(r, "&Dieser Server ist:", 180);
+	FXListBox* role = new FXListBox(r, NULL, 0, LISTBOX_NORMAL | FIELD | LAYOUT_FIX_WIDTH, 0,0,240,0);
+	role->appendItem("der erste"); role->appendItem("der zweite"); role->setNumVisible(2);
+	g = group(&dlg, "Beziehung");
+	r = row(g); label(r, "&Modus:", 180);
+	FXListBox* mode = new FXListBox(r, NULL, 0, LISTBOX_NORMAL | FIELD | LAYOUT_FIX_WIDTH, 0,0,240,0);
+	mode->appendItem("Hot Standby"); mode->appendItem("Lastenausgleich"); mode->setNumVisible(2);
+	FXTextField* port = fieldRow(g, "&TCP-Port:", "8005", 8);
+	FXCheckButton* autoFail = new FXCheckButton(g, "&Automatisch umschalten, wenn der Partner nicht mehr antwortet");
+	autoFail->setCheck(TRUE);
+	g = group(&dlg, "Verschlüsselung zwischen den Servern");
+	FXTextField* ca = fieldRow(g, "&Zertifizierungsstelle:", "/etc/kea/ha/ca.crt");
+	FXTextField* cert = fieldRow(g, "Z&ertifikat dieses Servers:", "/etc/kea/ha/server.crt");
+	FXTextField* key = fieldRow(g, "&Schlüssel dieses Servers:", "/etc/kea/ha/server.key");
 	json::object result;
-	if (keaWorker(this, {"ha-stage", fx(dhcp::str(state,"revision")), first->getText().trim(), second->getText().trim(),
-	    ip1->getText().trim(), ip2->getText().trim(), port->getText().trim(),
-	    role->getCurrentItem() == 0 ? "primary" : "partner",
-	    mode->getCurrentItem() == 0 ? "hot-standby" : "load-balancing",
-	    autoFail->getCheck() ? "on" : "off", ca->getText().trim(), cert->getText().trim(), key->getText().trim()}, result)) {
-		information(this, MBOX_OK, "DHCP-Failover",
-		    "Lokaler Knoten vorbereitet. Dienst bleibt gestoppt.\nPrüfsumme: %s\nSicherung: %s",
-		    dhcp::str(result,"fingerprint").c_str(), dhcp::str(result,"backup").c_str());
-		loadScopes();
-	}
+	dlg.okCancel([&] {
+		return keaWorker(&dlg, {"ha-stage", fx(dhcp::str(state,"revision")), first->getText().trim(), second->getText().trim(),
+		    ip1->getText().trim(), ip2->getText().trim(), port->getText().trim(), role->getCurrentItem() == 0 ? "primary" : "partner",
+		    mode->getCurrentItem() == 0 ? "hot-standby" : "load-balancing",
+		    autoFail->getCheck() ? "on" : "off", ca->getText().trim(), cert->getText().trim(), key->getText().trim()}, result);
+	});
+	if (!dlg.execute(PLACEMENT_OWNER)) return 1;
+	information(this, MBOX_OK, "DHCP",
+	    "Failover ist auf diesem Server eingerichtet. Der DHCP-Dienst ist noch beendet.\n\n"
+	    "Richten Sie jetzt den Partner ein. Zeigt er dieselbe Prüfsumme, starten Sie den Dienst auf beiden:\n%s", dhcp::str(result,"fingerprint").c_str());
+	loadScopes();
 	return 1;
 }
 

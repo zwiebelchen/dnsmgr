@@ -94,7 +94,7 @@ inline bool newScope(FXWindow* owner) {
 	auto line = [](FXComposite* p, const char* t, const char* v, FXint cols) { FXHorizontalFrame* r = row(p); label(r, t, 150); return field(r, v, cols); };
 
 	FXVerticalFrame* p = w.inner("Bereichspräfix", "Zum Erstellen des Bereichs müssen Sie ein Präfix angeben.");
-	text(p, "Geben Sie das IPv6-Präfix für die vom Bereich verteilten Adressen ein,\nzum Beispiel 2001:db8:1::/64.");
+	text(p, "Geben Sie das IPv6-Präfix für die vom Bereich verteilten\nAdressen ein, zum Beispiel 2001:db8:1::/64.");
 	FXTextField* prefix = line(p, "&Präfix:", "", 30);
 	w.leave([&] {
 		if (trimmed(prefix->getText()).find('/') == std::string::npos) return w.fail("Geben Sie das Präfix mit seiner Länge ein, zum Beispiel 2001:db8:1::/64.");
@@ -102,10 +102,10 @@ inline bool newScope(FXWindow* owner) {
 	}, prefix);
 
 	p = w.inner("Adresspool", "Aus diesen Adressen wählt der Server aus.");
-	text(p, "Geben Sie die erste und die letzte Adresse ein, die der Server verteilen darf.\nAdressen für Reservierungen müssen außerhalb liegen.");
+	text(p, "Geben Sie die erste und die letzte Adresse ein, die der Server\nverteilen darf. Adressen für Reservierungen müssen außerhalb liegen.");
 	FXTextField* first = line(p, "&Start-IPv6-Adresse:", "", 30);
 	FXTextField* last = line(p, "&End-IPv6-Adresse:", "", 30);
-	text(p, "Sollen nachgeschaltete Router eigene Präfixe bekommen, geben Sie auch einen\nPräfixpool ein. Er muss außerhalb des Bereichs liegen.");
+	text(p, "Sollen nachgeschaltete Router eigene Präfixe bekommen, geben Sie\nauch einen Präfixpool ein. Er muss außerhalb des Bereichs liegen.");
 	FXTextField* pd = line(p, "P&räfixpool:", "", 30);
 	FXTextField* len = line(p, "&Delegierte Präfixlänge:", "", 5);
 	w.entering([&] {
@@ -121,7 +121,7 @@ inline bool newScope(FXWindow* owner) {
 	}, first);
 
 	p = w.inner("Bereichslease", "Wie lange ein Client eine IPv6-Adresse aus diesem Bereich verwenden kann.");
-	text(p, "Die Leasedauer sollte normalerweise mit der durchschnittlichen Zeit übereinstimmen,\ndie der Computer mit dem gleichen physikalischen Netzwerk verbunden ist.");
+	text(p, "Die Leasedauer sollte normalerweise mit der durchschnittlichen Zeit\nübereinstimmen, die der Computer mit dem gleichen physikalischen Netzwerk verbunden ist.");
 	Span valid;
 	valid.build(p, "Gültigkeitsdauer", 12 * 86400);
 	text(p, "Die bevorzugte Gültigkeitsdauer ist die Hälfte davon.");
@@ -139,8 +139,8 @@ inline bool newScope(FXWindow* owner) {
 		std::string s = "Präfix: " + trimmed(prefix->getText());
 		if (!first->getText().empty()) s += "\nAdressen: " + trimmed(first->getText()) + " bis\n   " + trimmed(last->getText());
 		if (!pd->getText().empty()) s += "\nPräfixpool: " + trimmed(pd->getText()) + ", delegiert /" + trimmed(len->getText());
-		s += "\nGültigkeitsdauer: " + span(valid.get()) + "\nBevorzugte Gültigkeitsdauer: " + span(valid.get() / 2);
-		sum->setText(fx(s + "\n\nKlicken Sie auf \"Fertig stellen\", um den Vorgang abzuschließen."));
+		s += "\nGültigkeitsdauer: " + span(valid.get()) + "\nBevorzugte Gültigkeitsdauer:\n   " + span(valid.get() / 2);
+		sum->setText(fx(s + "\n\nKlicken Sie auf \"Fertig stellen\", um den Vorgang\nabzuschließen."));
 	});
 	w.leave([&] {
 		std::vector<FXString> a = { "v6-add" };

@@ -22,6 +22,7 @@ CONF = pathlib.Path("/etc/kea/kea-dhcp4.conf")
 UNIT = "kea-dhcp4-server.service"
 BIN = "/usr/sbin/kea-dhcp4"
 BACKUPS = pathlib.Path("/var/lib/ice2k/dhcp-config-backups")
+LEASES = pathlib.Path("/var/lib/kea")
 PING = "libdhcp_ping_check.so"
 FAMILY = "Dhcp4"
 
@@ -38,7 +39,10 @@ def run(args, timeout=60, check=True):
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Error(f"{args[0]}: {e}") from e
     if check and p.returncode:
-        # Output of Kea config tests may contain secrets; do not dump it.
+        # Kea nennt den Grund in einer Zeile. Die übrige Ausgabe kann Kennwörter enthalten.
+        reason = re.findall(r"^Error encountered: (.{1,300})$", p.stdout or "", re.M)
+        if reason:
+            raise Error("Kea lehnt die Konfiguration ab: " + reason[-1])
         raise Error(f"Der Befehl {args[0]} ist fehlgeschlagen (Code {p.returncode}). Einzelheiten stehen im Systemprotokoll.")
     return p
 
@@ -221,12 +225,25 @@ def installed_and_running():
     return state == "active"
 
 
+def check_config(path):
+    # "-T" öffnet auch die Leasedatei und legt sie als root an, wenn sie fehlt.
+    # Der Dienst läuft als _kea und könnte sie dann nicht beschreiben.
+    before = set(LEASES.glob("kea-leases*")) if LEASES.is_dir() else set()
+    try:
+        run([BIN, "-T", str(path)])
+    finally:
+        if LEASES.is_dir():
+            owner = LEASES.stat()
+            for p in set(LEASES.glob("kea-leases*")) - before:
+                os.lchown(p, owner.st_uid, owner.st_gid)
+
+
 def apply_config(raw, config, info, require_stopped=False):
     data = (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode()
     candidate = write_temp(data, info)
     try:
         # -T validates actual hook loading and parameters, unlike plain -t.
-        run([BIN, "-T", str(candidate)])
+        check_config(candidate)
         if read_config()[0] != raw:
             raise Error("Die Konfiguration wurde inzwischen geändert. Wiederholen Sie den Vorgang.")
         active = installed_and_running()
@@ -821,9 +838,11 @@ def v6_action(action, p):
                 actual = {i["ifname"] for i in json.loads(run(["ip", "-j", "link", "show"]).stdout)}
                 if not interfaces or any(n == "lo" or n not in actual for n in interfaces) or not d.get("subnet6"):
                     raise Error("Wählen Sie unter \"Bindungen\" eine Netzwerkkarte aus, und legen Sie einen Bereich an.")
-                run([BIN, "-T", str(CONF)])
+                check_config(CONF)
             elif p[1] != "stop":
                 raise Error("Unbekannter Dienstbefehl.")
+            if p[1] == "start":
+                run(["systemctl", "enable", UNIT])   # nach einem Neustart wieder da
             run(["systemctl", p[1], UNIT])
             if installed_and_running() != (p[1] == "start"):
                 raise Error("Der DHCPv6-Dienst hat den Befehl nicht ausgeführt.")
