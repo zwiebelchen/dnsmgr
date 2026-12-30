@@ -355,6 +355,17 @@ Markieren Sie mehrere Einträge mit gedrückter \key{Strg}- oder \key{Umschalt}-
 \end{enumerate}
 Die Attribute allein konfigurieren weder Winbind/SSSD noch lokale Konten. Alle beteiligten Rechner müssen denselben, kollisionsfreien ID-Bereich und eine passende RFC-2307-Zuordnung verwenden. Ändern bestehender IDs kann Dateizugriffe verändern; Dateibesitz, GID-Verweise und Windows-Gruppen bleiben unverändert. NFS-Freigaben verwaltet die Computerverwaltung (Abschnitt~\ref{sec:nfs}); Kerberos muss gesondert eingerichtet werden. Der LDAP-/Winbind-Praxistest steht noch aus.
 
+\subsection*{Fein abgestufte Kennwortrichtlinien (PSO, ab 2008)}
+Mit dem Server-2008- oder einem neueren Werkzeugprofil und einer tatsächlichen Domänenfunktionsebene ab 2008 kann \prog{dsadmin} native Password Settings Objects in Samba AD verwalten. Die Richtlinien gelten nicht für Organisationseinheiten; die normale Domänenrichtlinie bleibt unverändert.
+\begin{enumerate}
+\item Im Baum die Domäne markieren und \ui{Vorgang\then Kennwortrichtlinien (PSO)...} wählen. Die Übersicht zeigt Rangfolge, Name und Anzahl direkter Zuweisungen.
+\item Mit \ui{Neu...} eine Richtlinie anlegen. Alle Werte explizit prüfen: Rangfolge, Kennwortkomplexität, Chronik, Mindestlänge, Mindest-/Höchstalter, Sperrschwelle, Sperrdauer und Rücksetzintervall. Die Vorgaben sind Vorschläge, keine Übernahme der Domänenrichtlinie. Höchstalter 0 bedeutet kein Ablauf, Sperrschwelle 0 keine Sperre, Sperrdauer 0 manuelle Entsperrung. Umkehrbare Verschlüsselung ist unsicher und erfordert eine ausdrückliche Bestätigung.
+\item Die Richtlinie markieren, \ui{Zuweisen...} wählen und den Anmeldenamen (sAMAccountName) eines Benutzers oder einer globalen Sicherheitsgruppe eingeben. Die Ziel-DN prüfen und bestätigen. Direkte Benutzerzuweisungen gehen Gruppenrichtlinien vor; innerhalb gleicher Zuweisungsart entscheidet die niedrigere Rangfolge. Keine OUs, Computer, Verteiler- oder anderen Gruppentypen zuweisen.
+\item Mit \ui{Wirksam für Benutzer...} den tatsächlichen Anmeldenamen eingeben. Samba ermittelt die wirksame Richtlinie einschließlich Gruppenmitgliedschaften; ohne PSO gelten die Domäneneinstellungen.
+\item \ui{Details...} zeigt Einstellungen und direkte Ziel-DNs. \ui{Bearbeiten...} verändert eine vorhandene Richtlinie. Vor \ui{Löschen...} alle direkten Zuweisungen mit \ui{Zuweisung entfernen...} ausdrücklich aufheben.
+\end{enumerate}
+Neue PSOs bleiben zunächst unzugewiesen; neue doppelte Rangfolgen werden abgelehnt. Namen für schreibende Aktionen sind aus Sicherheitsgründen auf höchstens 64 ASCII-Zeichen (Buchstaben, Ziffern, innere Leerzeichen, Punkt, Unterstrich, Bindestrich, Dollarzeichen) beschränkt. Vorhandene externe PSOs mit nicht exakt darstellbaren Werten können eingesehen, aber nicht bearbeitet oder neu zugewiesen werden. Die lokale AD-Rückleseprüfung ersetzt keinen Replikationstest. Änderungen auf mehreren DCs koordinieren, zunächst mit einem Testbenutzer prüfen und erst danach produktiv zuweisen. Kein automatischer Eingriff in Kennwörter, Konten oder die Standard-Domänenrichtlinie. Die GUI und echte Samba-AD-/Windows-Anmeldetests stehen noch aus.
+
 \section{Gruppenrichtlinien}\label{sec:gpo}
 Eine Einführung steht in Kapitel~\ref{ch:gpo}. Gruppenrichtlinien hängen an der Domäne oder an einer Organisationseinheit: \ui{Eigenschaften\then Gruppenrichtlinie}. \ui{Neu} legt ein Objekt an, \ui{Bearbeiten} öffnet den Editor. Dort gibt es:
 \begin{itemize}

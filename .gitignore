@@ -98,3 +98,4 @@ domadmin/test_trustcore
 dcpromo/test_joincore
 
 /dsadmin/test_unixids
+/dsadmin/test_pso

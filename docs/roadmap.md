@@ -81,7 +81,7 @@ vorgezogen und ausdrücklich dokumentiert.
 | Nr. | Arbeitspaket |
 |---:|---|
 | 10 | RODC, soweit Samba unterstützt |
-| 11 | Fein abgestufte Kennwortrichtlinien (PSO) |
+| 11 | Fein abgestufte Kennwortrichtlinien (PSO) – in dsadmin ab 2008, native Samba-PSOs, Benutzer/globale Sicherheitsgruppen, wirksame Richtlinie, Rückleseprüfung; Modelltest bestanden, GUI-/AD-Anmeldetests offen |
 | 12 | Gruppenrichtlinien-Einstellungen und RSoP |
 | 13 | AD-Papierkorb, soweit Samba unterstützt |
 | 14 | Managed Service Accounts |

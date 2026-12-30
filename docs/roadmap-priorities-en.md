@@ -48,3 +48,9 @@ targeted PTR/forward queries, documented static/planned/excluded addresses,
 per-source pool usage, review flags and CSV. No changes to DNS/DHCP, no
 automatic allocation, private per-operator database rather than shared
 multi-user/VRF IPAM. Live Kea/DNS/SSH and desktop tests pending.
+
+Item 11: native Samba AD fine-grained password policies (PSOs) implemented
+in existing dsadmin (2008+ profile and actual domain functional level).
+Explicit settings, user/global security group assignment and removal,
+Samba resultant policy, guarded deletion and local readback. C++ model
+tests passed; FOX GUI build and live AD/Windows tests outstanding.

@@ -797,3 +797,49 @@ alle Verknüpfungen zu anderen Containern verschwinden.
   Dialog heraus geöffnet) nahm in der Xvfb-Testumgebung ohne
   Fenstermanager keinen Tastaturfokus an -- noch nicht auf einem
   echten System mit Fenstermanager verifiziert.
+
+### Fein abgestufte Kennwortrichtlinien (PSO, Server 2008+)
+
+Domäne im Baum markieren → **Vorgang → Kennwortrichtlinien (PSO)**.
+Nur ab Werkzeugprofil Server 2008 und tatsächlicher Domänenfunktionsebene
+2008 (msDS-Behavior-Version >= 3); lokaler Samba-AD-DC und lesbarer
+Password Settings Container erforderlich. Keine zusätzlichen Pakete
+oder zweite Verwaltungsanwendung. Native Samba-PSOs werden über
+`samba-tool domain passwordsettings pso` geschrieben und über die
+vorhandene privilegierte LDAPI-Schnittstelle gelesen/verifiziert.
+
+- Anlegen (zunächst unzugewiesen), Details, Bearbeiten, Zuweisung und
+  Entfernen per sAMAccountName (Benutzer/globale Sicherheitsgruppe),
+  Löschen nach explizitem Entfernen aller direkten Zuweisungen.
+- Alle Kennwort- und Sperrparameter inklusive Rangfolge und bewusst
+  bestätigter umkehrbarer Verschlüsselung. Vorgabewerte sind explizite
+  Vorschläge, keine stillschweigende Übernahme der Domäneneinstellungen.
+- Wirksame Richtlinie pro Benutzer über Sambas Resultant-PSO-Berechnung,
+  einschließlich Rückfall auf Domäneneinstellungen. Keine Simulation
+  der Gruppenmitgliedschaften durch die GUI.
+- CLI-Namen auf sichere ASCII-Zeichen (max. 64) beschränkt; externe
+  ungewöhnliche Namen nur lesbar. Nicht exakt darstellbare externe
+  Einstellungswerte nicht bearbeiten/neu zuweisen. Vor jedem Schreibzugriff
+  aktueller Objekt-GUID-, Einstellungs- und Linkvergleich; danach
+  Rückleseprüfung am lokalen DC. Keine globale Transaktion über DCs.
+- Neue doppelte Rangfolgen werden abgelehnt, vorhandene nicht automatisch
+  geändert. Domänenstandard, Kennwörter und Konten werden nicht verändert.
+
+Test: `make test_pso && ./test_pso` (Modell). Abnahme in einer Testdomäne:
+neue unzugewiesene PSO, Benutzer und globale Sicherheitsgruppe zuweisen,
+direkte Benutzer-PSO gegen Gruppen-PSO mit anderer Rangfolge prüfen,
+nicht zulässige Zieltypen und doppelte Rangfolge ablehnen, Zuweisungen
+entfernen, Standardrichtlinie als Rückfall prüfen, PSO löschen, Replikation
+auf zweiten DC und Windows-Kennwortänderung/Anmeldung prüfen. Vollständiger
+FOX-Build und Live-Abnahme in dieser Umgebung noch offen.
+
+English: **Action → Kennwortrichtlinien (PSO)** on the domain node, from
+the Server 2008 tool profile and domain functional level. The local
+Samba AD DC stores and computes native PSOs. Create unassigned policies,
+edit all password/lockout values, assign/remove users and global security
+groups by sAMAccountName, inspect direct assignments and query the
+effective policy for a user. Delete only unassigned policies. Explicit
+confirmation, safe-name restrictions, pre-write local reread and
+post-write verification apply; no cross-DC transaction or changes to
+the default domain policy. See the English manual for operation and
+limitations. Model tests pass; FOX build and real domain testing pending.

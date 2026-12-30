@@ -355,6 +355,17 @@ Select several entries while holding down \key{Ctrl} or \key{Shift}. The context
 \end{enumerate}
 The attributes alone do not configure Winbind/SSSD or local accounts. All participating computers must use a consistent, collision-free ID range and appropriate RFC 2307 mapping. Changing existing IDs may affect file access; file ownership, GID references and Windows groups are unchanged. Computer Management handles NFS shares (section~\ref{sec:nfs}); configure Kerberos separately. Real LDAP/Winbind testing remains outstanding.
 
+\subsection*{Fine-grained password policies (PSO, from 2008)}
+With a Server 2008 or later tool profile and an actual domain functional level of 2008 or later, \prog{dsadmin} manages native Samba AD Password Settings Objects. Policies do not apply to organizational units; the default domain policy is unchanged.
+\begin{enumerate}
+\item Select the domain in the tree and choose \ui{Vorgang\then Kennwortrichtlinien (PSO)...} \en{Action, Password Policies}. The list displays precedence, name and direct assignment count.
+\item Use \ui{Neu...} \en{New} to create a policy. Review each explicit value: precedence, complexity, history, minimum length, minimum/maximum age, lockout threshold, duration and reset interval. The initial values are suggestions, not copied domain defaults. Maximum age 0 means no expiration, threshold 0 disables lockout, duration 0 means manual unlock. Reversible encryption is insecure and requires explicit confirmation.
+\item Select the policy, choose \ui{Zuweisen...} \en{Assign} and enter the logon name (sAMAccountName) of a user or global security group. Review and confirm the target DN. Direct user assignments override group assignments; lower precedence wins within an assignment type. Do not assign to OUs, computers, distribution groups or other group scopes.
+\item Select \ui{Wirksam für Benutzer...} \en{Effective for User} and enter the actual logon name. Samba determines the effective policy including group memberships; without a PSO the default domain settings apply.
+\item \ui{Details...} shows the settings and direct target DNs. \ui{Bearbeiten...} \en{Edit} changes an existing policy. Before \ui{Löschen...} \en{Delete}, explicitly detach all direct assignments with \ui{Zuweisung entfernen...} \en{Remove Assignment}.
+\end{enumerate}
+New PSOs are initially unassigned; new duplicate precedence values are rejected. For safe write operations names are restricted to at most 64 ASCII characters (letters, digits, inner spaces, dot, underscore, hyphen, dollar sign). External PSOs whose values cannot be represented exactly can be inspected but not edited or newly assigned. Readback on the local DC is not a replication test. Coordinate changes between DCs, verify with a test user, then assign in production. No automatic changes to passwords, accounts or the default domain policy. GUI and real Samba AD/Windows logon tests remain outstanding.
+
 \section{Group Policy}\label{sec:gpo}
 Chapter~\ref{ch:gpo} is an introduction. Group Policy objects are linked to the domain or to an organizational unit: \ui{Eigenschaften\then Gruppenrichtlinie} \en{Properties, Group Policy}. \ui{Neu} \en{New} creates an object, \ui{Bearbeiten} \en{Edit} opens the editor. It offers:
 \begin{itemize}
