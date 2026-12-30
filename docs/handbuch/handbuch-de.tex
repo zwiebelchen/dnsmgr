@@ -1034,26 +1034,47 @@ Ab Server 2016 im Server-Manager Speicherreplikat wählen oder lokal in der Comp
 \end{enumerate}
 Keine Dual-Primary- oder GFS2-Automatik. Echte Abnahme mit drei Knoten, Netzwerkpartition, Fencing und Datenintegrität vor Produktion; siehe common/haops/DRBD.md.
 
-\section{Failover-Clusterverwaltung (clustermgr)}
-Ab Server 2008 erscheint das Feature Failover-Clustering im Server-Manager. Die Konsole \prog{clustermgr} verwendet Pacemaker, Corosync und PCS unabhängig von der GUI.
-\begin{enumerate}
-\item Auf zwei bis sechzehn unkonfigurierten Knoten Voraussetzungen installieren, Knoten vorbereiten und Cluster erstellen (eigene IPv4/DNS, NTP, isoliertes Netz, gleiche hacluster-Kennwörter; TCP 2224). Keine Force-Option, keine bestehende Corosync-Konfiguration überschreiben.
-\item Zwei Knoten: auf unabhängigen Zeugenhost unter \ui{Quorum / Fencing} QNetd installieren und einrichten (TCP 2224/5403 nur Verwaltungsnetz), im leeren Cluster Zeugen verbinden. Ffsplit; Ressourcenaktionen erst bei drei erwarteten Stimmen, QDevice-Flag, TLS-verbundenem Zeugen und ohne 2Node-Override. Zeuge ersetzt kein Fencing.
-\item IPMI-Agent auf allen Knoten installieren. Für jedes BMC dasselbe geschützte Kennwortskript auf allen Knoten anlegen, BMC-Zuordnung und LAN+ Cipher 17 prüfen, Fence-Gerät hinzufügen. CIB enthält nur Skriptpfade. Der Fencing-Test startet einen Peer tatsächlich neu: nur leerer Cluster im Wartungsfenster, exakten Knotennamen eingeben, alle Knoten testen.
-\item VIP oder zustandslosen Web-/Proxy-Dienst deaktiviert anlegen, unabhängigen Dienststart verhindern, Reihenfolge und gemeinsame Platzierung festlegen. Erst mit sicherem Quorum, aktivem Fence-Gerät und bestätigten Fencing-Tests aktivieren. Standby/Standby beenden, Status und Constraints in der GUI. Keine Änderung fremder Fencing-/Quorum-Policies.
-\item Keepalived separat für zwei unabhängige zustandslose Web-/Proxy-Hosts: Paket installieren, pro Knoten lokale und Peer-IPv4, freie VIP/Präfix, gleiche eindeutige VRID, unterschiedliche Priorität; BACKUP/nopreempt. Konfiguration wird geprüft, nicht überschrieben; Start und Stopp ausdrücklich. Systemd-Status ist nur Prozessprüfung, kein Ende-zu-Ende-Check. Protokoll 112 einschränken und Netzpartition testen. Keine gemeinsame Disk, keine konkurrierende CTDB-/Pacemaker-VIP.
-\end{enumerate}
-DNS/AD/Kea native Replikation, CTDB/OCFS2 für Samba-Dateiserver, DRBD und Pacemaker für exklusiven Storage, Keycloak mit redundanter Datenbank, Proxmox für VMs. Details in \file{docs/ha-plan-de.md}. Reale QNetd-, IPMI-, Pacemaker- und VRRP-Tests stehen aus; keine produktive Freigabe.
+\section{Failovercluster-Manager (clustermgr)}
+\shot[0.85]{clusterdienste}{Failovercluster-Manager mit Diensten und Anwendungen}
+In einem Failovercluster übernimmt beim Ausfall eines Servers ein anderer dessen Aufgaben. \prog{clustermgr} ist aufgebaut wie in Windows Server 2008 R2; den Cluster betreiben Pacemaker und Corosync, auch wenn das Fenster zu ist. Geeignet sind Adressen und Dienste ohne eigene Daten. Active Directory, DNS und DHCP haben eine eigene Replikation, virtuelle Computer sichert Proxmox.
 
-\subsection{Rollierende Knotenwartung}
-Ab Server-Manager-Profil 2012 im vorhandenen Failover-Clustermanager \ui{Rollierende Updates} wählen. Dies ist ein manueller, geprüfter Ablauf für Paketupdates, kein Distributions- oder vollautomatisches Cluster-OS-Upgrade. Nur auf einem Knoten gleichzeitig arbeiten. Fencing real testen, Quorum/Zeuge, Sicherungen, Kapazität, getrennte HA-Dienste (CTDB, DRBD, Kea, AD, Keepalived), Replikation und Mischversionskompatibilität im Testcluster prüfen.
+\subsection*{Cluster erstellen}
 \begin{enumerate}
-\item Lokalen Knoten prüfen. Alle Mitglieder online, sauber, keine Fremdwartung. Drain setzt dauerhaften Pacemaker-Standby; Status aktualisieren, warten bis alle Ressourcen verschoben und Fencing auf Peer aktiv ist.
-\item Paketlisten aktualisieren, APT-Vorschau prüfen; exakten Knotennamen sowie getesteten Mischbetrieb bestätigen. Keine Paketentfernung, neuen Pakete oder Major-Wechsel zentraler Clusterpakete. Plan-Hash, erwartete Stimmen, verbleibendes Quorum und Ressourcen werden erneut geprüft.
-\item Bei Bedarf separat neu starten; Standby überlebt den Neustart. Wieder anmelden, Status und Dienste prüfen. Standby erst nach bestätigtem Gesundheitscheck, ohne offene dpkg-Transaktion/Neustartmarkierung, beenden.
-\item Erst bei erfolgreichem Rejoin den nächsten Knoten warten.
+\item Voraussetzungen: 2 bis 16 Server ohne vorhandene Clusterkonfiguration, je ein DNS-Name mit genau einer IPv4-Adresse, gleiche Uhrzeit, abgeschottetes Verwaltungsnetz mit Anschluss 2224.
+\item Auf jedem Knoten \ui{Cluster erstellen...} und \ui{Diesen Knoten vorbereiten} wählen. Fehlende Pakete bietet das Programm zur Installation an. Vergeben Sie überall dasselbe Kennwort für \prog{hacluster}.
+\item Auf einem der Knoten \ui{Cluster erstellen...} und \ui{Cluster aus vorbereiteten Knoten erstellen} wählen, Namen und alle Knoten angeben.
+\item Bei zwei Knoten auf einem dritten, unabhängigen Server \ui{Diesen Server als Zeugen einrichten...} wählen (Anschlüsse 2224 und 5403), dann im Cluster \ui{Quorum\then Clusterquorumeinstellungen konfigurieren...}.
+\item \ui{Konfiguration überprüfen...} zeigt, was noch fehlt.
 \end{enumerate}
-Unabhängige HA-Dienste werden nicht automatisch drainiert. Paket-Skripte können Dienste neu starten. Bei Fehlern keine Fortsetzung oder automatische Recovery; Knoten im Standby belassen. Keine Zusage unterbrechungsfreier Updates; reale Mehrknoten-Abnahme offen.
+
+\subsection*{Fencing}
+Fencing schaltet einen hängenden Knoten über seine Fernwartung ab, bevor ein anderer dessen Dienste übernimmt. Ohne Fencing bleiben Dienste gesperrt.
+\begin{enumerate}
+\item \ui{IPMI-Kennwort hinterlegen...} auf jedem Knoten, für jedes Gerät unter demselben Namen.
+\item \ui{Fencing-Gerät hinzufügen...} einmal je Knoten.
+\item \ui{Fencing testen...} startet den gewählten Knoten sofort hart neu. Testen Sie jeden Knoten, solange noch keine Dienste laufen.
+\end{enumerate}
+
+\subsection*{Dienste einrichten}
+\ui{Dienst oder Anwendung konfigurieren...} öffnet den Assistenten für hohe Verfügbarkeit (Abbildung~\ref{fig:haassistent}). Neue Einträge sind offline; \ui{Online schalten...} nimmt sie in Betrieb. Gehören Adresse und Dienst zusammen, legen Sie mit \ui{Abhängigkeit hinzufügen...} Reihenfolge und gemeinsamen Knoten fest. Der eigene Autostart des Dienstes muss auf allen Knoten aus sein. \ui{Anhalten...} bei einem Knoten verschiebt dessen Dienste.
+\shot[0.7]{haassistent}{Assistent für hohe Verfügbarkeit}
+
+\subsection*{Knoten aktualisieren}
+Ab \prog{tools=srv12} führt \ui{Clusterfähiges Aktualisieren} durch die Wartung des Knotens, auf dem Sie angemeldet sind. Warten Sie immer nur einen Knoten.
+\begin{enumerate}
+\item \ui{Diesen Knoten leeren...}: Die Dienste wechseln auf andere Knoten.
+\item \ui{Updates suchen...}: Liste prüfen und installieren. Entfernte Pakete, neue Pakete und Wechsel der Hauptversion bei den Clusterdiensten lehnt das Programm ab.
+\item \ui{Knoten neu starten...}, falls nötig. Der Knoten bleibt auch danach angehalten.
+\item \ui{Knoten wieder aufnehmen...}, wenn Dienste, Speicher und Replikation fehlerfrei arbeiten.
+\end{enumerate}
+Schlägt ein Schritt fehl, bleibt der Knoten angehalten; automatisch läuft nichts weiter. Dienste außerhalb des Clusters, etwa DRBD oder Kea, müssen Sie selbst prüfen.
+
+\subsection*{Gemeinsame Adresse ohne Cluster (Zusatz)}
+Zwei unabhängige Web- oder Proxyserver können sich mit Keepalived eine Adresse teilen. Richten Sie sie auf beiden Servern ein: eigene und Partneradresse vertauscht, gleiche Gruppe, verschiedene Priorität. Dieselbe Adresse darf nicht zugleich eine Clusteradresse sein.
+
+\begin{warnbox}{Noch nicht mit echten Knoten geprüft}
+Kern und Oberfläche sind mit nachgebildeten Daten getestet. Probieren Sie Fencing, Zeugen und Ausfälle in einem Testcluster aus, bevor Sie sich darauf verlassen. Mehr dazu in \file{docs/ha-plan-de.md}.
+\end{warnbox}
 
 \section{Hyper-V-Manager (hvmgr)}
 \shot[0.85]{hyperv}{Hyper-V-Manager mit dem Verbindungsfenster eines virtuellen Computers}

@@ -1034,26 +1034,47 @@ From Server 2016 select Storage Replica or open Disk Management under Storage in
 \end{enumerate}
 No automatic dual-primary or GFS2. Live acceptance on three nodes, network partitions, fencing and data integrity before production; see common/haops/DRBD.md.
 
-\section{Failover cluster management (clustermgr)}
-From Server 2008, Server Manager lists Failover Clustering. The \prog{clustermgr} console uses Pacemaker, Corosync and PCS independently of the GUI.
-\begin{enumerate}
-\item On two to sixteen unconfigured nodes install prerequisites, prepare nodes and create a cluster (distinct IPv4/DNS, NTP, isolated network, same hacluster password; TCP 2224). No force option or overwriting existing Corosync configuration.
-\item Two nodes: install and initialize QNetd on an independent witness host under \ui{Quorum / fencing} (TCP 2224/5403 restricted to management network), attach witness to empty cluster. Ffsplit; resource changes require three expected votes, QDevice flag, TLS-connected witness and no 2Node override. Witness is not fencing.
-\item Install IPMI agent on all nodes. Stage the same protected password script for each BMC on every node, verify actual BMC mapping and LAN+ cipher 17, add the fence device. CIB contains only script paths. A fencing test actually reboots a peer: empty cluster, maintenance window, type exact node name, test all nodes.
-\item Create a VIP or stateless web/proxy service disabled, prevent independent service startup, configure mandatory ordering and colocation. Enable only with safe quorum, active fence device and attested fencing tests. Standby/unstandby, status and constraints in GUI. No modification of unrelated fencing/quorum policy.
-\item Keepalived separately for two independent stateless web/proxy hosts: install package, local and peer IPv4, unused VIP/prefix, same unique VRID, different priorities; BACKUP/nopreempt. Configuration is validated, not overwritten; start and stop explicitly. Systemd state is only a process check, not an end-to-end check. Restrict protocol 112 and test partition behavior. No shared disk or competing CTDB/Pacemaker VIP.
-\end{enumerate}
-DNS/AD/Kea native replication, CTDB/OCFS2 for Samba file servers, DRBD and Pacemaker for exclusive storage, Keycloak with redundant DB, Proxmox for VMs. See \file{docs/ha-plan-en.md}. Real QNetd, IPMI, Pacemaker and VRRP tests are outstanding; not production-certified.
+\section{Failover Cluster Manager (clustermgr)}
+\shot[0.85]{clusterdienste}{Failover Cluster Manager with services and applications}
+In a failover cluster, another server takes over when one fails. \prog{clustermgr} is laid out as in Windows Server 2008 R2; Pacemaker and Corosync run the cluster even with the window closed. It suits addresses and services without data of their own. Active Directory, DNS and DHCP have their own replication, and Proxmox protects virtual machines.
 
-\subsection{Rolling node maintenance}
-From Server Manager profile 2012, select \ui{Rollierende Updates} (Rolling updates) in the existing Failover Cluster Manager. This is a manual, guarded package-update workflow, not a distribution or fully automatic cluster OS upgrade. Maintain one node at a time. Test fencing, quorum/witness, backups, capacity, independent HA services (CTDB, DRBD, Kea, AD, Keepalived), replication and mixed-version compatibility in staging.
+\subsection*{Creating a cluster}
 \begin{enumerate}
-\item Check local node. All members online, clean, no other node under maintenance. Drain sets persistent Pacemaker standby; refresh and wait for all resources to move and active peer fencing.
-\item Refresh package lists, review APT simulation; type exact node name and attest tested mixed-version operation. No removals, new packages or major changes to core cluster packages. Plan hash, vote count, projected quorum and resource placement are rechecked.
-\item Explicitly reboot if needed; standby persists across reboot. Log in again and validate services/status. End standby only after confirmed health check, without incomplete dpkg transaction/reboot marker.
-\item Maintain the next node only after successful rejoin.
+\item Requirements: 2 to 16 servers without an existing cluster configuration, one DNS name each with exactly one IPv4 address, synchronized time, an isolated management network with port 2224.
+\item On every node choose \ui{Cluster erstellen...} \en{Create a cluster} and \ui{Diesen Knoten vorbereiten} \en{Prepare this node}. The program offers to install missing packages. Use the same \prog{hacluster} password everywhere.
+\item On one node choose \ui{Cluster erstellen...} and \ui{Cluster aus vorbereiteten Knoten erstellen} \en{Create a cluster from prepared nodes}; enter the name and all nodes.
+\item With two nodes, choose \ui{Diesen Server als Zeugen einrichten...} \en{Set up this server as witness} on a third, independent server (ports 2224 and 5403), then \ui{Quorum\then Clusterquorumeinstellungen konfigurieren...} \en{Configure cluster quorum settings} in the cluster.
+\item \ui{Konfiguration überprüfen...} \en{Validate a configuration} shows what is still missing.
 \end{enumerate}
-Independent HA services are not drained automatically. Package scripts may restart services. On failure no automatic continuation/recovery; leave node in standby. No zero-downtime guarantee; live multi-node acceptance outstanding.
+
+\subsection*{Fencing}
+Fencing powers off a hung node through its remote management before another node takes over. Without fencing, services stay blocked.
+\begin{enumerate}
+\item \ui{IPMI-Kennwort hinterlegen...} \en{Store IPMI password} on every node, using the same name for each device.
+\item \ui{Fencing-Gerät hinzufügen...} \en{Add fencing device} once per node.
+\item \ui{Fencing testen...} \en{Test fencing} immediately hard-resets the selected node. Test every node while no services are running.
+\end{enumerate}
+
+\subsection*{Setting up services}
+\ui{Dienst oder Anwendung konfigurieren...} \en{Configure a service or application} opens the High Availability Wizard (Figure~\ref{fig:haassistent}). New entries are offline; \ui{Online schalten...} \en{Bring online} starts them. If an address and a service belong together, set order and common node with \ui{Abhängigkeit hinzufügen...} \en{Add dependency}. The service's own autostart must be off on all nodes. \ui{Anhalten...} \en{Pause} on a node moves its services away.
+\shot[0.7]{haassistent}{High Availability Wizard}
+
+\subsection*{Updating nodes}
+From \prog{tools=srv12}, \ui{Clusterfähiges Aktualisieren} \en{Cluster-Aware Updating} guides you through maintaining the node you are logged on to. Maintain one node at a time.
+\begin{enumerate}
+\item \ui{Diesen Knoten leeren...} \en{Drain this node}: services move to other nodes.
+\item \ui{Updates suchen...} \en{Check for updates}: review the list and install. The program refuses removed packages, new packages and major version changes of the cluster stack.
+\item \ui{Knoten neu starten...} \en{Restart node} if required. The node stays paused afterwards.
+\item \ui{Knoten wieder aufnehmen...} \en{Resume node} once services, storage and replication work.
+\end{enumerate}
+If a step fails, the node stays paused; nothing continues automatically. Check services outside the cluster, such as DRBD or Kea, yourself.
+
+\subsection*{Shared address without a cluster (extension)}
+Two independent web or proxy servers can share an address with Keepalived. Set it up on both servers: own and partner address swapped, same group, different priority. The same address must not also be a cluster address.
+
+\begin{warnbox}{Not yet tested with real nodes}
+Core and interface were tested with simulated data. Try fencing, witness and failures in a test cluster before relying on them. See \file{docs/ha-plan-en.md}.
+\end{warnbox}
 
 \section{Hyper-V Manager (hvmgr)}
 \shot[0.85]{hyperv}{Hyper-V Manager with the connection window of a virtual machine}
