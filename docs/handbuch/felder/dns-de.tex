@@ -1,12 +1,15 @@
 \subsection*{Jedes Feld}
+\shot[0.45]{dn-srveig}{Weiterleitungen des Servers}
+\shot[0.46]{dn-zoneeig}{Eigenschaften einer Zone aus Active Directory}
+
 \begin{longtab}{L{74mm}L{74mm}}{\textbf{Feld} & \textbf{Bedeutung}}
 \multicolumn{2}{@{}l}{\textbf{Eigenschaften einer Zone, Autoritätsursprung (SOA)}} \\
 Seriennummer & steigt mit jeder Änderung. Andere Server holen die Zone nur, wenn sie größer ist als ihre eigene. \\
-Primärer Server, Verantwortliche Person & Die Mailadresse steht mit Punkt statt \prog{@}: \prog{hostmaster.firma.example} \\
+Primärer Server & wo die Zone geändert wird \\
 Aktualisierungsintervall & wie oft ein zweiter Server nachfragt, üblich 15 Minuten \\
 Wiederholungsintervall & nach einem Fehlschlag, üblich 10 Minuten \\
-Läuft ab nach & So lange antwortet er ohne Kontakt weiter, üblich ein Tag oder länger. \\
-Minimum TTL & wie lange \emph{gibt es nicht} gemerkt wird. Setzen Sie es klein, wenn Sie oft Namen anlegen. \\\addlinespace
+Ablaufintervall & So lange antwortet er ohne Kontakt weiter, üblich ein Tag oder länger. \\
+Minimum (Negative-Cache-TTL) & wie lange \emph{gibt es nicht} gemerkt wird. Kurz nach einer vergeblichen Suche angelegte Namen findet der Client deshalb erst später. \\\addlinespace
 \multicolumn{2}{@{}l}{\textbf{Neue Zone}} \\
 \ui{Zone in Active Directory speichern (nur auf einem Domänencontroller)} & kommt von selbst auf alle Domänencontroller. In einer Domäne immer. \\\addlinespace
 \multicolumn{2}{@{}l}{\textbf{Weiterleitungen}} \\

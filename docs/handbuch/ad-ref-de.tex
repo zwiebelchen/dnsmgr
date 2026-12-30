@@ -107,6 +107,8 @@ Bei fünf Personen und drei Ordnern genügt eine Gruppe je Abteilung. Fangen Sie
 Auf deutschem Windows heißen manche anders. Die Namen hier sind die, die Samba anlegt.
 
 \section{Die fünf Betriebsmaster}\label{sec:fsmo}
+\shot[0.51]{ad-fsmo}{Betriebsmaster anzeigen und verschieben}
+
 Fast alles kann jeder Domänencontroller. Für fünf Aufgaben darf es nur einen geben:
 \begin{longtab}{L{38mm}L{62mm}L{46mm}}{\textbf{Rolle} & \textbf{Aufgabe} & \textbf{Fällt sie aus}}
 PDC-Emulator & Uhrzeit der Domäne, neue Kennwörter, Kontosperren, Quelle für Gruppenrichtlinien & spüren Sie sofort \\\addlinespace
@@ -149,6 +151,8 @@ Kennwort, Bestätigung & Startkennwort, nie für alle dasselbe \\\addlinespace
 \ui{Benutzer muss Kennwort bei der nächsten Anmeldung ändern} & angehakt lassen, außer bei Dienst- und Gerätekonten \\
 \end{longtab}
 \subsection*{Neue Gruppe}
+\shot[0.42]{ad-neugruppe}{Neue Gruppe: Bereich und Typ}
+
 \begin{longtab}{L{66mm}L{82mm}}{\textbf{Feld} & \textbf{Hinweis}}
 \ui{Gruppenname} & ein Muster hilft: \prog{DL-Ordner-Recht} für Rechtegruppen \\
 \ui{Gruppenbereich}: \ui{Lokale Domäne}, \ui{Global}, \ui{Universal} & Abschnitt~\ref{sec:agdlp} \\
@@ -164,6 +168,9 @@ Freigegebener Ordner & \ui{Netzwerkpfad} in der Form \prog{\textbackslash\textba
 
 \section{Eigenschaften eines Benutzers}
 \subsection*{Allgemein, Adresse, Rufnummern, Organisation}
+\shot[0.63]{ad-allgemein}{Clara Berg, Register Allgemein}
+\shot[0.63]{ad-organisation}{Vorgesetzte und Mitarbeiter ergeben sich gegenseitig}
+
 \begin{longtab}{L{50mm}L{48mm}L{48mm}}{\textbf{Feld} & \textbf{Attribut} & \textbf{Hinweis}}
 \ui{Vorname}, \ui{Nachname} & \prog{givenName}, \prog{sn} & \\
 \ui{Anzeigename} & \prog{displayName} & steht im Adressbuch \\
@@ -190,6 +197,10 @@ Alles auf diesen Seiten kann jeder angemeldete Benutzer lesen. Schreiben Sie nie
 \end{achtung}
 
 \subsection*{Konto}
+\shot[0.63]{ad-konto}{Anmeldenamen, Kontooptionen und Ablaufdatum}
+\shot[0.68]{ad-zeiten}{Anmeldezeiten: Mit der Maus markieren, dann zulassen oder verweigern}
+\shot[0.44]{ad-anmelden}{Anmeldung nur an bestimmten Computern}
+
 \begin{longtab}{L{72mm}L{76mm}}{\textbf{Feld} & \textbf{Bedeutung und Empfehlung}}
 \ui{Benutzeranmeldename} mit Endung & \prog{cberg@firma.example}. Weitere Endungen legen Sie in \prog{domadmin} an. \\\addlinespace
 \ui{Benutzeranmeldename (Windows NT 3.5x/4.0)} & \prog{cberg}. Diesen benutzen Freigaben, Mail und Linux. \\\addlinespace
@@ -209,6 +220,8 @@ Alles auf diesen Seiten kann jeder angemeldete Benutzer lesen. Schreiben Sie nie
 \end{longtab}
 
 \subsection*{Profil}
+\shot[0.63]{ad-profil}{Basisordner auf dem Laufwerk H:}
+
 \begin{longtab}{L{50mm}L{98mm}}{\textbf{Feld} & \textbf{Bedeutung}}
 \ui{Profilpfad} & servergespeichertes Profil: Die ganze Benutzeroberfläche wandert mit, \prog{\textbackslash\textbackslash srv2\textbackslash Profile\$\textbackslash \%username\%}. Kopiert bei jeder An- und Abmeldung alles. Heute besser: Ordnerumleitung. \\\addlinespace
 \ui{Anmeldeskript} & Dateiname aus NETLOGON, etwa \prog{start.bat}. Ältere Art, besser per Richtlinie. \\\addlinespace
@@ -217,12 +230,19 @@ Alles auf diesen Seiten kann jeder angemeldete Benutzer lesen. Schreiben Sie nie
 \end{longtab}
 
 \subsection*{Mitglied von}
+\shot[0.63]{ad-mitglied}{Gruppen einer Person}
+
 \ui{Hinzufügen...} öffnet die Objektauswahl. \ui{Primäre Gruppe festlegen} brauchen Sie nur für alte Macintosh- oder POSIX-Programme, lassen Sie \prog{Domain Users} stehen. Die Liste zeigt nur \emph{direkte} Mitgliedschaften. Verschachtelte zeigt am Client \prog{whoami /groups}.
 
 \subsection*{Exchange}
+\shot[0.63]{ad-mail}{Haupt- und Zweitadresse}
+
 \ui{Exchange Allgemein}: \ui{Übermittlungsoptionen...} mit \ui{Weiterleiten an} und \ui{Nachrichten an beide übermitteln, Weiterleitungsadresse und Postfach}, dazu \ui{Speichergrenzwerte...}, wo \ui{Standardwerte des Postfachspeichers verwenden} die Regel ist. \ui{E-Mail-Adressen}: Die \ui{Hauptadresse} steht beim Antworten im Absender. Mit \ui{E-Mail-Adressen anhand Empfängerrichtlinie automatisch aktualisieren} pflegt der Server die Liste mit. Ausführlich: Teil~IV.
 
 \section{Eigenschaften einer Gruppe}
+\shot[0.86]{ad-gruppen}{Rollengruppen und Rechtegruppen in der OU Gruppen}
+\shot[0.51]{ad-gruppe1}{Eigenschaften einer Rechtegruppe}
+
 \begin{longtab}{L{46mm}L{102mm}}{\textbf{Register} & \textbf{Inhalt}}
 \ui{Allgemein} & Name, Beschreibung, E-Mail, Bereich und Typ. In \ui{Anmerkung} schreiben Sie, \emph{wozu} die Gruppe da ist und wer Mitglieder genehmigt. In zwei Jahren wissen Sie es nicht mehr. \\\addlinespace
 \ui{Mitglieder} & Personen, Gruppen, Computer, Kontakte \\\addlinespace
@@ -232,9 +252,13 @@ Alles auf diesen Seiten kann jeder angemeldete Benutzer lesen. Schreiben Sie nie
 \end{longtab}
 
 \section{Eigenschaften einer Organisationseinheit}
+\shot[0.86]{ad-oukontext}{Kontextmenü einer Organisationseinheit}
+
 \ui{Allgemein} mit Beschreibung und Anschrift, \ui{Verwaltet von}, \ui{Gruppenrichtlinie} (Kapitel~\ref{ch:gporef}). An der Domäne stehen stattdessen der \ui{Domänenname (Prä-Windows 2000)} und der \ui{Domänenmodus}.
 
 \section{Eigenschaften eines Computers}
+\shot[0.42]{ad-pc}{Eigenschaften eines Notebooks}
+
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Feld} & \textbf{Bedeutung}}
 \ui{Computername (Prä-Windows 2000)}, \ui{DNS-Name} & beide müssen zusammenpassen \\
 \ui{Funktion} & Arbeitsstation, Server oder Domänencontroller \\
@@ -248,6 +272,8 @@ Auch ein Computer hat ein Konto mit Kennwort. Er ändert es selbst alle 30 Tage.
 \ui{Neues Kennwort}, \ui{Kennwortbestätigung} und \ui{Benutzer muss das Kennwort bei der nächsten Anmeldung ändern}. Das ist etwas anderes als das Ändern durch die Person selbst: Mit Windows verschlüsselte Dateien (EFS) und gespeicherte Kennwörter des Browsers können danach unlesbar sein. Weiß die Person ihr altes Kennwort noch, soll sie es selbst ändern: \key{Strg+Alt+Entf}, \emph{Kennwort ändern}.
 
 \section{Kennworteinstellung (PSO), Feld für Feld}
+\shot[0.59]{ad-pso}{Zwei Kennworteinstellungen mit unterschiedlicher Rangfolge}
+
 \begin{longtab}{L{78mm}L{36mm}L{32mm}}{\textbf{Feld} & \textbf{Administratoren} & \textbf{Dienstkonten}}
 \ui{Rangfolge} (kleiner gewinnt) & 10 & 20 \\
 \ui{Minimale Kennwortlänge erzwingen} & 16 & 24 \\
@@ -263,6 +289,8 @@ Auch ein Computer hat ein Konto mit Kennwort. Er ändert es selbst alle 30 Tage.
 Bei Dienstkonten ohne Sperre, weil sonst jeder im Netz mit fünf falschen Kennwörtern Ihre Sicherung anhalten könnte. Dafür das lange Kennwort.
 
 \section{Suchen und Filtern}
+\shot[0.65]{ad-suchen}{Suche in der ganzen Domäne}
+
 \ui{Suchen...}: \ui{Name} findet Anfang oder Teil, \ui{In} wählt Domäne oder OU, \ui{Neue Suche} leert die Felder. \ui{Ansicht\then Filteroptionen...} begrenzt die Anzeige: \ui{Alle Objekttypen anzeigen} oder \ui{Nur folgende Objekttypen anzeigen}. Vergessen Sie den Filter nicht; \emph{Mein Benutzer ist weg} heißt oft, dass er noch eingeschaltet ist.
 
 \subsection*{Nützliche LDAP-Abfragen}

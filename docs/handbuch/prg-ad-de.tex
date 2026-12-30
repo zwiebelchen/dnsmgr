@@ -142,6 +142,8 @@ Nele fängt an, Georg hat sein Kennwort vergessen, und Clara möchte wissen, wer
 \end{longtab}
 
 \subsection*{Befehle an einem Objekt}
+\shot[0.86]{ad-kontext}{Kontextmenü eines Benutzers}
+
 \begin{longtab}{L{62mm}L{86mm}}{\textbf{Befehl} & \textbf{Wirkung}}
 \ui{Kopieren...} & neuer Benutzer mit denselben Gruppen und Kontooptionen \\
 \ui{Mitglieder einer Gruppe hinzufügen...} & Benutzer in eine Gruppe aufnehmen \\
@@ -164,6 +166,8 @@ Nele fängt an, Georg hat sein Kennwort vergessen, und Clara möchte wissen, wer
 \end{longtab}
 
 \subsection*{Befehle an der Domäne}
+\shot[0.86]{ad-domkontext}{Kontextmenü der Domäne}
+
 \begin{longtab}{L{62mm}L{86mm}}{\textbf{Befehl} & \textbf{Wirkung}}
 \ui{Betriebsmaster...} & zeigt und verschiebt die Rollen RID, PDC und Infrastruktur. Vor dem Abschalten eines Domänencontrollers seine Rollen verschieben. \\
 \ui{Eigenschaften\then Gruppenrichtlinie} & Richtlinien der Domäne \\
@@ -215,7 +219,7 @@ Einen Eintrag zu entfernen, löscht keine Kennwörter vom RODC. Wird das Gerät 
 \end{hinweis}
 
 \subsection*{Kennworteinstellungen (PSO, ab 2008)}
-\shot[0.7]{pso}{Strengere Regeln für eine Gruppe}
+\shot[0.8]{pso}{Strengere Regeln für eine Gruppe}
 Mit Kennworteinstellungen gelten für einzelne Benutzer oder globale Sicherheitsgruppen andere Kennwortregeln als für den Rest der Domäne.
 \begin{enumerate}
 \item Die Domäne markieren und \ui{Vorgang\then Kennworteinstellungen...} wählen.
@@ -246,6 +250,12 @@ Der Bildschirm soll sich nach zehn Minuten sperren, 7-Zip soll überall installi
 Eine Einführung mit Beispielen steht in Kapitel~\ref{ch:gpo}, Softwareverteilung in Kapitel~\ref{ch:software}.
 
 \subsection*{Der Baum}
+\shot[0.95]{gp-domkontext}{Kontextmenü der Domäne in der Gruppenrichtlinienverwaltung}
+\shot[0.95]{gp-gpokontext}{Alles, was sich mit einem Gruppenrichtlinienobjekt tun lässt}
+\shot[0.95]{gp-details}{Register Details: Version, Kennung und Status}
+\shot[0.95]{gp-einst}{Register Einstellungen: alles, was diese Richtlinie festlegt}
+\shot[0.95]{gp-deleg}{Register Delegierung: wer die Richtlinie lesen oder ändern darf}
+
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Eintrag} & \textbf{Inhalt und Befehle}}
 Domäne, Organisationseinheiten & Verknüpfungen. \ui{Gruppenrichtlinienobjekt hier erstellen und verknüpfen...}, \ui{Vorhandenes Gruppenrichtlinienobjekt verknüpfen...}, Vererbung deaktivieren. Register \ui{Verknüpfte Gruppenrichtlinienobjekte}, \ui{Gruppenrichtlinienvererbung}, \ui{Delegierung}. \\\addlinespace
 \ui{Gruppenrichtlinienobjekte} & alle Objekte. \ui{Neu...}, \ui{Alle sichern...}, \ui{Sicherungen verwalten...} \\\addlinespace
@@ -257,6 +267,8 @@ eine Verknüpfung & aktivieren, \ui{Erzwungen}, Reihenfolge. Löschen entfernt n
 \end{longtab}
 
 \subsection*{Der Editor}
+\shot[0.94]{ge-baum}{Der Editor: oben Computer-, unten Benutzerkonfiguration}
+
 \begin{longtab}{L{52mm}L{96mm}}{\textbf{Zweig} & \textbf{Was dort steht}}
 \ui{Softwareeinstellungen} & MSI-Pakete verteilen \\
 \ui{Windows-Einstellungen\then Skripts} & beim Starten, Herunterfahren, Anmelden, Abmelden \\
@@ -277,6 +289,8 @@ Kennwort- und Kontosperrungsrichtlinien für Domänenkonten wirken nur, wenn die
 \prog{secpol -{}-dc} & Default Domain Controllers Policy & nur Domänencontroller \\
 \prog{secpol -{}-local} & lokale Richtlinie & nur diesen Server \\
 \end{tab}
+\shot[0.94]{sp-kennwort}{Kennwortregeln der Domäne in secpol}
+
 \begin{longtab}{L{46mm}L{102mm}}{\textbf{Zweig} & \textbf{Beispiel}}
 \ui{Kontorichtlinien} & Mindestlänge der Kennwörter, Sperre nach zehn Fehlversuchen, Kerberos \\
 \ui{Lokale Richtlinien\then Überwachung} & fehlgeschlagene Anmeldungen aufzeichnen \\
@@ -353,6 +367,8 @@ Die Anzeige ist an einem Samba-DC (4.19) geprüft. Das Heraufstufen selbst ist m
 \begin{firma}{Kiel meldet sich in der Zentrale an}
 Seit Kiel einen eigenen Domänencontroller hat, dauert die Anmeldung dort trotzdem lang. Die Computer wissen nicht, welcher Server in der Nähe steht, und nehmen irgendeinen. Mit einem \emph{Standort} und seinem \emph{Subnetz} finden sie den richtigen.
 \end{firma}
+\shot[0.94]{ds-standorte}{Zentrale und Kiel als Standorte}
+
 \begin{enumerate}
 \item Rechtsklick auf den obersten Eintrag\then \ui{Neuer Standort...}: \prog{Kiel}. Den vorhandenen \prog{Default-First-Site-Name} in \prog{Zentrale} umbenennen.
 \item \ui{Subnets\then Neues Subnetz...}: \prog{192.168.2.0/24} gehört zu \prog{Kiel}, \prog{192.168.1.0/24} zu \prog{Zentrale}. Mit \ui{Standort zuweisen...} lässt sich das ändern.

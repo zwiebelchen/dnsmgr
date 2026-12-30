@@ -119,7 +119,13 @@ Register \ui{Links} & \ui{Suchen} zeigt alle Orte, an denen das Objekt hängt. V
 \end{longtab}
 
 \subsection*{Sicherheitseinstellung}
+\shot[0.49]{sp-laenge}{Erst definieren, dann den Wert eintragen}
+\shot[0.38]{sp-anmeldung}{Beim ersten Speichern fragt das Programm nach einem Domänenadministrator}
+
 Jeder Dialog beginnt mit einem Haken: \ui{Diese Richtlinieneinstellung in der Vorlage definieren}. Ohne Haken sagt die Richtlinie dazu nichts. Mit Haken gilt genau, was darunter steht, auch ein \ui{Deaktiviert} oder eine leere Liste. \textbf{Leer und nicht definiert sind zwei verschiedene Dinge.}
+
+\subsection*{Was der Baum zeigt, aber nicht kann}
+\ui{Richtlinien öffentlicher Schlüssel}, \ui{IP-Sicherheitsrichtlinien}, \ui{Internet Explorer-Wartung} und \ui{Remoteinstallationsdienste} stehen wie im Original im Baum, sind aber ohne Funktion. Zertifikate verteilen Sie mit einem Startskript (Abschnitt~\ref{sec:caverteilen}).
 
 \subsection*{Eingeschränkte Gruppen}
 Legt fest, wer in einer lokalen Gruppe der Computer ist.
@@ -153,6 +159,9 @@ Oben die Konten, unten \ui{Zulassen} und \ui{Verweigern}.
 \end{itemize}
 
 \subsection*{Skripts}
+\shot[0.53]{ge-skripts}{Skripts beim Anmelden, noch leer}
+\shot[0.46]{ge-skriptneu}{Skript hinzufügen}
+
 \begin{longtab}{L{52mm}L{96mm}}{\textbf{Feld} & \textbf{Bedeutung}}
 \ui{Hinzufügen...}, \ui{Bearbeiten...} & \ui{Skriptname} und \ui{Skriptparameter}. \ui{Durchsuchen...} bietet an, die Datei in die Richtlinie zu kopieren. Das ist richtig so, dann ist sie auf jedem Domänencontroller. \\
 \ui{Nach oben}, \ui{Nach unten} & Reihenfolge \\
@@ -175,6 +184,9 @@ Neues Paket: Kapitel~\ref{ch:software}. Danach zeigt ein Doppelklick die Eigensc
 \end{longtab}
 
 \subsection*{Ordnerumleitung}
+\shot[0.94]{ge-umleitung}{Vier Ordner lassen sich umleiten}
+\shot[0.63]{ge-ziel}{Drei Möglichkeiten für das Ziel}
+
 \begin{longtab}{L{84mm}L{64mm}}{\textbf{Register Ziel} & \textbf{Bedeutung}}
 \ui{Es wurden keine Administratorrichtlinien angegeben} & keine Umleitung \\\addlinespace
 \ui{Standard - Leitet alle Ordner auf den gleichen Pfad um.} & ein Pfad für alle, mit \prog{\%USERNAME\%} darin \\\addlinespace
@@ -195,6 +207,9 @@ Startmenü & nein, unter aktuellem Windows ohne Nutzen \\
 Notebooks brauchen dazu \emph{Offlinedateien}, sonst ist unterwegs alles weg. Aktuelles Windows schaltet das für umgeleitete Ordner selbst ein.
 
 \subsection*{Administrative Vorlagen}
+\shot[0.51]{ge-vorlage}{Die drei Stellungen einer Vorlage, hier mit einer Beispielvorlage}
+\shot[0.51]{ge-erklaerung}{Das Register Erklärung}
+
 Eine Vorlage hat drei Stellungen:
 \begin{tab}{L{36mm}L{112mm}}{\textbf{Stellung} & \textbf{Bedeutung}}
 \ui{Nicht konfiguriert} & Diese Richtlinie sagt nichts. \\

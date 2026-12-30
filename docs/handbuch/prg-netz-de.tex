@@ -24,9 +24,13 @@ Stubzone & merkt sich nur, welche Server für eine Zone zuständig sind (ab 2003
 Weiterleitung & Server, an den alle Fragen gehen, die dieser nicht beantworten kann \\
 \end{longtab}
 
-\shot{dns}{DNS-Verwaltung mit Zonen aus Dateien und aus Active Directory}
+\shot{dns}{Die Zone firma.example mit Servern, Drucker und Mailserver}
 
 \subsection*{Eintrag anlegen}
+\shot[0.82]{dn-kontext}{Kontextmenü einer Zone}
+\shot[0.40]{dn-host}{Neuer Host für den Scanner}
+\shot[0.42]{dn-alias}{Zweiter Name für srv3}
+
 \begin{enumerate}
 \item Links \ui{Forward-Lookupzonen} öffnen und die Zone wählen, etwa \prog{firma.example}.
 \item \ui{Vorgang\then Neuer Host...}: Name \prog{drucker1}, Adresse \prog{192.168.1.30}. \ui{Entsprechenden PTR-Eintrag erstellen} legt die Rückrichtung gleich mit an, wenn es die Reverse-Lookupzone gibt.
@@ -47,6 +51,8 @@ Weiterleitung & Server, an den alle Fragen gehen, die dieser nicht beantworten k
 \end{longtab}
 
 \subsection*{Zone anlegen}
+\shot[0.49]{dn-neuezone}{Assistent für eine neue Zone}
+
 \begin{enumerate}
 \item \ui{Forward-Lookupzonen} oder \ui{Reverse-Lookupzonen} wählen, \ui{Vorgang\then Neue Zone...}.
 \item Art wählen: Active Directory-integriert (nur auf einem Domänencontroller), primär oder sekundär, ab 2003 auch Stubzone.

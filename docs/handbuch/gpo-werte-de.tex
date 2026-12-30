@@ -13,6 +13,8 @@ Diese sechs Werte gelten für Domänenkonten nur aus einer Richtlinie, die mit d
 \richtlinie{Kennwörtern für alle Domänenbenutzer mit umkehrbarer Verschlüsselung speichern}{ClearTextPassword}{Aktiviert, Deaktiviert}{Speichert Kennwörter so, dass der Server sie im Klartext lesen kann. Manche alten Anmeldeverfahren (CHAP) brauchen das.}{Deaktiviert.}{Wer das Verzeichnis stiehlt, hat alle Kennwörter. Braucht ein altes Gerät CHAP, schalten Sie es nur an diesem einen Konto ein.}
 
 \section{Kontosperrungsrichtlinien}
+\shot[0.94]{sp-sperre}{Kontosperrung wie empfohlen}
+
 Weg im Editor: \ui{Kontorichtlinien\then Kontosperrungsrichtlinien}.
 
 Bremst das Durchprobieren von Kennwörtern. Auch diese Werte gelten für Domänenkonten nur auf Ebene der Domäne.
@@ -33,6 +35,8 @@ Weg im Editor: \ui{Kontorichtlinien\then Kerberos-Richtlinie}.
 \richtlinie{Max. Toleranz für die Synchronisation des Computertakts}{MaxClockSkew}{0 bis 99999 Minuten, Vorschlag im Dialog 5}{So weit dürfen die Uhren von Computer und Server auseinandergehen.}{5 Minuten.}{Nicht erhöhen, sondern die Uhrzeit reparieren.}
 
 \section{Überwachungsrichtlinien}
+\shot[0.49]{sp-auditdlg}{Erfolg und Fehlschlag getrennt überwachen}
+
 Weg im Editor: \ui{Lokale Richtlinien\then Überwachungsrichtlinien}.
 
 Legt fest, was Windows-Computer in ihr Protokoll \ui{Sicherheit} schreiben. Jede Zeile hat zwei Haken: \ui{Erfolgreich} und \ui{Fehlgeschlagen}. Überwachen Sie wenig und sehen Sie es sich an; ein volles Protokoll, das niemand liest, nützt nichts. Bei Überwachung von Personen fragen Sie vorher Datenschutz und Betriebsrat.
@@ -48,6 +52,8 @@ Legt fest, was Windows-Computer in ihr Protokoll \ui{Sicherheit} schreiben. Jede
 \richtlinie{Active Directory-Zugriff überwachen}{AuditDSAccess}{Erfolgreich, Fehlgeschlagen}{Zugriffe auf Objekte im Verzeichnis, an denen eine Überwachung eingetragen ist.}{Aus.}{}
 
 \section{Einstellungen für Ereignisprotokolle}
+\shot[0.94]{sp-ereignis}{Zwölf Einstellungen für drei Protokolle}
+
 Weg im Editor: \ui{Ereignisprotokoll\then Einstellungen für Ereignisprotokolle}.
 
 Drei Protokolle, je vier Einstellungen: Größe, Gastzugriff, Aufbewahrungsdauer, Aufbewahrungsmethode.
@@ -66,6 +72,10 @@ Drei Protokolle, je vier Einstellungen: Größe, Gastzugriff, Aufbewahrungsdauer
 \richtlinie{Aufbewahrungsmethode des Systemprotokolls}{AuditLogRetentionPeriod}{bei Bedarf, auf Tagen basierend, manuell}{Dasselbe für \emph{System}.}{\ui{Ereignisse bei Bedarf überschreiben}.}{}
 
 \section{Zuweisen von Benutzerrechten}
+
+\shot[0.60]{sp-auswahl}{Objektauswahl: Namen eintippen oder in der Liste wählen}
+\shot[0.46]{sp-rechtdlg}{Dienstkonten dürfen sich nicht am Bildschirm anmelden}
+
 Weg im Editor: \ui{Lokale Richtlinien\then Zuweisen von Benutzerrechten}.
 
 Dateirechte sagen, was jemand mit einer \emph{Datei} darf. Benutzerrechte sagen, was jemand mit dem \emph{Computer} darf. Der Dialog hat einen Haken \ui{Diese Richtlinieneinstellungen in der Vorlage definieren:} und eine Liste mit \ui{Hinzufügen} und \ui{Entfernen}.
@@ -109,6 +119,8 @@ Dateirechte sagen, was jemand mit einer \emph{Datei} darf. Benutzerrechte sagen,
 \richtlinie{Anmeldung als Batchauftrag verweigern}{SeDenyBatchLogonRight}{}{Verbietet geplante Aufgaben unter diesem Konto.}{Gäste.}{}
 
 \section{Sicherheitsoptionen}
+\shot[0.94]{sp-optionen}{Die Liste der Sicherheitsoptionen}
+
 Weg im Editor: \ui{Lokale Richtlinien\then Sicherheitsoptionen}.
 
 Einzelne Schalter von Windows. Die Namen sind die von Windows 2000. Neuere Versionen kennen fast alle noch, zeigen sie im eigenen Editor aber unter anderem Namen an. Verlässlich ist der Registrierungswert, der hier jeweils dabeisteht.
