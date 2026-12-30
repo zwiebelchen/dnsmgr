@@ -74,11 +74,13 @@ Alle Programme holen sich Root-Rechte über `i2ksudo` (siehe unten).
 ## Versionsschalter
 
 `/etc/ice2k/edition` legt fest, welcher Windows-Version die Programme
-folgen; ohne die Datei gilt Windows 2000:
+folgen. Die Pakete legen sie als auskommentierte Vorlage an; ohne Datei oder
+Eintrag gilt Windows 2000. Zum Umschalten die Zeilen als root aktivieren:
 
 ```
 windows=srv03       # Aussehen (Anmeldung ...)
 tools=srv03r2       # Funktionsumfang der Verwaltungsprogramme (Vorgabe: wie windows)
+exchange=2003       # Outlook Web Access und Exchange System-Manager (Vorgabe: 2000)
 ```
 
 Werte: `2k`, `srv03`, `srv03r2`, `srv08`, `srv08r2`, `srv12`, `srv12r2`,

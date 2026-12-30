@@ -26,6 +26,7 @@ def edition(path="/etc/ice2k/edition", env=None):
     vals = {}
     try:
         for line in Path(path).read_text().splitlines():
+            line = line.split("#", 1)[0]
             if "=" in line:
                 key, value = line.split("=", 1)
                 vals.setdefault(key.strip().lower(), value)

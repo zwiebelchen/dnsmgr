@@ -1,12 +1,14 @@
 // edition.h -- systemweiter Versionsschalter: Windows 2000 bis Server 2025
 //
-// Eine Datei für alle Programme, /etc/ice2k/edition:
+// Eine Datei für alle Programme, /etc/ice2k/edition (optional; die Pakete
+// legen sie auskommentiert an, packaging/edition.template):
 //
 //     windows=srv03       Aussehen (Anmeldung ...) und, wenn nicht anders
 //                         angegeben, auch der Funktionsumfang
 //     exchange=2003       Exchange-Nachbau: 2000 oder 2003
 //     tools=srv03r2       Funktionsumfang der Verwaltungsprogramme
 //
+// "#" leitet einen Kommentar ein, auch hinter einem Wert.
 // Beides ist getrennt einstellbar, z.B. Aussehen von 2000 mit den
 // Funktionen von 2003. Zum Ausprobieren gehen die Umgebungsvariablen
 // ICE2K_WINDOWS und ICE2K_TOOLS vor. Fehlt alles, gilt Windows 2000.
@@ -88,7 +90,7 @@ inline std::string readKey(const std::string& wanted, const char* path = EDITION
 	std::ifstream f(path);
 	std::string line;
 	while (std::getline(f, line)) {
-		std::string s = normalized(line);
+		std::string s = normalized(line.substr(0, line.find('#')));
 		if (s.compare(0, wanted.size() + 1, wanted + "=") == 0) return s.substr(wanted.size() + 1);
 	}
 	return "";

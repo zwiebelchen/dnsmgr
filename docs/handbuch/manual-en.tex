@@ -167,14 +167,16 @@ make
 \end{tab}
 
 \section{Edition switch}\label{sec:edition}
-The file \file{/etc/ice2k/edition} determines which version of Windows the programs follow. Without it, Windows 2000 applies.
+The file \file{/etc/ice2k/edition} determines which version of Windows the programs follow. The packages create it as a template with every line commented out. An existing file is left unchanged. As long as no entry is active, or if the file is missing, Windows 2000 applies. To switch, enter the values as \prog{root}, for example:
 \begin{lstlisting}
 windows=srv03
 tools=srv03r2
 \end{lstlisting}
 \prog{windows} controls the appearance (such as the logon), \prog{tools} the range of functions in the administrative tools. If \prog{tools} is missing, the value of \prog{windows} is used. Valid values are \prog{2k}, \prog{srv03}, \prog{srv03r2}, \prog{srv08}, \prog{srv08r2}, \prog{srv12}, \prog{srv12r2}, \prog{srv16}, \prog{srv19}, \prog{srv22} and \prog{srv25}. The Server Manager role catalogue covers all profiles; dedicated tools have different levels of functionality.
 
-Mail has its own switch: \prog{exchange=2003} changes Outlook Web Access and System Manager to Exchange 2003.
+Mail has its own switch: \prog{exchange=2003} changes Outlook Web Access and System Manager to Exchange 2003. Without an entry, Exchange 2000 applies.
+
+A \prog{\#} starts a comment, also at the end of a line. On the ice2k desktop, the user's own \prog{windows} setting in \file{~/.foxrc/Desktop} takes precedence.
 
 To try an edition, an environment variable is enough:
 \begin{lstlisting}
@@ -1389,7 +1391,7 @@ The complete and current list is in the project's \file{README.md} under \emph{W
 \chapter{Files and ports}
 \section{Files}
 \begin{tab}{L{78mm}L{72mm}}{\textbf{File or folder} & \textbf{Contents}}
-\file{/etc/ice2k/edition} & edition switch \\
+\file{/etc/ice2k/edition} & edition switch (optional, section~\ref{sec:edition}) \\
 \file{/etc/ice2k/ca/} & certification authority \\
 \file{/etc/ice2k/dfsr.conf} & Replication groups (DFS) \\
 \file{/etc/ice2k/fsrm.conf} & Quotas, file screens, report tasks \\

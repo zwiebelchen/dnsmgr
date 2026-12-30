@@ -1,0 +1,18 @@
+# /etc/ice2k/edition -- Versionsschalter für alle ice2k-Programme
+#
+# Alles ist optional. Zum Einschalten das "#" vor der Zeile entfernen; ohne
+# Eintrag gilt Windows 2000 bzw. Exchange 2000. Programme lesen die Datei
+# beim Start.
+#
+# Werte: 2k, srv03, srv03r2, srv08, srv08r2, srv12, srv12r2, srv16, srv19,
+#        srv22, srv25
+
+# Aussehen (Anmeldung ...). Auf dem Desktop geht "windows=" aus
+# ~/.foxrc/Desktop des Benutzers vor.
+#windows=2k
+
+# Funktionsumfang der Verwaltungsprogramme (Vorgabe: wie windows)
+#tools=2k
+
+# Exchange-Fassung von Outlook Web Access und System-Manager: 2000 oder 2003
+#exchange=2000
