@@ -218,32 +218,8 @@ Eine Vorlage hat drei Stellungen:
 \end{tab}
 Viele Namen enthalten schon ein \emph{Nicht}. \emph{Ausführen nicht anzeigen: deaktiviert} heißt also: anzeigen. Lesen Sie das Register \ui{Erklärung}. Mit \ui{Vorherige Richtlinie} und \ui{Nächste Richtlinie} blättern Sie weiter.
 
-Die Vorlagen sind die von Windows 2000. Das genügt für die Einstellungen unten, die bis heute wirken. Für alles, was neuer ist, setzen Sie den Registrierungswert mit einem Start- oder Anmeldeskript.
-\begin{longtab}{L{58mm}L{90mm}}{\textbf{Zweck} & \textbf{Registrierungswert}}
-\multicolumn{2}{@{}l}{\textbf{Benutzer}, unter \prog{HKCU\textbackslash Software\textbackslash Policies\textbackslash Microsoft\textbackslash Windows\textbackslash Control Panel\textbackslash Desktop}} \\
-Bildschirmschoner einschalten & \prog{ScreenSaveActive} = 1 (Text) \\
-nach so vielen Sekunden & \prog{ScreenSaveTimeOut} = 600 (Text) \\
-Kennwort beim Aufwachen & \prog{ScreenSaverIsSecure} = 1 (Text) \\
-welcher & \prog{SCRNSAVE.EXE} = \prog{scrnsave.scr} \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Benutzer}, unter \prog{HKCU\textbackslash Software\textbackslash Microsoft\textbackslash Windows\textbackslash CurrentVersion\textbackslash Policies\textbackslash Explorer}} \\
-Systemsteuerung sperren & \prog{NoControlPanel} = 1 \\
-\emph{Ausführen} entfernen & \prog{NoRun} = 1 \\
-Laufwerke ausblenden & \prog{NoDrives}, Summe: A=1, B=2, C=4, D=8, E=16 \\
-Zugriff auf Laufwerke sperren & \prog{NoViewOnDrive}, gleiche Zahlen \\
-automatische Wiedergabe aus & \prog{NoDriveTypeAutoRun} = 255 \\
-Herunterfahren entfernen & \prog{NoClose} = 1 \\
-Netzlaufwerke verbinden sperren & \prog{NoNetConnectDisconnect} = 1 \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Benutzer}, unter \prog{HKCU\textbackslash Software\textbackslash Microsoft\textbackslash Windows\textbackslash CurrentVersion\textbackslash Policies\textbackslash System}} \\
-Task-Manager sperren & \prog{DisableTaskMgr} = 1 \\
-Registrierungs-Editor sperren & \prog{DisableRegistryTools} = 1 \\
-Hintergrundbild vorgeben & \prog{Wallpaper} = Netzwerkpfad zum Bild \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Computer}, unter \prog{HKLM\textbackslash Software\textbackslash Policies\textbackslash Microsoft\textbackslash Windows}} \\
-Abstand der Auffrischung & \prog{System\textbackslash GroupPolicyRefreshTime}, Minuten \\
-Loopback & \prog{System\textbackslash UserPolicyMode} = 1 oder 2 \\
-Updates automatisch laden und installieren & \prog{WindowsUpdate\textbackslash AU\textbackslash AUOptions} = 4 \\
-an welchem Tag, um welche Uhrzeit & \prog{ScheduledInstallDay} (0 = täglich, 1 = Sonntag), \prog{ScheduledInstallTime} (Stunde), im selben Schlüssel \\
-nie neu starten, solange jemand arbeitet & \prog{NoAutoRebootWithLoggedOnUsers} = 1, im selben Schlüssel \\
-\end{longtab}
+Die Vorlagen sind die von Windows 2000. Viele davon wirken bis heute. Für alles, was neuer ist, setzen Sie den Registrierungswert mit einem Skript.
+Kapitel~\ref{ch:gpovorlagen} beschreibt die nützlichsten Einstellungen mit ihrem Wert.
 \begin{achtung}
 Sperren wie \emph{Kein Task-Manager} sind Bequemlichkeit, kein Schutz. Wirklich begrenzt wird jemand nur dadurch, dass er kein Administrator ist.
 \end{achtung}
@@ -421,3 +397,4 @@ Serverkommunikation digital signieren (wenn möglich) & Aktiviert \\
 Lokale Anmeldung verweigern & \prog{Dienstkonten} \\
 \end{tab}
 \input{gpo-werte-de}
+\input{gpo-vorlagen-de}

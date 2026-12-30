@@ -1,0 +1,115 @@
+% gpo-vorlagen-de.tex -- Einstellungen über die Registrierung
+\chapter{Vorlagen und Registrierungswerte}\label{ch:gpovorlagen}
+Administrative Vorlagen sind nichts anderes als Werte in der Registrierung von Windows. Der Editor zeigt die Vorlagen von Windows 2000. Vieles, was Sie heute brauchen, kam später. Deshalb steht hier jeweils der Wert selbst. Sie können ihn auf zwei Wegen setzen:
+\begin{enumerate}
+\item \textbf{Über die Vorlage}, wenn es sie im Editor gibt (\ui{Administrative Vorlagen}). Der bessere Weg: Fällt die Richtlinie weg, verschwindet auch der Wert.
+\item \textbf{Mit einem Skript}, in einer Richtlinie unter \ui{Skripts}. Computerwerte (\prog{HKLM}) als Startskript, Benutzerwerte (\prog{HKCU}) als Anmeldeskript. Zum Zurücknehmen brauchen Sie ein zweites Skript, das den Wert löscht.
+\end{enumerate}
+\begin{lstlisting}
+reg add "HKLM\Software\Policies\Microsoft\Windows\WindowsUpdate\AU" ^
+    /v AUOptions /t REG_DWORD /d 4 /f          setzen
+reg delete "HKLM\Software\Policies\Microsoft\Windows\WindowsUpdate\AU" ^
+    /v AUOptions /f                            zurücknehmen
+reg query "HKLM\Software\Policies\Microsoft\Windows\WindowsUpdate\AU"   ansehen
+\end{lstlisting}
+Ohne Hinweis ist der Typ \prog{REG\_DWORD}, bei \emph{(Text)} \prog{REG\_SZ}.
+\begin{achtung}
+Zweige mit \file{Policies} im Namen darf auf aktuellem Windows nur ein Administrator beschreiben. Anmeldeskripts laufen mit den Rechten des Benutzers und scheitern dort. Für Benutzerwerte brauchen Sie also die Vorlage. Probieren Sie jeden Wert zuerst in der OU \prog{Test}.
+\end{achtung}
+
+
+\section{Bildschirm und Anmeldung}
+\textbf{Benutzerkonfiguration}, Schlüssel \prog{HKCU\textbackslash\allowbreak Software\textbackslash\allowbreak Policies\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows\textbackslash\allowbreak Control Panel\textbackslash\allowbreak Desktop}
+
+\richtlinie{Bildschirmschoner einschalten}{ScreenSaveActive (Text)}{1 an, 0 aus}{Voraussetzung für die Sperre nach einer Pause.}{1 für alle.}{An Vorführgeräten und Anzeigetafeln stört er. Eigene OU anlegen.}
+\richtlinie{Bildschirmschoner mit Kennwort}{ScreenSaverIsSecure (Text)}{1 oder 0}{Beim Aufwachen ist der Computer gesperrt.}{1.}{}
+\richtlinie{Zeit bis zum Bildschirmschoner}{ScreenSaveTimeOut (Text)}{Sekunden}{Nach so langer Pause beginnt er.}{600 im Büro, 300 in Räumen mit Besuch.}{Werkstatt: Wer mit Handschuhen arbeitet, hasst zwei Minuten.}
+\richtlinie{Bestimmten Bildschirmschoner vorgeben}{SCRNSAVE.EXE (Text)}{Dateiname}{Ohne Angabe gilt der, den der Benutzer gewählt hat, auch \emph{keiner}.}{\prog{scrnsave.scr}, ein schwarzer Bildschirm.}{Fehlt dieser Wert, sperrt sich unter Umständen nichts.}
+
+\section{Oberfläche einschränken}
+\textbf{Benutzerkonfiguration}, Schlüssel \prog{HKCU\textbackslash\allowbreak Software\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows\textbackslash\allowbreak CurrentVersion\textbackslash\allowbreak Policies\textbackslash\allowbreak Explorer}
+
+\richtlinie{Systemsteuerung sperren}{NoControlPanel}{1 sperrt}{Systemsteuerung und Einstellungen öffnen sich nicht.}{Nur an gemeinsam benutzten Computern.}{Auch der Drucker lässt sich dort nicht mehr wählen.}
+\richtlinie{Befehl Ausführen entfernen}{NoRun}{1 entfernt}{Kein \emph{Ausführen}, auch \key{Windows}+\key{R} nicht.}{Nur am Werkstattplatz.}{Kein Schutz: Programme starten weiter über den Explorer.}
+\richtlinie{Laufwerke ausblenden}{NoDrives}{Summe der Buchstaben}{Laufwerke erscheinen nicht im Explorer. A=1, B=2, C=4, D=8, E=16, jeder weitere das Doppelte.}{4 blendet \prog{C:} an Terminalservern aus.}{Über einen eingetippten Pfad kommt man weiter hinein.}
+\richtlinie{Zugriff auf Laufwerke sperren}{NoViewOnDrive}{Summe wie oben}{Öffnen wird verweigert.}{Zusammen mit dem Ausblenden.}{Programme, die selbst auf \prog{C:} speichern wollen, melden Fehler.}
+\richtlinie{Automatische Wiedergabe aus}{NoDriveTypeAutoRun}{255 für alle Laufwerke}{Beim Einstecken eines Sticks startet nichts von selbst.}{255 für alle, ohne Ausnahme.}{}
+\richtlinie{Herunterfahren entfernen}{NoClose}{1 entfernt}{Kein Ausschalten über das Startmenü.}{Terminalserver und Anzeigetafeln.}{Der Knopf am Gehäuse geht weiter.}
+\richtlinie{Netzlaufwerke nicht verbinden}{NoNetConnectDisconnect}{1 sperrt}{Kein eigenes Verbinden und Trennen von Laufwerken.}{Selten nötig.}{}
+\richtlinie{Nur bestimmte Programme erlauben}{RestrictRun}{1, dazu eine Liste}{Der Explorer startet nur die Programme der Liste im Unterschlüssel \prog{RestrictRun}.}{Nicht verwenden. Das moderne Mittel heißt AppLocker.}{Gilt nur für den Explorer und vergleicht nur Dateinamen. Umbenennen genügt.}
+\richtlinie{Taskleiste nicht ändern}{NoSetTaskbar}{1 sperrt}{Einstellungen der Taskleiste sind gesperrt.}{Gemeinsame Computer.}{}
+
+\section{System}
+\textbf{Benutzerkonfiguration}, Schlüssel \prog{HKCU\textbackslash\allowbreak Software\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows\textbackslash\allowbreak CurrentVersion\textbackslash\allowbreak Policies\textbackslash\allowbreak System}
+
+\richtlinie{Task-Manager sperren}{DisableTaskMgr}{1 sperrt}{\key{Strg+Alt+Entf} bietet ihn nicht mehr an.}{Nur an Anzeigetafeln.}{Hängt ein Programm, braucht der Benutzer Sie.}
+\richtlinie{Registrierungs-Editor sperren}{DisableRegistryTools}{1 sperrt, 2 auch ohne Anzeige}{\prog{regedit} öffnet sich nicht.}{Kann gesetzt werden, bringt wenig.}{\prog{reg} in Anmeldeskripts wird bei 2 ebenfalls gesperrt.}
+\richtlinie{Computer sperren verbieten}{DisableLockWorkstation}{1 verbietet}{Kein Sperren mit \key{Windows}+\key{L}.}{Nur am geteilten Werkstattplatz, sonst sperrt einer die drei anderen aus.}{}
+\richtlinie{Kennwort ändern verbieten}{DisableChangePassword}{1 verbietet}{Der Eintrag verschwindet aus \key{Strg+Alt+Entf}.}{Nicht setzen.}{}
+\richtlinie{Hintergrundbild vorgeben}{Wallpaper (Text)}{Pfad}{Alle sehen dasselbe Bild.}{Datei vorher per Startskript auf den Computer kopieren, etwa nach \prog{C:\textbackslash Firma}.}{Vom Netzpfad geladen fehlt das Bild unterwegs.}
+
+\section{Eingabeaufforderung}
+\textbf{Benutzerkonfiguration}, Schlüssel \prog{HKCU\textbackslash\allowbreak Software\textbackslash\allowbreak Policies\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows\textbackslash\allowbreak System}
+
+\richtlinie{Eingabeaufforderung sperren}{DisableCMD}{1 auch Skripts, 2 nur das Fenster}{\prog{cmd} öffnet sich nicht.}{2 am Werkstattplatz.}{\textbf{Bei 1 laufen auch Ihre Anmeldeskripts nicht mehr.} PowerShell bleibt offen.}
+
+\section{Gruppenrichtlinien selbst}
+\textbf{Computerkonfiguration}, Schlüssel \prog{HKLM\textbackslash\allowbreak Software\textbackslash\allowbreak Policies\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows\textbackslash\allowbreak System}
+
+\richtlinie{Abstand der Auffrischung}{GroupPolicyRefreshTime}{Minuten, 0 bis 44640}{Wie oft Computerrichtlinien neu geholt werden.}{Nicht setzen, 90 ist gut.}{0 heißt alle sieben Sekunden und belastet das Netz.}
+\richtlinie{Zufälliger Zuschlag}{GroupPolicyRefreshTimeOffset}{Minuten}{Verteilt die Anfragen.}{Nicht setzen, 30 ist gut.}{}
+\richtlinie{Loopback}{UserPolicyMode}{1 zusammenführen, 2 ersetzen}{Benutzereinstellungen nach dem Computer (Kapitel~\ref{ch:gporef}).}{2 für Werkstattplatz und Terminalserver.}{Wirkt nur in Richtlinien, die mit der OU des \emph{Computers} verknüpft sind.}
+\richtlinie{Langsame Verbindung ab}{GroupPolicyMinTransferRate}{Kilobit je Sekunde, 0 = nie langsam}{Bei langsamer Leitung lässt Windows Software und Ordnerumleitung weg.}{0, wenn Kiel seine Programme trotzdem bekommen soll.}{Eriks Notebook lädt dann auch im Hotel große Pakete.}
+
+\section{Anmeldung am Computer}
+\textbf{Computerkonfiguration}, Schlüssel \prog{HKLM\textbackslash\allowbreak Software\textbackslash\allowbreak Policies\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows NT\textbackslash\allowbreak CurrentVersion\textbackslash\allowbreak Winlogon}
+
+\richtlinie{Beim Start auf das Netz warten}{SyncForegroundPolicy}{1 wartet}{Richtlinien und Software sind nach \emph{einem} Neustart da statt nach zwei.}{1 für Tisch-PCs am Kabel.}{Ohne Netz dauert jeder Start länger. Nicht für Notebooks.}
+
+\section{Windows Update}
+\textbf{Computerkonfiguration}, Schlüssel \prog{HKLM\textbackslash\allowbreak Software\textbackslash\allowbreak Policies\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows\textbackslash\allowbreak WindowsUpdate\textbackslash\allowbreak AU}
+
+\richtlinie{Automatische Updates}{NoAutoUpdate}{0 an, 1 aus}{Schaltet das Holen von Updates.}{0. Immer.}{Bei 1 ist der Computer nach Wochen angreifbar.}
+\richtlinie{Art der Installation}{AUOptions}{2 fragen, 3 laden, 4 laden und installieren}{Wie viel von selbst geschieht.}{4.}{}
+\richtlinie{Tag}{ScheduledInstallDay}{0 täglich, 1 Sonntag bis 7 Samstag}{Wann installiert wird.}{0.}{}
+\richtlinie{Uhrzeit}{ScheduledInstallTime}{0 bis 23}{Volle Stunde.}{12, wenn die Computer nachts aus sind.}{}
+\richtlinie{Kein Neustart bei Angemeldeten}{NoAutoRebootWithLoggedOnUsers}{1}{Windows startet nicht neu, solange jemand arbeitet.}{1.}{Wer sich nie abmeldet, bekommt nie ein Update. Bildschirm sperren ist nicht abmelden.}
+
+\section{Windows Installer}
+\textbf{Computerkonfiguration}, Schlüssel \prog{HKLM\textbackslash\allowbreak Software\textbackslash\allowbreak Policies\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows\textbackslash\allowbreak Installer}
+
+\richtlinie{Immer mit erhöhten Rechten installieren}{AlwaysInstallElevated}{0 oder 1}{Jeder Benutzer darf jedes MSI mit vollen Rechten installieren.}{\textbf{0, niemals 1.}}{Bei 1 im Computer- und Benutzerteil ist jeder Benutzer in einer Minute Administrator. Manche Anleitungen im Netz empfehlen es trotzdem.}
+\richtlinie{Installieren verbieten}{DisableMSI}{0 erlaubt, 1 nur verwaltete, 2 nie}{Wer MSI-Pakete ausführen darf.}{1 am Werkstattplatz. Ihre zugewiesene Software läuft weiter.}{}
+
+\section{Wechseldatenträger}
+\textbf{Computerkonfiguration}, Schlüssel \prog{HKLM\textbackslash\allowbreak Software\textbackslash\allowbreak Policies\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows\textbackslash\allowbreak RemovableStorageDevices}
+
+\richtlinie{Alles sperren}{Deny\_All}{1 sperrt}{USB-Sticks, Karten, externe Platten.}{Nach Absprache mit allen, die Sticks brauchen.}{Tastaturen und Mäuse gehen weiter. Kameras und Handys sind mit gesperrt.}
+
+\section{Explorer}
+\textbf{Computerkonfiguration}, Schlüssel \prog{HKLM\textbackslash\allowbreak Software\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows\textbackslash\allowbreak CurrentVersion\textbackslash\allowbreak Policies\textbackslash\allowbreak Explorer}
+
+\richtlinie{Automatische Wiedergabe aus, für alle}{NoDriveTypeAutoRun}{255}{Dasselbe wie im Benutzerteil, für jeden am Computer.}{255. Hier statt im Benutzerteil.}{}
+
+\section{Remotedesktop}
+\textbf{Computerkonfiguration}, Schlüssel \prog{HKLM\textbackslash\allowbreak Software\textbackslash\allowbreak Policies\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows NT\textbackslash\allowbreak Terminal Services}
+
+\richtlinie{Remotedesktop erlauben}{fDenyTSConnections}{0 erlaubt, 1 verbietet}{Ob sich jemand auf diesen Computer verbinden darf.}{1 an Arbeitsplätzen, 0 an Terminalservern.}{}
+\richtlinie{Anmeldung vor dem Verbinden}{UserAuthentication}{1 verlangt}{Erst das Kennwort, dann der Bildschirm (NLA).}{1.}{Sehr alte Clients scheitern.}
+\richtlinie{Leerlauf begrenzen}{MaxIdleTime}{Millisekunden}{Nach so langer Pause wird getrennt.}{3600000 (eine Stunde).}{}
+\richtlinie{Getrennte Sitzung beenden}{MaxDisconnectionTime}{Millisekunden}{Getrennte Sitzungen verschwinden samt offenen Programmen.}{28800000 (acht Stunden).}{Nicht gespeicherte Arbeit geht verloren. Ansagen!}
+
+\section{Protokolle und Dienste}
+\textbf{Computerkonfiguration}, Schlüssel \prog{HKLM\textbackslash\allowbreak Software\textbackslash\allowbreak Policies\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows\textbackslash\allowbreak PowerShell\textbackslash\allowbreak ScriptBlockLogging}
+
+\richtlinie{PowerShell mitschreiben}{EnableScriptBlockLogging}{1}{Ausgeführte Skripte landen im Ereignisprotokoll.}{1. Angreifer benutzen fast immer PowerShell.}{Kennwörter, die jemand in ein Skript schreibt, stehen dann im Protokoll.}
+
+\section{Alte Protokolle}
+\textbf{Computerkonfiguration}, Schlüssel \prog{HKLM\textbackslash\allowbreak SYSTEM\textbackslash\allowbreak CurrentControlSet\textbackslash\allowbreak Services\textbackslash\allowbreak LanmanServer\textbackslash\allowbreak Parameters}
+
+\richtlinie{SMB 1 abschalten}{SMB1}{0 aus}{Der Computer bietet das alte Protokoll nicht mehr an.}{0. Aktuelles Windows bringt es gar nicht mehr mit.}{Kein Schlüssel unter \file{Policies}: Der Wert bleibt, wenn die Richtlinie wegfällt.}
+
+\section{Namensauflösung}
+\textbf{Computerkonfiguration}, Schlüssel \prog{HKLM\textbackslash\allowbreak Software\textbackslash\allowbreak Policies\textbackslash\allowbreak Microsoft\textbackslash\allowbreak Windows NT\textbackslash\allowbreak DNSClient}
+
+\richtlinie{Rundruf für Namen abschalten}{EnableMulticast}{0 aus}{Findet DNS einen Namen nicht, fragt Windows sonst alle im Netz (LLMNR). Ein Angreifer kann darauf antworten und Kennwörter abfangen.}{0, sobald DNS sauber arbeitet.}{Geräte ohne DNS-Eintrag sind dann über den Namen nicht mehr erreichbar.}

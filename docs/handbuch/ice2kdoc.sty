@@ -60,3 +60,7 @@
 {\footnotesize\raggedright\ttfamily #2\par}\nopagebreak\vspace{2pt}%
 #4\par\nopagebreak\vspace{2pt}\begin{tabular}{@{}>{\sffamily\footnotesize\bfseries}p{23mm}@{\hspace{2mm}}>{\raggedright\arraybackslash}p{126mm}@{}}%
 \if\relax\detokenize{#3}\relax\else Werte & #3 \\\fi Empfehlung & #5 \\\if\relax\detokenize{#6}\relax\else Vorsicht & #6 \\\fi\end{tabular}\par}
+% Überschriften nicht allein am Seitenende
+\usepackage{etoolbox}
+\pretocmd{\section}{\needspace{38mm}}{}{}
+\pretocmd{\subsection}{\needspace{32mm}}{}{}
