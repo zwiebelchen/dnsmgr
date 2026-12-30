@@ -917,23 +917,36 @@ The session host starts out with a self-signed certificate. The RDP files theref
 \end{hinweis}
 
 \subsection*{Remote Desktop Gateway (rdgateway)}
-From Server 2008 the Server Manager lists the RD Gateway role service; \ui{RD-Gateway...} opens the separate console from RemoteApp. \prog{ice2k-rdgateway} creates a private Docker Compose deployment for rdpgw v3.2.1 (MS-TSGU); provide Docker and Compose V2 separately. Run the console as an authorised non-root deployment owner.
+A Remote Desktop Gateway lets users reach desktops and RemoteApp programs from the internet over HTTPS, without a VPN. Start \prog{rdgateway} directly or from the RemoteApp Manager with \ui{RD-Gateway...}. Run it as a user who may use Docker, not as \prog{root}.
+\shot[0.7]{rdassistent}{RD Gateway wizard}
 \begin{enumerate}
-\item Prepare a dedicated DNS name, reachable IPv4 binding and HTTPS port, trusted PEM certificate and key. The default binding is loopback. Session hosts require their own trusted certificates matching their DNS names.
-\item In Keycloak create a confidential OIDC client with standard flow and exact \prog{https://gateway.example.org/callback} (including any port), openid/profile/email scopes and required browser MFA (TOTP/WebAuthn). Restrict admission to authorised users and test denied access.
-\item Enter the approved session host DNS names and ports, issuer URL, client ID/secret and TLS files. Optionally select a published RemoteApp alias common to all targets. Create a new private deployment; start it explicitly.
-\item Open the gateway site in a browser, authenticate, select a target and open the downloaded RDP file in mstsc. The gateway token expires after five minutes and is bound to the client IP and destination. The session host still checks login and application permissions.
+\item Prepare a dedicated DNS name and a trusted certificate with its key (PEM). Session hosts also need certificates matching their names.
+\item In your identity provider, such as Keycloak, create a confidential client: standard flow, redirect URI exactly \prog{https://gateway.example.org/callback}, scopes openid, profile and email, second factor. Restrict it to authorised users and verify with an unauthorised account.
+\item Choose \ui{RD-Gateway erstellen...} \en{Create RD gateway}. With the default address \prog{127.0.0.1} the gateway is reachable on the server only.
+\item \ui{Starten} \en{Start} downloads the image and starts the gateway.
+\item Users open the address in a browser, sign in, select the target and open the RDP file. It is valid for five minutes. They sign in again at the session host.
 \end{enumerate}
+Change the reachable session hosts under \ui{Richtlinien\then Ressourcenautorisierungsrichtlinien} \en{Policies, Resource Authorization Policies}. \ui{Überwachung} \en{Monitoring} shows the log.
 \begin{achtung}
-No unverified certificates: authentication level:i:1 refuses authentication failures. No arbitrary destinations, smartcards or device redirection. The private deployment directory contains secrets and TLS keys. Block direct external RDP; limit gateway egress and Docker forwarding. No changes to DNS, firewall, Apache or existing services. Stopping may disconnect sessions. Status and logs are available in the console; details in \file{rdgateway/README.md}. Live mstsc and Keycloak tests remain outstanding.
+Block direct external RDP in the firewall; the program does not change it. The gateway folder contains keys and secrets, so protect its backups. Stopping disconnects users. There is no smart card or device redirection. Tests with \prog{mstsc} and Keycloak are outstanding.
 \end{achtung}
 
-\subsection*{Connection Broker and farm}
-For a new gateway deployment select \ui{Farm / Connection Broker}. Create a second confidential Keycloak client with exact \prog{https://gateway.example.org:8443/callback}, standard flow, PKCE S256 and enforced MFA (test existing SSO sessions too). Both clients need the same authorised user population. Open \ui{Connection Broker...}, enter the bind address, port and second client ID/secret, create the configuration and start the user service. Gunicorn uses the existing gateway TLS certificate on a separate HTTPS port. Users open the broker address and select Connect.
-
-New users are distributed among reachable, non-drained hosts according to reservation counts. Returning users keep the same host (OIDC issuer and subject); the local Weston broker reconnects their session there. An offline or deleted host does not silently cause a new session. Draining prevents new assignments; only release a reservation after verified host logoff. The signed destination link is not a login token and is not tied to the portal subject; independent gateway and target logins remain required.
-
-\ui{RAIL sessions (SSH)} reads actual sessions per host using a dedicated SSH account, verified host keys and permission only for \prog{sudo -n /usr/local/bin/weston-rail-sessions --json}. Errors are shown as unknown, not as empty lists. No automated logoff; administrators must verify display-name/NSS account mapping. No automatic import of pre-existing sessions, live migration or native Microsoft broker redirection; existing Web Access and feed stay separate. Back up SQLite reservations; no replicated HA. See \file{rdgateway/README.md} for user service, SSH restrictions and acceptance tests.
+\subsection*{Connection broker and farm}
+\shot[0.85]{rdbroker}{Assignments in Remote Desktop Connection Manager}
+The connection broker distributes users among several session hosts and later returns them to their session.
+\begin{enumerate}
+\item Tick \ui{Farm} when creating the gateway. It cannot be added later.
+\item Create a second client for the same users, redirect URI exactly \prog{https://gateway.example.org:8443/callback}, with PKCE S256 and a second factor.
+\item Select the farm under \ui{Remotedesktopverbindungs-Manager} \en{Remote Desktop Connection Manager}, choose \ui{Einrichten...} \en{Set up}, then \ui{Starten} \en{Start}.
+\item Users now open the broker address.
+\end{enumerate}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Task} & \textbf{How}}
+Maintain a host & \ui{Sitzungshosts} \en{Session hosts}, select it, \ui{Neue Verbindungen verweigern} \en{Refuse new connections}. Assigned users stay. \\\addlinespace
+Move a user & Log the session off on the host, then \ui{Löschen} \en{Delete} under \ui{Zuordnungen} \en{Assignments}. \\\addlinespace
+Host fails & If moving was allowed during setup, the user gets another host. The session on the old one is lost to that user even when the host returns. Otherwise the user waits for the host. \\\addlinespace
+See sessions & \ui{RemoteApp-Sitzungen anzeigen...} \en{Show RemoteApp sessions} queries the hosts over SSH. The account needs a single permission, see \file{rdgateway/README.md}. \\
+\end{tab}
+Gateway and broker themselves are not redundant.
 
 \subsection*{In the browser: Web Access}\label{sec:webaccess}
 With Web Access, users start the programs in their browser, without any RDP client.

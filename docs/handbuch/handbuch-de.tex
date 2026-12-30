@@ -916,24 +916,37 @@ Mit RemoteApp erscheint nur das Fenster eines Programms auf dem Client. Windows 
 Der Sitzungshost verwendet zunächst ein selbstsigniertes Zertifikat. Die RDP-Dateien enthalten deshalb \prog{authentication level:i:0}, der Client prüft den Server also nicht. Mit einem eigenen Zertifikat setzen Sie den Wert auf 2.
 \end{hinweis}
 
-\subsection*{Remotedesktop-Gateway (rdgateway)}
-Ab Server 2008 führt der Server-Manager den Rollendienst RD-Gateway; im RemoteApp-Manager öffnet \ui{RD-Gateway...} die separate Konsole. \prog{ice2k-rdgateway} erzeugt eine private Docker-Compose-Konfiguration für rdpgw v3.2.1 (MS-TSGU); Docker und Compose V2 müssen separat bereitstehen. Die Konsole als berechtigter Nicht-root-Deployment-Benutzer starten.
+\subsection*{Remotedesktopgateway (rdgateway)}
+Mit einem Remotedesktopgateway erreichen Benutzer Desktops und RemoteApp-Programme aus dem Internet über HTTPS, ohne VPN. \prog{rdgateway} öffnen Sie direkt oder im RemoteApp-Manager mit \ui{RD-Gateway...}. Starten Sie es als Benutzer, der Docker verwenden darf, nicht als \prog{root}.
+\shot[0.7]{rdassistent}{Assistent für RD-Gateway}
 \begin{enumerate}
-\item Dedizierten DNS-Namen, erreichbare IPv4-Bind-Adresse und HTTPS-Port, vertrauenswürdiges PEM-Zertifikat samt Schlüssel vorbereiten. Der Standard ist Loopback. Sitzungshosts benötigen eigene vertrauenswürdige Zertifikate mit passendem DNS-Namen.
-\item In Keycloak einen vertraulichen OIDC-Client mit Standard Flow und exakt \prog{https://gateway.example.org/callback} (ggf. Port), den Scopes openid/profile/email und Browser-MFA (TOTP/WebAuthn) einrichten. Den Clientzugang auf berechtigte Nutzer beschränken und unberechtigte Anmeldung testen.
-\item DNS-Namen und Ports der Sitzungshosts, Issuer-URL, Client-ID/Secret und TLS-Dateien eintragen. Optional einen auf allen Hosts veröffentlichten RemoteApp-Alias wählen. Neue private Konfiguration erzeugen; danach bewusst starten.
-\item Gateway-Website im Browser öffnen, anmelden, Ziel auswählen und die RDP-Datei in mstsc öffnen. Der Gateway-Token gilt fünf Minuten und ist an Client-IP und Ziel gebunden; der Sitzungshost kontrolliert weiterhin Anmeldung und Anwendungsrechte.
+\item Bereiten Sie einen eigenen DNS-Namen und ein vertrauenswürdiges Zertifikat samt Schlüssel vor (PEM). Auch die Sitzungshosts brauchen Zertifikate, die auf ihren Namen lauten.
+\item Legen Sie im Anmeldedienst, etwa Keycloak, einen vertraulichen Client an: Standard Flow, Rückadresse genau \prog{https://gateway.firma.example/callback}, Bereiche openid, profile und email, zweiter Faktor. Beschränken Sie ihn auf berechtigte Benutzer und prüfen Sie das mit einem unberechtigten Konto.
+\item Wählen Sie \ui{RD-Gateway erstellen...}. Mit der voreingestellten Adresse \prog{127.0.0.1} ist das Gateway nur am Server selbst erreichbar.
+\item \ui{Starten} lädt das Abbild und startet das Gateway.
+\item Benutzer öffnen die Adresse im Browser, melden sich an, wählen das Ziel und öffnen die RDP-Datei. Sie gilt fünf Minuten. Am Sitzungshost melden sie sich noch einmal an.
 \end{enumerate}
+Unter \ui{Richtlinien\then Ressourcenautorisierungsrichtlinien} ändern Sie die erreichbaren Sitzungshosts. \ui{Überwachung} zeigt das Protokoll.
 \begin{achtung}
-Keine ungeprüften Zertifikate: authentication level:i:1 lehnt Authentifizierungsfehler ab. Keine beliebigen Ziele, Smartcards oder Geräteumleitung. Secrets und private TLS-Schlüssel liegen im privaten Deployment-Ordner. Direkte RDP-Zugriffe von außen sperren, Gateway-Egress und Docker-Firewall begrenzen. DNS, Firewall, Apache und laufende Dienste bleiben unverändert. Stoppen kann Sitzungen trennen. Status und Logs in der Konsole; Details in \file{rdgateway/README.md}. Live-Tests mit mstsc und Keycloak stehen aus.
+Sperren Sie direkte RDP-Zugriffe von außen in der Firewall; das Programm ändert dort nichts. Der Ordner des Gateways enthält Schlüssel und Geheimnisse, sichern Sie ihn entsprechend. Beenden trennt laufende Verbindungen. Smartcards und Geräteumleitung gibt es nicht. Tests mit \prog{mstsc} und Keycloak stehen noch aus.
 \end{achtung}
 
-\subsection*{Connection Broker und Farm}
-Im RD-Gateway-Assistenten für einen neuen Ordner \ui{Farm / Connection Broker} wählen. Ein zweiter vertraulicher Keycloak-Client benötigt exakt \prog{https://gateway.example.org:8443/callback}, Standard Flow, PKCE S256 und MFA (auch bestehende SSO-Sitzungen testen). Beide Clients müssen dieselben berechtigten Benutzer zulassen. Über \ui{Connection Broker...} Bind-Adresse, Port und zweite Client-ID/Secret eingeben, Konfiguration erzeugen und Benutzerdienst starten. Gunicorn verwendet TLS mit demselben Gateway-Zertifikat und einem separaten HTTPS-Port. Benutzer öffnen die Broker-Adresse und wählen Verbinden.
-
-Neue Benutzer werden nach Anzahl der Reservierungen auf erreichbare, nicht in Wartung befindliche Hosts verteilt. Wiederkehrende Benutzer erhalten dauerhaft den gleichen Host (OIDC-Issuer und Subject); der lokale Weston-Broker stellt dort die Sitzung wieder her. Ein ausgeschalteter oder entfernter Host führt nicht automatisch zu einer neuen Sitzung. \ui{Host in Wartung} verhindert neue Zuweisungen; nach bestätigter echter Abmeldung kann der Administrator eine Reservierung freigeben. Die signierte Zieladresse ist kein Login-Token und nicht an den Portal-Subject gebunden; weiterhin separate Gateway- und Host-Anmeldung.
-
-\ui{RAIL-Sitzungen (SSH)} liest die tatsächlichen Sitzungen je Host über ein dediziertes SSH-Konto mit geprüftem Host-Key und ausschließlich erlaubtem \prog{sudo -n /usr/local/bin/weston-rail-sessions --json}. Fehler werden als unbekannt angezeigt, nicht als leere Sitzungsliste. Kein automatischer Logoff; die Zuordnung von Anzeigename und NSS-Konto muss administrativ geprüft werden. Keine automatische Übernahme von vorbestehenden Sitzungen, keine Live-Migration oder native Microsoft-Broker-Redirection; das bestehende Web Access und der Feed bleiben separat. Die SQLite-Reservierungen sichern; keine Replikation/HA. Details zum Benutzerdienst, SSH-Rechten und Abnahmetest in \file{rdgateway/README.md}.
+\subsection*{Verbindungsbroker und Farm}
+\shot[0.85]{rdbroker}{Zuordnungen im Remotedesktopverbindungs-Manager}
+Der Verbindungsbroker verteilt Benutzer auf mehrere Sitzungshosts und führt sie später zu ihrer Sitzung zurück.
+\begin{enumerate}
+\item Kreuzen Sie beim Erstellen des Gateways \ui{Farm} an. Nachträglich geht das nicht.
+\item Legen Sie im Anmeldedienst einen zweiten Client für dieselben Benutzer an, Rückadresse genau \prog{https://gateway.firma.example:8443/callback}, mit PKCE S256 und zweitem Faktor.
+\item Markieren Sie die Farm unter \ui{Remotedesktopverbindungs-Manager} und wählen Sie \ui{Einrichten...}, dann \ui{Starten}.
+\item Die Benutzer öffnen nun die Adresse des Brokers.
+\end{enumerate}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Aufgabe} & \textbf{So geht es}}
+Host warten & \ui{Sitzungshosts}, Host markieren, \ui{Neue Verbindungen verweigern}. Zugeordnete Benutzer bleiben. \\\addlinespace
+Benutzer umziehen & Sitzung auf dem Host abmelden, dann unter \ui{Zuordnungen} \ui{Löschen}. \\\addlinespace
+Host fällt aus & War beim Einrichten der Wechsel angekreuzt, bekommt der Benutzer einen anderen Host. Die Sitzung auf dem alten geht für ihn verloren, auch wenn dieser zurückkommt. Sonst wartet er auf seinen Host. \\\addlinespace
+Sitzungen sehen & \ui{RemoteApp-Sitzungen anzeigen...} fragt die Hosts über SSH ab. Das Konto braucht nur ein einziges Recht, siehe \file{rdgateway/README.md}. \\
+\end{tab}
+Gateway und Broker selbst sind nicht redundant.
 
 \subsection*{Im Browser: Web Access}\label{sec:webaccess}
 Mit Web Access starten Benutzer die Programme im Browser, ganz ohne RDP-Client.
