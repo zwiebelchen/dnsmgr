@@ -505,7 +505,7 @@ Bricht eine Änderung mittendrin ab, sind weitere gesperrt. Die Angaben dazu ste
 
 Die Anzeige ist an einem Samba-DC (4.19) geprüft. Das Heraufstufen selbst ist mit Samba 4.25 und mehreren Domänencontrollern noch nicht erprobt.
 
-\section{Verbunddienste (adfs)}
+\section{Verbunddienste (adfs)}\label{sec:adfs}
 \shot[0.85]{adfs}{AD FS mit vertrauenden Seiten}
 Mit den Verbunddiensten melden sich Benutzer einmal mit ihrem Domänenkonto an und nutzen damit Webanwendungen. \prog{adfs} gibt es ab \prog{tools=srv03r2}. Der Verbundserver ist Keycloak; er beherrscht OpenID Connect und SAML 2.0, nicht WS-Federation.
 
@@ -850,129 +850,7 @@ Ohne FTPS überträgt FTP Kennwörter im Klartext. Verlangen Sie FTPS, sobald si
 Wer \file{/etc/ice2k/ca/private/ca.key} besitzt, kann beliebige Zertifikate ausstellen. Sichern Sie die Datei getrennt und verschlüsselt.
 \end{achtung}
 
-% =====================================================================
-\chapter{Terminaldienste}\label{ch:ts}
-
-\section{Einrichten (termsvc)}
-\ui{Terminaldienste aktivieren} installiert xrdp, richtet die Anmeldung mit lokalen und Domänenkonten ein und startet die Dienste. Benutzer verbinden sich danach mit jedem RDP-Client auf Port 3389 und erhalten einen vollständigen Desktop.
-
-\section{Einzelne Programme bereitstellen (remoteapp)}
-\shot[0.75]{remoteapp}{RemoteApp-Manager}
-Mit RemoteApp erscheint nur das Fenster eines Programms auf dem Client. Windows kann das erst seit Server 2008; hier ist es ein Zusatz in jeder Version.
-\begin{enumerate}
-\item \ui{RemoteApp-Sitzungshost} wählen, \ui{Installieren}. Der Server baut die Software aus den Quellen, das dauert einige Minuten.
-\item Port festlegen. Läuft xrdp schon auf 3389, schlägt das Programm 3390 vor.
-\item \ui{Hinzufügen...}: Programme aus dem Startmenü auswählen.
-\item \ui{RDP-Datei erstellen...}: Datei an die Benutzer geben.
-\end{enumerate}
-\begin{hinweis}
-Der Sitzungshost verwendet zunächst ein selbstsigniertes Zertifikat. Die RDP-Dateien enthalten deshalb \prog{authentication level:i:0}, der Client prüft den Server also nicht. Mit einem eigenen Zertifikat setzen Sie den Wert auf 2.
-\end{hinweis}
-
-\subsection*{Remotedesktopgateway (rdgateway)}
-Mit einem Remotedesktopgateway erreichen Benutzer Desktops und RemoteApp-Programme aus dem Internet über HTTPS, ohne VPN. \prog{rdgateway} öffnen Sie direkt oder im RemoteApp-Manager mit \ui{RD-Gateway...}. Starten Sie es als Benutzer, der Docker verwenden darf, nicht als \prog{root}.
-\shot[0.7]{rdassistent}{Assistent für RD-Gateway}
-\begin{enumerate}
-\item Bereiten Sie einen eigenen DNS-Namen und ein vertrauenswürdiges Zertifikat samt Schlüssel vor (PEM). Auch die Sitzungshosts brauchen Zertifikate, die auf ihren Namen lauten.
-\item Legen Sie im Anmeldedienst, etwa Keycloak, einen vertraulichen Client an: Standard Flow, Rückadresse genau \prog{https://gateway.firma.example/callback}, Bereiche openid, profile und email, zweiter Faktor. Beschränken Sie ihn auf berechtigte Benutzer und prüfen Sie das mit einem unberechtigten Konto.
-\item Wählen Sie \ui{RD-Gateway erstellen...}. Mit der voreingestellten Adresse \prog{127.0.0.1} ist das Gateway nur am Server selbst erreichbar.
-\item \ui{Starten} lädt das Abbild und startet das Gateway.
-\item Benutzer öffnen die Adresse im Browser, melden sich an, wählen das Ziel und öffnen die RDP-Datei. Sie gilt fünf Minuten. Am Sitzungshost melden sie sich noch einmal an.
-\end{enumerate}
-Unter \ui{Richtlinien\then Ressourcenautorisierungsrichtlinien} ändern Sie die erreichbaren Sitzungshosts. \ui{Überwachung} zeigt das Protokoll.
-\begin{achtung}
-Sperren Sie direkte RDP-Zugriffe von außen in der Firewall; das Programm ändert dort nichts. Der Ordner des Gateways enthält Schlüssel und Geheimnisse, sichern Sie ihn entsprechend. Beenden trennt laufende Verbindungen. Smartcards und Geräteumleitung gibt es nicht. Tests mit \prog{mstsc} und Keycloak stehen noch aus.
-\end{achtung}
-
-\subsection*{Verbindungsbroker und Farm}
-\shot[0.85]{rdbroker}{Zuordnungen im Remotedesktopverbindungs-Manager}
-Der Verbindungsbroker verteilt Benutzer auf mehrere Sitzungshosts und führt sie später zu ihrer Sitzung zurück.
-\begin{enumerate}
-\item Kreuzen Sie beim Erstellen des Gateways \ui{Farm} an. Nachträglich geht das nicht.
-\item Legen Sie im Anmeldedienst einen zweiten Client für dieselben Benutzer an, Rückadresse genau \prog{https://gateway.firma.example:8443/callback}, mit PKCE S256 und zweitem Faktor.
-\item Markieren Sie die Farm unter \ui{Remotedesktopverbindungs-Manager} und wählen Sie \ui{Einrichten...}, dann \ui{Starten}.
-\item Die Benutzer öffnen nun die Adresse des Brokers.
-\end{enumerate}
-\begin{tab}{L{45mm}L{105mm}}{\textbf{Aufgabe} & \textbf{So geht es}}
-Host warten & \ui{Sitzungshosts}, Host markieren, \ui{Neue Verbindungen verweigern}. Zugeordnete Benutzer bleiben. \\\addlinespace
-Benutzer umziehen & Sitzung auf dem Host abmelden, dann unter \ui{Zuordnungen} \ui{Löschen}. \\\addlinespace
-Host fällt aus & War beim Einrichten der Wechsel angekreuzt, bekommt der Benutzer einen anderen Host. Die Sitzung auf dem alten geht für ihn verloren, auch wenn dieser zurückkommt. Sonst wartet er auf seinen Host. \\\addlinespace
-Sitzungen sehen & \ui{RemoteApp-Sitzungen anzeigen...} fragt die Hosts über SSH ab. Das Konto braucht nur ein einziges Recht, siehe \file{rdgateway/README.md}. \\
-\end{tab}
-Gateway und Broker selbst sind nicht redundant.
-
-\subsection*{Im Browser: Web Access}\label{sec:webaccess}
-Mit Web Access starten Benutzer die Programme im Browser, ganz ohne RDP-Client.
-\begin{enumerate}
-\item \ui{Web Access} markieren, \ui{Installieren...} wählen und den Dienst starten.
-\item \ui{Web Access veröffentlichen...}: Namen eintragen, Zertifikat wählen, \ui{OK}. Apache wird bei Bedarf installiert.
-\item Kennt das DNS den Namen noch nicht und ist dieser Server Ihr DNS-Server, bietet das Programm an, den Eintrag anzulegen. Prüfen Sie die Adresse und wählen Sie \ui{OK}. Läuft Ihr DNS woanders, legen Sie dort einen Host-Eintrag (A) an, der auf diesen Server zeigt.
-\end{enumerate}
-\shot[0.6]{webaccess}{Web Access bekommt eine eigene Website in Apache}
-Danach zeigt der RemoteApp-Manager die Adresse an, zum Beispiel \prog{https://apps.firma.example/}. Die Benutzer melden sich dort mit Benutzername und Kennwort an.
-\begin{tab}{L{45mm}L{105mm}}{\textbf{Zertifikat} & \textbf{Wann}}
-Zertifizierungsstelle dieses Servers & im eigenen Netz; Computer, die der Stelle vertrauen, zeigen keine Warnung (Programm \prog{certsrv}) \\
-Eigenes & zum Ausprobieren; der Browser warnt \\
-Vorhandenes & für Zugriff aus dem Internet, etwa von Let's Encrypt \\
-\end{tab}
-Ausgestellte Zertifikate gelten rund zwei Jahre. Zum Erneuern veröffentlichen Sie noch einmal.
-\begin{hinweis}
-Der Dienst selbst lauscht nur auf \prog{127.0.0.1:8081}. Ohne Veröffentlichung ist er deshalb nur auf dem Server erreichbar. Ein Unterordner einer vorhandenen Website geht nicht, es muss ein eigener Name sein. Belegt die \ui{RemoteApp- und Desktopverbindung} schon Port 443, wählen Sie für Web Access einen anderen, zum Beispiel 8443.
-\end{hinweis}
-
-\subsubsection*{Wer darf sich anmelden?}
-Die bestehende Anmeldung bleibt erhalten: Der Broker prüft Benutzername, Kennwort und Kontostatus über PAM. Lokale Konten und Domänenkonten, die das Linux-System über NSS (etwa Winbind oder SSSD) auflösen kann, werden unterstützt. Verwenden Sie den tatsächlichen NSS-Anmeldenamen, den \prog{id BENUTZER} kennt. Eine Domänenangabe wird nicht mehr stillschweigend entfernt. \prog{root} ist ausgeschlossen.
-
-Beim Web-Login prüft der Broker zuerst die PAM-Anmeldung einschließlich des Kontostatus und erst danach die konfigurierten Web-Zugriffsgruppen über NSS. So kann Winbind bei der Anmeldung einen veralteten Gruppentoken aktualisieren. Ein gültiges Kennwort allein reicht bei aktivierter Gruppenbeschränkung nicht aus.
-
-\begin{achtung}
-Gleichnamige lokale und AD-Konten sind nicht zwangsläufig dieselbe Identität. Verwenden Sie für die Domäne den eindeutigen NSS-Namen, z.B. \prog{DOMÄNE\textbackslash benutzer}, sofern NSS diesen kennt. Prüfen Sie mit \prog{getent passwd BENUTZER} und \prog{id BENUTZER} beide Konten getrennt (UID, Homeverzeichnis und Gruppen). Die Rechteprüfung verwendet die von NSS gelieferten numerischen Gruppen-IDs; sie unterscheidet nicht nach der Herkunft des Kontos. Bei Namenskollisionen kann NSS auch für einen lokalen Benutzer AD-Gruppen melden. Vermeiden Sie solche Kollisionen insbesondere bei reinem AD-Zugriff und prüfen Sie, dass lokale Konten nicht die freigegebenen Gruppen besitzen.
-\end{achtung}
-
-\textbf{Fehlersuche bei abgelehnter Anmeldung:} Das Portal unterscheidet absichtlich nicht öffentlich zwischen falschen Zugangsdaten und fehlenden Rechten. \prog{journalctl -u weston-rail-broker} zeigt, ob die Gruppenprüfung nach erfolgreicher PAM-Anmeldung abgelehnt hat. Bei Winbind: Sicherheitsgruppe und Mitgliedschaft im AD prüfen, dann \prog{getent group GRUPPE}, \prog{id 'DOMÄNE\textbackslash benutzer'} und \prog{wbinfo -r 'DOMÄNE\textbackslash benutzer'} auf dem Sitzungshost vergleichen. Fehlt die Gruppe dort weiterhin, Winbind-Cache, Domänenverbindung und AD-Replikation prüfen. Mit \prog{weston-rail-access --ready} und \prog{weston-rail-access --validate} \prog{/etc/weston-rail/apps.conf} Broker und Richtlinie prüfen.
-
-
-\subsubsection*{Anwendungsgruppen und Berechtigungen}
-\begin{enumerate}
-\item Bei bestehenden Installationen zuerst den Sitzungshost (einschließlich Arbeitsbereich) und Web Access über \ui{Neue Version...} aktualisieren. Alle bisherigen RemoteApp-Sitzungen abmelden; alte Weston-Prozesse kennen die neue Rechteprüfung nicht.
-\item In Active Directory, beispielsweise mit \prog{dsadmin}, Sicherheitsgruppen wie \prog{RemoteApp-Web}, \prog{RemoteApp-Office} und \prog{RemoteApp-Finanzen} anlegen und die Benutzer aufnehmen. Auf dem Sitzungshost mit \prog{getent group GRUPPE} und \prog{id BENUTZER} prüfen, ob NSS die Gruppen und Mitgliedschaften kennt. Lokale Linux-Gruppen funktionieren ebenso.
-\item Im RemoteApp-Manager \ui{Gruppen und Rechte...} öffnen. Die Web-Access-Beschränkung aktivieren und \prog{RemoteApp-Web} eintragen. Das ist die Zugangsvoraussetzung für das Browserportal, unabhängig vom Programm.
-\item Auf Wunsch auch \ui{RDP-Anmeldung am Sitzungshost} beschränken und zum Beispiel \prog{Remotedesktopbenutzer} eintragen. Ohne diesen Schalter darf sich jedes gültige Konto per RDP anmelden, auch wenn ihm kein Programm zugewiesen ist; das Hauptfenster weist darauf hin. Mit dem Schalter brauchen alle eine der Gruppen, auch Administratoren. Abgelehnte Clients melden fehlende Berechtigungen. Für Web Access gilt nur dessen eigene Gruppe.
-\item Anwendungsrechte aktivieren. Anwendungsgruppen zeilenweise anlegen, etwa \prog{office=RemoteApp-Office} und \prog{finanzen=RemoteApp-Finanzen}. Mehrere zugelassene Benutzergruppen werden durch Kommas getrennt (ODER). \prog{*} erlaubt alle authentifizierten Konten, eine leere Liste niemanden.
-\item Unter den \ui{Eigenschaften} jedes Programms den Anwendungsgruppenalias (zum Beispiel \prog{office}) setzen. Alle Programme dieser Gruppe erben dieselben Rechte. Bei Bedarf die zusätzliche Gruppenprüfung setzen: Der Benutzer muss dann sowohl die Anwendungsgruppe als auch mindestens eine der zusätzlichen Benutzergruppen erfüllen (UND).
-\item Mit zwei unterschiedlich berechtigten Konten testen: Anmeldung, Programmliste, direkten Aufruf einer nicht zugelassenen RDP-Datei sowie den Arbeitsbereich. Nicht nur das Ausblenden, sondern auch der Start muss abgelehnt werden.
-\end{enumerate}
-Die logischen Anwendungsgruppen sind keine IIS-Anwendungspools und keine Sammlung von Sitzungshosts. Sie werden im Browser als Gruppen dargestellt. Der Windows-Arbeitsbereich verwendet HTTPS mit HTTP-Basic-Anmeldung (PAM) und liefert nur erlaubte Programme samt RDP-Dateien und Symbolen; Browserzugang und Windows-Arbeitsbereich haben getrennte Zugangsvoraussetzungen. Der native RAIL-Start prüft dieselben Anwendungsrechte auf dem Host.
-
-Ohne konfigurierte Rechte bleibt die alte Programmliste für authentifizierte Konten erhalten. Sobald Anwendungsrechte aktiv sind, werden nicht zugewiesene Programme gesperrt, außer sie besitzen eigene Rechte. Der Manager validiert die Konfiguration vor dem Speichern; bei unauflösbaren Gruppen werden Zugriffe auf die betreffenden Ressourcen verweigert. Gruppenmitgliedschaften werden für neue Zugriffe erneut über NSS abgefragt; dessen Cache kann Änderungen verzögern. Bereits laufende Programme müssen bei einem Rechteentzug separat beendet werden. Bei aktiver Anwendungsrichtlinie sind nur RDP-Aliase erlaubt, keine ausführbaren Pfade.
-
-\textbf{Praxistest (28.12.2026):} Web-Anmeldung und Start von Dia gelangen sowohl mit einem domänenqualifizierten AD-Konto als auch mit einem gleichnamigen lokalen Konto; Dia zeigte das jeweilige getrennte Homeverzeichnis. Nach Entzug der Dia-Gruppenmitgliedschaft blieb die Web-Anmeldung möglich, die Programmliste war jedoch leer. Nach Entzug auch der Web-Access-Gruppe wurde die Anmeldung abgelehnt. Damit sind die positiven Web-Tests und beide negativen Portaltests praktisch erprobt. Direkte unberechtigte Programmstarts, tatsächliche Prozess-UIDs, native RAIL-Starts und der Windows-Feed sind vor produktivem Einsatz gesondert zu prüfen.
-
-
-\begin{achtung}
-Die Richtlinie beschränkt den Start veröffentlichter RemoteApps, nicht sämtliche Betriebssystemzugriffe. Programme mit Shell-, Makro- oder Startfunktionen sind entsprechend abzusichern. Web Access und Feed nur mit vertrauenswürdigem HTTPS-Zertifikat und über das eigene Netz oder VPN betreiben (Kapitel~\ref{ch:vpn}). Nach fünf falschen Kennwörtern für denselben Benutzernamen von derselben Adresse lehnt der Server weitere Versuche fünf Minuten lang ab, bei 30 von einer Adresse für alle Benutzernamen. Die Meldung lautet \ui{Zu viele Fehlversuche}. Was bei \prog{mstsc} schon die Anmeldung auf Netzwerkebene (NLA) abweist, zählt nicht mit; dafür dient die Kontosperrungsrichtlinie der Domäne.
-\end{achtung}
-
-\subsubsection*{Arbeiten im Browser}
-Jedes Programm öffnet einen eigenen Tab. Schließen Sie den Tab, endet das Programm; speichern Sie vorher. Beenden Sie das Programm selbst, schließt sich der Tab. Die Sitzung behält die Größe, mit der sie gestartet wurde. Ändern Sie das Browserfenster, wird das Bild eingepasst.
-
-\subsubsection*{Wenn etwas nicht klappt}
-\begin{tab}{L{45mm}L{105mm}}{\textbf{Anzeichen} & \textbf{Abhilfe}}
-Der Browser bleibt schwarz & \ui{Web Access} markieren, \ui{Neue Version...}. Ältere Stände zeigen kein Bild. Danach die Seite mit Strg+F5 neu laden. \\\addlinespace
-Programm sofort wieder beendet & Die Meldung nennt den Code und die letzten Ausgaben. Mehr steht in \file{/run/user/UID/weston-rail-web-NAME.log}; die UID zeigt \prog{id -u benutzer}. \\\addlinespace
-Name nicht gefunden & DNS-Eintrag prüfen (Abschnitt DNS). \\
-\end{tab}
-
-\section{Sitzungen verwalten (tsadmin)}
-\shot{tsadmin}{Die Terminaldiensteverwaltung meldet beim Start, welche Dienste fehlen}
-\begin{tab}{L{38mm}L{112mm}}{\textbf{Befehl} & \textbf{Wirkung}}
-\ui{Trennen} & beendet die Verbindung, die Programme laufen weiter \\
-\ui{Abmelden} & beendet die Sitzung geordnet \\
-\ui{Zurücksetzen} & beendet alle Prozesse sofort, ungespeicherte Daten gehen verloren \\
-\ui{Nachricht senden...} & zeigt dem Benutzer ein Meldungsfenster \\
-\ui{Prozess beenden} & beendet ein einzelnes Programm \\
-\end{tab}
-
+\input{prg-ts-de}
 % =====================================================================
 \chapter{Virtuelle Computer}\label{ch:hyperv}
 

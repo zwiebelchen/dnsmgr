@@ -1,0 +1,259 @@
+% prg-ts-de.tex -- Teil III, Terminaldienste
+\chapter{Terminaldienste: Programme vom Server}\label{ch:ts}
+
+\section{Worum geht es?}\label{sec:tsworum}
+Ein Programm muss nicht auf dem Computer laufen, vor dem Sie sitzen. Bei Terminaldiensten läuft es auf dem Server. Ihr Computer zeigt nur das Bild und schickt Maus und Tastatur hin. Das Protokoll dafür heißt \emph{RDP} (Remote Desktop Protocol).
+
+Das lohnt sich, wenn
+\begin{itemize}
+\item ein Programm auf den Computern der Benutzer nicht läuft, etwa ein Linux-Programm unter Windows,
+\item es einmal gepflegt werden soll statt auf vierzig Computern,
+\item die Daten den Server nicht verlassen sollen,
+\item jemand von einem fremden oder schwachen Gerät aus arbeitet.
+\end{itemize}
+
+\begin{firma}{Fatmas Zeichenprogramm}
+Fatma konstruiert mit einem Programm, das nur unter Linux läuft. Clara möchte sich die Zeichnungen am Windows-Notebook ansehen, Georg am Werkstatt-Computer, Erik beim Kunden. Statt vier Installationen gibt es eine auf \prog{srv4}. Clara klickt im Startmenü auf \emph{Zeichnungen}, und das Fenster erscheint wie jedes andere. Dass es vom Server kommt, merkt sie nicht.
+\end{firma}
+
+\subsection*{Vier Wege zum Programm}
+\begin{longtab}{L{40mm}L{62mm}L{44mm}}{\textbf{Weg} & \textbf{Was der Benutzer sieht} & \textbf{Einrichten mit}}
+\textbf{Remotedesktop} & den ganzen Desktop des Servers in einem Fenster & \prog{termsvc} \\\addlinespace
+\textbf{RemoteApp} & nur das Fenster des Programms, neben den eigenen & \prog{remoteapp} \\\addlinespace
+\textbf{RemoteApp- und Desktopverbindung} (\emph{RDWeb-Feed}) & Die Programme stehen im Startmenü seines Computers und aktualisieren sich selbst. & \prog{remoteapp} \\\addlinespace
+\textbf{Web Access} (\emph{RD Web}) & eine Webseite mit den Programmen; sie laufen im Browser, ohne Installation & \prog{remoteapp} \\
+\end{longtab}
+Für den Zugriff aus dem Internet kommt entweder ein VPN dazu (Kapitel~\ref{ch:vpn}) oder das \textbf{Remotedesktopgateway} (\prog{rdgateway}).
+
+\begin{tab}{L{62mm}L{84mm}}{\textbf{Bedarf} & \textbf{Empfehlung}}
+Büro, eigene Windows-Computer & RemoteApp- und Desktopverbindung: steht im Startmenü \\
+fremdes Gerät, nur Browser & Web Access \\
+Mac, iPad, Android & Windows App mit derselben Adresse wie im Startmenü \\
+Verwaltung, ganzer Arbeitsplatz auf dem Server & Remotedesktop \\
+\end{tab}
+
+% ---------------------------------------------------------------------
+\section{Ganzer Desktop (termsvc)}\label{sec:termsvc}
+\steckbrief{Schaltet Remotedesktop ein: Benutzer arbeiten mit einem ganzen Desktop auf dem Server.}{\menuweg{Terminaldienstekonfiguration}}{termsvc}{alle Versionen}{xrdp, winbind}
+
+\subsection*{Einrichten}
+\begin{enumerate}
+\item \ui{Terminaldienste aktivieren} wählen. Das Programm installiert xrdp, erlaubt die Anmeldung mit lokalen und Domänenkonten und startet die Dienste.
+\item In der Firewall TCP-Port 3389 für das eigene Netz öffnen, \emph{nie} für das Internet.
+\end{enumerate}
+\ui{Anderer Computer...} richtet das auf einem anderen Server ein. Mehr Befehle hat das Programm nicht. Welcher Desktop startet, steht in \file{/etc/xrdp/startwm.sh}.
+
+\subsection*{Client anbinden}
+\begin{longtab}{L{34mm}L{114mm}}{\textbf{Gerät} & \textbf{So geht es}}
+Windows & \key{Windows}+\key{R}, \prog{mstsc}, Computer \prog{srv4.firma.example}, \ui{Verbinden}. Benutzer \prog{FIRMA\textbackslash fyilmaz}. \\\addlinespace
+Mac, iPad, Android & \emph{Windows App} aus dem App-Store, \ui{+\then PC hinzufügen} \\\addlinespace
+Linux & \emph{Remmina} oder \prog{xfreerdp3 /v:srv4.firma.example /u:fyilmaz /d:FIRMA} \\
+\end{longtab}
+
+\subsection*{Testen}
+Verbinden, ein Programm öffnen, das Fenster schließen, wieder verbinden: Das Programm muss noch offen sein. In \prog{tsadmin} erscheint die Sitzung als \emph{Aktiv} oder \emph{Getrennt}.
+\begin{hinweis}
+\textbf{Schließen ist nicht Abmelden.} Wer nur das Fenster schließt, lässt die Sitzung auf dem Server weiterlaufen. Sie belegt dort Speicher.
+\end{hinweis}
+
+% ---------------------------------------------------------------------
+\section{Einzelne Programme (remoteapp)}\label{sec:remoteapp}
+\steckbrief{Stellt einzelne Programme dieses Servers bereit: als Fenster, im Startmenü der Clients und im Browser.}{\menuweg{RemoteApp-Manager}}{remoteapp}{alle Versionen (in Windows erst ab Server 2008, deshalb davor mit dem Zusatz \emph{(Zusatz)})}{weston-rail (Weston, FreeRDP), für den Browser Apache}
+\shot[0.75]{remoteapp}{RemoteApp-Manager: oben die drei Rollendienste, unten die Programme}
+
+\subsection*{Voraussetzungen}
+\begin{itemize}
+\item Debian 13, etwas Geduld: Die Software wird auf dem Server gebaut, das dauert einige Minuten.
+\item Der Server kennt die Benutzer. Für Domänenkonten muss er Mitglied der Domäne sein (Abschnitt~\ref{sec:linuxclient}). \prog{id fyilmaz} zeigt es.
+\item Die Programme sind auf dem Server installiert, zum Beispiel mit \prog{apt install dia}.
+\item In einem Proxmox-Container unter \ui{Optionen\then Features} \ui{nesting} und \ui{FUSE} einschalten.
+\end{itemize}
+Es gibt eine Sitzung je Benutzer, mehrere Benutzer gleichzeitig, Laufwerke und Drucker des Clients. \textbf{Ton fehlt.}
+
+\subsection*{Schritt 1: Sitzungshost und Programme}
+\begin{enumerate}
+\item \ui{RemoteApp-Sitzungshost} markieren, \ui{Installieren...}.
+\item Port festlegen. Läuft xrdp schon auf 3389, schlägt das Programm 3390 vor.
+\item \ui{Hinzufügen...}: Programme aus dem Startmenü ankreuzen. \ui{Anderes Programm...} nimmt einen eigenen Befehl.
+\item \ui{Eigenschaften...} am Programm: Name, Alias, Befehl, Symbol, Anwendungsgruppe. \ui{Befehlszeilenargumente des Clients zulassen} nur einschalten, wenn es nötig ist, etwa um Dateien direkt zu öffnen.
+\end{enumerate}
+\textbf{Test:} \ui{RDP-Datei erstellen...}, die Datei auf einen Windows-Computer kopieren, doppelklicken, anmelden. Das Fenster des Programms muss erscheinen.
+
+\begin{achtung}
+Melden sich \emph{lokale} Konten des Servers von Windows aus an, muss jedes einmal eingetragen sein: \prog{sudo weston-rail-passwd fyilmaz}. Windows prüft das Kennwort schon vor der Sitzung (NLA) und braucht dafür eine eigene Prüfsumme. Für Domänenkonten geht das mit Kerberos und einem Dienstschlüssel des Servers. Die Schritte stehen in der Anleitung des Sitzungshosts (\file{/usr/local/src/ice2k/weston-mirror/README-RAIL.md}, Abschnitt \emph{Active Directory}).
+\end{achtung}
+
+\subsection*{Schritt 2: ins Startmenü der Computer (RDWeb-Feed)}\label{sec:rdweb}
+RDP-Dateien zu verteilen ist mühsam: Kommt ein Programm dazu, brauchen alle eine neue Datei. Mit der \ui{RemoteApp- und Desktopverbindung} holt sich jeder Computer die Liste selbst. Unter Windows Server heißt das \emph{RD Web Access} oder kurz \emph{RDWeb}.
+\begin{enumerate}
+\item \ui{RemoteApp- und Desktopverbindung} markieren und den Dienst starten. Er braucht Port 443.
+\item Ein Zertifikat einrichten, dem die Computer vertrauen. \textbf{Windows verlangt das zwingend.} Im eigenen Netz: Zertifikat für \prog{srv4.firma.example} mit \prog{certsrv} ausstellen, die CA verteilen (Abschnitt~\ref{sec:caverteilen}) und dem Dienst angeben:
+\begin{lstlisting}
+sudo systemctl edit weston-rail-feed
+[Service]
+Environment="FEED_ARGS=--cert=/etc/ice2k/srv4.pem --key=/etc/ice2k/srv4.key"
+\end{lstlisting}
+Danach \prog{sudo systemctl restart weston-rail-feed}.
+\item \textbf{Test} im Browser: \prog{https://srv4.firma.example/RDWeb/Feed/webfeed.aspx}. Ohne Zertifikatswarnung muss eine Anmeldung erscheinen, danach eine XML-Seite.
+\end{enumerate}
+
+\begin{longtab}{L{36mm}L{112mm}}{\textbf{Gerät} & \textbf{So bekommt der Benutzer die Programme}}
+Windows 10 und 11 & \ui{Systemsteuerung\then RemoteApp- und Desktopverbindungen\then Auf RemoteApp und Desktops zugreifen}. Adresse eingeben: \prog{https://srv4.firma.example/RDWeb/Feed/webfeed.aspx}. Die Programme stehen danach im Startmenü unter \ui{Arbeitsressourcen}. \\\addlinespace
+alle Windows-Computer auf einmal & Gruppenrichtlinie: \ui{Benutzerkonfiguration\then Administrative Vorlagen\then Windows-Komponenten\then Remotedesktopdienste\then RemoteApp- und Desktopverbindungen\then Standardverbindungs-URL angeben}. Diese Einstellung steht nicht in den Vorlagen von Windows 2000. \\\addlinespace
+Mac, iPhone, iPad, Android & \emph{Windows App} installieren, \ui{+\then Arbeitsbereich hinzufügen}, dieselbe Adresse \\\addlinespace
+Windows App \emph{unter Windows} & kann keine eigenen Server. Den ersten Weg nehmen. \\
+\end{longtab}
+
+\subsection*{Schritt 3: im Browser (Web Access)}\label{sec:webaccess}
+\begin{firma}{Erik am Computer des Kunden}
+Erik darf dort nichts installieren. Er öffnet \prog{https://apps.firma.example}, meldet sich an, klickt auf \emph{Zeichnungen} und arbeitet im Browser.
+\end{firma}
+\begin{enumerate}
+\item \ui{Web Access} markieren, \ui{Installieren...} wählen und den Dienst starten.
+\item \ui{Web Access veröffentlichen...}: Namen eintragen, etwa \prog{apps.firma.example}, Zertifikat wählen, \ui{OK}. Apache wird bei Bedarf installiert. \ui{Aufrufe mit http:// auf https:// umleiten} eingeschaltet lassen.
+\item Kennt das DNS den Namen noch nicht und ist dieser Server Ihr DNS-Server, bietet das Programm an, den Eintrag anzulegen. Läuft Ihr DNS woanders, legen Sie dort einen Host-Eintrag (A) an, der auf diesen Server zeigt.
+\end{enumerate}
+\shot[0.6]{webaccess}{Web Access bekommt eine eigene Website in Apache}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Zertifikat} & \textbf{Wann}}
+Zertifizierungsstelle dieses Servers & im eigenen Netz; Computer, die der Stelle vertrauen, zeigen keine Warnung \\
+Eigenes & zum Ausprobieren; der Browser warnt \\
+Vorhandenes & für Zugriff aus dem Internet, etwa von Let's Encrypt \\
+\end{tab}
+\textbf{Client:} Es genügt ein aktueller Browser. Jedes Programm öffnet einen eigenen Tab. Schließen Sie den Tab, endet das Programm; speichern Sie vorher. Ändern Sie das Browserfenster, wird das Bild eingepasst.
+
+\ui{Veröffentlichung zurückziehen...} entfernt die Website wieder. Ausgestellte Zertifikate gelten rund zwei Jahre; zum Erneuern veröffentlichen Sie noch einmal.
+\begin{hinweis}
+Der Dienst selbst lauscht nur auf \prog{127.0.0.1:8081}. Ein Unterordner einer vorhandenen Website geht nicht, es muss ein eigener Name sein. Belegt die RemoteApp- und Desktopverbindung schon Port 443, wählen Sie für Web Access einen anderen, zum Beispiel 8443.
+\end{hinweis}
+
+\subsection*{Schritt 4: Wer darf was?}
+Ohne Einstellung darf jeder mit gültigem Konto alle Programme starten. \ui{Gruppen und Rechte...} ändert das. Es gibt drei Türen, und jede hat ihr eigenes Schloss:
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Tür} & \textbf{Schloss}}
+Anmeldung an der Webseite & Web Access auf Gruppen beschränken, etwa \prog{RemoteApp-Web} \\\addlinespace
+Anmeldung am Server mit RDP & \ui{RDP-Anmeldung am Sitzungshost} beschränken, etwa auf \prog{Remotedesktopbenutzer}. Gilt auch für Administratoren. \\\addlinespace
+Start eines Programms & Anwendungsrechte erzwingen. Gilt für alle Wege. \\
+\end{longtab}
+\begin{enumerate}
+\item Aktualisieren Sie ältere Installationen zuerst mit \ui{Neue Version...} und melden Sie alle RemoteApp-Sitzungen ab.
+\item In \prog{dsadmin} Sicherheitsgruppen anlegen: \prog{RemoteApp-Web}, \prog{RemoteApp-Office}, \prog{RemoteApp-Finanzen}. Benutzer aufnehmen.
+\item Auf dem Sitzungshost prüfen, ob sie ankommen: \prog{getent group RemoteApp-Office} und \prog{id fyilmaz}.
+\item \ui{Gruppen und Rechte...}: Web Access beschränken, \ui{Anwendungsrechte erzwingen} einschalten. Anwendungsgruppen anlegen, eine je Zeile:
+\begin{lstlisting}
+office=RemoteApp-Office
+finanzen=RemoteApp-Finanzen
+\end{lstlisting}
+Kommas trennen mehrere erlaubte Gruppen. \prog{*} heißt alle, leer heißt niemand.
+\item In den \ui{Eigenschaften} jedes Programms die Anwendungsgruppe eintragen, etwa \prog{office}. \ui{Zusätzliche Gruppenprüfung} verlangt eine weitere Mitgliedschaft.
+\item \textbf{Test} mit zwei Konten: eines mit, eines ohne Berechtigung. Prüfen Sie Programmliste, Browser \emph{und} eine alte RDP-Datei. Auch deren Start muss scheitern.
+\end{enumerate}
+Programme ohne Zuordnung sind gesperrt, sobald die Rechte erzwungen werden. Laufende Programme beendet ein Rechteentzug nicht.
+\begin{achtung}
+Die Rechte gelten für den Start, nicht für das, was ein Programm danach kann. Aus einem Programm mit Makros oder eingebautem Terminal lässt sich mehr starten.
+
+Gibt es dasselbe Konto lokal \emph{und} in der Domäne, sind das zwei verschiedene Benutzer. Vermeiden Sie das. \prog{id fyilmaz} und \prog{id 'FIRMA\textbackslash fyilmaz'} zeigen den Unterschied.
+\end{achtung}
+Nach fünf falschen Kennwörtern für denselben Benutzer von derselben Adresse sperrt der Server weitere Versuche fünf Minuten lang, bei 30 von einer Adresse für alle.
+
+\subsection*{Alle Befehle}
+\begin{longtab}{L{54mm}L{94mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Installieren...}, \ui{Neue Version...} & Rollendienst bauen oder aktualisieren \\
+\ui{Hinzufügen...}, \ui{Eigenschaften...}, \ui{Entfernen} & Programmliste pflegen. Entfernen löscht nur den Eintrag. \\
+\ui{RDP-Datei erstellen...} & Datei für einen Computer ohne Arbeitsbereich \\
+\ui{Gruppen und Rechte...} & Schritt 4 \\
+\ui{Web Access veröffentlichen...}, \ui{Veröffentlichung zurückziehen...} & Schritt 3 \\
+\ui{RD-Gateway...} & öffnet \prog{rdgateway} (nächster Abschnitt) \\
+\end{longtab}
+
+\subsection*{Wenn etwas nicht klappt}
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Anzeichen} & \textbf{Abhilfe}}
+Windows: \emph{Das Zertifikat des Remotecomputers ...} oder die Adresse wird abgelehnt & Der Computer vertraut dem Zertifikat nicht, oder der Name darin stimmt nicht. CA verteilen. \\\addlinespace
+\emph{Unbekannter Herausgeber} beim Start & Die RDP-Datei ist nicht signiert. Ungefährlich; signieren lässt sich im Dienst mit \prog{--sign-cert}. \\\addlinespace
+Kennwort wird immer abgelehnt, im Browser geht es & Kennwortprüfung vor der Sitzung (NLA), siehe Schritt 1 \\\addlinespace
+Browser bleibt schwarz & \ui{Web Access} markieren, \ui{Neue Version...}, Seite mit \key{Strg}+\key{F5} neu laden \\\addlinespace
+Programm sofort wieder beendet & Die Meldung nennt den Code und die letzten Ausgaben. Mehr steht in \file{/run/user/UID/weston-rail-web-NAME.log}. \\\addlinespace
+Anmeldung abgelehnt trotz richtigem Kennwort & Gruppe fehlt. Das Portal sagt absichtlich nicht, woran es liegt. \prog{journalctl -u weston-rail-broker} nennt den Grund. \\\addlinespace
+Neue Gruppe wirkt nicht & \prog{wbinfo -r 'FIRMA\textbackslash fyilmaz'} vergleichen; der Server merkt sich Gruppen eine Weile. \\
+\end{longtab}
+Geprüft (28.12.2026): Anmeldung im Browser und Programmstart mit Domänen- und lokalem Konto, Entzug beider Gruppen. Noch offen: Gruppenrechte beim direkten Start aus Windows.
+
+% ---------------------------------------------------------------------
+\section{Von außen ohne VPN (rdgateway)}\label{sec:rdgateway}
+\steckbrief{Schleust Remotedesktop und RemoteApp über HTTPS aus dem Internet ins Firmennetz.}{\menuweg{Remotedesktopgateway-Manager}}{rdgateway}{alle Versionen}{rdpgw in Docker, Anmeldung über Keycloak oder einen anderen OpenID-Connect-Dienst}
+
+\subsection*{Gateway oder VPN?}
+\begin{tab}{L{40mm}L{52mm}L{54mm}}{ & \textbf{VPN} & \textbf{Gateway}}
+Was erreicht der Benutzer? & das ganze Firmennetz & nur die eingetragenen Sitzungshosts \\
+Software auf dem Gerät & VPN-Programm & keine, RDP bringt Windows mit \\
+Aufwand & gering & hoch: Zertifikate, Anmeldedienst, Docker \\
+\end{tab}
+Für eine Handvoll eigener Notebooks nehmen Sie das VPN. Das Gateway lohnt sich, wenn viele Personen mit fremden Geräten zugreifen.
+
+\subsection*{Voraussetzungen}
+\begin{itemize}
+\item ein DNS-Name, der aus dem Internet auf den Server zeigt, etwa \prog{gateway.firma.example}, und ein öffentlich gültiges Zertifikat (PEM mit Kette)
+\item Zertifikate für jeden Sitzungshost auf dessen Namen
+\item ein Anmeldedienst, etwa Keycloak (\prog{adfs}, Abschnitt~\ref{sec:adfs})
+\item ein Konto, das Docker verwenden darf. Starten Sie \prog{rdgateway} mit diesem Konto, nicht als \prog{root}.
+\end{itemize}
+
+\subsection*{Einrichten}
+\shot[0.7]{rdassistent}{Assistent für RD-Gateway}
+\begin{enumerate}
+\item Im Anmeldedienst einen vertraulichen Client anlegen: Standard Flow, Rückadresse genau \prog{https://gateway.firma.example/callback}, Bereiche openid, profile und email, zweiter Faktor. Auf berechtigte Benutzer beschränken.
+\item \ui{RD-Gateway erstellen...}: Name, Zertifikat, Client-ID und Geheimnis, dann die Sitzungshosts, je Zeile \prog{srv4.firma.example:3390}. Voreingestellt ist die Adresse \prog{127.0.0.1}; damit ist das Gateway nur am Server selbst erreichbar. Für den Betrieb die Adresse des Servers eintragen.
+\item \ui{Starten}. Beim ersten Mal lädt der Server das Abbild.
+\item Am Router TCP-Port 443 auf den Server weiterleiten. Port 3389 bleibt zu.
+\end{enumerate}
+
+\subsection*{Client anbinden}
+Der Benutzer öffnet \prog{https://gateway.firma.example} im Browser, meldet sich an, wählt das Ziel und öffnet die heruntergeladene RDP-Datei. Sie gilt fünf Minuten und nur für seine Adresse. Am Sitzungshost meldet er sich noch einmal an.
+
+\subsection*{Der Baum}
+\begin{longtab}{L{54mm}L{94mm}}{\textbf{Eintrag} & \textbf{Inhalt und Befehle}}
+\ui{RD-Gateway} & \ui{RD-Gateway erstellen...}, \ui{Vorhandenes RD-Gateway hinzufügen...}, \ui{Starten}, \ui{Beenden...} (trennt alle), \ui{Aus der Konsole entfernen...}. Zeigt, wann das Zertifikat abläuft. \\\addlinespace
+\ui{Richtlinien\then Verbindungsautorisierung} & wer sich verbinden darf: legt der Anmeldedienst fest, \ui{Verbunddienste öffnen} führt hin \\\addlinespace
+\ui{Richtlinien\then Ressourcenautorisierung} & welche Sitzungshosts erreichbar sind: \ui{Sitzungshosts bearbeiten...} \\\addlinespace
+\ui{Überwachung} & Protokoll des Gateways \\\addlinespace
+\ui{Remotedesktopverbindungs-Manager} & Verbindungsbroker und Farm, siehe unten \\
+\end{longtab}
+
+\subsection*{Mehrere Sitzungshosts: Broker und Farm}
+\shot[0.85]{rdbroker}{Zuordnungen im Remotedesktopverbindungs-Manager}
+Reicht ein Sitzungshost nicht, verteilt der Verbindungsbroker die Benutzer auf mehrere und führt sie später zu ihrer Sitzung zurück.
+\begin{enumerate}
+\item Beim Erstellen des Gateways \ui{Farm} ankreuzen. Nachträglich geht das nicht.
+\item Im Anmeldedienst einen zweiten Client für dieselben Benutzer anlegen, Rückadresse genau \prog{https://gateway.firma.example:8443/callback}, mit PKCE S256 und zweitem Faktor.
+\item Die Farm markieren, \ui{Einrichten...}, dann \ui{Starten}.
+\item Die Benutzer öffnen nun die Adresse des Brokers.
+\end{enumerate}
+\begin{longtab}{L{45mm}L{103mm}}{\textbf{Aufgabe} & \textbf{So geht es}}
+Host warten & \ui{Sitzungshosts}, Host markieren, \ui{Neue Verbindungen verweigern}. Zugeordnete Benutzer bleiben. Danach \ui{Neue Verbindungen zulassen}. \\\addlinespace
+Benutzer umziehen & Sitzung auf dem Host abmelden, dann unter \ui{Zuordnungen} \ui{Löschen} \\\addlinespace
+Host fällt aus & War beim Einrichten der Wechsel angekreuzt, bekommt der Benutzer einen anderen Host. Die Sitzung auf dem alten geht für ihn verloren. Sonst wartet er auf seinen Host. \\\addlinespace
+Sitzungen sehen & \ui{RemoteApp-Sitzungen anzeigen...} fragt die Hosts über SSH ab. Das Konto braucht nur ein einziges Recht, siehe \file{rdgateway/README.md}. \\
+\end{longtab}
+\begin{achtung}
+Der Ordner des Gateways enthält Schlüssel und Geheimnisse, sichern Sie ihn entsprechend. Gateway und Broker selbst sind nicht redundant. Smartcards und Geräteumleitung gibt es nicht. Tests mit \prog{mstsc} und Keycloak stehen noch aus.
+\end{achtung}
+
+% ---------------------------------------------------------------------
+\section{Sitzungen verwalten (tsadmin)}\label{sec:tsadmin}
+\steckbrief{Zeigt, wer auf dem Server arbeitet, und beendet hängende Sitzungen und Programme.}{\menuweg{Terminaldiensteverwaltung}}{tsadmin}{alle Versionen; ab \prog{srv08r2} als \emph{Remotedesktopdienste-Manager}}{xrdp, weston-rail, systemd-logind}
+\shot{tsadmin}{Die Terminaldiensteverwaltung meldet beim Start, welche Dienste fehlen}
+\begin{firma}{Georgs Programm hängt}
+Georg ruft an: Das Auftragsprogramm reagiert nicht. Sie öffnen \prog{tsadmin}, wählen seine Sitzung, Register \ui{Prozesse}, markieren das Programm und wählen \ui{Prozess beenden}. Seine übrigen Fenster bleiben offen.
+\end{firma}
+Links stehen Server und Sitzungen. Rechts die Register \ui{Benutzer}, \ui{Sitzungen} und \ui{Prozesse}, bei einer einzelnen Sitzung \ui{Prozesse} und \ui{Info}.
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Trennen} & beendet die Verbindung, die Programme laufen weiter. Der Benutzer kann sich wieder verbinden. \\
+\ui{Abmelden} & beendet die Sitzung geordnet \\
+\ui{Zurücksetzen} & beendet alle Prozesse sofort, ungespeicherte Daten gehen verloren \\
+\ui{Nachricht senden...} & zeigt dem Benutzer ein Fenster: \emph{Bitte speichern, Neustart um 12 Uhr} \\
+\ui{Status...} & übertragene Daten und Dauer der Verbindung \\
+\ui{Prozess beenden} & beendet ein einzelnes Programm \\
+\ui{Funktionen\then Verbindung mit anderem Computer herstellen...} & Sitzungen eines anderen Servers \\
+\ui{Ansicht\then Systemprozesse anzeigen} & auch Prozesse ohne Sitzung \\
+\ui{Extras\then Terminaldienste einrichten...} & öffnet \prog{termsvc} oder \prog{remoteapp} \\
+\ui{Extras\then Optionen...} & Aktualisierung und Rückfragen \\
+\end{longtab}
+Mehrere Sitzungen lassen sich gemeinsam markieren. Mitsehen in einer fremden Sitzung geht nicht.
