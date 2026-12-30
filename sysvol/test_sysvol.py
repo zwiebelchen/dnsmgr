@@ -166,23 +166,23 @@ class TransactionTests(unittest.TestCase):
     def test_conflict_blocks_and_automatic_deletion_needs_approval(self):
         ctl.synchronize('apply',ctl.synchronize('preview')['approval'])
         file = self.source / REALM / 'scripts/logon.cmd'; file.unlink()
-        with self.assertRaisesRegex(core.SyncError,'deletions'): ctl.synchronize('auto')
+        with self.assertRaisesRegex(core.SyncError,'Löschungen'): ctl.synchronize('auto')
         self.assertTrue((self.live/REALM/'scripts/logon.cmd').exists())
         (self.live / REALM / 'scripts/logon.cmd').write_text('local edit')
-        with self.assertRaisesRegex(core.SyncError,'conflict'): ctl.synchronize('preview')
+        with self.assertRaisesRegex(core.SyncError,'Konflikt'): ctl.synchronize('preview')
 
     def test_acl_error_rolls_back(self):
         original=core.scan(self.live)
         token=ctl.synchronize('preview')['approval']
         self.acl_mock.side_effect=core.SyncError('ACL mismatch')
-        with self.assertRaisesRegex(core.SyncError,'original restored'): ctl.synchronize('apply',token)
+        with self.assertRaisesRegex(core.SyncError,'wiederhergestellt'): ctl.synchronize('apply',token)
         self.assertEqual(core.scan(self.live),original)
         self.assertIsNone(ctl.read('pending.json'))
         self.assertIsNone(ctl.read('baseline.json'))
 
     def test_pending_blocks(self):
         ctl.write('pending.json',{'folder':'recovery'})
-        with self.assertRaisesRegex(core.SyncError,'Unfinished'): ctl.synchronize('preview')
+        with self.assertRaisesRegex(core.SyncError,'unterbrochen'): ctl.synchronize('preview')
 
     def test_interrupted_swap_recovery(self):
         old = core.scan(self.live)
@@ -210,7 +210,7 @@ class TransactionTests(unittest.TestCase):
     def test_preview_stale_source(self):
         token=ctl.synchronize('preview')['approval']
         (self.source/REALM/'scripts/logon.cmd').write_text('newer')
-        with self.assertRaisesRegex(core.SyncError,'Preview no longer current'): ctl.synchronize('apply',token)
+        with self.assertRaisesRegex(core.SyncError,'noch einmal nach Änderungen'): ctl.synchronize('apply',token)
 
     def test_valid_key(self):
         raw=b'\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20'+bytes(range(32))

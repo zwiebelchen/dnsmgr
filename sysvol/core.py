@@ -44,7 +44,7 @@ def unb64(value):
 
 def hash_file(path):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
-        require(stat.S_ISREG(os.fstat(f.fileno()).st_mode), 'Expected regular file')
+        require(stat.S_ISREG(os.fstat(f.fileno()).st_mode), 'Keine gewöhnliche Datei')
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
@@ -61,7 +61,7 @@ def scan(root):
     def visit(path, name):
         nonlocal total
         st = path.lstat()
-        require(st.st_dev == device and str(path.absolute()) not in mounts, 'Mounted SYSVOL path: ' + name)
+        require(st.st_dev == device and str(path.absolute()) not in mounts, 'In SYSVOL ist ein anderes Dateisystem eingehängt: ' + name)
         directory = stat.S_ISDIR(st.st_mode)
         require(directory or (stat.S_ISREG(st.st_mode) and st.st_nlink == 1),
                 'Unsupported symlink, hardlink or special file: ' + name)
@@ -73,10 +73,10 @@ def scan(root):
                              for k in sorted(os.listxattr(path, follow_symlinks=False))})
         if not directory:
             total += st.st_size
-            require(total <= MAX_BYTES, 'SYSVOL exceeds 512 MiB limit')
+            require(total <= MAX_BYTES, 'SYSVOL ist größer als 512 MB.')
             entry.update(size=st.st_size, sha256=hash_file(path))
         result[name] = entry
-        require(len(result) <= MAX_ENTRIES, 'Too many SYSVOL entries')
+        require(len(result) <= MAX_ENTRIES, 'SYSVOL enthält zu viele Dateien.')
         if directory:
             for child in sorted(path.iterdir()):
                 visit(child, child.name if name == '.' else name + '/' + child.name)
@@ -98,7 +98,7 @@ def validate_entries(entries):
         path = PurePosixPath(name)
         require(name == '.' or (not path.is_absolute() and str(path) == name and
                                  all(p not in ('.', '..') for p in path.parts)), 'Unsafe SYSVOL path')
-        require(name.casefold() not in folded, 'Case-insensitive path collision: ' + name)
+        require(name.casefold() not in folded, 'Zwei Namen unterscheiden sich nur in Groß- und Kleinschreibung: ' + name)
         folded.add(name.casefold())
         require(isinstance(e, dict) and e.get('kind') in ('dir', 'file'), 'Invalid entry')
         keys = {'kind', 'uid', 'gid', 'mode', 'mtime', 'xattrs'}
@@ -145,20 +145,20 @@ def translate_acl(value, ids):
     named = {2: 'uid', 8: 'gid'}
     rows = [(tag, perm, ids[named[tag], i] if tag in named else i) for tag, perm, i in struct.iter_unpack('<HHI', raw[4:])]
     used = [(tag, i) for tag, perm, i in rows if tag in named]
-    require(len(used) == len(set(used)), 'Different source accounts share one local ID')
+    require(len(used) == len(set(used)), 'Verschiedene Konten der Quelle haben hier dieselbe ID.')
     return b64(raw[:4] + b''.join(struct.pack('<HHI', *row) for row in sorted(rows, key=lambda x: (x[0], x[2]))))
 
 
 def layout(entries, realm):
     names = {p.casefold(): e for p, e in entries.items()}
     for p in (realm, realm + '/policies', realm + '/scripts'):
-        require(names.get(p.casefold(), {}).get('kind') == 'dir', 'Missing SYSVOL directory: ' + p)
+        require(names.get(p.casefold(), {}).get('kind') == 'dir', 'In SYSVOL fehlt der Ordner ' + p)
 
 
 def pack(root, output, entries, identity, mapping):
     manifest = dict(version=1, identity=identity, mapping=mapping, entries=entries)
     data = canonical(manifest)
-    require(len(data) <= MAX_MANIFEST, 'Manifest too large')
+    require(len(data) <= MAX_MANIFEST, 'Das Inhaltsverzeichnis ist zu groß.')
     with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_STORED) as z:
         z.writestr('manifest.json', data)
         for i, (name, e) in enumerate(sorted(entries.items())):
@@ -168,11 +168,11 @@ def pack(root, output, entries, identity, mapping):
                     remaining = e['size']
                     while remaining:
                         chunk = src.read(min(remaining, 1024*1024))
-                        require(chunk, 'Source file shrank during export')
+                        require(chunk, 'Eine Datei wurde während der Übertragung geändert.')
                         dest.write(chunk)
                         remaining -= len(chunk)
-                    require(not src.read(1), 'Source file grew during export')
-    require(scan(root) == entries, 'Source changed during export; retry later')
+                    require(not src.read(1), 'Eine Datei wurde während der Übertragung geändert.')
+    require(scan(root) == entries, 'SYSVOL wurde während der Übertragung geändert. Versuchen Sie es später noch einmal.')
 
 
 def unpack(archive, root, validate_identity):
@@ -201,7 +201,7 @@ def unpack(archive, root, validate_identity):
             require(info.compress_type == zipfile.ZIP_STORED and info.file_size == e['size'], 'Unexpected file size/type')
             with z.open(info) as src, open(root / name, 'xb') as dest:
                 shutil.copyfileobj(src, dest, length=1024*1024)
-            require(hash_file(root / name) == e['sha256'], 'File checksum mismatch: ' + name)
+            require(hash_file(root / name) == e['sha256'], 'Die Prüfsumme stimmt nicht: ' + name)
         # Apply dirs from bottom up, preserve exact xattrs including POSIX ACLs and Samba NTACL.
         for name, e in sorted(entries.items(), key=lambda t: (0 if t[0] == '.' else t[0].count('/')+1, t[0]), reverse=True):
             path = root / name
@@ -213,7 +213,7 @@ def unpack(archive, root, validate_identity):
             for attr, value in e['xattrs'].items():
                 os.setxattr(path, attr, unb64(value), follow_symlinks=False)
             os.utime(path, ns=(e['mtime'], e['mtime']), follow_symlinks=False)
-        require(scan(root) == entries, 'Destination filesystem cannot reproduce SYSVOL metadata exactly')
+        require(scan(root) == entries, 'Das Dateisystem kann die Berechtigungen nicht genau speichern.')
     return manifest
 
 
@@ -232,7 +232,7 @@ def exchange(a, b):
     try:
         fn = libc.renameat2
     except AttributeError as ex:
-        raise SyncError('renameat2 not supported') from ex
+        raise SyncError('Das Dateisystem unterstützt den Austausch der Ordner nicht (renameat2).') from ex
     fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
     fn.restype = ctypes.c_int
     if fn(-100, os.fsencode(a), -100, os.fsencode(b), 2) != 0:

@@ -1,182 +1,112 @@
-# SYSVOL synchronization / SYSVOL-Replikation
+# SYSVOL-Replikation
 
-`sysvolmgr` (German/English desktop console) is available from **AD Sites and
-Services → Replication → Manage SYSVOL** and the `dcpromo` status page.
-`sysvolctl` is the equivalent root-only CLI. Package: `ice2k-sysvol`.
+Samba repliziert die Active Directory-Datenbank, aber nicht den Ordner SYSVOL
+mit Gruppenrichtlinien und Anmeldeskripts. `sysvolmgr` holt ihn vom PDC-Emulator
+auf die anderen Domänencontroller. In Windows machen das FRS oder die
+DFS-Replikation; Begriffe und Aufbau folgen der DFS-Verwaltung, das Protokoll
+nicht. Das Programm ist in C++/FOX geschrieben und öffnet sich auch aus
+`dssite` (Replikation, SYSVOL verwalten) und `dcpromo`.
 
-## Design and boundaries / Prinzip und Grenzen
+    make && sudo make install
+    sysvolmgr
+    sysvolmgr --computer=admin@dc2
 
-Samba AD replicates the AD database through DRS, but this component supplies
-separate, **one-way file synchronization from the current PDC emulator**
-to other Samba DCs in the same domain. It is not FRS, DFS-R, a Microsoft DC
-replication protocol, or a bidirectional GPO editor. Edit GPOs and logon
-scripts on the PDC only, including when using the local ice2k tools. The
-receiver exposes read-only SYSVOL/NETLOGON. Existing sessions may need to
-reconnect after the atomic directory exchange. This tool neither changes
-AD objects nor copies `sam.ldb`, `idmap.ldb`, passwords or Kerberos keys.
+Die Übertragung geht nur in eine Richtung: **Ändern Sie Gruppenrichtlinien und
+Skripte nur auf dem PDC-Emulator.** `sysvolmgr.cpp` ist die Oberfläche,
+`worker.py` ruft `ctl.py` auf (als Befehl: `sysvolctl`), `core.py` vergleicht und
+überträgt die Dateien.
 
-An SSH connection using a dedicated Ed25519 key and a separately verified
-Ed25519 host key transfers an uncompressed ZIP with a strict manifest and
-SHA-256 file hashes. The source authorizes that key with OpenSSH `restrict`
-and a fixed export command only. No shell, writer or port-forwarder is
-needed. No sshd configuration is changed. A regular directory on a local
-Linux filesystem supporting ACLs, xattrs and `renameat2(RENAME_EXCHANGE)`
-is required at `/var/lib/samba/sysvol`. Symlinks, hardlinks, mounted paths,
-external xattr databases, special files, file capabilities, case collisions,
-more than 20,000 entries or more than 512 MiB of file contents are refused.
-Samba allocates numeric IDs per DC, so they normally differ. The receiver
-resolves the source SIDs to its own IDs, lets Samba store the NT ACL and
-verifies that the security descriptor is unchanged. `idmap.ldb` is never
-copied or modified; a SID without an unambiguous local ID stops the sync. Native SELinux/xattr errors also block.
+## Einrichten
 
-Before importing, the realm, domain SID, PDC owner, GPO IDs and LDAP versions
-must agree. `GPT.INI` versions must match AD; source and resulting target
-must pass `samba-tool ntacl sysvolcheck`. The source is re-read to detect
-concurrent changes. The receiving staging tree must reproduce file hashes,
-mode, owner, mtime and native xattrs exactly, including `security.NTACL`
-(or `user.NTACL`) and POSIX ACL xattrs. There is no automatic `sysvolreset`.
-See Samba's [samba-tool reference](https://www.samba.org/samba/docs/current/man-html/samba-tool.8.html).
+1. Auf beiden Domänencontrollern `ice2k-sysvol` installieren. Mit
+   `samba-tool drs showrepl` prüfen, ob das Active Directory repliziert, und eine
+   Sicherung haben.
+2. Auf dem PDC-Emulator muss OpenSSH auf Anschluss 22 laufen, einen
+   Ed25519-Hostschlüssel haben und root mit Schlüssel und festem Befehl zulassen
+   (`PermitRootLogin forced-commands-only`). Die SSH-Konfiguration ändert das
+   Programm nicht.
+3. Auf dem Empfänger in `smb.conf` bei `[sysvol]` und `[netlogon]`
+   `read only = yes` setzen, mit `testparm` prüfen, Samba neu laden.
+4. PDC-Emulator: `Quelle freigeben...`, dann `Hostschlüssel dieses Servers...` und den
+   Schlüssel auf einem vertrauenswürdigen Weg zum Empfänger bringen.
+5. Empfänger: `Quelle angeben...` mit Namen und Hostschlüssel. Danach zeigt das
+   Programm den Schlüssel dieses Servers.
+6. PDC-Emulator: `Mitgliedschaften > Mitglied hinzufügen...` mit diesem Schlüssel. Er
+   erlaubt nur das Lesen von SYSVOL. In `/root/.ssh/authorized_keys` ändert das
+   Programm nur seine eigenen Zeilen (`ice2k-sysvol:NAME`).
+7. Empfänger: `Nach Änderungen suchen...`, Liste ansehen, `Änderungen übernehmen...`.
+8. `samba-tool ntacl sysvolcheck` und die Gruppenrichtlinien mit einem Testclient
+   prüfen, dann `Zeitplan einschalten...` (fünf Minuten nach jedem Lauf).
 
-Before the first import and before any source deletion, an operator reviews
-a preview and confirms its exact source/destination hashes. Subsequent
-five-minute polls only apply non-deleting updates. Each poll transfers a complete
-verified snapshot (not rsync/delta transfer); suitable for modest SYSVOL trees. A local change relative
-to the last successful import blocks even an explicitly approved import.
-The old tree is retained outside the exported shares and the last unchanged
-managed backup is pruned only after a new successful exchange. Failure of
-post-swap checks restores the original and keeps the rejected tree. A journal
-blocks further updates after interruption. All CLI operations are serialized.
+Wechselt der PDC-Emulator: alte Quelle sperren, auf dem neuen die Freigaben
+beschreibbar machen und die Quelle freigeben, dann ab Schritt 4 wiederholen.
 
-## Einrichtung (DE)
+## Was geprüft wird
 
-1. Auf beiden frischen Test-DCs `ice2k-sysvol` installieren, `samba-tool drs
-   showrepl` und Domänen-Sicherung prüfen. PDC-Emulator in `domadmin` ablesen.
-   Samba und OpenSSH mit Sicherheitsupdates einsetzen. Auf dem PDC muss
-   `sshd` den konfigurierten Ed25519-Hostschlüssel auf Port 22 anbieten und
-   Root-Anmeldung **nur per Schlüssel mit erzwungenem Befehl** erlauben
-   (`PermitRootLogin forced-commands-only`, sofern mit den übrigen
-   Administrationsanforderungen vereinbar). Bestehende SSH-Konfiguration
-   kontrollieren, keine Passwortanmeldung oder frei nutzbaren Schlüssel für
-   diesen Dienst aktivieren. Der Administrator richtet SSH selbst ein.
-2. Auf dem Empfänger in den vorhandenen `[sysvol]` und `[netlogon]`-Abschnitten
-   von `smb.conf` jeweils `read only = yes` setzen, mit `testparm` prüfen und
-   im Wartungsfenster die Samba-Konfiguration tatsächlich neu laden. Keine
-   anderen Share-Einstellungen oder Pfade ändern. Keine GPO-Änderungen auf
-   diesem DC durchführen.
-3. Auf dem PDC in `sysvolmgr` → **Quelle / PDC** Quelle freigeben, den
-   SSH-Hostschlüssel kopieren und über einen vertrauenswürdigen Kanal auf den
-   Empfänger bringen. Auf dem Empfänger **Empfänger** wählen, PDC-FQDN und
-   geprüften Hostschlüssel speichern, den öffentlichen Empfänger-Schlüssel
-   kopieren. Der private Schlüssel bleibt root-lesbar auf dem Empfänger.
-4. Auf dem PDC unter **Hinzufügen** eine eindeutige Empfängerkennung und dessen
-   überprüften öffentlichen Schlüssel eintragen. Das Werkzeug verwaltet nur
-   seine mit `ice2k-sysvol:<Kennung>` markierten Zeilen in
-   `/root/.ssh/authorized_keys`, andere bleiben erhalten. Gegebenenfalls
-   vorhandene sshd-Regeln bzw. `AuthorizedKeysFile` prüfen. Widerrufen entfernt
-   nur die gewählte gekennzeichnete Zeile; Quelle sperren deaktiviert alle
-   Exporte, behält die Schlüssel aber bei.
-5. Empfänger: **Vorschau abrufen**, neue, geänderte und entfernte Pfade prüfen,
-   **Vorschau anwenden** bestätigen. Ein veralteter Plan wird verworfen.
-   `samba-tool ntacl sysvolcheck`, `samba-tool drs showrepl` und GPO-Anwendung
-   von einem Test-Client auf beiden DCs kontrollieren, bevor dieser DC
-   produktiv verwendet wird. Bestehende SMB-Verbindungen neu verbinden.
-6. **Automatik starten** aktiviert `ice2k-sysvol.timer` (alle fünf Minuten
-   nach Abschluss eines Laufs). Status aktualisieren, `journalctl -u
-   ice2k-sysvol.service` und letzte Ausführung ansehen. Änderungen auf dem
-   PDC sollten übernommen werden, Löschungen erst nach neuer Bestätigung.
-   Bei PDC-Wechsel alten Export sperren, neuen PDC mit beschreibbaren SYSVOL/NETLOGON-Freigaben freigeben, dort den
-   Empfänger autorisieren, neuen geprüften Hostschlüssel speichern und eine
-   neue Vorschau anwenden. Vorherigen Baum behalten.
+- Domäne, SID, PDC-Emulator und die Versionen aller Gruppenrichtlinien müssen
+  auf beiden Seiten übereinstimmen, `GPT.INI` und Active Directory auch.
+- Linux-IDs unterscheiden sich je Domänencontroller. Der Empfänger übersetzt sie
+  über die SIDs, lässt Samba die Berechtigungen setzen und vergleicht sie.
+  `idmap.ldb` bleibt unverändert.
+- Alle Dateien haben SHA-256-Prüfsummen; ändert sich die Quelle während der
+  Übertragung, wird abgebrochen.
+- SYSVOL wird in einem Schritt ausgetauscht. Der vorige Stand bleibt unter
+  `/var/lib/samba/.ice2k-sysvol-*`. Schlägt die Prüfung danach fehl, kommt er zurück.
+- Die erste Übernahme und jede Löschung müssen Sie bestätigen. Wurde SYSVOL auf
+  dem Empfänger geändert, überschreibt das Programm nichts.
 
-## Setup (EN)
+Nicht unterstützt: SYSVOL an anderer Stelle, eigene Dateisysteme oder Links
+darin, Berechtigungen in eigenen Datenbanken, mehr als 512 MB oder 20.000
+Dateien. Jeder Lauf überträgt alles, nicht nur Unterschiede.
 
-1. Install `ice2k-sysvol` on both test DCs and verify DRS and a tested AD
-   backup. Find the PDC emulator in `domadmin`. Use security-updated Samba
-   and OpenSSH. On the PDC, sshd must offer the configured Ed25519 host key on
-   port 22 and permit root **forced-command key authentication only**
-   (`PermitRootLogin forced-commands-only` if appropriate for the rest of
-   the administration setup). Do not permit root password login or grant an
-   unrestricted key to this service. The administrator configures sshd.
-2. On the receiver set `read only = yes` in both existing `[sysvol]` and
-   `[netlogon]` sections of `smb.conf`, validate using `testparm`, and actually
-   reload Samba during a maintenance window. Keep other share settings.
-   Do not edit GPO files on the receiver, even from its local admin tools.
-3. On the PDC open **Source / PDC**, enable the source and securely copy its
-   SSH host key to the receiver. On the receiver open **Receiver**, save the
-   PDC FQDN and independently verified host key; copy the receiver public
-   key. Its private key remains root-only on the receiver.
-4. Back on the PDC, **Add** a unique receiver label and the verified public
-   key. The tool manages only its marked `ice2k-sysvol:<label>` entries in
-   `/root/.ssh/authorized_keys`, preserving unrelated keys. Check sshd rules,
-   including `AuthorizedKeysFile`, if needed. Revoke removes that marked
-   key only; Disable source blocks all exports but retains the keys.
-5. On the receiver fetch a preview, review all additions, changes and
-   removals, then apply the preview. A stale plan is rejected. Test
-   `samba-tool ntacl sysvolcheck`, `samba-tool drs showrepl` and GPO application
-   against both DCs before using the replica in production. Reconnect any
-   existing SMB sessions.
-6. Start automatic sync to enable `ice2k-sysvol.timer` (five minutes after
-   each run completes). Refresh the status, inspect `journalctl -u
-   ice2k-sysvol.service` and the last result. Non-deleting changes propagate;
-   deletions require a new approved preview. When transferring the PDC role,
-   disable the old export, enable the new one with writable SYSVOL/NETLOGON shares, authorize the receiver, save
-   the independently verified new host key and apply a fresh preview.
+## Wenn etwas nicht klappt
 
-## CLI / Recovery (DE/EN)
+Der letzte Fehler steht auf der Startseite, mehr zeigt
+`journalctl -u ice2k-sysvol.service`.
 
-Run `sysvolctl` as root. `status` prints the local identity, public keys,
-source configuration, authorized labels, timer, baseline and last result.
+- **Konflikt:** Zeitplan ausschalten. Die Änderung auf dem PDC-Emulator nachtragen,
+  den letzten Stand des Empfängers aus der Sicherung zurückholen, neu suchen.
+  Nicht `baseline.json` löschen.
+- **Unterbrochene Übernahme:** `Unterbrochene Übernahme wiederherstellen...` geht nur,
+  wenn seitdem nichts geändert wurde. Sonst `pending.json` in
+  `/var/lib/ice2k/sysvol` und die dort genannte Sicherung aufheben und von Hand
+  entscheiden.
+- **Berechtigungen:** nie `sysvolreset` auf Verdacht ausführen oder `idmap.ldb`
+  kopieren.
+
+Beim Entfernen des Pakets bleiben Schlüssel, SSH-Einträge und Sicherungen
+erhalten. Vorher Mitglieder löschen und die Quelle sperren.
+
+## Befehl
 
 ```
-sysvolctl source-enable                  # PDC only
-sysvolctl authorize dc2 'ssh-ed25519 AAAA...'  # PDC: verified receiver key
-sysvolctl configure dc1.example.test 'ssh-ed25519 AAAA...' # receiver: PDC host key
-sysvolctl preview                        # receiver: returns approval token
-sysvolctl apply <approval-from-preview>  # receiver: explicit approval
-sysvolctl enable                         # after successful first import
-sysvolctl disable                        # stop timer
-sysvolctl revoke dc2                     # PDC
-sysvolctl source-disable                 # PDC
-sysvolctl recover                        # receiver: undo interrupted swap after verification
+sysvolctl source-enable                  # nur PDC-Emulator
+sysvolctl authorize dc2 'ssh-ed25519 AAAA...'  # PDC-Emulator: geprüfter Schlüssel des Mitglieds
+sysvolctl configure dc1.firma.example 'ssh-ed25519 AAAA...' # Empfänger: Hostschlüssel der Quelle
+sysvolctl preview                        # Empfänger: Änderungen und Freigabecode
+sysvolctl apply <approval aus preview>  # Empfänger: übernehmen
+sysvolctl enable                         # Zeitplan, nach der ersten Übernahme
+sysvolctl disable                        # Zeitplan aus
+sysvolctl revoke dc2                     # PDC-Emulator
+sysvolctl source-disable                 # PDC-Emulator
+sysvolctl recover                        # Empfänger: nach einer Unterbrechung
 ```
-
-**DE:** Bei Konflikt Automatik stoppen, GPO-Änderungen und Replikation auf
-beiden DCs untersuchen und nicht blind `baseline.json` löschen. Lokale
-Änderungen fachlich auf dem PDC zusammenführen und den letzten bekannten
-Empfängerstand anhand der Sicherung bzw. zuverlässiger externer Sicherung
-wiederherstellen; dann erneut prüfen. Wenn eine Transaktion unterbrochen
-wurde, `pending.json` unter `/var/lib/ice2k/sysvol` und die dort genannte
-private Sicherung unter `/var/lib/samba/.ice2k-sysvol-*` erhalten.
-**Abbruch wiederherstellen** / `sysvolctl recover` stoppt die Automatik und
-stellt nur dann den alten Baum wieder her, wenn beide Bäume exakt zu den
-Journal-Hashes passen. Andernfalls bleiben beide erhalten: manuelle Recovery
-im Wartungsfenster, mit unabhängiger Sicherung, ist erforderlich. Auch bei
-ACL- oder SID-Abweichungen niemals automatisch ACLs zurücksetzen oder
-`idmap.ldb` kopieren. Unbenutzte abgelehnte Bäume nach Prüfung und externer
-Sicherung manuell aufräumen. Bei Deinstallation bleiben Daten, Schlüssel und
-markierte SSH-Einträge erhalten (vorher widerrufen/Quelle sperren).
-
-**EN:** On conflict stop the timer, investigate policy edits and AD replication
-on both DCs; do not blindly delete `baseline.json`. Reconcile legitimate
-changes on the PDC and restore the known previous receiver tree from a
-verified backup, then recheck. For an interrupted transaction preserve
-`pending.json` under `/var/lib/ice2k/sysvol` and the referenced private backup
-under `/var/lib/samba/.ice2k-sysvol-*`. **Recover interrupted sync** / `sysvolctl
-recover` stops the timer and restores the original tree only if both trees
-exactly match journal hashes; otherwise both are retained and require manual
-recovery in a maintenance window with an independent backup. Never reset
-ACLs or copy `idmap.ldb` automatically to deal with mapping/ACL failures.
-Remove rejected trees manually only after validation and external backup.
-Package removal retains state, keys and marked SSH entries; revoke/disable
-source first.
 
 ## Tests
 
-`make -C sysvol test`: isolated temporary filesystem trees, actual directory
-exchange, binary user xattrs, ID translation and mocked AD/SSH.
+`make test` prüft Vergleich, Austausch, Rückweg und ID-Übersetzung mit echten
+Ordnern und nachgebildetem Active Directory. Am 30. Dezember 2026 zwischen zwei
+Domänencontrollern mit Samba 4.19 und verschiedenen IDs erprobt: Export,
+erste Übernahme, gleiche Berechtigungen, `sysvolcheck`, Lesen und abgelehntes
+Schreiben über SMB, automatische Aktualisierung, bestätigte Löschung und
+Ablehnung nach einer lokalen Änderung. Die neue Oberfläche ist nur mit
+nachgebildeten Daten durchgespielt. Offen: Gruppenrichtlinien am Client und der
+Zeitplan unter laufendem systemd.
 
-Tested on 30 December 2026 between two Samba 4.19 DCs whose ID maps differed:
-SSH export, preview, first import, identical NT ACLs on both sides,
-`sysvolcheck`, SMB reads and refused writes on the receiver, automatic update,
-approved deletion and refusal after a local edit. Not tested: client GPO
-application, the Tk console, and the timer under a real systemd.
+## English
+
+One-way synchronization of SYSVOL from the PDC emulator to other Samba domain
+controllers over a restricted SSH key; not FRS or DFS-R. The interface is German.
+Edit Group Policy and logon scripts on the PDC emulator only. The first import
+and every deletion need confirmation, local edits are never overwritten, and the
+previous tree is kept. `docs/handbuch/manual-en.pdf` has the setup steps.

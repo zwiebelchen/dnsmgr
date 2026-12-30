@@ -68,7 +68,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|smbmgr|drbdmgr|sysvol) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|smbmgr|drbdmgr) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -274,10 +274,10 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
 	elif [ "$prog" = sysvol ]; then
 		pkg=ice2k-sysvol
-		debarch=all
 		make -C "$ROOT/sysvol" -s install DESTDIR="$stage" PREFIX=/usr SYSTEMDDIR=/usr/lib/systemd/system >/dev/null
+		strip --strip-unneeded "$stage/usr/bin/sysvolmgr" 2>/dev/null || true
 		install -D -m 644 "$ROOT/sysvol/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-samba, samba-common-bin, winbind, openssh-client, systemd" "$recommends" all
+		write_control "$stage" "$pkg" "$desc" "$(shlibdeps "$stage"), python3, python3-samba, samba-common-bin, winbind, openssh-client, systemd" "$recommends"
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
 		echo " Einseitige SYSVOL-Synchronisation mit ACL-, SID- und Konfliktprüfung." >> "$stage/DEBIAN/control"
 		for s in postinst prerm; do

@@ -30,7 +30,7 @@ def run(args, timeout=60, check=True):
                        stdin=subprocess.DEVNULL, timeout=timeout,
                        env={**os.environ, 'LC_ALL': 'C.UTF-8', 'PATH': '/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:/usr/local/bin'})
     if check and p.returncode:
-        raise SyncError(f'{args[0]} failed: {(p.stderr or p.stdout).strip()[-3000:]}')
+        raise SyncError(f'{args[0]} ist fehlgeschlagen: {(p.stderr or p.stdout).strip()[-3000:]}')
     return p.stdout.strip() if check else p
 
 
@@ -38,10 +38,10 @@ def secure_dir(p):
     p.mkdir(mode=0o700, parents=True, exist_ok=True)
     s = p.lstat()
     require(stat.S_ISDIR(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o077 and p.resolve() == p,
-            'Not a private root directory: ' + str(p))
+            'Der Ordner muss root gehören und darf für andere nicht zugänglich sein: ' + str(p))
     for parent in p.parents:
         st = parent.stat()
-        require(st.st_uid == 0 and not st.st_mode & 0o022, 'Unsafe state-directory parent: ' + str(parent))
+        require(st.st_uid == 0 and not st.st_mode & 0o022, 'Ein übergeordneter Ordner ist für andere beschreibbar: ' + str(parent))
 
 
 def read(name, default=None):
@@ -95,21 +95,21 @@ def dc(receiver=False):
     from samba.samdb import SamDB
     lp = LoadParm()
     lp.load_default()
-    require(str(lp.get('server role')).lower() == 'active directory domain controller', 'Not a Samba AD DC')
+    require(str(lp.get('server role')).lower() == 'active directory domain controller', 'Dieser Server ist kein Domänencontroller.')
     realm = str(lp.get('realm')).lower()
     local = str(lp.get('netbios name')).lower() + '.' + realm
-    require(HOST.fullmatch(local), 'Invalid local DC FQDN')
+    require(HOST.fullmatch(local), 'Der Name dieses Domänencontrollers ist ungültig.')
     require(lp.get('path', 'sysvol') == str(LIVE) and
-            Path(lp.get('path', 'netlogon')) == LIVE / realm / 'scripts', 'Only default SYSVOL and NETLOGON paths supported')
+            Path(lp.get('path', 'netlogon')) == LIVE / realm / 'scripts', 'SYSVOL und NETLOGON müssen an den üblichen Orten liegen.')
     require(LIVE.is_dir() and LIVE.resolve() == LIVE and not os.path.ismount(LIVE),
-            'SYSVOL must be a regular directory, not a symlink or mountpoint')
+            'SYSVOL muss ein gewöhnlicher Ordner sein, kein Link und kein eigenes Dateisystem.')
     for section in ('sysvol', 'netlogon'):
         require(not lp.get('posix:eadb', section) and not lp.get('xattr_tdb:file', section) and
-                'xattr_tdb' not in (lp.get('vfs objects', section) or []), 'External xattr databases unsupported')
+                'xattr_tdb' not in (lp.get('vfs objects', section) or []), 'Berechtigungen in einer eigenen Datenbank (posix:eadb, xattr_tdb) werden nicht unterstützt.')
         if receiver:
-            require(lp.get('read only', section) is True, 'Receiver requires read only = yes in [sysvol] and [netlogon]')
+            require(lp.get('read only', section) is True, 'Die Freigaben SYSVOL und NETLOGON müssen hier schreibgeschützt sein (read only = yes).')
     sam = SamDB(url=lp.private_path('sam.ldb'), session_info=system_session(lp), lp=lp)
-    require(sam.host_dns_name().lower() == local, 'AD host name differs from configured DC FQDN')
+    require(sam.host_dns_name().lower() == local, 'Der Servername im Active Directory passt nicht zur Konfiguration.')
     domain = sam.domain_dn()
     sid = str(sam.get_domain_sid())
     owner = sam.search(base=domain, scope=ldb.SCOPE_BASE, attrs=['fSMORoleOwner'])[0]['fSMORoleOwner'][0].decode()
@@ -118,20 +118,20 @@ def dc(receiver=False):
     if 'dNSHostName' not in server_obj:
         server_obj = sam.search(base=server_obj['serverReference'][0].decode(), scope=ldb.SCOPE_BASE, attrs=['dNSHostName'])[0]
     pdc = server_obj['dNSHostName'][0].decode().lower()
-    require(HOST.fullmatch(pdc), 'Cannot identify PDC emulator')
+    require(HOST.fullmatch(pdc), 'Der PDC-Emulator ist nicht feststellbar.')
     if receiver:
-        require(local != pdc, 'PDC emulator cannot be a SYSVOL receiver')
+        require(local != pdc, 'Der PDC-Emulator ist die Quelle und kann nicht empfangen.')
     policies = sam.search(base='CN=Policies,CN=System,' + str(domain), scope=ldb.SCOPE_ONELEVEL,
                           expression='(objectClass=groupPolicyContainer)', attrs=['cn', 'versionNumber'])
     gpos = {row['cn'][0].decode().lower(): int(row['versionNumber'][0]) if 'versionNumber' in row else 0 for row in policies}
-    require(gpos, 'No GPOs found in AD; refusing to sync')
+    require(gpos, 'Im Active Directory wurden keine Gruppenrichtlinien gefunden.')
     return dict(realm=realm, local=local, sid=sid, pdc=pdc, gpos=gpos)
 
 
 def mapping(entries):
     result = {}
     ids = core.identities(entries)
-    require(len(ids) <= 256, 'Too many distinct SYSVOL identity mappings')
+    require(len(ids) <= 256, 'SYSVOL enthält zu viele verschiedene Besitzer.')
     for kind, ident in ids:
         # Root is invariant; other numeric IDs must resolve to the same SID on both DCs.
         if ident == 0:
@@ -139,7 +139,7 @@ def mapping(entries):
         else:
             value = run(['wbinfo', '--' + kind + '-to-sid', str(ident)], timeout=15)
             require(re.fullmatch(r'S-1-(?:[0-9]+-)*[0-9]+', value) and not value.startswith('S-1-22-'),
-                    f'No unambiguous Windows SID mapping for {kind} {ident}')
+                    f'Zu {kind} {ident} gibt es keine eindeutige SID.')
         result[f'{kind}:{ident}'] = value
     return result
 
@@ -147,19 +147,19 @@ def mapping(entries):
 def local_ids(source):
     """Samba allocates numeric IDs per DC. Resolve the source SIDs to the IDs of
     this DC, without changing idmap.ldb. Returns (kind, source id) -> local id."""
-    require(isinstance(source, dict) and 0 < len(source) <= 256, 'Invalid identity mapping')
+    require(isinstance(source, dict) and 0 < len(source) <= 256, 'Die Zuordnung der Besitzer ist ungültig.')
     result = {}
     for key, sid in source.items():
-        require(isinstance(key, str) and re.fullmatch(r'[ug]id:[0-9]{1,10}', key) and isinstance(sid, str), 'Invalid identity mapping')
+        require(isinstance(key, str) and re.fullmatch(r'[ug]id:[0-9]{1,10}', key) and isinstance(sid, str), 'Die Zuordnung der Besitzer ist ungültig.')
         kind, ident = key.split(':')
         if sid == 'root':
-            require(ident == '0', 'Invalid identity mapping')
+            require(ident == '0', 'Die Zuordnung der Besitzer ist ungültig.')
             result[kind, 0] = 0
             continue
-        require(ident != '0' and re.fullmatch(r'S-1-(?:[0-9]+-)*[0-9]+', sid) and not sid.startswith('S-1-22-'), 'Invalid identity mapping')
+        require(ident != '0' and re.fullmatch(r'S-1-(?:[0-9]+-)*[0-9]+', sid) and not sid.startswith('S-1-22-'), 'Die Zuordnung der Besitzer ist ungültig.')
         value = run(['wbinfo', '--sid-to-' + kind, sid], timeout=15)
-        require(re.fullmatch(r'[1-9][0-9]{0,9}', value) and int(value) < 2**32-1, f'No local {kind} for {sid}')
-        require(run(['wbinfo', '--' + kind + '-to-sid', value], timeout=15) == sid, f'Ambiguous local {kind} for {sid}')
+        require(re.fullmatch(r'[1-9][0-9]{0,9}', value) and int(value) < 2**32-1, f'Zu {sid} gibt es hier keine {kind}.')
+        require(run(['wbinfo', '--' + kind + '-to-sid', value], timeout=15) == sid, f'Zu {sid} gibt es hier keine eindeutige {kind}.')
         result[kind, int(ident)] = int(value)
     return result
 
@@ -201,14 +201,14 @@ def localize(root, entries, ids):
                 os.setxattr(path, attr, core.unb64(core.translate_acl(e['xattrs'][attr], ids)), follow_symlinks=False)
         if name in e['xattrs']:
             source = ndr_unpack(xattr.NTACL, core.unb64(e['xattrs'][name]))
-            require(source.version in (1, 2, 3, 4), 'Unknown NT ACL version: ' + rel)
+            require(source.version in (1, 2, 3, 4), 'Unbekannte Version der Berechtigungen: ' + rel)
             sd = source.info if source.version == 1 else source.info.sd
             wanted = sd.as_sddl(sid)
             setntacl(lp, str(path), wanted, str(sid), session, use_ntvfs=False, skip_invalid_chown=True,
                      passdb=accounts, service='sysvol')
             stored = ndr_unpack(xattr.NTACL, os.getxattr(path, name, follow_symlinks=False))
             result = stored.info if stored.version == 1 else stored.info.sd
-            require(result.as_sddl(sid) == wanted, 'NT ACL could not be reproduced on this DC: ' + rel)
+            require(result.as_sddl(sid) == wanted, 'Die Berechtigungen ließen sich hier nicht genau übernehmen: ' + rel)
             if stored.version == 4:
                 # Samba records the current time here; use the file time for repeatable previews.
                 stored.info.time = e['mtime'] // 100 + 116444736000000000
@@ -217,8 +217,8 @@ def localize(root, entries, ids):
     result = core.scan(root)
     for rel, e in entries.items():
         n = result.get(rel, {})
-        require(all(n.get(k) == e.get(k) for k in ('kind', 'size', 'sha256', 'mtime')), 'Contents changed while assigning IDs: ' + rel)
-    require(len(result) == len(entries), 'Tree changed while assigning IDs')
+        require(all(n.get(k) == e.get(k) for k in ('kind', 'size', 'sha256', 'mtime')), 'Der Inhalt hat sich beim Übernehmen geändert: ' + rel)
+    require(len(result) == len(entries), 'Der Ordner hat sich beim Übernehmen geändert.')
     return result
 
 
@@ -227,9 +227,9 @@ def check_gpt(root, entries, identity):
     folded = {k.casefold(): k for k in entries}
     for guid, version in identity['gpos'].items():
         rel = identity['realm'] + '/policies/' + guid + '/gpt.ini'
-        require(rel in folded, 'Missing GPT.INI for ' + guid)
+        require(rel in folded, 'Es fehlt GPT.INI zu ' + guid)
         data = (Path(root) / folded[rel]).read_bytes()
-        require(len(data) <= 65536, 'GPT.INI too large')
+        require(len(data) <= 65536, 'Eine GPT.INI ist zu groß.')
         if data.startswith((b'\xff\xfe', b'\xfe\xff')):
             text = data.decode('utf-16')
         else:
@@ -238,12 +238,12 @@ def check_gpt(root, entries, identity):
         parser.read_string(text)
         general = next((section for section in parser.sections() if section.lower() == 'general'), 'General')
         require((parser.getint(general, 'Version') & 0xFFFFFFFF) == (version & 0xFFFFFFFF),
-                'GPT.INI/AD version mismatch for ' + guid)
+                'GPT.INI und Active Directory haben verschiedene Versionen bei ' + guid)
     # A directory for a deleted/not-yet-replicated GPO must not be propagated either.
     prefix = identity['realm'] + '/policies/'
     for p in folded:
         if p.startswith(prefix) and '/' not in p[len(prefix):] and re.fullmatch(r'\{[a-f0-9-]+\}', p[len(prefix):]):
-            require(p[len(prefix):] in identity['gpos'], 'SYSVOL contains GPO not present in AD: ' + p)
+            require(p[len(prefix):] in identity['gpos'], 'SYSVOL enthält eine Gruppenrichtlinie, die es im Active Directory nicht gibt: ' + p)
 
 
 def acl_check():
@@ -251,9 +251,9 @@ def acl_check():
 
 
 def export():
-    require(read('source.json', False) is True, 'This DC is not enabled as SYSVOL source')
+    require(read('source.json', False) is True, 'Dieser Domänencontroller ist nicht als Quelle freigegeben.')
     ident = dc()
-    require(ident['local'] == ident['pdc'], 'Only the current PDC emulator may export SYSVOL')
+    require(ident['local'] == ident['pdc'], 'Nur der PDC-Emulator darf SYSVOL senden.')
     acl_check()
     entries = core.scan(LIVE)
     core.layout(entries, ident['realm'])
@@ -262,7 +262,7 @@ def export():
     # Build in root-only state and recheck before writing even the first byte to SSH.
     with tempfile.TemporaryFile(dir=STATE) as archive:
         core.pack(LIVE, archive, entries, ident, ids)
-        require(dc() == ident and mapping(entries) == ids, 'AD or ID mapping changed during export')
+        require(dc() == ident and mapping(entries) == ids, 'Das Active Directory hat sich während der Übertragung geändert.')
         acl_check()
         archive.seek(0)
         shutil.copyfileobj(archive, sys.stdout.buffer, length=1024*1024)
@@ -271,10 +271,10 @@ def export():
 
 def key_value(text):
     match = KEY.fullmatch(text.strip())
-    require(match, 'Expected one ssh-ed25519 public key (not a private key)')
+    require(match, 'Geben Sie genau einen öffentlichen Schlüssel an, der mit ssh-ed25519 beginnt.')
     # OpenSSH ed25519 blob: 4-byte length, algorithm, 4-byte length, 32 bytes.
     raw = core.unb64(match.group(1))
-    require(len(raw) == 51 and raw[:19] == b'\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20', 'Invalid Ed25519 key')
+    require(len(raw) == 51 and raw[:19] == b'\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20', 'Der Schlüssel ist ungültig.')
     return 'ssh-ed25519 ' + match.group(1)
 
 
@@ -283,7 +283,7 @@ def ensure_key():
     if not key.exists():
         run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'ice2k-sysvol', '-f', str(key)])
     s = key.lstat()
-    require(stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o077, 'Unsafe private key')
+    require(stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o077, 'Der private Schlüssel ist für andere zugänglich.')
     return key_value(run(['ssh-keygen', '-y', '-f', str(key)]))
 
 
@@ -297,11 +297,11 @@ def stop_timer():
 
 def configure(host, hostkey):
     host = host.lower()
-    require(HOST.fullmatch(host), 'Use the PDC FQDN (not an IP address)')
+    require(HOST.fullmatch(host), 'Geben Sie den vollständigen Namen des PDC-Emulators an, keine IP-Adresse.')
     local = dc(receiver=True)
-    require(host == local['pdc'], 'Selected source must be the current PDC emulator: ' + local['pdc'])
-    require(read('source.json', False) is not True, 'Disable source mode first')
-    require(not read('pending.json'), 'Unfinished transaction; see recovery instructions')
+    require(host == local['pdc'], 'Quelle kann nur der PDC-Emulator sein: ' + local['pdc'])
+    require(read('source.json', False) is not True, 'Sperren Sie zuerst die Quelle auf diesem Server.')
+    require(not read('pending.json'), 'Eine Übernahme wurde unterbrochen. Stellen Sie sie zuerst wieder her.')
     key = key_value(hostkey)
     ensure_key()
     existing = read('config.json')
@@ -309,24 +309,24 @@ def configure(host, hostkey):
     if cfg != existing:
         stop_timer()
         write('config.json', cfg)
-        record('configured', 'Source configured. Verify and apply a preview before enabling timer.')
+        record('configured', 'Die Quelle ist eingerichtet. Prüfen und übernehmen Sie die Änderungen, bevor Sie den Zeitplan einschalten.')
     return {'source': host, 'public_key': ensure_key()}
 
 
 def source_mode(enabled):
     if enabled:
         ident = dc()
-        require(ident['local'] == ident['pdc'], 'Only PDC emulator can be configured as source')
-        require(not timer_active() and not read('pending.json'), 'Stop receiver and resolve pending transaction first')
+        require(ident['local'] == ident['pdc'], 'Quelle kann nur der PDC-Emulator sein.')
+        require(not timer_active() and not read('pending.json'), 'Schalten Sie zuerst den Zeitplan aus, und schließen Sie eine unterbrochene Übernahme ab.')
         acl_check()
     write('source.json', bool(enabled))
     return {'source_enabled': bool(enabled)}
 
 
 def authorize(label, key=None):
-    require(LABEL.fullmatch(label), 'Invalid partner label')
+    require(LABEL.fullmatch(label), 'Der Name des Mitglieds ist ungültig.')
     if key is not None:
-        require(read('source.json', False) and dc()['local'] == dc()['pdc'], 'Enable source mode on current PDC first')
+        require(read('source.json', False) and dc()['local'] == dc()['pdc'], 'Geben Sie zuerst die Quelle auf dem PDC-Emulator frei.')
         key = key_value(key)
     sshdir = Path('/root/.ssh')
     secure_dir(sshdir)
@@ -334,15 +334,15 @@ def authorize(label, key=None):
     lines = []
     if path.exists() or path.is_symlink():
         st = path.lstat()
-        require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022, 'Unsafe authorized_keys file')
+        require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022, 'Die Datei authorized_keys ist für andere beschreibbar.')
         lines = path.read_text().splitlines()
     marker = ' ice2k-sysvol:' + label
     lines = [line for line in lines if not line.endswith(marker) or not line.startswith('restrict,command=')]
     if key is not None:
         # Refuse the same key in any other entry, especially an unrestricted one.
-        require(not any(key.split()[1] in line.split() for line in lines), 'Key already authorized; use a dedicated receiver key')
+        require(not any(key.split()[1] in line.split() for line in lines), 'Dieser Schlüssel ist schon zugelassen. Jedes Mitglied braucht einen eigenen.')
         script = str(Path(__file__).resolve())
-        require(re.fullmatch(r'/[A-Za-z0-9_./-]+', script), 'Unsafe installed path')
+        require(re.fullmatch(r'/[A-Za-z0-9_./-]+', script), 'Das Programm liegt an einem unzulässigen Ort.')
         lines.append(f'restrict,command="/usr/bin/python3 -Es {script} export" {key}{marker}')
     fd, tmp = tempfile.mkstemp(dir=sshdir)
     try:
@@ -383,7 +383,7 @@ def fetch(cfg, archive):
         p = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=archive, stderr=errors,
                            timeout=600, preexec_fn=limit)
         errors.seek(0)
-        require(p.returncode == 0, 'SSH export failed: ' + errors.read(4096).decode(errors='replace'))
+        require(p.returncode == 0, 'Die Übertragung über SSH ist fehlgeschlagen: ' + errors.read(4096).decode(errors='replace'))
         archive.seek(0)
 
 
@@ -391,15 +391,15 @@ def check_manifest(manifest, local, cfg):
     i = manifest['identity']
     require(isinstance(i, dict) and set(i) == set(local) and i['local'] == cfg['host'] and
             i['pdc'] == cfg['host'] == local['pdc'] and i['realm'] == local['realm'] and i['sid'] == local['sid'],
-            'Source identity/domain SID/PDC mismatch')
-    require(i['gpos'] == local['gpos'], 'AD GPO list/versions differ; wait for DRS replication')
+            'Die Quelle gehört zu einer anderen Domäne oder ist nicht mehr der PDC-Emulator.')
+    require(i['gpos'] == local['gpos'], 'Die Gruppenrichtlinien im Active Directory sind noch nicht repliziert. Warten Sie ab.')
     core.layout(manifest['entries'], local['realm'])
     require(set(manifest['mapping']) == {f'{kind}:{ident}' for kind, ident in core.identities(manifest['entries'])},
-            'Incomplete identity mapping')
+            'Die Zuordnung der Besitzer ist unvollständig.')
 
 
 def check_transaction():
-    require(not read('pending.json'), 'Unfinished directory swap. Stop timer and inspect pending.json; see README.')
+    require(not read('pending.json'), 'Eine Übernahme wurde unterbrochen. Stellen Sie sie zuerst wieder her.')
 
 
 def stage_for_sync(cfg, local, folder):
@@ -416,23 +416,23 @@ def safe_backup(path):
     p = Path(path)
     require(p.parent == LIVE.parent and p.name.startswith('.ice2k-sysvol-') and p.is_dir() and
             not p.is_symlink() and p.stat().st_uid == 0 and not p.stat().st_mode & 0o077,
-            'Unsafe backup directory; retain manually: ' + str(p))
+            'Die Sicherung ist unerwartet verändert und bleibt erhalten: ' + str(p))
     return p
 
 
 def synchronize(mode, token=None):
     check_transaction()
-    require(not read('source.json', False), 'Source and receiver modes are mutually exclusive')
+    require(not read('source.json', False), 'Dieser Server ist Quelle und kann nicht zugleich empfangen.')
     cfg = read('config.json')
-    require(cfg, 'Configure a source first')
+    require(cfg, 'Geben Sie zuerst die Quelle an.')
     local = dc(receiver=True)
-    require(cfg['host'] == local['pdc'], 'PDC has changed; reconfigure and preview')
+    require(cfg['host'] == local['pdc'], 'Der PDC-Emulator hat gewechselt. Geben Sie die neue Quelle an.')
     baseline = read('baseline.json')
     old = core.scan(LIVE)
     if baseline:
-        require(core.digest(old) == baseline['digest'], 'Local SYSVOL changed since last sync; conflict, no overwrite')
+        require(core.digest(old) == baseline['digest'], 'SYSVOL wurde auf diesem Server geändert (Konflikt). Es wird nichts überschrieben.')
     if mode == 'auto':
-        require(baseline and baseline['source'] == cfg, 'Initial sync or changed source requires manual preview and approval')
+        require(baseline and baseline['source'] == cfg, 'Die erste Übernahme müssen Sie selbst bestätigen.')
     folder = Path(tempfile.mkdtemp(prefix='.ice2k-sysvol-', dir=LIVE.parent))
     kept = False
     try:
@@ -445,15 +445,15 @@ def synchronize(mode, token=None):
             result['changes'] = delta  # Never hide paths behind a truncation before approval.
             return result
         if mode == 'apply':
-            require(token == approval, 'Preview no longer current; preview again')
+            require(token == approval, 'Inzwischen hat sich etwas geändert. Suchen Sie noch einmal nach Änderungen.')
         else:
-            require(not delta['deleted'], 'Source deletions require manual preview and approval')
-        require(core.scan(LIVE) == old and dc(receiver=True) == local, 'Local SYSVOL or AD changed during preparation')
+            require(not delta['deleted'], 'Auf der Quelle wurde etwas gelöscht. Löschungen müssen Sie selbst bestätigen.')
+        require(core.scan(LIVE) == old and dc(receiver=True) == local, 'SYSVOL oder Active Directory haben sich inzwischen geändert.')
         if old == new:
             acl_check()
             write('baseline.json', dict(digest=core.digest(new), source=cfg, backup=baseline.get('backup') if baseline else None,
                                             backup_digest=baseline.get('backup_digest') if baseline else None))
-            record('ok', 'SYSVOL already up to date', counts=result['counts'])
+            record('ok', 'SYSVOL ist auf dem neuesten Stand.', counts=result['counts'])
             return result
         # All staged contents and metadata must be durable before committing the swap.
         os.sync()
@@ -468,8 +468,8 @@ def synchronize(mode, token=None):
         sync_dir(LIVE.parent)
         sync_dir(folder)
         try:
-            require(core.scan(target) == old, 'Original SYSVOL changed during swap; rollback')
-            require(core.scan(LIVE) == new and dc(receiver=True) == local, 'Staged SYSVOL or AD changed during swap')
+            require(core.scan(target) == old, 'SYSVOL wurde beim Übernehmen geändert.')
+            require(core.scan(LIVE) == new and dc(receiver=True) == local, 'SYSVOL oder Active Directory haben sich beim Übernehmen geändert.')
             acl_check()
         except Exception as ex:
             # Keep both directory trees if rollback is interrupted or fails.
@@ -478,18 +478,18 @@ def synchronize(mode, token=None):
             sync_dir(folder)
             remove_state('pending.json')
             # Keep the rejected tree too; administrators may inspect it or recover a concurrent edit.
-            raise SyncError('Post-swap verification failed; original restored. Rejected tree retained at ' + str(target) + ': ' + str(ex))
+            raise SyncError('Die Prüfung nach dem Übernehmen ist fehlgeschlagen; der alte Stand ist wiederhergestellt. Der abgelehnte Stand liegt in ' + str(target) + ': ' + str(ex))
         write('baseline.json', dict(digest=core.digest(new), source=cfg, backup=str(folder), backup_digest=core.digest(old)))
         remove_state('pending.json')
-        record('ok', 'SYSVOL synchronized; previous tree retained', counts=result['counts'], backup=str(target))
+        record('ok', 'SYSVOL ist übernommen.', counts=result['counts'], backup=str(target))
         if baseline and baseline.get('backup'):
             # Only remove the previous managed backup, after a new successful transaction.
             try:
                 previous = safe_backup(baseline['backup'])
-                require(baseline.get('backup_digest') == core.digest(core.scan(previous / 'tree')), 'Previous backup changed; retain it')
+                require(baseline.get('backup_digest') == core.digest(core.scan(previous / 'tree')), 'Die vorige Sicherung wurde verändert.')
                 shutil.rmtree(previous)
             except Exception as ex:
-                record('ok', 'SYSVOL synchronized; old backup retained: ' + str(ex), counts=result['counts'], backup=str(target))
+                record('ok', 'SYSVOL ist übernommen; die vorige Sicherung bleibt erhalten: ' + str(ex), counts=result['counts'], backup=str(target))
         return result
     finally:
         if not kept:
@@ -501,12 +501,12 @@ def recover():
     # Never discard either tree, never guess which tree was authoritative.
     stop_timer()
     pending = read('pending.json')
-    require(pending, 'No interrupted transaction')
+    require(pending, 'Es wurde keine Übernahme unterbrochen.')
     folder = safe_backup(pending['folder'])
     tree = folder / 'tree'
     live_digest, other_digest = core.digest(core.scan(LIVE)), core.digest(core.scan(tree))
     require((live_digest, other_digest) in ((pending['old'], pending['new']), (pending['new'], pending['old'])),
-            'Tree contents changed since interrupted transaction; manual recovery required')
+            'Seit der Unterbrechung wurde etwas geändert. Die Wiederherstellung geht nur von Hand.')
     if live_digest == pending['new']:
         core.exchange(LIVE, tree)
         sync_dir(LIVE.parent)
@@ -516,7 +516,7 @@ def recover():
     else:
         write('baseline.json', pending['previous_baseline'])
     remove_state('pending.json')
-    record('recovered', 'Original SYSVOL restored; automatic sync remains disabled', backup=str(tree))
+    record('recovered', 'Der alte Stand ist wiederhergestellt. Der Zeitplan bleibt ausgeschaltet.', backup=str(tree))
     return {'recovered': True, 'retained': str(tree)}
 
 
@@ -539,7 +539,7 @@ def enable_timer():
     cfg, baseline = read('config.json'), read('baseline.json')
     require(cfg and baseline and cfg == baseline['source'] and cfg['host'] == local['pdc'] and
             not read('source.json', False) and core.digest(core.scan(LIVE)) == baseline['digest'],
-            'Apply a successful preview before enabling timer; check local conflicts')
+            'Übernehmen Sie zuerst die Änderungen. Danach lässt sich der Zeitplan einschalten.')
     acl_check()
     run(['systemctl', 'enable', '--now', TIMER])
     return {'timer': True}
@@ -552,8 +552,8 @@ def main():
     parser.add_argument('values', nargs='*')
     a = parser.parse_args()
     lengths = {'configure': 2, 'authorize': 2, 'revoke': 1, 'apply': 1}
-    require(len(a.values) == lengths.get(a.action, 0), 'Wrong number of arguments')
-    require(os.geteuid() == 0, 'Root privileges required')
+    require(len(a.values) == lengths.get(a.action, 0), 'Die Zahl der Angaben stimmt nicht.')
+    require(os.geteuid() == 0, 'Dafür sind Root-Rechte nötig.')
     secure_dir(STATE)
     with open(STATE / 'lock', 'a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
