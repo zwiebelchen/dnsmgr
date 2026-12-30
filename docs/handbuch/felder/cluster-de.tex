@@ -1,0 +1,49 @@
+\subsection*{Die Begriffe}
+\begin{firma}{drei Server, eine Frage}
+Das Intranet läuft auf \prog{srv3}. Fällt er aus, soll \prog{srv2} übernehmen. Aber woher weiß \prog{srv2}, ob \prog{srv3} wirklich aus ist oder nur das Kabel dazwischen? Übernähme er vorschnell, liefen beide mit derselben Adresse. Ein Cluster ist die Antwort auf diese eine Frage.
+\end{firma}
+\begin{longtab}{L{34mm}L{114mm}}{\textbf{Begriff} & \textbf{Bedeutung}}
+Knoten & ein Server im Cluster \\\addlinespace
+Quorum & Mehrheit. Nur die Seite mit mehr als der Hälfte der Stimmen darf weiterarbeiten, die andere hält an. Deshalb drei Knoten, oder zwei und ein Zeuge. \\\addlinespace
+Zeuge & kleiner dritter Server, der nur abstimmt. Er darf nicht auf einem der beiden Knoten laufen, sonst fällt er mit ihm aus. \\\addlinespace
+Fencing & schaltet den verdächtigen Knoten sicher aus, bevor ein anderer übernimmt \\\addlinespace
+Clusteradresse & IP-Adresse, die dem Dienst folgt. Clients kennen nur diese. \\\addlinespace
+Abhängigkeit & Reihenfolge und Zusammengehörigkeit: erst die Adresse, dann der Webserver, beide auf demselben Knoten \\
+\end{longtab}
+\shot[0.95]{cl-knoten}{Drei Knoten in Betrieb (Beispieldaten)}
+\shot[0.95]{cl-quorum}{Quorum: drei Knoten, zwei genügen}
+\shot[0.95]{cl-fencing}{Ein Fencing-Gerät je Knoten, überwacht von einem anderen}
+\shot[0.95]{cl-aktualisieren}{Clusterfähiges Aktualisieren in vier Schritten}
+
+\subsection*{Beispiel: das Intranet ausfallsicher machen}
+\begin{enumerate}
+\item Auf allen drei Knoten Apache installieren, dieselbe Website anlegen, den Inhalt mit DFS abgleichen (Abschnitt~\ref{sec:dfs}). In \prog{services} den Starttyp von \prog{apache2} auf \ui{Manuell} stellen. Ab jetzt startet ihn der Cluster.
+\item \ui{Dienst oder Anwendung konfigurieren...}, Clusteradresse: \prog{web-ip}, \prog{192.168.1.20/24}.
+\item Noch einmal: Dienst \prog{web}, \prog{apache2}.
+\item \ui{Abhängigkeit hinzufügen...}: \prog{web} braucht \prog{web-ip}.
+\item Erst die Adresse, dann den Dienst \ui{Online schalten...}
+\item In \prog{dnsmgr} zeigt \prog{intranet} jetzt auf \prog{192.168.1.20}.
+\end{enumerate}
+\textbf{Testen, in dieser Reihenfolge:}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Test} & \textbf{Erwartet}}
+Knoten \ui{Anhalten...} & Dienst wandert in Sekunden, keine Meldung im Browser nach erneutem Laden \\\addlinespace
+\prog{sudo systemctl kill -s KILL apache2} & Cluster startet ihn auf demselben Knoten neu \\\addlinespace
+Netzkabel ziehen & Knoten wird durch Fencing ausgeschaltet, Dienst startet woanders \\\addlinespace
+Stromkabel ziehen & Fencing über die Fernwartung geht nicht, weil auch sie keinen Strom hat. Der Dienst \textbf{bleibt stehen}, bis Sie bestätigen, dass der Knoten aus ist. Abhilfe: schaltbare Steckdosenleiste als zweites Fencing-Gerät. \\\addlinespace
+Zwei von drei Knoten aus & Der letzte hält an. Richtig so: Er hat keine Mehrheit. \\
+\end{longtab}
+Bestätigen auf der Kommandozeile, \emph{nur} wenn Sie den Knoten wirklich ausgeschaltet gesehen haben:
+\begin{lstlisting}
+sudo pcs stonith confirm srv3
+\end{lstlisting}
+
+\subsection*{Wenn etwas nicht online geht}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Zustand} & \textbf{Ursache}}
+Alle Dienste beendet, Quorum fehlt & zu wenige Knoten erreichbar. Netz zwischen den Knoten prüfen, Anschlüsse 5404 und 5405 UDP. \\\addlinespace
+Dienst \emph{Fehlgeschlagen} & \ui{Clusterereignisse} ansehen. Startet er von Hand? Danach \prog{sudo pcs resource cleanup web}. \\\addlinespace
+Dienst wandert ständig & Er scheitert auf jedem Knoten. Offline schalten, Ursache suchen. \\\addlinespace
+Nichts startet, Fencing offline & Ohne Fencing nimmt der Cluster keine Dienste in Betrieb. Fernwartung und Kennwort prüfen. \\
+\end{longtab}
+\begin{hinweis}
+Für den Alltag lohnt ein Cluster erst, wenn eine Stunde Ausfall mehr kostet als die Zeit, ihn zu pflegen. Ein zweiter Domänencontroller und eine geübte Wiederherstellung helfen den meisten Firmen mehr.
+\end{hinweis}

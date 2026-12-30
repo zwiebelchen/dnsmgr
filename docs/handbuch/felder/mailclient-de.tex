@@ -1,0 +1,27 @@
+\section{Wenn ein Client nicht verbindet}
+\begin{longtab}{L{66mm}L{82mm}}{\textbf{Beobachtung} & \textbf{Prüfen}}
+Zertifikatswarnung & Servername im Client ist \prog{mail.firma.example}, nicht \prog{srv1} oder eine Adresse. Eigene Zertifizierungsstelle verteilt? \\\addlinespace
+Empfangen geht, Senden nicht & Ausgangsserver braucht Anmeldung, Anschluss 587. Manche Hotels sperren 25. \\\addlinespace
+Anmeldung abgelehnt & Benutzername \prog{cberg}, nicht die Mailadresse. Muss das Kennwort bei der nächsten Anmeldung geändert werden, scheitern Mailprogramme. \\\addlinespace
+Im Büro geht es, draußen nicht & Weiterleitung im Router für 993, 587 und 443. Öffentlicher DNS-Eintrag. \\\addlinespace
+Draußen geht es, im Büro nicht & interner DNS-Eintrag für \prog{mail} fehlt (Abschnitt~\ref{sec:dns}) \\\addlinespace
+Gesendete Nachrichten doppelt oder gar nicht im Ordner & Im Client den richtigen Ordner für Gesendetes zuweisen \\\addlinespace
+Kalender am Handy leer & Typ \emph{Exchange} statt \emph{IMAP} einrichten. IMAP kennt keine Kalender. \\
+\end{longtab}
+Verschlüsselte Verbindung von Hand prüfen, von jedem Linux-Computer aus:
+\begin{lstlisting}
+openssl s_client -connect mail.firma.example:993 -servername mail.firma.example
+openssl s_client -connect mail.firma.example:587 -starttls smtp
+\end{lstlisting}
+
+\section{Eine Kurzanleitung zum Weitergeben}
+Drucken Sie das für neue Mitarbeitende aus und setzen Sie Ihre Namen ein:
+\begin{quote}
+\textbf{Ihre E-Mail bei Berg \& Kurz}\\[2pt]
+Im Browser: \prog{https://mail.firma.example/exchange}\\
+Benutzername und Kennwort wie am Computer.\\[2pt]
+\textbf{Am Handy:} Konto hinzufügen, \emph{Exchange}. E-Mail-Adresse, Server \prog{mail.firma.example}, Benutzername ohne \prog{@}, Domäne leer lassen.\\[2pt]
+\textbf{Handy verloren?} Sofort 110 anrufen, auch nachts. Wir sperren den Zugang.\\[2pt]
+\textbf{Verdächtige Mail?} Nichts anklicken. Weiterleiten an \prog{hilfe@firma.example}. Wir fragen Sie nie nach Ihrem Kennwort.
+\end{quote}
+

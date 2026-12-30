@@ -1,0 +1,87 @@
+\section{Die Methode}
+Fehlersuche ist Ausschließen. Vier Fragen sparen Stunden:
+\begin{enumerate}
+\item \textbf{Wer ist betroffen?} Einer: sein Konto oder sein Computer. Alle in einem Raum: Kabel, Switch, Zugangspunkt. Alle: Server.
+\item \textbf{Seit wann?} Was hat sich davor geändert? Betriebsheft, \file{/var/log/apt/history.log}.
+\item \textbf{Geht es woanders?} Dasselbe Konto an einem anderen Computer, ein anderes Konto am selben. Zwei Versuche trennen Konto, Computer und Dienst.
+\item \textbf{Was sagt die Meldung wörtlich?} Abschreiben oder fotografieren lassen. \emph{Geht nicht} ist keine Meldung.
+\end{enumerate}
+Ändern Sie immer nur \emph{eine} Sache und schreiben Sie sie auf. Hilft sie nicht, nehmen Sie sie zurück.
+
+\section{Schicht für Schicht}
+\subsection*{Netz}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Am Windows-Client} & \textbf{Deutung}}
+\prog{ipconfig /all} & Adresse \prog{169.254...}: kein DHCP. Falscher DNS-Server: Namen gehen nicht. \\\addlinespace
+\prog{ping 192.168.1.1} & Router antwortet nicht: Kabel, Switch, WLAN \\\addlinespace
+\prog{ping 192.168.1.10} & nur dieser fehlt: Server aus oder Firewall \\\addlinespace
+\prog{tracert 1.1.1.1} & Wo hört es auf? Erste Station: Router. Danach: Anbieter. \\\addlinespace
+\prog{Test-NetConnection srv2 -Port 445} & \emph{False} bei erreichbarem Server: Dienst oder Firewall \\
+\end{longtab}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Am Server} & \textbf{Deutung}}
+\prog{ip -br addr}, \prog{ip route} & Adresse und Weg ins Netz \\\addlinespace
+\prog{ss -tulpn} & Welche Dienste lauschen, an welcher Adresse? \prog{127.0.0.1:} heißt: nur für den Server selbst. \\\addlinespace
+\prog{sudo nft list ruleset} & Filterregeln \\\addlinespace
+\prog{sudo tcpdump -ni any host 192.168.1.117} & Kommt überhaupt etwas an? \\
+\end{longtab}
+
+\subsection*{Namen}
+\begin{lstlisting}
+nslookup srv2.firma.example                   # fragt den eingestellten Server
+nslookup srv2.firma.example 192.168.1.10      # fragt ausdrücklich Ihren
+ipconfig /displaydns   ipconfig /flushdns     # Gemerktes ansehen, vergessen
+\end{lstlisting}
+Antwortet nur der zweite Befehl richtig, benutzt der Client den falschen DNS-Server.
+
+\subsection*{Dienste}
+\begin{lstlisting}
+systemctl status smbd              # läuft er? letzte Meldungen
+journalctl -u smbd --since "10 min ago"
+journalctl -p err -b               # alle Fehler seit dem Start
+df -h ; free -h ; uptime           # Platte, Speicher, Last
+\end{lstlisting}
+Eine volle Platte zeigt sich selten als \emph{Platte voll}. Sie zeigt sich als Mail, die nicht ankommt, als Anmeldung, die scheitert, als Datenbank, die nicht startet. Sehen Sie bei jedem rätselhaften Fehler zuerst \prog{df -h} an, dann auch \prog{df -i}: Es können auch die Verwaltungseinträge ausgehen.
+
+\subsection*{Rechte}
+\begin{lstlisting}
+id cberg                                 # Gruppen, wie der Server sie sieht
+getfacl /srv/daten/vertrieb              # Rechte am Ordner
+namei -l /srv/daten/vertrieb/datei.odt   # Rechte auf dem ganzen Weg dorthin
+sudo -u 'FIRMA\cberg' ls /srv/daten/vertrieb   # als Clara probieren
+\end{lstlisting}
+
+\section{Freigaben}
+\begin{longtab}{L{66mm}L{82mm}}{\textbf{Windows meldet} & \textbf{Ursache und Abhilfe}}
+Der Netzwerkpfad wurde nicht gefunden (53) & Name oder Anschluss 445. Mit der Adresse versuchen: Geht es dann, ist es DNS. \\\addlinespace
+Der Netzwerkname wurde nicht gefunden (67) & Freigabe heißt anders: \prog{net view \textbackslash\textbackslash srv2} \\\addlinespace
+Zugriff verweigert (5) & Gruppe fehlt oder nach der Aufnahme nicht neu angemeldet \\\addlinespace
+Mehrfache Verbindungen zu einem Server mit verschiedenen Benutzernamen (1219) & \prog{net use * /delete}, dann neu verbinden \\\addlinespace
+Das angegebene Netzwerkkennwort ist falsch (86), aber es stimmt & gespeicherte Anmeldung: \emph{Anmeldeinformationsverwaltung} in der Systemsteuerung leeren \\\addlinespace
+Datei ist gesperrt von einem anderen Benutzer & \prog{compmgmt}, \ui{Geöffnete Dateien}: Wer? Erst anrufen, dann schließen. \\\addlinespace
+Kopieren ist langsam & \prog{perfmon} am Server: Platte oder Netz? Viele kleine Dateien sind immer langsam. \\
+\end{longtab}
+
+\section{Langsame Anmeldung}
+\begin{enumerate}
+\item Eine Minute und mehr bei \emph{Willkommen}: fast immer ein zweiter, falscher DNS-Server.
+\item Nur bei einer Person: servergespeichertes Profil mit Gigabytes, oder umgeleiteter Desktop voller Videos.
+\item Nur bei einem Computer: verwaistes Laufwerk auf einen alten Server. \prog{net use} zeigt es.
+\item Nur im WLAN: Verbindung kommt erst nach der Anmeldung.
+\item In Kiel: Standort und Subnetz fehlen (Abschnitt~\ref{sec:dssite}).
+\end{enumerate}
+
+\section{Der Server startet nicht richtig}
+\begin{enumerate}
+\item Bildschirm im Hyper-V-Manager oder über die Fernwartung ansehen. Letzte Zeile abschreiben.
+\item \emph{A start job is running for ...}: Ein Datenträger aus \file{/etc/fstab} fehlt. Anderthalb Minuten warten, danach anmelden und die Zeile berichtigen. Für Sicherungsplatten gehört \prog{nofail} dazu.
+\item \emph{You are in emergency mode}: \prog{root}-Kennwort eingeben, \prog{journalctl -xb -p err}.
+\item Dateisystemfehler: \prog{fsck} auf den genannten Datenträger, \emph{nachdem} Sie geprüft haben, dass eine Sicherung existiert.
+\item Neuer Kern schuld? Im GRUB-Menü (beim Start \key{Umschalt} oder \key{Esc}) unter \emph{Erweiterte Optionen} den vorigen wählen.
+\end{enumerate}
+
+\section{Wann Sie aufhören sollten}
+\begin{itemize}
+\item Nach einer Stunde ohne neue Erkenntnis: jemanden dazuholen und ihm das Problem erklären. Oft lösen Sie es dabei selbst.
+\item Wenn Sie Befehle aus dem Netz eintippen, die Sie nicht verstehen.
+\item Wenn der nächste Schritt Daten löschen könnte und keine Sicherung von heute da ist.
+\end{itemize}
+
