@@ -295,7 +295,7 @@ The wizard installs missing packages and also prepares the surroundings: a time 
 \subsection*{Additional domain controller}
 \begin{enumerate}
 \item Prepare a fresh standalone server with a static IPv4 address, unique computer name (at most 15 characters) and its own FQDN resolving to that address. DNS must point to an existing DC of the domain; clocks must be synchronised. Ensure a verified backup and a maintenance window.
-\item In \prog{dcpromo} choose \ui{Bestehender Domäne beitreten...} (Join existing domain), on the DC-type page from \prog{tools=srv03}, otherwise on the first page. Enter the DNS domain, source DC FQDN, an authorised domain administrator account and its password. The wizard validates the details, uses Samba DRS and configures DNS, Kerberos and services: BIND9-DLZ in a modern domain, Samba's own DNS server in a Windows 2000 compatible one. The existing AD DNS resolver remains configured.
+\item In \prog{dcpromo} choose \ui{Bestehender Domäne beitreten...} (Join existing domain), on the DC-type page from \prog{tools=srv03}, otherwise on the first page. On the following pages enter domain, account and password; the wizard suggests the source DC from DNS. The wizard validates the details, uses Samba DRS and configures DNS, Kerberos and services: BIND9-DLZ in a modern domain, Samba's own DNS server in a Windows 2000 compatible one. The existing AD DNS resolver remains configured.
 \item Review the log and replication on both DCs with \prog{samba-tool drs showrepl} and \prog{samba-tool dbcheck}; test DNS SRV records, Kerberos and logon separately. Existing file shares are not carried over.
 \end{enumerate}
 \begin{achtung}
@@ -306,21 +306,22 @@ AD database and AD DNS replicate via DRS. \textbf{SYSVOL} requires separate setu
 Run \prog{dcpromo} on the domain controller again. It then offers to:
 \begin{itemize}
 \item end Windows 2000 compatibility. This works in one direction only, and only while there are no other domain controllers.
-\item remove Active Directory: \ui{Active Directory entfernen...}, only for an identifiable single DC. \textbf{All accounts and policies of the domain are lost.} Local deletion is blocked for replica DCs, multiple DCs or uncertain topology; use the regular demotion wizard below.
+\item remove Active Directory: \ui{Active Directory entfernen...}. The wizard reads from the directory whether this is the last domain controller. If so, \textbf{all accounts and policies of the domain are lost}; otherwise it demotes the server (see below). It refuses if only read-only domain controllers would remain.
 \end{itemize}
 
 
 \subsection*{Read-only domain controller (RODC, 2008 and later)}
-With the 2008+ profile select \ui{Schreibgeschützter Domänencontroller (RODC)} in the existing join wizard. This conservative BIND9-DLZ workflow requires forest, domain and lowest DC functional levels of at least 2008, a Kerberos-authenticated writable source, working DNS and synchronized clocks. No automatic functional-level raise. Optionally enter an existing AD site configured in \prog{dssite}; otherwise Samba selects the site. Source, levels and specified site are checked before joining.
+With the 2008+ profile select \ui{Schreibgeschützter Domänencontroller (RODC)} on the source DC page. This conservative BIND9-DLZ workflow requires forest, domain and lowest DC functional levels of at least 2008, a Kerberos-authenticated writable source, working DNS and synchronized clocks. No automatic functional-level raise. Optionally enter an existing AD site configured in \prog{dssite}; otherwise Samba selects the site. Source, levels and specified site are checked before joining.
 Samba creates a real RODC; the wizard verifies the actual local database role and makes SYSVOL and NETLOGON read-only before service startup. Configure the RODC as a PDC receiver using \prog{sysvolmgr}. Retain the upstream AD resolver until acceptance; no automatic local Linux domain login configuration. Manage password replication on a writable DC in \prog{dsadmin}. Privileged local AD, group policy, site, trust and DNS management in the corresponding consoles is blocked on an RODC. Do not use other tools to write local AD/SYSVOL on the RODC.
 No RODC prestaging, delegated local administration, password preload or RODC demotion wizard. On failure retain the marker/backup and verify service state and source metadata instead of retrying blindly. Model tests passed; FOX build and live acceptance pending.
 
 \subsection*{Regular demotion of an additional DC}
+\shot[0.55]{dcpromo-entfernen}{The wizard names the remaining domain controllers}
 Only for writable Samba DCs joined with \prog{dcpromo}, with the original standalone configuration and a single-domain forest. Not the last DC, not an RODC, and not a failed DC (see the next section).
 \begin{enumerate}
 \item Ensure an externally stored, tested AD backup and local logon. All operations master (FSMO) roles must reside on other DCs. Verify a healthy remaining writable global catalog with DNS, SYSVOL and NETLOGON; check replication in both directions. Set the local DNS resolver exclusively to that partner's IPv4 address. Disable the SYSVOL source and timer on the retiring DC; move PDC, source, receivers and SSH keys as needed. Use a maintenance window without concurrent administration.
-\item On the status page select \ui{Zusätzlichen DC herabstufen...} (Demote additional DC). Enter the other DC's FQDN, domain administrator account and password. Leave \ui{Nur prüfen} (Check only) enabled first and inspect the log.
-\item To execute, clear check-only, type the local full FQDN and explicitly attest to the external backup, partner SYSVOL/DNS and local logon. The helper replicates all AD and DNS partitions to the partner, checks again and invokes regular Samba demotion. NTDS metadata and the computer account are verified at the partner.
+\item On the status page select \ui{Active Directory entfernen...} (Remove Active Directory). The wizard shows which domain controllers remain. Enter account, password and partner, tick \ui{Nur prüfen} (Check only) in the summary and inspect the log.
+\item To execute, run the wizard again without check-only and confirm the tested backup. The helper replicates all AD and DNS partitions to the partner, checks again and invokes regular Samba demotion. NTDS metadata and the computer account are verified at the partner.
 \item Samba and BIND services are stopped, the original standalone configuration restored, and only the BIND entries created by \prog{dcpromo} removed. The AD computer account remains; no automatic member-server configuration.
 \item On the surviving DC check \prog{samba-tool drs showrepl}, \prog{samba-tool fsmo show}, \prog{samba-tool ntacl sysvolcheck}, DNS SRV records, client logon and policies. On the former DC check local login, PAM/NSS/Kerberos/NTP, shares and DNS; deliberately start only required standalone services.
 \end{enumerate}
@@ -1096,14 +1097,42 @@ Encryption & For all shares under \ui{Einstellungen ändern...} \en{Change setti
 SMB 3.0 and newer only & \ui{Einstellungen ändern...}. Locks out Windows 7, Server 2008 R2 and older. \\\addlinespace
 SMB Multichannel & \ui{Einstellungen ändern...}. Uses several network connections at once. \\
 \end{tab}
-Samba is stopped briefly for each change, after a confirmation. The settings are locked on domain controllers.
+On a single server, Samba is stopped briefly for each change, after a confirmation. The settings are locked on domain controllers.
 
 \subsection*{File server cluster}
-The \ui{Dateiservercluster} branch shows the status and a preview of the configuration for CTDB on OCFS2.
-\begin{warnbox}{Setup and start are blocked}
-CTDB uses a lock file to prevent two separated nodes from writing at once. With O2CB, OCFS2 honours this kind of lock (\prog{fcntl}) on the local node only, so it does not protect anything. The branch is enabled only with the \prog{pcmk} cluster stack, which ice2k does not set up yet. The same applies to continuous availability. Until then, use a failover cluster with one active node for highly available shares.
+\shot[0.8]{smbcluster}{Two servers, one name}
+Several servers offer the same shares under one name. If one fails, another takes over. Open files stay open; access pauses meanwhile.
+
+\textbf{You need:}
+\begin{itemize}
+\item at least two Debian 13 servers that are not domain controllers, with \prog{ice2k-cli} on each
+\item a SAN LUN visible to all servers at the same time (raw format in Proxmox, not qcow2)
+\item one free client address per server
+\item clients from Windows 8 or Server 2012
+\end{itemize}
+\textbf{Setup:}
+\begin{enumerate}
+\item \ui{Dateiservercluster\then Dateiservercluster einrichten...} \en{Set up file server cluster}
+\item \ui{Server}: add the other servers through SSH with \ui{Hinzufügen...} \en{Add}.
+\item \ui{Samba 4.25}: \ui{Samba 4.25 installieren...} \en{Install}. The wizard adds trixie-backports, backs up the configuration to \file{/var/backups/ice2k-samba} and comments out settings that no longer exist.
+\item \ui{Gemeinsamer Datenträger} \en{Shared disk}: choose the LUN. An empty disk is formatted, an existing OCFS2 is kept.
+\item \ui{Zugriff für Clients} \en{Client access}: name and addresses, e.g.\ \file{192.168.20.21/24}.
+\item \ui{Verhalten bei einem Ausfall} \en{Failure behaviour}: 30 seconds suit most setups. The time must exceed a path failover in the SAN, or healthy servers restart.
+\item \ui{Domäne} \en{Domain}: an account that may add computers.
+\item \ui{Jetzt prüfen} \en{Check now}, then \ui{Fertig stellen} \en{Finish}. After an error, fix the cause and press \ui{Fertig stellen} again.
+\item Under \ui{Freigaben im Cluster} \en{Clustered shares}, create shares or choose \ui{Kontinuierliche Verfügbarkeit einschalten...} \en{Enable continuous availability}.
+\end{enumerate}
+\shot[0.7]{smbcluster-assistent}{Summary before setup}
+\begin{tab}{L{55mm}L{95mm}}{\textbf{Task} & \textbf{How}}
+Update or restart a server & \ui{Wartung beginnen...} \en{Start maintenance} on that server, then \ui{Wartung beenden} \en{End maintenance}. Running copies continue. \\\addlinespace
+See which clients are protected & \ui{Verbundene Clients} \en{Connected clients} \\\addlinespace
+Change \file{smb.conf} & On any server; the others adopt it within a minute. \\\addlinespace
+Adopt a cluster built by hand & The wizard suggests the existing values and keeps the data. \\
+\end{tab}
+\begin{warnbox}{Test before use}
+Keeping files open across a failure is still experimental in Samba 4.25. ice2k has been tested with two nodes on one machine, not with a real SAN and not with Windows. Cut the power of every server once while your programs work and copy large files before you store important data there.
 \end{warnbox}
-See \file{common/haops/SMB.md} for details.
+Use continuously available shares through SMB only, not through NFS or local programs. The SAN itself must be redundant. Details: \file{common/haops/SMB.md}.
 
 \section{Storage Replica (Disk Management)}
 \shot[0.85]{speicherreplikat}{A replica with second server and witness}

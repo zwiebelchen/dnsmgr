@@ -295,7 +295,7 @@ Der Assistent installiert fehlende Pakete und richtet auch das Umfeld ein: Zeitd
 \subsection*{Zusätzlicher Domänencontroller}
 \begin{enumerate}
 \item Einen frischen, eigenständigen Server mit statischer IPv4-Adresse, eindeutigem Rechnernamen (maximal 15 Zeichen) und eigenem FQDN auf dieser Adresse vorbereiten. DNS muss auf einen bestehenden DC der Domäne zeigen; die Uhren müssen synchron sein. Geprüfte Sicherung und Wartungsfenster vorsehen.
-\item In \prog{dcpromo} \ui{Bestehender Domäne beitreten...} wählen (ab \prog{tools=srv03} auf der DC-Typseite, sonst auf der ersten Seite). DNS-Domäne, Quell-DC (FQDN), ein berechtigtes Domänenadministratorkonto und dessen Kennwort eingeben. Der Assistent prüft die Angaben, verwendet Samba DRS und richtet DNS, Kerberos und Dienste ein: BIND9-DLZ in einer modernen Domäne, Sambas eigenen DNS-Server in einer Windows-2000-kompatiblen. Der bisherige AD-DNS-Resolver bleibt bestehen.
+\item In \prog{dcpromo} \ui{Bestehender Domäne beitreten...} wählen (ab \prog{tools=srv03} auf der DC-Typseite, sonst auf der ersten Seite). Auf den folgenden Seiten Domäne, Konto und Kennwort angeben; den Quell-DC schlägt der Assistent aus dem DNS vor. Der Assistent prüft die Angaben, verwendet Samba DRS und richtet DNS, Kerberos und Dienste ein: BIND9-DLZ in einer modernen Domäne, Sambas eigenen DNS-Server in einer Windows-2000-kompatiblen. Der bisherige AD-DNS-Resolver bleibt bestehen.
 \item Das Protokoll und die Replikation auf beiden DCs mit \prog{samba-tool drs showrepl} und \prog{samba-tool dbcheck} prüfen; DNS-SRV, Kerberos und Anmeldung separat testen. Bestehende Dateifreigaben werden nicht übernommen.
 \end{enumerate}
 \begin{achtung}
@@ -306,21 +306,22 @@ AD-Datenbank und AD-DNS werden per DRS repliziert. \textbf{SYSVOL} muss nach dem
 Rufen Sie \prog{dcpromo} auf dem Domänencontroller erneut auf. Es bietet dann an:
 \begin{itemize}
 \item die Windows-2000-Kompatibilität aufzuheben. Das geht nur in diese Richtung und nur, solange es keine weiteren Domänencontroller gibt.
-\item \ui{Active Directory entfernen...} nur bei nachweisbarem Einzel-DC. \textbf{Alle Konten und Richtlinien der Domäne gehen verloren.} Bei Replikat-DCs, mehreren DCs oder unklarer Topologie ist die lokale Löschung gesperrt; stattdessen den regulären Assistenten unten verwenden.
+\item \ui{Active Directory entfernen...}. Ob dies der letzte Domänencontroller ist, liest der Assistent aus dem Verzeichnis. Beim letzten \textbf{gehen alle Konten und Richtlinien der Domäne verloren}; sonst stuft er den Server herab (siehe unten). Bleiben nur schreibgeschützte Domänencontroller übrig, lehnt er ab.
 \end{itemize}
 
 
 \subsection*{Schreibgeschützter Domänencontroller (RODC, ab 2008)}
-Ab Profil 2008 im bisherigen Beitrittsassistenten die Option \ui{Schreibgeschützter Domänencontroller (RODC)} wählen. Der konservative BIND9-DLZ-Pfad benötigt Gesamtstruktur-, Domänen- und niedrigste DC-Funktionsebene mindestens 2008, einen authentifiziert schreibbaren Quell-DC und funktionierende Kerberos-Authentifizierung, DNS und Zeitsynchronisation. Keine automatische Anhebung. Optional einen bereits in \prog{dssite} vorhandenen Standort eintragen; ohne Angabe wählt Samba den Standort. Der Assistent prüft Quelle, Funktionsebenen und angegebenen Standort vor dem Beitritt.
+Ab Profil 2008 auf der Seite mit dem Quell-DC die Option \ui{Schreibgeschützter Domänencontroller (RODC)} wählen. Der konservative BIND9-DLZ-Pfad benötigt Gesamtstruktur-, Domänen- und niedrigste DC-Funktionsebene mindestens 2008, einen authentifiziert schreibbaren Quell-DC und funktionierende Kerberos-Authentifizierung, DNS und Zeitsynchronisation. Keine automatische Anhebung. Optional einen bereits in \prog{dssite} vorhandenen Standort eintragen; ohne Angabe wählt Samba den Standort. Der Assistent prüft Quelle, Funktionsebenen und angegebenen Standort vor dem Beitritt.
 Samba legt einen tatsächlichen RODC an; der Assistent überprüft den lokalen Datenbanktyp und setzt SYSVOL/NETLOGON vor dem Dienststart schreibgeschützt. Danach über \prog{sysvolmgr} den RODC als Empfänger des PDC einrichten. Den vorhandenen AD-DNS-Resolver bis zur Abnahme beibehalten; keine automatische lokale Linux-Domänenanmeldung. Kennwortreplikation auf dem schreibbaren DC in \prog{dsadmin} verwalten. Privilegierte lokale AD-, Gruppenrichtlinien-, Standort-, Vertrauens- und DNS-Verwaltung auf dem RODC ist in den entsprechenden Konsolen gesperrt. Andere Werkzeuge nicht für AD-/SYSVOL-Schreibzugriffe am RODC verwenden.
 Kein RODC-Staging, keine delegierte lokale Administration, keine Kennwort-Vorabladung und keine RODC-Herabstufung im Assistenten. Bei Fehlern Marker/Sicherung erhalten, Dienstzustand und Metadaten am Quell-DC prüfen; nicht erneut beitreten. Modelltests bestanden, FOX-GUI-Build und Live-Abnahme stehen noch aus.
 
 \subsection*{Zusätzlichen DC regulär herabstufen}
+\shot[0.55]{dcpromo-entfernen}{Der Assistent nennt die verbleibenden Domänencontroller}
 Nur für mit \prog{dcpromo} hinzugefügte schreibbare Samba-DCs mit ursprünglicher Standalone-Konfiguration und genau einer Domäne in der Gesamtstruktur. Kein letzter DC, kein RODC und kein ausgefallener DC (dafür der folgende Abschnitt).
 \begin{enumerate}
 \item Eine extern gespeicherte, geprüfte AD-Sicherung und lokale Anmeldung sicherstellen. Alle Betriebsmasterrollen (FSMO) müssen auf anderen DCs liegen. Einen gesunden verbleibenden schreibbaren Global Catalog mit DNS, SYSVOL und NETLOGON prüfen; Replikation in beide Richtungen kontrollieren. DNS des lokalen Servers ausschließlich auf die IPv4-Adresse dieses Partners einstellen. SYSVOL-Quelle und Timer auf dem zu entfernenden DC deaktivieren; gegebenenfalls PDC, Quelle, Empfänger und SSH-Schlüssel umstellen. Wartungsfenster ohne parallele Verwaltungsänderungen.
-\item Auf der Statusseite \ui{Zusätzlichen DC herabstufen...} wählen. Den anderen DC per FQDN, Domänenadministratorkonto und Kennwort angeben. \ui{Nur prüfen} zunächst aktiviert lassen; Protokoll lesen.
-\item Zum Ausführen die Option deaktivieren, eigenen vollständigen FQDN eintippen und externe Sicherung, SYSVOL/DNS des Partners und lokale Anmeldung ausdrücklich bestätigen. Der Helfer repliziert alle AD- und DNS-Partitionen zum Partner, prüft erneut und ruft die reguläre Samba-Herabstufung auf. NTDS-Metadaten und Computerkonto werden am Partner kontrolliert.
+\item Auf der Statusseite \ui{Active Directory entfernen...} wählen. Der Assistent zeigt, welche Domänencontroller bleiben. Konto, Kennwort und den Partner angeben, in der Zusammenfassung \ui{Nur prüfen} ankreuzen und das Protokoll lesen.
+\item Zum Ausführen den Assistenten noch einmal ohne \ui{Nur prüfen} durchlaufen und die geprüfte Sicherung bestätigen. Der Helfer repliziert alle AD- und DNS-Partitionen zum Partner, prüft erneut und ruft die reguläre Samba-Herabstufung auf. NTDS-Metadaten und Computerkonto werden am Partner kontrolliert.
 \item Samba- und BIND-Dienste werden gestoppt, die ursprüngliche Standalone-Konfiguration wiederhergestellt und nur die von \prog{dcpromo} erzeugten BIND-Einträge entfernt. Das AD-Computerkonto bleibt bestehen; keine automatische Einrichtung als Mitgliedsserver.
 \item Auf dem verbleibenden DC \prog{samba-tool drs showrepl}, \prog{samba-tool fsmo show}, \prog{samba-tool ntacl sysvolcheck}, DNS-SRV, Client-Anmeldung und Gruppenrichtlinien prüfen. Auf dem ehemaligen DC lokale Anmeldung, PAM/NSS/Kerberos/NTP, Freigaben und DNS prüfen; benötigte Standalone-Dienste bewusst starten.
 \end{enumerate}
@@ -1096,14 +1097,42 @@ Verschlüsselung & Für alle Freigaben unter \ui{Einstellungen ändern...}, für
 Nur SMB 3.0 und neuer & \ui{Einstellungen ändern...}. Sperrt Windows 7, Server 2008 R2 und älter aus. \\\addlinespace
 SMB-Multichannel & \ui{Einstellungen ändern...}. Nutzt mehrere Netzwerkverbindungen gleichzeitig. \\
 \end{tab}
-Samba wird für jede Änderung kurz beendet; vorher fragt das Programm nach. Auf einem Domänencontroller sind die Einstellungen gesperrt.
+Auf einem einzelnen Server wird Samba für jede Änderung kurz beendet; vorher fragt das Programm nach. Auf einem Domänencontroller sind die Einstellungen gesperrt.
 
 \subsection*{Dateiservercluster}
-Der Zweig zeigt den Status und eine Vorschau der Konfiguration für CTDB auf OCFS2.
-\begin{warnbox}{Einrichten und Starten sind gesperrt}
-CTDB verhindert mit einer Sperrdatei, dass zwei getrennte Knoten zugleich schreiben. OCFS2 gibt diese Art von Sperre (\prog{fcntl}) mit O2CB nur auf dem eigenen Knoten weiter; sie schützt also nicht. Frei wird der Zweig erst mit dem Cluster-Stack \prog{pcmk}, den ice2k noch nicht einrichtet. Dasselbe gilt für die kontinuierliche Verfügbarkeit. Für ausfallsichere Freigaben nehmen Sie bis dahin einen Failovercluster, in dem immer nur ein Knoten aktiv ist.
+\shot[0.8]{smbcluster}{Zwei Server, ein Name}
+Mehrere Server bieten dieselben Freigaben unter einem Namen an. Fällt einer aus, übernimmt ein anderer. Offene Dateien bleiben offen; der Zugriff steht währenddessen still.
+
+\textbf{Sie brauchen:}
+\begin{itemize}
+\item mindestens zwei Server mit Debian 13, keine Domänencontroller; \prog{ice2k-cli} auf jedem
+\item eine SAN-LUN, die alle Server gleichzeitig sehen (in Proxmox im Format raw, nicht qcow2)
+\item je Server eine freie Adresse für Clients
+\item Clients ab Windows 8 oder Server 2012
+\end{itemize}
+\textbf{Einrichten:}
+\begin{enumerate}
+\item \ui{Dateiservercluster\then Dateiservercluster einrichten...}
+\item \ui{Server}: die anderen Server mit \ui{Hinzufügen...} über SSH aufnehmen.
+\item \ui{Samba 4.25}: \ui{Samba 4.25 installieren...}. Der Assistent trägt trixie-backports ein, sichert die Konfiguration nach \file{/var/backups/ice2k-samba} und kommentiert Einstellungen aus, die es nicht mehr gibt.
+\item \ui{Gemeinsamer Datenträger}: LUN wählen. Ein leerer Datenträger wird formatiert, ein vorhandenes OCFS2 übernommen.
+\item \ui{Zugriff für Clients}: Name und Adressen, z.\,B. \file{192.168.20.21/24}.
+\item \ui{Verhalten bei einem Ausfall}: 30 Sekunden passen meist. Die Zeit muss länger sein als ein Pfadwechsel im SAN, sonst starten gesunde Server neu.
+\item \ui{Domäne}: Konto angeben, das Computer aufnehmen darf.
+\item \ui{Jetzt prüfen}, dann \ui{Fertig stellen}. Nach einem Fehler beheben Sie die Ursache und drücken noch einmal \ui{Fertig stellen}.
+\item Unter \ui{Freigaben im Cluster} Freigaben anlegen oder bei vorhandenen \ui{Kontinuierliche Verfügbarkeit einschalten...} wählen.
+\end{enumerate}
+\shot[0.7]{smbcluster-assistent}{Zusammenfassung vor dem Einrichten}
+\begin{tab}{L{55mm}L{95mm}}{\textbf{Aufgabe} & \textbf{Weg}}
+Server aktualisieren oder neu starten & Auf diesem Server \ui{Wartung beginnen...}, danach \ui{Wartung beenden}. Laufende Kopien gehen weiter. \\\addlinespace
+Sehen, welche Clients geschützt sind & \ui{Verbundene Clients} \\\addlinespace
+\file{smb.conf} ändern & Auf einem beliebigen Server; die anderen übernehmen sie innerhalb einer Minute. \\\addlinespace
+Cluster von Hand übernehmen & Der Assistent schlägt die vorhandenen Angaben vor und behält die Daten. \\
+\end{tab}
+\begin{warnbox}{Vor dem Einsatz testen}
+Die Übernahme offener Dateien ist in Samba 4.25 noch ein Versuch. ice2k hat sie mit zwei Knoten auf einem Rechner geprüft, nicht mit echtem SAN und nicht mit Windows. Schalten Sie jeden Server einmal hart aus, während Ihre Programme arbeiten und große Dateien kopieren, bevor Sie wichtige Daten darauf legen.
 \end{warnbox}
-Einzelheiten stehen in \file{common/haops/SMB.md}.
+Kontinuierlich verfügbare Freigaben nur über SMB verwenden, nicht über NFS oder lokale Programme. Das SAN selbst muss redundant sein. Einzelheiten: \file{common/haops/SMB.md}.
 
 \section{Speicherreplikat (Datenträgerverwaltung)}
 \shot[0.85]{speicherreplikat}{Ein Replikat mit zweitem Server und Zeuge}
