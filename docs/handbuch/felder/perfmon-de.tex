@@ -1,0 +1,72 @@
+\subsection*{Alle Leistungsindikatoren}
+\begin{longtab}{L{84mm}L{64mm}}{\textbf{Indikator} & \textbf{Sagt aus}}
+\multicolumn{2}{@{}l}{\textbf{Prozessor}} \\
+\ui{Prozessorzeit (\%)} & Auslastung insgesamt \\
+\ui{Benutzerzeit (\%)}, \ui{Privilegierte Zeit (\%)} & Programme, Systemkern. Viel Kernzeit deutet auf Treiber, Netz oder Platte. \\
+\ui{Interruptzeit (\%)}, \ui{DPC-Zeit (\%)} & Arbeit für Geräte. Dauerhaft über 10: Netzwerkkarte oder Treiber prüfen. \\
+\ui{Wartezeit auf E/A (\%)} & Prozessor wartet auf die Platte. Hoch und \ui{Prozessorzeit} niedrig: Platte ist schuld. \\
+\ui{Leerlaufzeit (\%)} & Rest \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{System}} \\
+\ui{Prozessor-Warteschlangenlänge} & Programme, die auf Rechenzeit warten. Dauerhaft mehr als zwei je Kern: zu wenig Prozessor. \\
+\ui{Mittlere Auslastung (1 Minute)} & \emph{load average} unter Linux \\
+\ui{Kontextwechsel/s}, \ui{Interrupts/s} & nur im Vergleich mit früher aussagekräftig \\
+\ui{Prozesse}, \ui{Threads}, \ui{Systembetriebszeit} & steigt die Zahl der Prozesse über Tage, vergisst ein Dienst aufzuräumen \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Speicher und Auslagerungsdatei}} \\
+\ui{Verfügbare Bytes}, \ui{Verfügbare MB} & was Programme noch bekommen können \\
+\ui{Zugesicherte Bytes}, \ui{Zusagegrenze}, \ui{Zugesicherte verwendete Bytes (\%)} & versprochener Speicher. Nahe 100: Programme werden bald beendet. \\
+\ui{Cachebytes} & Linux nutzt freien Speicher als Zwischenspeicher. Viel davon ist \emph{gut}. \\
+\ui{Seiten/s}, \ui{Seiteneingabe/s}, \ui{Seitenausgabe/s} & Verkehr mit der Platte \\
+\ui{Seitenfehler/s} & harmlos, meist ohne Plattenzugriff \\
+\ui{Belegung (\%)} der Auslagerungsdatei & etwas ist normal, wachsend nicht \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Physikalischer Datenträger}} \\
+\ui{Zeit (\%)} & bei SSD und RAID wenig aussagekräftig, weil sie vieles gleichzeitig tun \\
+\ui{Mittlere Sek./Übertragung} & der beste Wert: SSD unter 0,002, Festplatte unter 0,020 \\
+\ui{Durchschnittl. Warteschlangenlänge des Datenträgers} & wartende Aufträge \\
+\ui{Übertragungen/s}, \ui{Lesevorgänge/s}, \ui{Schreibvorgänge/s} & eine Festplatte schafft etwa 100 bis 200 \\
+\ui{Bytes gelesen/s}, \ui{Bytes geschrieben/s} & Durchsatz \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Logischer Datenträger}} \\
+\ui{Freier Speicherplatz (\%)}, \ui{MB frei} & Warnung unter 15 Prozent anlegen \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Netzwerkschnittstelle}} \\
+\ui{Gesamtanzahl Bytes/s}, \ui{Empfangene Bytes/s}, \ui{Gesendete Bytes/s} & 1 Gbit/s sind etwa 118 Millionen \\
+\ui{Empfangene Pakete, Fehler}, \ui{Ausgehende Pakete, Fehler} & muss 0 sein. Sonst Kabel, Stecker, Switch. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{TCP}} \\
+\ui{Hergestellte Verbindungen} & offene Verbindungen \\
+\ui{Segmente/s}, \ui{Erneut übertragene Segmente/s} & mehr als ein Prozent wiederholt: Leitung schlecht \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Prozess}} \\
+\ui{Prozessorzeit (\%)} & welches Programm. Kann über 100 liegen, 100 ist ein Kern. \\
+\ui{Arbeitsseiten} & benutzter Speicher. Wächst er tagelang, hat das Programm ein Leck. \\
+\ui{Virtuelle Größe}, \ui{Threadanzahl}, \ui{Verstrichene Zeit}, \ui{Prozesskennung} & Ergänzungen \\
+\end{longtab}
+
+\subsection*{Eigenschaften des Diagramms}
+\begin{longtab}{L{78mm}L{70mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Alle Leistungsindikatoren} oder \ui{Leistungsindikatoren wählen}; \ui{Alle Instanzen} oder \ui{Instanzen wählen} & \prog{\_Total} ist die Summe, sonst einzelne Kerne oder Platten \\
+\ui{Automatisch aktualisieren alle} & 1 Sekunde zum Suchen, 15 zum Beobachten \\
+\ui{Datenquelle}: \ui{Aktueller Vorgang} oder Protokolldatei & live oder Aufzeichnung \\
+\ui{Legende}, \ui{Wertleiste}, \ui{Vertikales Raster}, \ui{Horizontales Raster}, \ui{Vertikale Skala} & Darstellung \\
+Skalierung eines Indikators & Bytes und Prozent passen nicht in ein Bild. Verkleinern Sie Bytes mit 0,000001. \\
+\ui{Markierung} (\key{Strg+H}) & hebt die gewählte Linie hervor \\
+\ui{Anzeige fixieren}, \ui{Anzeige löschen} & anhalten, von vorn \\
+\ui{Eigenschaften kopieren}, \ui{Leistungsindikatorenliste einfügen} & Auswahl in ein anderes Fenster übernehmen \\
+\end{longtab}
+
+\subsection*{Protokolle und Warnungen}
+\begin{longtab}{L{78mm}L{70mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Protokolldateiname}, Anhang & Name mit Datum oder Nummer \\
+\ui{Protokolldateigröße}: \ui{Unbegrenzt}, \ui{Beschränkt auf} & immer beschränken \\
+\ui{Manuell (über das Kontextmenü)} oder Zeitpunkt & Beginn und Ende \\
+\ui{Wenn die Protokolldatei voll ist} & aufhören oder neue beginnen \\
+\ui{Folgenden Befehl ausführen} & nach dem Schließen, etwa komprimieren \\\addlinespace
+\ui{Einen Eintrag im Ereignisprotokoll der Anwendung protokollieren} & Warnung erscheint in \prog{eventvwr} \\
+\ui{Leistungsdatenprotokoll starten} & zeichnet ab dem Moment auf, in dem es klemmt \\
+\ui{Folgendes Programm ausführen} & eigenes Skript, läuft als root \\
+\end{longtab}
+
+\subsection*{Beispiel: \emph{jeden Montag um neun ist alles langsam}}
+\begin{enumerate}
+\item Protokoll \prog{Montag}, Mo 8 bis 10 Uhr, alle 15 Sekunden: \ui{Prozessorzeit (\%)}, \ui{Verfügbare MB}, \ui{Mittlere Sek./Übertragung}, \ui{Gesamtanzahl Bytes/s}.
+\item Zum Vergleich dasselbe am Dienstag.
+\item Beide nebeneinander: Prozessor gleich, Netz gleich, Platte am Montag bei 0,080 statt 0,006 Sekunden.
+\item \ui{Prozess} hinzunehmen, oder \prog{sudo iotop -o}: die Sicherung vom Wochenende läuft noch.
+\item Sicherung auf Samstag früh legen. Am nächsten Montag noch einmal messen.
+\end{enumerate}

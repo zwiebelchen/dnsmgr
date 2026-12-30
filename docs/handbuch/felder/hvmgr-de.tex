@@ -1,0 +1,74 @@
+\subsection*{Der Assistent, Seite für Seite}
+\begin{longtab}{L{72mm}L{76mm}}{\textbf{Seite oder Feld} & \textbf{Empfehlung}}
+\ui{Name und Speicherort angeben} & Name wie der spätere Rechnername. Speicherort auf der schnellen Platte. \\\addlinespace
+\ui{Generation angeben} & Generation 2 für alles Aktuelle \\\addlinespace
+\ui{Speicher zuweisen} & Linux ohne Desktop 2 GB, Windows Server 4 GB, Windows 11 8 GB \\
+\ui{Dynamischen Arbeitsspeicher für diesen virtuellen Computer verwenden} & ja, außer bei Datenbanken und Domänencontrollern \\\addlinespace
+\ui{Netzwerk konfigurieren} & \emph{Extern}, wenn andere ihn erreichen sollen \\\addlinespace
+\ui{Virtuelle Festplatte erstellen} & neu, Größe eher großzügig: Belegt wird nur, was benutzt wird \\
+\ui{Vorhandene virtuelle Festplatte verwenden} & aus einer Kopie oder einem fertigen Abbild \\
+\ui{Virtuelle Festplatte später anfügen} & selten \\\addlinespace
+\ui{Betriebssystem von einer Abbilddatei (ISO) installieren} & ISO vorher auf den Server legen \\
+\ui{Betriebssystem zu einem späteren Zeitpunkt installieren} & leer anlegen \\\addlinespace
+\ui{Virtuellen Computer nach dem Fertigstellen des Vorgangs starten} & erst nach einem Blick in die Einstellungen \\
+\end{longtab}
+
+\subsection*{Virtuelle Festplatten}
+\begin{longtab}{L{40mm}L{108mm}}{\textbf{Art} & \textbf{Bedeutung}}
+\ui{Dynamisch erweiterbar} & wächst mit. Der Normalfall. Achten Sie darauf, dass die Platte des Servers nicht vollläuft: Dann halten \emph{alle} virtuellen Computer an. \\\addlinespace
+\ui{Feste Größe} & belegt sofort alles, etwas schneller und berechenbar \\\addlinespace
+\ui{Differenzierung} & speichert nur Unterschiede zu einer übergeordneten Platte. Für Tests: zehn Computer aus einer Vorlage. Ändern oder löschen Sie die übergeordnete, sind alle verloren. \\
+\end{longtab}
+\begin{longtab}{L{60mm}L{88mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Datenträger bearbeiten...}: \ui{Komprimieren} & gibt ungenutzten Platz zurück. Computer vorher ausschalten. \\
+Konvertieren, Erweitern & Art wechseln, vergrößern. Danach die Partition im Gast erweitern. \\
+\ui{Datenträger überprüfen...}, \ui{Übergeordnete überprüfen...} & Größe, Art und ob die Kette stimmt \\
+\end{longtab}
+
+\subsection*{Einstellungen, Feld für Feld}
+\begin{longtab}{L{78mm}L{70mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\multicolumn{2}{@{}l}{\textbf{Sicherheit (Generation 2)}} \\
+\ui{Sicheren Start aktivieren (Secure Boot)} & startet nur unterschriebene Systeme. Passt zu Windows und Debian. \\
+\ui{Trusted Platform Module aktivieren (TPM 2.0)} & Pflicht für Windows 11, nötig für BitLocker \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Laufwerke und Anschlüsse}} \\
+\ui{Abbilddatei}, \ui{Physisches CD/DVD-Laufwerk des Servers (/dev/sr0)} & Inhalt des virtuellen Laufwerks \\
+COM: \ui{Benannte Pipe (Socket-Datei auf dem Server)}, \ui{Netzwerk (Telnet), Adresse:Anschluss} & serielle Konsole für Geräte ohne Bildschirm. Telnet ist unverschlüsselt, deshalb nur auf \prog{127.0.0.1}. \\
+\ui{Virtuelle Soundkarte hinzufügen}, \ui{Keine Anzeige} & Ton und Bild \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Netzwerkkarte}} \\
+\ui{VLAN-ID verwenden} & Karte gehört in dieses VLAN. Der Switch muss es bis zum Server führen. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Integrationsdienste}} \\
+\ui{Gastagent (Herunterfahren, IP-Adressen, Datenaustausch)} & im Gast das Paket \prog{qemu-guest-agent} installieren. Ohne ihn sehen Sie keine Adresse, und das Herunterfahren kann hängen. \\
+\ui{Uhr in Ortszeit stellen (für Windows-Gäste)} & sonst geht Windows eine oder zwei Stunden falsch \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Automatische Startaktion}} \\
+\ui{Diesen virtuellen Computer immer automatisch starten} & für alle Server. Verzögerung in Sekunden: erst der Domänencontroller, eine Minute später die übrigen. \\
+\end{longtab}
+
+\subsection*{Verschieben, Feld für Feld}
+\begin{longtab}{L{84mm}L{64mm}}{\textbf{Auswahl} & \textbf{Bedeutung}}
+\ui{Virtuellen Computer verschieben} & auf einen anderen Server \\
+\ui{Speicher des virtuellen Computers verschieben} & nur die Festplatten, auf demselben Server, auch im Betrieb \\
+\ui{Original nach dem Kopieren behalten (als unbenutzte Festplatte)} & Rückweg offenhalten \\\addlinespace
+\ui{Im laufenden Betrieb verschieben (Livemigration)} & keine Unterbrechung \\
+\ui{Die Festplatten liegen auf einem Speicher, den beide Server benutzen} & es wandert nur der Arbeitsspeicher, dauert Sekunden \\
+\ui{Herunterfahren, kopieren und am Ziel starten} & geht immer, auch zwischen verschiedenen Systemen \\\addlinespace
+\ui{Virtuellen Computer kopieren (neue eindeutige Kennung erstellen)} & beim Importieren, wenn das Original weiter läuft \\
+\end{longtab}
+
+\subsection*{Zusätzliche Felder bei Proxmox}
+\begin{longtab}{L{78mm}L{70mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{UEFI statt BIOS verwenden (Generation 2)}, \ui{Schlüssel für den sicheren Start eintragen (Secure Boot)} & wie oben \\
+\ui{Dynamischer Arbeitsspeicher (Ballooning)} & Gast gibt ungenutzten Speicher zurück \\
+\ui{Firewall von Proxmox für diese Karte verwenden} & Regeln aus Proxmox gelten \\
+\ui{Netzwerkkabel abgezogen} & Karte ist da, aber ohne Verbindung. Gut, um eine Wiederherstellung ohne Netz zu prüfen. \\
+\ui{Freien Platz an den Speicher zurückgeben (Discard)}, \ui{Dem Gast als SSD melden} & beide zusammen, auf SSD und Thin-LVM \\
+\ui{Bei Sicherungen einschließen} & Haken weg nur bei Platten, die Sie nicht brauchen \\
+\end{longtab}
+
+\subsection*{Beispiel: die vier Server von Berg \& Kurz}
+\begin{tab}{L{16mm}L{22mm}L{26mm}L{28mm}L{48mm}}{ & \textbf{CPU} & \textbf{RAM} & \textbf{Platte} & \textbf{Start}}
+\prog{srv1} & 2 & 4 GB fest & 40 GB & sofort \\
+\prog{srv2} & 2 & 4--8 GB & 40 GB + 2 TB & nach 60 Sekunden \\
+\prog{srv3} & 2 & 2--4 GB & 40 GB & nach 90 Sekunden \\
+\prog{srv4} & 6 & 8--24 GB & 80 GB & nach 90 Sekunden \\
+\end{tab}
+Der Server selbst behält 4 GB für sich. Der Hyper-V-Server ist \emph{kein} Mitglied der Domäne, die auf ihm läuft, oder hat zumindest ein lokales Konto. Sonst kommen Sie nach einem Stromausfall nicht an ihn heran, weil \prog{srv1} noch aus ist.

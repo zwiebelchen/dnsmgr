@@ -1,0 +1,33 @@
+\section{Jedes Feld im System-Manager}
+\begin{longtab}{L{80mm}L{68mm}}{\textbf{Feld} & \textbf{Bedeutung und Empfehlung}}
+\multicolumn{2}{@{}l}{\textbf{Nachrichtenübermittlung, Standards}} \\
+\ui{Größe von Nachrichten (Senden und Empfangen)}, \ui{Maximum (KB)} & 25\,600 bis 51\,200. Mehr nimmt die Gegenseite meist nicht an. \\
+\ui{Empfängerbegrenzungen} & Empfänger je Nachricht. 200 genügt und bremst Missbrauch. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{SMTP}} \\
+\ui{Identifikation des virtuellen Servers} & Adresse und Anschluss \\
+\ui{Verbindungen begrenzen auf} & Schutz vor Überlastung \\
+\ui{Protokoll aktivieren} & jede Verbindung mitschreiben, zur Fehlersuche \\
+\ui{Zugriffssteuerung}, \ui{Standardauthentifizierung (Active Directory-Konto) zulassen} & Anmeldung mit Domänenkonto \\
+\ui{Anmeldung nur über eine verschlüsselte Verbindung (TLS)} & ja \\
+\ui{Sichere Kommunikation}, \ui{TLS-Verschlüsselung für alle Verbindungen erforderlich} & nein auf Anschluss 25: Mail von Servern ohne TLS ginge verloren \\
+\ui{Erweiterte Übermittlung} & Name des Servers (\prog{mail.firma.example}) und Smarthost \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{IMAP4 und POP3}} \\
+\ui{POP3 aktivieren} & nein, wenn niemand es braucht. POP3 holt Mail auf \emph{ein} Gerät, IMAP zeigt sie auf allen. \\
+\ui{Klartextanmeldung nur über eine verschlüsselte Verbindung (TLS)} & ja \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{HTTP}} \\
+\ui{Formularbasierte Authentifizierung aktivieren} & Anmeldeseite statt Browserfenster (Fassung 2003). Nur so meldet \emph{Abmelden} wirklich ab. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Filter (Nachrichtenübermittlung und SMTP)}} \\
+\ui{Verbindung trennen, wenn die Adresse dem Filter entspricht} & bei gesperrten Absendern \\
+\ui{Globale Listen für Zulassen und Verweigern} & Adressen von Servern. Zulassen geht vor. \\
+\ui{Empfänger filtern, die nicht im Verzeichnis enthalten sind} & ja. Sonst antworten Sie auf Spam mit Fehlermeldungen an Unbeteiligte. \\
+\ui{Gatewayblockierungskonfiguration} & ab welcher Bewertung abgelehnt wird \\
+\ui{Konfiguration für Junk-E-Mail im Informationsspeicher} & ab welcher Bewertung in den Junk-Ordner \\
+\ui{Absenderfilter anwenden}, \ui{Empfängerfilter anwenden}, \ui{Verbindungsfilter anwenden} & \textbf{am SMTP-Server.} Ohne diese Haken sind die Regeln eingestellt, aber unwirksam. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Warteschlangen}} \\
+\ui{Suche starten} & nach Absender, Empfänger, Zustand \\
+\ui{Fixierung aufheben} & angehaltene Nachricht wieder freigeben \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{DKIM}} \\
+\ui{Schlüssel löschen} & erst einen neuen veröffentlichen, zwei Tage warten, dann den alten löschen \\
+\end{longtab}
+Im Assistenten \prog{exsetup} stehen dazu \ui{ForestPrep} und \ui{DomainPrep}: Sie bereiten das Verzeichnis vor. Im Normalfall erledigt \ui{Typisch} beides mit. \ui{Neue Exchange-Organisation erstellen} wählen Sie genau einmal je Gesamtstruktur.
+

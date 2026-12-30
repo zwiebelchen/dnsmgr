@@ -1,0 +1,63 @@
+\subsection*{Jedes Register einer Website}
+\begin{longtab}{L{78mm}L{70mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\multicolumn{2}{@{}l}{\textbf{Website}} \\
+\ui{Identifikation}: Beschreibung, IP-Adresse, Anschluss, SSL-Anschluss & \emph{Keine zugewiesen} heißt: auf allen Adressen des Servers \\
+\ui{Mehrere Identitäten für diese Website}, \ui{Hostheadernamen} & eine Site unter mehreren Namen: \prog{www.firma.example} und \prog{firma.example} \\
+Verbindungen: \ui{Unbegrenzt}, \ui{Beschränkt auf} & Obergrenze gleichzeitiger Besucher \\
+\ui{HTTP-Keep-Alives aktiviert} & Browser holt Bilder über dieselbe Verbindung. Eingeschaltet lassen. \\
+\ui{Protokollierung aktivieren} & wer wann welche Seite. IP-Adressen sind personenbezogen; nach sieben bis vierzehn Tagen löschen. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Leistung}} \\
+\ui{Bandbreiteneinschränkung aktivieren} & Höchstgeschwindigkeit, damit ein Download nicht die Leitung füllt \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Basisverzeichnis}} \\
+\ui{Aus dem Verzeichnis selbst} & ein Ordner auf diesem Server \\
+\ui{Aus einer Umleitung zu einem URL} & schickt den Browser woandershin \\
+\quad\ui{Der oben eingegebene genaue URL} & alle Seiten landen auf derselben Adresse \\
+\quad\ui{Eine permanente Umleitung für diese Ressource} & Browser und Suchmaschinen merken sie sich dauerhaft. Erst setzen, wenn die Umleitung geprüft ist: Zurücknehmen dauert. \\
+\ui{Lesen} & muss an sein, sonst 403 \\
+\ui{Verzeichnis durchsuchen} & zeigt die Dateiliste, wenn es kein Standarddokument gibt. Im Internet aus. \\
+\ui{Ausführen (CGI-Programme mit der Endung .cgi oder .pl)} & nur für Ordner, in die niemand hochladen kann \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Dokumente}} \\
+\ui{Standarddokument aktivieren} & Name der Startseite, üblich \file{index.html}. Die erste vorhandene gewinnt. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Verzeichnissicherheit}} \\
+\ui{Anonymer Zugriff}, \ui{Anonymen Zugriff auf diese Website zulassen} & ohne Anmeldung lesbar \\
+\ui{Authentifizierter Zugriff}, \ui{Standardauthentifizierung (Kennwort wird als Klartext gesendet)} & Benutzername und Kennwort. Nur zusammen mit SSL. \\
+\ui{IP-Adressen-Zugriffsbeschränkungen} & \emph{gewährt} oder \emph{verweigert} als Grundregel, dazu Ausnahmen. Für ein Intranet: verweigert, Ausnahme \prog{192.168.1.0/24}. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{HTTP-Header}} \\
+\ui{Inhaltsablauf aktivieren}: \ui{sofort ablaufen}, \ui{ablaufen nach} & wie lange der Browser eine Seite aufhebt. Bilder lange, Speiseplan kurz. \\
+\ui{Benutzerdefinierte HTTP-Header} & zusätzliche Angaben, siehe unten \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Benutzerdefinierte Fehler}} \\
+\ui{Eigenschaften bearbeiten...}, \ui{Auf Standard setzen} & eigene Seite, etwa für 404 \\
+\end{longtab}
+Sinnvolle Header für eine Seite, die nur über SSL erreichbar ist:
+\begin{tab}{L{62mm}L{86mm}}{\textbf{Header} & \textbf{Wert und Wirkung}}
+\prog{Strict-Transport-Security} & \prog{max-age=31536000}: Browser benutzt nur noch https \\
+\prog{X-Content-Type-Options} & \prog{nosniff}: Browser errät keine Dateitypen \\
+\prog{X-Frame-Options} & \prog{SAMEORIGIN}: Seite lässt sich nicht in fremde einbetten \\
+\end{tab}
+
+\subsection*{Jedes Register einer FTP-Site}
+\begin{longtab}{L{78mm}L{70mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Aktuelle Sitzungen...}, \ui{Alle trennen} & wer verbunden ist \\
+\ui{Anonyme Verbindungen zulassen}, \ui{Nur anonyme Verbindungen zulassen} & jeder ohne Kennwort. Nur zum Herunterladen, nie mit Schreibrecht. \\
+Meldungen: Willkommen, Beenden, Maximale Verbindungen & Texte, die das FTP-Programm zeigt \\
+\ui{FTP-Siteverzeichnis}, \ui{Zugriff protokollieren} & Ordner, Lesen, Schreiben \\
+\ui{Verzeichnisformat} & UNIX. \emph{MS-DOS} gibt es in ProFTPD nicht. \\
+\ui{TCP/IP-Zugriffsbeschränkungen} & wie bei Websites \\
+\ui{Benutzer nicht isolieren}, \ui{Benutzer isolieren} & alle sehen denselben Ordner, oder jeder nur seinen \\\addlinespace
+\ui{Aus (wie im Original)} & kein FTPS \\
+\ui{Zulassen: Der Client entscheidet} & Übergangslösung \\
+\ui{Verlangen: Verbindungen ohne TLS werden abgelehnt} & das Ziel \\
+\ui{SFTP auf Anschluss} & zweiter Weg über SSH, unabhängig von FTPS \\
+\ui{Passive Verbindungen nur über Anschluss} & Bereich, etwa 50000 bis 50100, den Sie in der Firewall öffnen \\
+\ui{Auch Konten ohne Anmeldeshell zulassen (reine FTP-Benutzer)} & ja, wenn Sie Konten nur für FTP anlegen \\
+\end{longtab}
+
+\subsection*{Beispiel: Zeichnungen mit einem Kunden austauschen}
+\begin{enumerate}
+\item Konto \prog{kunde-huber}, nur für diesen Zweck, mit Ablaufdatum.
+\item FTP-Site \emph{Austausch}, \ui{Benutzer isolieren}, \ui{Verlangen}, \ui{SFTP} aus.
+\item \ui{Neu\then Benutzerordner (Zusatz)...}: \prog{kunde-huber}.
+\item Router: Anschluss 21 und 50000 bis 50100 auf \prog{srv3} weiterleiten.
+\item Dem Kunden schreiben: Server, Benutzername, \emph{Explizites FTP über TLS}. Kennwort am Telefon.
+\item \textbf{Testen} über den Hotspot des Handys: anmelden, Datei hoch, Datei herunter, Versuch, den Ordner nach oben zu verlassen.
+\end{enumerate}
