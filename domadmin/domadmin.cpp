@@ -724,6 +724,8 @@ FXIMPLEMENT(DomainPropertiesDialog, FXDialogBox, DomainPropertiesDialogMap, ARRA
 // ---------------------------------------------------------------------
 // Hauptfenster
 // ---------------------------------------------------------------------
+#include "adlevelspanel.h"
+
 class DomAdminWindow : public FXMainWindow {
 	FXDECLARE(DomAdminWindow)
 private:
@@ -737,7 +739,7 @@ private:
 protected:
 	DomAdminWindow() {}
 public:
-	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_MANAGE, ID_OPSMASTER, ID_UPN, ID_DOMAIN_PROPS, ID_REFRESH, ID_ABOUT };
+	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_MANAGE, ID_OPSMASTER, ID_UPN, ID_DOMAIN_PROPS, ID_REFRESH, ID_ABOUT, ID_ADLEVELS };
 	DomAdminWindow(FXApp* a);
 	virtual void create();
 	long onTree(FXObject*, FXSelector, void*);
@@ -750,6 +752,7 @@ public:
 	long onDomainProps(FXObject*, FXSelector, void*);
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
+	long onAdLevels(FXObject*, FXSelector, void*);
 	void reload();
 	void showFor(FXTreeItem* item);
 	void treeMenu(FXMenuPane* menu);
@@ -768,6 +771,7 @@ FXDEFMAP(DomAdminWindow) DomAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DomAdminWindow::ID_DOMAIN_PROPS, DomAdminWindow::onDomainProps),
 	FXMAPFUNC(SEL_COMMAND, DomAdminWindow::ID_REFRESH, DomAdminWindow::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, DomAdminWindow::ID_ABOUT, DomAdminWindow::onAbout),
+	FXMAPFUNC(SEL_COMMAND, DomAdminWindow::ID_ADLEVELS, DomAdminWindow::onAdLevels),
 };
 FXIMPLEMENT(DomAdminWindow, FXMainWindow, DomAdminWindowMap, ARRAYNUMBER(DomAdminWindowMap))
 
@@ -845,6 +849,7 @@ long DomAdminWindow::onTree(FXObject*, FXSelector, void*) { showFor(tree->getCur
 void DomAdminWindow::treeMenu(FXMenuPane* menu) {
 	if (tree->getCurrentItem() == rootItem) {
 		new FXMenuCommand(menu, "&Betriebsmaster...", NULL, this, ID_OPSMASTER);
+		new FXMenuCommand(menu, "AD-Schema und Funktionsebenen...", NULL, this, ID_ADLEVELS);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_UPN);
 	} else listMenu(menu);
 }
@@ -852,6 +857,7 @@ void DomAdminWindow::treeMenu(FXMenuPane* menu) {
 // Der einzige Eintrag der Liste ist die Domäne.
 void DomAdminWindow::listMenu(FXMenuPane* menu) {
 	new FXMenuCommand(menu, "&Verwalten", NULL, this, ID_MANAGE);
+	new FXMenuCommand(menu, "AD-Schema und Funktionsebenen...", NULL, this, ID_ADLEVELS);
 	new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_DOMAIN_PROPS);
 }
 
@@ -904,6 +910,12 @@ long DomAdminWindow::onDomainProps(FXObject*, FXSelector, void*) {
 	if (dom.baseDN.empty()) return 1;
 	DomainPropertiesDialog dlg(this, dom);
 	if (dlg.execute(PLACEMENT_OWNER)) reload();
+	return 1;
+}
+
+long DomAdminWindow::onAdLevels(FXObject*, FXSelector, void*) {
+	adlevelspanel::manage(this);
+	reload();
 	return 1;
 }
 

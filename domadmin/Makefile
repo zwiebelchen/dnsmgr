@@ -41,14 +41,19 @@ test_svccore: ../common/svc/test_svccore.cpp ../common/svc/svccore.cpp
 clean:
 	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_trustcore
 
-install:
+install: install-adlevels
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)
 
+.PHONY: install-adlevels
+install-adlevels:
+	install -D -m 644 adlevels.py $(DESTDIR)$(PREFIX)/lib/ice2k/domadmin-adlevels
+
 uninstall:
-	rm -f $(PREFIX)/bin/$(EXECUTABLE)
+	rm -f $(PREFIX)/bin/$(EXECUTABLE) $(PREFIX)/lib/ice2k/domadmin-adlevels
 
 -include $(DEPS)
 
 .PHONY: test
 test:
 	$(CC) -Wall -Wextra -std=c++17 test_trustcore.cpp -o test_trustcore && ./test_trustcore
+	python3 -m unittest -v test_adlevels.py

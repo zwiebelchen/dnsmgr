@@ -84,3 +84,92 @@ nicht im Repository.
 ```sh
 cd domadmin && make && ./domadmin
 ```
+
+## AD-Schema und Funktionsebenen / AD schema and functional levels
+
+Im bisherigen Programm die Wurzel oder Domäne auswählen, **Vorgang →
+AD-Schema und Funktionsebenen...**. Es werden das tatsächliche Schema
+(objectVersion), Domänen-/Gesamtstrukturfunktionsebene, DC-Fähigkeiten,
+Prep-Revisionen und die zuständigen FSMO-Server angezeigt (lokale
+Verzeichnisansicht, noch kein Erreichbarkeitstest). Die Suchfunktion
+zeigt Klassen/Attribute nach LDAP-Anzeigenamen oder OID mit Syntax,
+Mehrfachwertigkeit, optionalen/pflichtigen Feldern, Defunct-/Systemstatus
+und weiteren Metadaten; maximal 200 Treffer, ausschließlich lesend.
+Keine beliebigen LDIF-Importe, OID-Erstellung oder Schema-Objektänderungen.
+
+Der Schreibassistent ist auf den vorhandenen Versionsschalter und die
+in Samba 4.25 verifizierten nativen Möglichkeiten begrenzt:
+
+| Aktion | Ziele |
+|---|---|
+| Lokale DC-Fähigkeit, DFL und FFL | 2003, 2008, 2008 R2, 2012, 2012 R2, 2016, nur aufwärts |
+| Schema-Upgrade | 2012 (56), 2012 R2 (69), 2016 (87), 2019 (88) |
+| Forest-/Domain-Prep | 2012, 2012 R2, 2016, separat |
+
+2000-/Mixed-Modus zuerst über dcpromo modernisieren. Keine Ebenen 2019,
+2022 oder 2025 und kein Schema 2025 vortäuschen. Samba-4.25-Quellen:
+`python/samba/netcmd/domain/level.py`, `schemaupgrade.py`,
+`functional_prep.py`, `python/samba/schema.py`.
+
+### Beispiel: auf 2016 anheben
+
+1. Geprüfte AD-/SYSVOL-Sicherung (ntbackup) und einen getesteten
+   Wiederherstellungsplan vorhalten, Kompatibilität der Anwendungen und
+   aller DCs prüfen. Wartungsfenster; pro Schritt nur ein Administrator.
+2. Auf jedem DC einzeln die gewünschte lokale DC-Fähigkeit auswählen.
+   Ist sie schon eingestellt/veröffentlicht, ist keine Änderung nötig.
+   Der Assistent sichert eine eindeutige normale smb.conf, prüft die
+   Kandidatendatei mit testparm und startet ausschließlich den lokalen
+   samba-ad-dc neu. Domänen- und Gesamtstrukturebene bleiben unverändert.
+   Keine automatischen Änderungen entfernter DCs. Replikation abwarten.
+3. Am Schema-Betriebsmaster Schema auf 2019 anheben (falls noch niedriger).
+   Nach erfolgreicher Replikation Forest-Prep 2016 am Schema-Master,
+   danach Domain-Prep 2016 am Infrastruktur-Master durchführen, jeweils
+   als getrennte, nachprüfbare Aktion. Schon vollständige Vorbereitung
+   wird nicht wiederholt.
+4. Am PDC-Emulator die Domänenfunktionsebene auf 2016 anheben; erst
+   danach am Domänennamen-Master die Gesamtstrukturebene auf 2016 anheben.
+   Vor jeden Schritt und nach der Replikation den Status erneut prüfen.
+
+Vorprüfung: Root, Samba ab 4.25, eine einzige Domäne in der
+Gesamtstruktur, maximal 32 eindeutig identifizierte schreibbare DCs
+(RODCs sind in diesem ersten Schreibworkflow ausdrücklich gesperrt),
+aktuelle übereinstimmende AD-Ansichten aller DCs via Kerberos-geschützter
+Maschinenkonto-Verbindung, DRS-JSON-Prüfung aller DCs und Partitionen,
+lokaler `dbcheck --cross-ncs` ohne Reparatur, passende FSMO-Rolle,
+Schema, Ebenen und erforderliche native Prep-Prüfungen. Nicht jedes
+Netzwerk/AD-ACL ist damit automatisch als produktionsreif nachgewiesen.
+Externe smb.conf-Includes/Registry-Konfiguration werden nicht bearbeitet.
+Der Assistent verlangt eine bestätigte Sicherung und den exakten lokalen
+DC-FQDN. Er prüft erneut, ob sich der Zustand seit der Vorprüfung geändert
+hat, und führt genau eine native Aktion aus. Das kann Minuten dauern.
+Nachkontrolle des lokalen Sollzustands, keine automatische Replikation
+oder voreilige Erfolgsmeldung für entfernte DCs.
+
+Bei Fehlern bleibt `/var/lib/samba/ice2k-adlevels-pending.json` erhalten;
+keine weiteren Assistentenänderungen. Bei DC-Konfigurationsänderungen
+liegt dort zusätzlich eine root-geschützte smb.conf-Sicherung mit
+Zeitkennung. Dienst/AD-Zustand, Replikation und Sicherung prüfen;
+Marker erst nach fachlicher Klärung entfernen, keinesfalls blind
+wiederholen oder isoliert eine alte AD-Datenbank starten.
+Keine automatische Rückstufung, FSMO-Übertragung oder Zurücksetzung.
+Modelltests und Paket-Helferinstallation geprüft; FOX-GUI-Build und
+Live-Abnahme mit Samba 4.25, mehreren DCs und Windows-Clients offen.
+
+English: use **Action → AD-Schema und Funktionsebenen...** in domadmin.
+View schema, classes/attributes, levels, DC features, preparation
+revisions and FSMO owners. Native Samba 4.25 supports DC/domain/forest
+levels up to 2016 and schema upgrades through 2019; no arbitrary schema
+editing or downgrade. For a 2016 upgrade, verify backup and recovery,
+raise each DC's local capability separately (only local smb.conf and
+service restart; verify replication), upgrade schema to 2019 on schema
+master, perform separate forest prep and domain prep on schema and
+infrastructure masters, raise DFL at PDC, then FFL at naming master.
+Every action requires a fresh preflight, typed DC hostname, confirmed
+backup and local readback. Write workflow restricted to a healthy,
+single-domain forest with up to 32 writable DCs visible with matching
+metadata via sealed Kerberos machine authentication and DRS checks.
+No RODCs, multi-domain writes, remote restarts, forced replication,
+arbitrary LDIF import or rollback. Retain the pending marker and config
+backup on failure until reviewed. Model and helper packaging tests
+passed; GUI/live acceptance remains pending.

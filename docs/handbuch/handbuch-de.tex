@@ -427,6 +427,22 @@ Ab \prog{tools=srv03} können Sie an der Stammdomäne auch eine transitive Gesam
 Die Funktion nutzt Sambas Forest-Trust-Unterstützung; sie erzeugt keine untergeordnete Domäne. Die Befehlsplanung ist geprüft, die Interoperabilität mit zwei tatsächlichen Gesamtstrukturen (Samba oder Windows) muss noch getestet werden. Testen Sie Kerberos, Gruppen und Zugriff auf Freigaben vor dem Produktiveinsatz.
 
 
+
+\subsection{AD-Schema und Funktionsebenen (Samba 4.25)}
+In \prog{domadmin} die Wurzel oder Domäne markieren und \ui{Vorgang\then AD-Schema und Funktionsebenen...} öffnen. Die Übersicht zeigt tatsächliche Schema-Version (objectVersion), Domänen- und Gesamtstrukturebene, DC-Fähigkeiten, Prep-Revisionen und FSMO-Betriebsmaster laut lokaler Verzeichnisansicht. Klassen oder Attribute nach LDAP-Anzeigenamen bzw. OID durchsuchen; Syntax, Pflicht-/optionale Attribute, Mehrfachwertigkeit, Defunct-/Systemstatus und weitere Metadaten sind lesbar. Maximal 200 Treffer; keine beliebigen Schema-Objektänderungen oder LDIF-Importe.
+
+Der Assistent trennt die lokale DC-Fähigkeit, das Schema, Forest-/Domain-Prep und die beiden Funktionsebenen. Der Versionsschalter begrenzt die angebotenen Ziele; Samba 4.25 unterstützt native Ebenen bis 2016 und Schema-Upgrades bis 2019 (88). Schema-Ziele sind 2012 (56), 2012 R2 (69), 2016 (87), 2019 (88). Keine Anhebung auf Funktionsebenen 2019/2022/2025, keine automatische Rückstufung. 2000-/Mixed-Modus zuerst mit \prog{dcpromo} modernisieren.
+
+\textbf{Beispiel: Anhebung auf 2016}
+\begin{enumerate}
+\item Aktuelle AD-/SYSVOL-Sicherung über \prog{ntbackup} und Wiederherstellung im Test prüfen. Wartungsfenster, Anwendungen und alle DCs berücksichtigen.
+\item An jedem DC einzeln \ui{Lokale DC-Fähigkeit anheben auf 2016} wählen, sofern noch niedriger. Der Assistent prüft und sichert eine normale, eindeutige smb.conf und startet nur diesen lokalen AD-Dienst neu. Keine entfernten Neustarts; nach jedem Schritt Replikation abwarten.
+\item Am Schema-Betriebsmaster \ui{Schema anheben auf 2019} wählen, sofern erforderlich. Danach \ui{Gesamtstruktur vorbereiten für 2016} am Schema-Master und \ui{Domäne vorbereiten für 2016} am Infrastruktur-Master getrennt ausführen. Schon vollständige Vorbereitungen werden nicht erneut angewendet.
+\item Domain-Prep/Forest-Prep und DC-Fähigkeiten prüfen; beim PDC-Emulator die Domänenfunktionsebene auf 2016 anheben, erst danach beim Domänennamen-Master die Gesamtstruktur auf 2016. Erneut Replikation und Client-Anmeldungen prüfen.
+\end{enumerate}
+Jeder Schreibschritt benötigt Samba ab 4.25, Root, eine konsistente Ein-Domänen-Gesamtstruktur mit maximal 32 schreibbaren DCs, passende FSMO-Rolle und Ebene, Kerberos-geschützte Maschinenkonto-Verbindungen zu den Partnern, übereinstimmende AD-Metadaten, DRS-Prüfung und lokalen \texttt{dbcheck --cross-ncs} ohne Reparatur. RODCs, Mehrdomänenstrukturen, deaktivierte Replikation, unklare Ansichten und externe/Registry-smb.conf bei DC-Änderungen sperren den Schreibworkflow. Vorprüfung, explizit bestätigte Sicherung und exakte Eingabe des lokalen DC-FQDN; danach erneute Prüfung und genau eine native Änderung. Der Vorgang kann mehrere Minuten dauern. Rückleseprüfung bestätigt nur den lokalen Sollzustand; keine automatische Replikation oder FSMO-Übertragung.
+Bei Fehlern bleibt \texttt{/var/lib/samba/ice2k-adlevels-pending.json} bestehen und sperrt weitere Aktionen. Die smb.conf-Sicherung für DC-Änderungen liegt root-geschützt mit Zeitkennung in demselben Verzeichnis. Zustand, Replikation und Wiederherstellung fachlich klären, Marker erst danach entfernen. Keine alte AD-Datenbank blind starten. Modelltests und Paket-Helferinstallation bestanden; FOX-Build und reale Mehr-DC-/Windows-Abnahme offen.
+
 \section{Verbunddienste mit Keycloak (adfs)}
 Ab Server 2003 R2 steht \prog{adfs} als eigenständige Verwaltungskonsole für Keycloak bereit. Das Paket \texttt{ice2k-adfs} enthält nun einen grafischen lokalen Installationsassistenten: \ui{Keycloak lokal einrichten}, oder in der Server-Verwaltung die Rolle Verbunddienste hinzufügen und den angebotenen Assistenten öffnen. Alternativ kann weiterhin ein vorhandener Keycloak-Server verbunden werden.
 

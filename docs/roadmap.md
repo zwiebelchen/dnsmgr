@@ -68,7 +68,7 @@ vorgezogen und ausdrücklich dokumentiert.
 |---:|---|---|
 | 1 | Reguläre Herabstufung zusätzlicher DCs | Implementiert; echte Zwei-DC-Prüfung offen |
 | 2 | CA-Vorlagen, Netzwerkanforderungen, AD-Veröffentlichung | Teilweise; zurückgestellt |
-| 3 | AD-Schema-Verwaltung | Prüfen/ergänzen |
+| 3 | AD-Schema-Verwaltung | Schema-Inventar und OID-Suche in domadmin, native Upgrades bis 2019, kontrollierte Prep-Schritte; keine beliebigen Schema-Änderungen; Modelltests bestanden, Live-Abnahme offen |
 | 4 | ADAM / LDAP-Instanzen | Geplant |
 | 5 | DFS-Status, Zeitplanung, Topologie | Teilweise |
 | 6 | FSRM-Ausnahmen, Benachrichtigungen, Berichte | Teilweise |
@@ -149,7 +149,7 @@ vorgezogen und ausdrücklich dokumentiert.
 
 | Nr. | Arbeitspaket |
 |---:|---|
-| 54 | AD-Funktionsebenen und Schema gemäß Samba-Unterstützung |
+| 54 | AD-Funktionsebenen und Schema: domadmin, lokale DC-Fähigkeit, Prep, DFL/FFL bis 2016 und Schema bis 2019 (Samba 4.25); Vorprüfung, Rückleseprüfung, Ein-Domänen-Gesamtstruktur mit schreibbaren DCs, keine 2025-Level oder Rückstufung; Live-Abnahme offen |
 | 55 | Delegated Managed Service Accounts (dMSA): Upstream-Fähigkeit prüfen |
 | 56 | Aktuelle SMB-Sicherheit, QUIC sofern verfügbar |
 | 57 | NVMe/NVMe-oF und SAN-Verwaltung |

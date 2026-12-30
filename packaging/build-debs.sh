@@ -131,7 +131,7 @@ dfs|Verteiltes Dateisystem (Samba msdfs, Active Directory, Replikation)|samba, p
 dhcpmgr|DHCP-Verwaltung (Kea)|kea-dhcp4-server
 diskmgmt|Datenträgerverwaltung (Partitionen, LVM)|parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
 dnsmgr|DNS-Verwaltung (BIND9, AD-integrierte Zonen)|bind9, bind9-utils, samba-common-bin, python3-samba
-domadmin|Active Directory-Domänen und -Vertrauensstellungen|samba, ldb-tools, ldap-utils, python3-samba
+domadmin|Active Directory-Domänen und -Vertrauensstellungen|samba, ldb-tools, ldap-utils, python3-samba, python3-markdown, patch
 dsadmin|Active Directory-Benutzer und -Computer mit Gruppenrichtlinienobjekt-Editor|samba, ldb-tools, ldap-utils, python3-samba
 dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils, ice2k-sysvol, python3-samba
 sysvol|SYSVOL-Synchronisation vom PDC-Emulator|openssh-server
@@ -405,6 +405,9 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 			make -C "$ROOT/dcpromo" -s install-boot DESTDIR="$stage" PREFIX=/usr \
 				SYSTEMDDIR=/usr/lib/systemd/system >/dev/null
 			make -C "$ROOT/dcpromo" -s install-demotion DESTDIR="$stage" PREFIX=/usr >/dev/null
+		fi
+		if [ "$prog" = domadmin ]; then
+			make -C "$ROOT/domadmin" -s install-adlevels DESTDIR="$stage" PREFIX=/usr >/dev/null
 		fi
 		if [ "$prog" = dhcpmgr ]; then
 			install -D -m 755 "$ROOT/dhcpmgr/keaops.py" "$stage/usr/lib/ice2k/dhcpmgr-keaops"

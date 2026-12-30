@@ -427,6 +427,22 @@ From \prog{tools=srv03}, the forest root domain also offers transitive forest tr
 This uses Samba's forest-trust support; it does not create child domains. Command planning has been tested; interoperability between two real forests (Samba or Windows) remains to be tested. Verify Kerberos, groups and access to shares before production use.
 
 
+
+\subsection{AD schema and functional levels (Samba 4.25)}
+In \prog{domadmin} select the root or domain and open \ui{Vorgang\then AD-Schema und Funktionsebenen...} (Action, AD schema and functional levels). The overview shows actual schema objectVersion, domain/forest levels, DC capabilities, prep revisions and FSMO holders from the local directory view. Search classes/attributes by LDAP display name or OID; syntax, required/optional attributes, multivalue, defunct/system status and other metadata are readable. Up to 200 hits; no arbitrary schema edits or LDIF imports.
+
+The wizard separates local DC capability, schema updates, forest/domain prep and the two functional levels. The tools profile bounds the offered targets; native Samba 4.25 supports levels through 2016 and schema upgrades through 2019 (88). Schema targets: 2012 (56), 2012 R2 (69), 2016 (87), 2019 (88). No 2019/2022/2025 functional levels or automatic downgrade. Modernize 2000/mixed mode through \prog{dcpromo} first.
+
+\textbf{Example: raise to 2016}
+\begin{enumerate}
+\item Verify a recent AD/SYSVOL backup in \prog{ntbackup} and a tested recovery plan. Allow a maintenance window, consider applications and all DCs.
+\item On each DC individually select \ui{Lokale DC-Fähigkeit anheben auf 2016} (raise local DC capability) if lower. The wizard validates and backs up an unambiguous ordinary smb.conf and restarts only the local AD service. No remote restarts; allow replication to converge after every step.
+\item On the schema master select \ui{Schema anheben auf 2019} if necessary. Then run \ui{Gesamtstruktur vorbereiten für 2016} at the schema master and \ui{Domäne vorbereiten für 2016} at the infrastructure master separately. Already completed preparations are not rerun.
+\item Verify prep and DC capabilities; raise the domain level to 2016 at the PDC emulator, then the forest level to 2016 at the domain naming master. Verify replication and client logon again.
+\end{enumerate}
+Every write step requires Samba 4.25+, root, a consistent single-domain forest with up to 32 writable DCs, correct FSMO owner and levels, sealed Kerberos machine-account peer connections, matching AD metadata, DRS checks and local \texttt{dbcheck --cross-ncs} without repair. RODCs, multi-domain forests, disabled replication, unclear metadata and external/registry smb.conf for DC changes block writes. A preflight, explicit verified-backup confirmation and exact local DC FQDN are required, followed by a fresh check and a single native change. This may take several minutes. Readback confirms the local state only; no automatic replication or FSMO transfer.
+On failure \texttt{/var/lib/samba/ice2k-adlevels-pending.json} remains and blocks further writes. The DC configuration backup is root-protected and timestamped in the same directory. Review AD, replication and recovery before removing the marker; do not blindly restart old AD databases. Model tests and helper package staging passed; FOX build and live multi-DC/Windows acceptance pending.
+
 \section{Federation services with Keycloak (adfs)}
 From Server 2003 R2, \prog{adfs} is a standalone management console for Keycloak. The \texttt{ice2k-adfs} package now includes a graphical local deployment wizard: select \ui{Deploy} in the console, or add the federation role in Server Manager and accept the setup prompt. An existing remote Keycloak instance can still be connected.
 

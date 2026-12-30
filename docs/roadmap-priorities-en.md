@@ -76,3 +76,16 @@ denies, single-value authenticated LDAP writes and readback. No password
 preload, cache/usage inspection, staged RODC or RODC demotion. Model
 tests passed; FOX build and real Samba/Windows replication and offline
 logon acceptance pending.
+
+
+Items 3/54: AD schema inventory and functional-level management in
+existing domadmin. Native Samba 4.25 capabilities: schema search and
+upgrades through 2019, separate local DC capability (smb.conf validation,
+backup and local service restart), forest/domain preparation, DFL/FFL
+through 2016. Root, profile gate, single-domain forest (up to 32 writable
+DCs), Kerberos machine-account peer inventory, DRS partition health,
+local dbcheck without fix, FSMO gates, explicit verified-backup/hostname
+confirmation, fresh preflight, single native action and local readback.
+Pending marker on failure; no rollback, arbitrary schema changes,
+RODC/multi-domain writes, automatic peer restart or 2025 level. Model and
+helper packaging tests passed; FOX build and Samba live acceptance open.
