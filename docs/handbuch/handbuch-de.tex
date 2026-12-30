@@ -454,20 +454,28 @@ Samba merkt sich die Verbindung einer entfernten Vertrauensstellung bis zum Neus
 
 
 
-\subsection{AD-Schema und Funktionsebenen (Samba 4.25)}
-In \prog{domadmin} die Wurzel oder Domäne markieren und \ui{Vorgang\then AD-Schema und Funktionsebenen...} öffnen. Die Übersicht zeigt tatsächliche Schema-Version (objectVersion), Domänen- und Gesamtstrukturebene, DC-Fähigkeiten, Prep-Revisionen und FSMO-Betriebsmaster laut lokaler Verzeichnisansicht. Klassen oder Attribute nach LDAP-Anzeigenamen bzw. OID durchsuchen; Syntax, Pflicht-/optionale Attribute, Mehrfachwertigkeit, Defunct-/Systemstatus und weitere Metadaten sind lesbar. Maximal 200 Treffer; keine beliebigen Schema-Objektänderungen oder LDIF-Importe.
+\subsection{Funktionsebenen und Schema}
+\shot[0.45]{funktionsebene}{Domänenfunktionsebene heraufstufen}
+Je höher die Funktionsebene, desto mehr kann die Domäne, und desto weniger alte Domänencontroller nimmt sie noch auf. Eine Anhebung lässt sich nicht zurücknehmen. Angeboten werden nur Ebenen, die \prog{tools=} kennt; Samba kann höchstens Windows Server 2016. Zum Ändern ist Samba 4.25 oder neuer nötig, zum Ansehen nicht.
 
-Der Assistent trennt die lokale DC-Fähigkeit, das Schema, Forest-/Domain-Prep und die beiden Funktionsebenen. Der Versionsschalter begrenzt die angebotenen Ziele; Samba 4.25 unterstützt native Ebenen bis 2016 und Schema-Upgrades bis 2019 (88). Schema-Ziele sind 2012 (56), 2012 R2 (69), 2016 (87), 2019 (88). Keine Anhebung auf Funktionsebenen 2019/2022/2025, keine automatische Rückstufung. 2000-/Mixed-Modus zuerst mit \prog{dcpromo} modernisieren.
-
-\textbf{Beispiel: Anhebung auf 2016}
+\subsubsection*{Beispiel: eine Domäne von 2008 R2 auf 2016 anheben}
 \begin{enumerate}
-\item Aktuelle AD-/SYSVOL-Sicherung über \prog{ntbackup} und Wiederherstellung im Test prüfen. Wartungsfenster, Anwendungen und alle DCs berücksichtigen.
-\item An jedem DC einzeln \ui{Lokale DC-Fähigkeit anheben auf 2016} wählen, sofern noch niedriger. Der Assistent prüft und sichert eine normale, eindeutige smb.conf und startet nur diesen lokalen AD-Dienst neu. Keine entfernten Neustarts; nach jedem Schritt Replikation abwarten.
-\item Am Schema-Betriebsmaster \ui{Schema anheben auf 2019} wählen, sofern erforderlich. Danach \ui{Gesamtstruktur vorbereiten für 2016} am Schema-Master und \ui{Domäne vorbereiten für 2016} am Infrastruktur-Master getrennt ausführen. Schon vollständige Vorbereitungen werden nicht erneut angewendet.
-\item Domain-Prep/Forest-Prep und DC-Fähigkeiten prüfen; beim PDC-Emulator die Domänenfunktionsebene auf 2016 anheben, erst danach beim Domänennamen-Master die Gesamtstruktur auf 2016. Erneut Replikation und Client-Anmeldungen prüfen.
+\item Das Active Directory mit \prog{ntbackup} sichern und die Wiederherstellung in einer Testumgebung ausprobieren.
+\item In \prog{domadmin} die Wurzel markieren und \ui{Vorgang\then Active Directory vorbereiten (Adprep)...} öffnen. Die Liste zeigt vier Schritte, ihren Stand und den Server, auf dem sie auszuführen sind.
+\item Schritt 1 auf \emph{jedem} Domänencontroller ausführen. Samba startet dabei neu.
+\item Schritt 2 und 3 auf dem Schemamaster, Schritt 4 auf dem Infrastrukturmaster ausführen. Nach jedem Schritt die Replikation abwarten.
+\item Auf dem PDC-Emulator die Domäne markieren und \ui{Vorgang\then Domänenfunktionsebene heraufstufen...} wählen.
+\item Zuletzt auf dem Domänennamenmaster die Wurzel markieren und \ui{Vorgang\then Gesamtstrukturfunktionsebene heraufstufen...} wählen.
 \end{enumerate}
-Jeder Schreibschritt benötigt Samba ab 4.25, Root, eine konsistente Ein-Domänen-Gesamtstruktur mit maximal 32 schreibbaren DCs, passende FSMO-Rolle und Ebene, Kerberos-geschützte Maschinenkonto-Verbindungen zu den Partnern, übereinstimmende AD-Metadaten, DRS-Prüfung und lokalen \texttt{dbcheck --cross-ncs} ohne Reparatur. RODCs, Mehrdomänenstrukturen, deaktivierte Replikation, unklare Ansichten und externe/Registry-smb.conf bei DC-Änderungen sperren den Schreibworkflow. Vorprüfung, explizit bestätigte Sicherung und exakte Eingabe des lokalen DC-FQDN; danach erneute Prüfung und genau eine native Änderung. Der Vorgang kann mehrere Minuten dauern. Rückleseprüfung bestätigt nur den lokalen Sollzustand; keine automatische Replikation oder FSMO-Übertragung.
-Bei Fehlern bleibt \texttt{/var/lib/samba/ice2k-adlevels-pending.json} bestehen und sperrt weitere Aktionen. Die smb.conf-Sicherung für DC-Änderungen liegt root-geschützt mit Zeitkennung in demselben Verzeichnis. Zustand, Replikation und Wiederherstellung fachlich klären, Marker erst danach entfernen. Keine alte AD-Datenbank blind starten. Modelltests und Paket-Helferinstallation bestanden; FOX-Build und reale Mehr-DC-/Windows-Abnahme offen.
+Vor jeder Änderung prüft das Programm die Domäne. Es bricht ab, wenn die Gesamtstruktur mehrere Domänen oder einen RODC enthält, wenn ein Domänencontroller nicht erreichbar ist oder wenn die Replikation Fehler meldet. Domänen auf der Ebene 2000 zuerst mit \prog{dcpromo} anheben.
+
+Bricht eine Änderung mittendrin ab, sind weitere gesperrt. Die Angaben dazu stehen in \file{/var/lib/samba/ice2k-adlevels-pending.json}. Zustand und Replikation klären und die Datei erst danach löschen.
+
+\subsubsection*{Active Directory-Schema}
+\shot[0.85]{adschema}{Active Directory-Schema, Klassen}
+\ui{Vorgang\then Active Directory-Schema} an der Wurzel zeigt alle Klassen und Attribute. Ein Doppelklick öffnet die Eigenschaften, \ui{Suchen...} filtert nach Namen oder OID. Ändern lässt sich das Schema hier nicht.
+
+Die Anzeige ist an einem Samba-DC (4.19) geprüft. Das Heraufstufen selbst ist mit Samba 4.25 und mehreren Domänencontrollern noch nicht erprobt.
 
 \section{Verbunddienste (adfs)}
 \shot[0.85]{adfs}{AD FS mit vertrauenden Seiten}

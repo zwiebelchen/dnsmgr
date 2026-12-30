@@ -454,20 +454,28 @@ Samba keeps the connection of a removed trust until it restarts. When you create
 
 
 
-\subsection{AD schema and functional levels (Samba 4.25)}
-In \prog{domadmin} select the root or domain and open \ui{Vorgang\then AD-Schema und Funktionsebenen...} (Action, AD schema and functional levels). The overview shows actual schema objectVersion, domain/forest levels, DC capabilities, prep revisions and FSMO holders from the local directory view. Search classes/attributes by LDAP display name or OID; syntax, required/optional attributes, multivalue, defunct/system status and other metadata are readable. Up to 200 hits; no arbitrary schema edits or LDIF imports.
+\subsection{Functional levels and schema}
+\shot[0.45]{funktionsebene}{Raising the domain functional level}
+A higher functional level enables more features and excludes older domain controllers. Raising it cannot be undone. Only levels known to \prog{tools=} are offered; Samba supports Windows Server 2016 at most. Changes require Samba 4.25 or later, viewing does not.
 
-The wizard separates local DC capability, schema updates, forest/domain prep and the two functional levels. The tools profile bounds the offered targets; native Samba 4.25 supports levels through 2016 and schema upgrades through 2019 (88). Schema targets: 2012 (56), 2012 R2 (69), 2016 (87), 2019 (88). No 2019/2022/2025 functional levels or automatic downgrade. Modernize 2000/mixed mode through \prog{dcpromo} first.
-
-\textbf{Example: raise to 2016}
+\subsubsection*{Example: raise a domain from 2008 R2 to 2016}
 \begin{enumerate}
-\item Verify a recent AD/SYSVOL backup in \prog{ntbackup} and a tested recovery plan. Allow a maintenance window, consider applications and all DCs.
-\item On each DC individually select \ui{Lokale DC-Fähigkeit anheben auf 2016} (raise local DC capability) if lower. The wizard validates and backs up an unambiguous ordinary smb.conf and restarts only the local AD service. No remote restarts; allow replication to converge after every step.
-\item On the schema master select \ui{Schema anheben auf 2019} if necessary. Then run \ui{Gesamtstruktur vorbereiten für 2016} at the schema master and \ui{Domäne vorbereiten für 2016} at the infrastructure master separately. Already completed preparations are not rerun.
-\item Verify prep and DC capabilities; raise the domain level to 2016 at the PDC emulator, then the forest level to 2016 at the domain naming master. Verify replication and client logon again.
+\item Back up Active Directory with \prog{ntbackup} and try the restore in a test environment.
+\item In \prog{domadmin}, select the root and open \ui{Vorgang\then Active Directory vorbereiten (Adprep)...} \en{Prepare Active Directory}. The list shows four steps, their state and the server to run them on.
+\item Run step 1 on \emph{every} domain controller. Samba restarts.
+\item Run steps 2 and 3 on the schema master and step 4 on the infrastructure master. Wait for replication after each step.
+\item On the PDC emulator, select the domain and choose \ui{Vorgang\then Domänenfunktionsebene heraufstufen...} \en{Raise domain functional level}.
+\item Finally, on the domain naming master, select the root and choose \ui{Vorgang\then Gesamtstrukturfunktionsebene heraufstufen...} \en{Raise forest functional level}.
 \end{enumerate}
-Every write step requires Samba 4.25+, root, a consistent single-domain forest with up to 32 writable DCs, correct FSMO owner and levels, sealed Kerberos machine-account peer connections, matching AD metadata, DRS checks and local \texttt{dbcheck --cross-ncs} without repair. RODCs, multi-domain forests, disabled replication, unclear metadata and external/registry smb.conf for DC changes block writes. A preflight, explicit verified-backup confirmation and exact local DC FQDN are required, followed by a fresh check and a single native change. This may take several minutes. Readback confirms the local state only; no automatic replication or FSMO transfer.
-On failure \texttt{/var/lib/samba/ice2k-adlevels-pending.json} remains and blocks further writes. The DC configuration backup is root-protected and timestamped in the same directory. Review AD, replication and recovery before removing the marker; do not blindly restart old AD databases. Model tests and helper package staging passed; FOX build and live multi-DC/Windows acceptance pending.
+The program checks the domain before each change. It stops if the forest has several domains or an RODC, if a domain controller cannot be reached or if replication reports errors. Raise domains at level 2000 with \prog{dcpromo} first.
+
+If a change is interrupted, further ones are blocked. Details are in \file{/var/lib/samba/ice2k-adlevels-pending.json}. Resolve state and replication, and only then delete the file.
+
+\subsubsection*{Active Directory schema}
+\shot[0.85]{adschema}{Active Directory schema, classes}
+\ui{Vorgang\then Active Directory-Schema} at the root lists all classes and attributes. Double-click for properties; \ui{Suchen...} \en{Find} filters by name or OID. The schema cannot be changed here.
+
+The display was checked on a Samba DC (4.19). Raising levels has not yet been tried with Samba 4.25 and several domain controllers.
 
 \section{Federation services (adfs)}
 \shot[0.85]{adfs}{AD FS with relying parties}
