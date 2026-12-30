@@ -98,7 +98,7 @@ Boost-Header-Metapaket `libboost1.83-dev`) installiert.
 
 ## Adresskonfliktprüfung (IPv4) / IPv4 conflict detection
 
-**DE:** Rechtsklick auf den Server → **Adresskonfliktprüfung (IPv4)...**.
+**DE:** Rechtsklick auf den Server → **Konflikterkennung...**.
 Der Assistent prüft die installierte Kea-Version und den Debian-Hook
 `libdhcp_ping_check.so` aus `kea-common`. Ist Kea 3.x nicht verfügbar,
 bietet er eine APT-Vorschau aus den bereits konfigurierten Trixie-Backports
@@ -122,7 +122,7 @@ ausgeschaltete Geräte); feste Adressen weiterhin ausschließen.
 Der Hook ist IPv4-spezifisch; keine IPv6-Konfliktprüfung. Das Upgrade auf
 3.x selbst wird nicht automatisch zurückgerollt. Realtests noch offen.
 
-**EN:** Right-click the DHCP server → **Adresskonfliktprüfung (IPv4)...**
+**EN:** Right-click the DHCP server → **Konflikterkennung...**
 (IPv4 conflict detection). The assistant discovers the Kea version and
 the Debian `kea-common` ping-check hook. When necessary it previews a Kea 3.x
 upgrade from already configured Trixie backports; no sources are added, no
@@ -144,7 +144,7 @@ References: [Kea 3.0.3 hooks](https://kea.readthedocs.io/en/kea-3.0.3/arm/hooks.
 
 ## DHCP-Failover (ab Server 2012) / DHCP failover (Server 2012+)
 
-**DE:** Rechtsklick auf den Server → **DHCP-Failover...**. Es handelt sich
+**DE:** Rechtsklick auf den Server → **Failover konfigurieren...**. Es handelt sich
 um Keas eigenes DHCPv4-HA, nicht um eine Keepalived-VIP oder Pacemaker-
 Ressource. DHCP-Relay/IP-Helper muss beide Knoten adressieren.
 1. Zwei Kea-3.x-Hosts, jeweils mit lokaler persistenter Memfile-DB und
@@ -193,7 +193,7 @@ Zertifikatsbereitstellung, Firewall-/Relay-Konfiguration, gemeinsame
 Scope-Änderung, clusterweite Paketaktualisierung oder automatische
 Wiederherstellung; Mehrknoten-Live-Abnahme ausstehend.
 
-**EN:** Right-click the DHCP server → **DHCP-Failover...**. This uses
+**EN:** Right-click the DHCP server → **Failover konfigurieren...**. This uses
 native Kea DHCPv4 HA, not a VIP or Pacemaker. Configure both relay
 destinations. Prepare matching normal Kea 3.x scopes, reservations,
 IDs and options using persistent local memfile databases. Only the
@@ -223,40 +223,33 @@ require a stopped member. No automatic certificate provisioning, firewall
 or relay configuration, synchronized scope edits or multi-node upgrades.
 Live tests still required.
 
-## DHCPv6 (Server 2008 und neuer / Server 2008 and newer)
+## DHCPv6 (ab Server 2008)
 
-Im IPv6-Zweig der vorhandenen DHCP-Konsole per Doppelklick oder Kontextmenü
-**IPv6 verwalten…** wählen. Bei fehlendem DHCPv6 erscheint ein APT-Plan;
-nach Bestätigung wird `kea-dhcp6-server` aus vorhandenen Quellen, passend zu
-installiertem `kea-common`, ohne Paket-Upgrades oder -Entfernungen installiert.
-Der Dienst bleibt gestoppt und deaktiviert; bei Installationsfehlern die
-Paketverwaltung und die Dienstmaske prüfen. Vorhandene Beispielbereiche
-prüfen/löschen. Explizite vorhandene Schnittstellen (Kommaliste, kein
-Wildcard) wählen, Bereich mit IPv6-CIDR und Adresspool und/oder PD-Pool
-anlegen. DNS-Server, Suchdomänen und Gültigkeitsdauer setzen; DUID-Reservierung
-außerhalb dynamischer Pools. Der Router muss Router Advertisements liefern.
-Konfiguration wird mit `kea-dhcp6 -T` geprüft und unter
-`/var/lib/ice2k/dhcp-config-backups/` gesichert. Änderungen nur bei gestopptem
-Dienst, Löschen nur ohne Lease-Historie. Start/Stop ausdrücklich bestätigen;
-kein automatisches Aktivieren beim Boot. Lease-Historie zeigt bis zu 200
-letzte Datensätze der aktuellen Memfile-Datei, keine vollständige Live-Liste
-(ältere Compaction-Dateien fehlen). IPv4 bleibt getrennt. Shared Networks,
-Hooks/HA, externe DBs und Client-Klassen nur lesend; keine IPv6-HA- oder
-DDNS-Einrichtung. Praxisprüfung mit echten Clients steht aus.
+Eigener Zweig **IPv6** im Baum (`ipv6.h`), Aufbau und Texte nach
+`dhcpsnap.dll` aus Server 2008 R2:
 
-Open **IPv6 verwalten…** in the IPv6 branch, available with Server 2008+
-profiles. If absent, preview and confirm installation from existing APT
-sources, matching installed kea-common, without upgrading/removing packages.
-The service remains stopped and disabled; inspect APT and the service mask
-if installation fails. Review/remove example scopes. Select explicit existing
-interfaces (comma-separated, no wildcard), add an IPv6 CIDR scope with an
-address pool and/or prefix delegation pool, DNS servers, search domains and
-valid lifetime. DUID reservations must be outside dynamic pools. Router
-Advertisements are provided separately by the router. Changes are checked by
-`kea-dhcp6 -T`, revision-checked and backed up to
-`/var/lib/ice2k/dhcp-config-backups/`; edits require a stopped service,
-deletions require an empty lease history. Start/stop explicitly, no automatic
-boot enablement. Lease history shows at most the latest 200 records from the
-current memfile, not a complete live lease list. IPv4 remains separate.
-Shared networks, hooks/HA, external DBs and client classes are read-only;
-no IPv6 HA or DDNS setup in this release. Real client testing is pending.
+- je Bereich Adresspool (auch Präfixpool für Prefix Delegation),
+  Adressleases, Reservierungen (DUID), Bereichsoptionen (DNS-Server,
+  Domänensuchliste)
+- Bereichserstellungs-Assistent, Eigenschaften (Allgemein, Lease,
+  Optionen), Neue Reservierung, Bindungen, Dienst starten und beenden
+- Installation von `kea-dhcp6-server` passend zum vorhandenen `kea-common`,
+  ohne andere Pakete zu ändern
+
+`keaops.py` liest und schreibt die Konfiguration, prüft sie mit
+`kea-dhcp6 -T` und sichert die alte unter
+`/var/lib/ice2k/dhcp-config-backups/`. Geschrieben wird nur bei beendetem
+Dienst; läuft er, hält ihn die Oberfläche dafür kurz an.
+
+"Adressleases" stammt aus der Memfile-Datei von Kea: je Adresse der letzte
+Eintrag, höchstens aus den letzten 200 Zeilen. Löschen von Bereichen und
+Reservierungen geht nur, wenn die Leasedatei leer ist. Konfigurationen mit
+Shared Networks, Hooks, externer Datenbank oder Clientklassen werden nur
+angezeigt. Bereichsname, Ausschlüsse, Serveroptionen für IPv6, IPv6-Failover
+und DDNS fehlen.
+
+Geprüft mit Kea 2.4.1 (Konfiguration, Anzeige), nicht mit echten Clients.
+
+English: separate **IPv6** branch modelled on the Server 2008 R2 console:
+scope wizard, pools and prefix pools, leases, DUID reservations, scope
+options, bindings. Not yet tested with real clients.
