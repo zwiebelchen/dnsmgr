@@ -19,10 +19,10 @@ def run(args, *, check=True, data=None, timeout=60):
                          capture_output=True,text=True,errors="replace",env=ENV,timeout=timeout)
     except (OSError,subprocess.TimeoutExpired) as e:
         if not check:return subprocess.CompletedProcess(args,127,"","unavailable or timed out")
-        raise Error(f"{args[0]} unavailable or timed out. Refresh before retrying.") from e
+        raise Error(f"{args[0]} ist nicht verfügbar oder hat nicht rechtzeitig geantwortet.") from e
     if check and p.returncode:
         # Fixed commands can return secrets from local configuration; do not echo it.
-        raise Error(f"{args[0]} failed (exit {p.returncode}). Inspect service logs and refresh.")
+        raise Error(f"{args[0]} ist fehlgeschlagen (Code {p.returncode}). Näheres steht in der Ereignisanzeige.")
     return p
 
 def output(args, timeout=30):
@@ -41,12 +41,12 @@ def version(package):
 
 def safe_name(s,limit=63):
     if not isinstance(s,str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*",s) or len(s)>limit:
-        raise Error("Invalid name.")
+        raise Error("Der Name ist ungültig.")
     return s
 
 def safe_path(s):
     if not isinstance(s,str) or not re.fullmatch(r"/[A-Za-z0-9_./+-]+",s) or any(p in (".","..") for p in s.split("/")) or "//" in s:
-        raise Error("Use a simple absolute path (no traversal or whitespace).")
+        raise Error("Geben Sie einen vollständigen Pfad ohne Leerzeichen an.")
     return Path(s)
 
 def root_dir(p):
@@ -55,13 +55,13 @@ def root_dir(p):
     for x in (p,*p.parents):
         s=x.lstat()
         if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode & 0o022:
-            raise Error("Unsafe configuration directory.")
+            raise Error("Ein Konfigurationsordner ist für andere beschreibbar.")
 
 def trusted_file(p):
     p=Path(p); root_dir(p.parent)
     s=p.lstat()
     if not stat.S_ISREG(s.st_mode) or s.st_uid!=0 or s.st_mode & 0o022 or s.st_nlink!=1:
-        raise Error("Unsafe existing configuration file.")
+        raise Error("Eine Konfigurationsdatei ist für andere beschreibbar oder ein Link.")
     return s
 
 def digest(s): return hashlib.sha256(s.encode("utf-8")).hexdigest()
@@ -74,14 +74,14 @@ def write_new(p,text,mode=0o600):
 def atomic_replace(p,text,expected,validator=None):
     """Preserve file permissions, check exact previous content and keep a backup."""
     p=Path(p); s=trusted_file(p); old=p.read_text()
-    if digest(old)!=expected:raise Error("File changed; refresh/preview again.")
+    if digest(old)!=expected:raise Error("Die Datei wurde inzwischen geändert. Aktualisieren Sie die Ansicht.")
     fd,tmp=tempfile.mkstemp(prefix=".ice2k-",dir=p.parent)
     try:
         with os.fdopen(fd,"w") as f:
             os.fchmod(f.fileno(),stat.S_IMODE(s.st_mode));os.fchown(f.fileno(),s.st_uid,s.st_gid)
             f.write(text);f.flush();os.fsync(f.fileno())
         if validator:validator(Path(tmp))
-        if digest(p.read_text())!=expected or trusted_file(p).st_ino!=s.st_ino:raise Error("File changed during validation.")
+        if digest(p.read_text())!=expected or trusted_file(p).st_ino!=s.st_ino:raise Error("Die Datei wurde inzwischen geändert. Aktualisieren Sie die Ansicht.")
         backup=p.with_name(p.name+".ice2k-"+str(time.time_ns())+".bak")
         write_new(backup,old,0o600)
         os.replace(tmp,p)
@@ -98,15 +98,15 @@ def default_conffile(p,package):
         bits=row.split()
         if len(bits)>=2 and bits[0]==str(p) and re.fullmatch("[0-9a-f]{32}",bits[1]):
             if hashlib.md5(p.read_bytes(),usedforsecurity=False).hexdigest()==bits[1]:return digest(p.read_text())
-    raise Error(f"Existing non-vendor configuration: {p}. No overwrite.")
+    raise Error(f"{p} wurde schon von Hand geändert und wird nicht überschrieben.")
 
 def apt_preview(packages,release=None):
     args=["apt-get","--no-remove"]+(["-t",release] if release else [])+["install",*packages]
     p=run([args[0],"-s",*args[1:]],timeout=180)
-    if re.search(r"^Remv |^Purg ",p.stdout,re.M):raise Error("APT would remove existing packages.")
+    if re.search(r"^Remv |^Purg ",p.stdout,re.M):raise Error("Dabei würden vorhandene Pakete entfernt. Es wurde nichts installiert.")
     return args,p.stdout,digest(p.stdout)
 
 def apt_apply(packages,release,approved):
     args,plan,h=apt_preview(packages,release)
-    if approved!=h:raise Error("APT plan changed. Review again.")
+    if approved!=h:raise Error("Die Paketliste hat sich geändert. Prüfen Sie sie noch einmal.")
     run([args[0],"-y",*args[1:]],timeout=None)

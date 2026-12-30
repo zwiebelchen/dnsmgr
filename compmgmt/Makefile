@@ -9,7 +9,7 @@ LDFLAGS = `fox-config --libs`
 PREFIX = /usr/local
 
 ICONS = res/*/*.gif res/*/*.png res/*.gif
-SOURCES = compmgmt.cpp ../common/disk/diskcore.cpp ../common/disk/diskops.cpp ../common/disk/diskpanel.cpp ../common/shadow/shadowcore.cpp ../common/shadow/shadowpanel.cpp ../common/nfs/nfscore.cpp ../common/evt/evtcore.cpp ../common/evt/evtpanel.cpp ../common/evt/evticons.cpp ../common/svc/svccore.cpp ../common/svc/svcpanel.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
+SOURCES = compmgmt.cpp ../common/disk/diskcore.cpp ../common/disk/diskops.cpp ../common/disk/diskpanel.cpp ../common/shadow/shadowcore.cpp ../common/shadow/shadowpanel.cpp ../common/nfs/nfscore.cpp ../common/evt/evtcore.cpp ../common/evt/evtpanel.cpp ../common/evt/evticons.cpp ../common/svc/svccore.cpp ../common/svc/svcpanel.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp ../common/mmc3/mmc3.cpp ../common/mmc3/worker.cpp ../common/haops/console.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 DEPS = $(OBJECTS:.o=.d)
 
@@ -33,7 +33,7 @@ res/foxres.h: $(ICONS)
 	reswrap -s -p resico_ -z -d -o res/foxres.h $(ICONS)
 
 $(EXECUTABLE): $(OBJECTS)
-	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
+	$(CC) $(OBJECTS) -o $@ $(LDFLAGS) -pthread
 
 clean:
 	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE)

@@ -29,7 +29,7 @@ install: all install-ha
 
 install-ha:
 	install -d $(DESTDIR)$(PREFIX)/lib/ice2k/haops
-	install -m 644 ../common/haops/hostops.py ../common/haops/gui.py ../common/haops/smb_core.py ../common/haops/smb_worker.py ../common/haops/smb_guard.py ../common/haops/smb_dialog.py ../common/haops/drbd_core.py ../common/haops/drbd_worker.py ../common/haops/drbd_dialog.py ../common/haops/container_core.py ../common/haops/container_worker.py ../common/haops/jit_core.py ../common/haops/jit_worker.py ../common/haops/migration_core.py ../common/haops/migration_worker.py $(DESTDIR)$(PREFIX)/lib/ice2k/haops/
+	install -m 644 ../common/haops/hostops.py ../common/haops/smb_core.py ../common/haops/smb_worker.py ../common/haops/smb_guard.py ../common/haops/drbd_core.py ../common/haops/drbd_worker.py ../common/haops/container_core.py ../common/haops/container_worker.py ../common/haops/jit_core.py ../common/haops/jit_worker.py ../common/haops/migration_core.py ../common/haops/migration_worker.py $(DESTDIR)$(PREFIX)/lib/ice2k/haops/
 	install -D -m 644 ../common/haops/compat_smb_guard.py $(DESTDIR)$(PREFIX)/lib/ice2k/smbmgr/guard.py
 	install -D -m 644 ../common/haops/compat_smb_worker.py $(DESTDIR)$(PREFIX)/lib/ice2k/smbmgr/worker.py
 	install -D -m 644 ../common/haops/compat_drbd_worker.py $(DESTDIR)$(PREFIX)/lib/ice2k/drbdmgr/worker.py

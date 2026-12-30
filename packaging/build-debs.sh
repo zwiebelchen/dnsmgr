@@ -398,7 +398,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		[ -z "$workerdeps" ] || deps="${deps:+$deps, }$workerdeps"
         case "$prog" in
             dhcpmgr) deps="${deps:+$deps, }python3, apt, dpkg, openssl" ;;
-            compmgmt|diskmgmt) deps="${deps:+$deps, }ice2k-cli (>= $VERSION), python3-tk" ;;
+            compmgmt|diskmgmt) deps="${deps:+$deps, }ice2k-cli (>= $VERSION)" ;;
         esac
 		write_control "$stage" "$pkg" "$desc" "$deps" "$recommends"
 		for s in postinst postrm; do

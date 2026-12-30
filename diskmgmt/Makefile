@@ -9,7 +9,7 @@ LDFLAGS = `fox-config --libs`
 PREFIX = /usr/local
 
 ICONS = res/*/*.gif res/*/*.png res/*.gif
-SOURCES = diskmgmt.cpp ../common/disk/diskcore.cpp ../common/disk/diskops.cpp ../common/disk/diskpanel.cpp ../common/shadow/shadowcore.cpp ../common/shadow/shadowpanel.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
+SOURCES = diskmgmt.cpp ../common/disk/diskcore.cpp ../common/disk/diskops.cpp ../common/disk/diskpanel.cpp ../common/shadow/shadowcore.cpp ../common/shadow/shadowpanel.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp ../common/mmc3/mmc3.cpp ../common/mmc3/worker.cpp ../common/haops/console.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 DEPS = $(OBJECTS:.o=.d)
 
@@ -33,7 +33,7 @@ res/foxres.h: $(ICONS)
 	reswrap -s -p resico_ -z -d -o res/foxres.h $(ICONS)
 
 $(EXECUTABLE): $(OBJECTS)
-	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
+	$(CC) $(OBJECTS) -o $@ $(LDFLAGS) -pthread
 
 test_svccore: ../common/svc/test_svccore.cpp ../common/svc/svccore.cpp
 	$(CC) -Wall -std=c++17 -o ../common/svc/test_svccore.cpp ../common/svc/svccore.cpp

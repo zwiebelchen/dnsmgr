@@ -74,6 +74,7 @@ std::string str(const json::value& v) {
 	case json::kind::null: return "";
 	case json::kind::bool_: return v.get_bool() ? "Ja" : "Nein";
 	case json::kind::string: return std::string(v.get_string().c_str(), v.get_string().size());
+	case json::kind::double_: { char b[32]; snprintf(b, sizeof b, "%g", v.get_double()); return b; }
 	default: return json::serialize(v);
 	}
 }

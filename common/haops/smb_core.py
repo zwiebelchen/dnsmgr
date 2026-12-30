@@ -39,37 +39,37 @@ def ensure_file_server(allow_missing=False):
     if installed("samba-ad-dc") or unit("samba-ad-dc")=="active":
         # Debian may install samba-ad-dc as dependency even on member server;
         # use effective Samba role when a config exists.
-        if unit("samba-ad-dc")=="active":raise Error("AD DC is never a CTDB file server.")
+        if unit("samba-ad-dc")=="active":raise Error("Dieser Server ist Domänencontroller und wird hier nicht verwaltet.")
     if not SMB.exists() and allow_missing:return
     role=testparam("server role")
     if role is None or role.lower() not in SUPPORTED_ROLES:
-        raise Error("Only standalone/member Samba file servers; AD DC or unknown config blocked.")
+        raise Error("Das geht nur auf Dateiservern, die Mitglied einer Domäne oder eigenständig sind.")
 
 def read_sections(text):
     if "\0" in text or any(line.rstrip().endswith("\\") for line in text.splitlines()):
-        raise Error("Complex/continued smb.conf is read-only.")
+        raise Error("Die smb.conf enthält fortgesetzte Zeilen und wird nicht geändert.")
     sections={}; current=None
     for i,line in enumerate(text.splitlines()):
         section=re.fullmatch(r"\s*\[([^\[\]]+)\]\s*(?:[#;].*)?",line)
         if section:
             current=section[1].strip().lower()
-            if current in sections:raise Error("Duplicate section; use dedicated admin workflow.")
+            if current in sections:raise Error("In der smb.conf kommt ein Abschnitt doppelt vor.")
             sections[current]={"start":i,"params":{}}
         elif line.strip() and not line.lstrip().startswith(("#",";")):
             m=re.fullmatch(r"\s*([^=]+?)\s*=\s*(.*)",line)
-            if not m or current is None:raise Error("Unknown smb.conf syntax; read only.")
+            if not m or current is None:raise Error("Die smb.conf enthält unbekannte Zeilen und wird nicht geändert.")
             key=" ".join(m[1].lower().split())
             if key in ("include","config file","config backend","registry shares","copy"):
-                raise Error("Includes/registry/inheritance are not modified by this assistant.")
-            if key in sections[current]["params"]:raise Error("Duplicate parameter.")
+                raise Error("Die smb.conf bindet andere Quellen ein (include, registry) und wird nicht geändert.")
+            if key in sections[current]["params"]:raise Error("In der smb.conf kommt eine Einstellung doppelt vor.")
             sections[current]["params"][key]=(i,m[2])
-    if "global" not in sections:raise Error("No global section.")
+    if "global" not in sections:raise Error("In der smb.conf fehlt der Abschnitt [global].")
     return sections
 
 def edit(text,changes):
     sections=read_sections(text); lines=text.splitlines()
     for sec,params in changes.items():
-        if sec not in sections:raise Error("Select an existing simple share.")
+        if sec not in sections:raise Error("Diese Freigabe steht nicht in der smb.conf.")
         for key,value in params.items():
             current=sections[sec]["params"].get(key)
             if current:lines[current[0]]=f"\t{key} = {value}"
@@ -84,12 +84,12 @@ def edit(text,changes):
 def validate_smb(path,changes):
     r=run(["testparm","-s",str(path)],check=False)
     if r.returncode or re.search(r"unknown parameter|ignoring unknown|error loading",r.stderr,re.I):
-        raise Error("testparm did not accept proposed configuration.")
+        raise Error("Samba lehnt die neue Konfiguration ab. Es wurde nichts geändert.")
     for sec,params in changes.items():
         for key,value in params.items():
             actual=testparam(key,sec if sec!="global" else None,path)
             if actual is None or actual.lower()!=value.lower():
-                raise Error("Effective parameter differs: "+key)
+                raise Error("Samba übernimmt diese Einstellung nicht: "+key)
 
 def mounts():
     p=run(["findmnt","-J","-t","ocfs2","-o","TARGET,SOURCE,FSTYPE,UUID"],check=False)
@@ -114,12 +114,12 @@ def ensure_cluster_locks():
 def exact_mount(path,uuid):
     p=safe_path(path)
     if not p.is_dir() or p.resolve()!=p or not re.fullmatch(r"[0-9a-fA-F-]{32,36}",uuid):
-        raise Error("Select a real canonical OCFS2 mountpoint and UUID.")
+        raise Error("Geben Sie Ordner und UUID des OCFS2-Dateisystems an.")
     r=run(["findmnt","-J","-M",str(p),"-o","TARGET,FSTYPE,UUID"],check=False)
     try:fs=json.loads(r.stdout)["filesystems"]
-    except (ValueError,KeyError):raise Error("Shared mount not verified.") from None
+    except (ValueError,KeyError):raise Error("Das OCFS2-Dateisystem ließ sich nicht prüfen.") from None
     if r.returncode or len(fs)!=1 or fs[0].get("target")!=str(p) or fs[0].get("fstype")!="ocfs2" or str(fs[0].get("uuid") or "").lower()!=uuid.lower():
-        raise Error("Required exact OCFS2 mount/UUID missing; never use a local fallback directory.")
+        raise Error("In diesem Ordner ist das angegebene OCFS2-Dateisystem nicht eingehängt.")
     return p
 
 def status():
@@ -138,9 +138,9 @@ def status():
     return {"version":version,"role":role,"settings":{k:testparam(k) for k in SETTINGS} if role else {},
             "shares":shares,"packages":{p:version_package(p) for p in SAMBA_PACKAGES+FS_PACKAGES},
             "services":{p:unit(p) for p in ("smbd","winbind","ctdb","o2cb","samba-ad-dc")},
-            "ocfs2":mounts(),"o2cb":output(["o2cb","list-clusters"]) if installed("ocfs2-tools") else "Not installed",
-            "ctdb_status":output(["ctdb","status"]) if installed("ctdb") else "Not installed",
-            "ctdb_ips":output(["ctdb","ip","-v"]) if installed("ctdb") else "Not installed",
+            "ocfs2":mounts(),"o2cb":output(["o2cb","list-clusters"]) if installed("ocfs2-tools") else "Nicht installiert",
+            "ctdb_status":output(["ctdb","status"]) if installed("ctdb") else "Nicht installiert",
+            "ctdb_ips":output(["ctdb","ip","-v"]) if installed("ctdb") else "Nicht installiert",
             "lock_stack":lock_stack(),"locks_safe":lock_stack()=="pcmk","lock_reason":"" if lock_stack()=="pcmk" else LOCK_REASON,
             "managed_ctdb":STATE.is_file() and not STATE.is_symlink(),
             "persistent_handles_experimental":True}
@@ -154,7 +154,7 @@ def package_plan(data):
         pkgs=SAMBA_PACKAGES;release="trixie-backports"
     elif group=="ocfs2":
         pkgs=FS_PACKAGES;release=None
-    else:raise Error("Unknown package group.")
+    else:raise Error("Unbekannte Paketgruppe.")
     args,plan,h=apt_preview(pkgs,release)
     if group=="samba":
         # Each Samba binary package must resolve to the same 4.25 release.
@@ -162,15 +162,15 @@ def package_plan(data):
         for p in pkgs:
             m=re.search(r"^Inst "+re.escape(p)+r"(?:\s+\[[^\]]+\])?\s+\(([^\s]+)",plan,re.M)
             v=m[1] if m else version_package(p)
-            if not re.match(r"^(?:\d+:)?4\.25\.",v):raise Error("Samba 4.25 from configured backports not available for "+p)
+            if not re.match(r"^(?:\d+:)?4\.25\.",v):raise Error("In den eingerichteten Paketquellen (trixie-backports) fehlt Samba 4.25 für "+p)
             versions.append(v)
-        if len(set(versions))!=1:raise Error("Samba binary versions differ.")
+        if len(set(versions))!=1:raise Error("Die Samba-Pakete haben verschiedene Versionen.")
     return {"group":group,"plan":plan,"hash":h}
 
 def package_apply(data):
     plan=package_plan(data)
     if plan["hash"]!=data["hash"] or data.get("maintenance") is not True:
-        raise Error("Review exact plan and maintenance window.")
+        raise Error("Prüfen Sie die Paketliste noch einmal.")
     pkgs=SAMBA_PACKAGES if plan["group"]=="samba" else FS_PACKAGES
     apt_apply(pkgs,"trixie-backports" if plan["group"]=="samba" else None,plan["hash"])
     return status()
@@ -178,7 +178,7 @@ def package_apply(data):
 def require_stopped():
     ensure_file_server()
     if any(unit(x)!="inactive" for x in ("smbd","ctdb","samba-ad-dc")):
-        raise Error("Stop Samba/CTDB on affected nodes before configuration changes.")
+        raise Error("Samba und CTDB müssen dafür beendet sein.")
 
 def policy_changes(data):
     ensure_file_server()
@@ -186,19 +186,19 @@ def policy_changes(data):
     if scope:
         safe_name(scope,80)
         if scope in ("global","homes","printers","print$","ipc$","netlogon","sysvol"):
-            raise Error("Select ordinary existing disk share.")
+            raise Error("Wählen Sie eine gewöhnliche Dateifreigabe.")
         if data.get("ca_disable") is True:
             if not samba_version() or samba_version()<(4,25,0) or testparam("continuous availability",scope) is None:
-                raise Error("CA option unavailable.")
+                raise Error("Diese Samba-Version kennt keine kontinuierliche Verfügbarkeit.")
             return {scope:{"continuous availability":"no"}}
         if data.get("encryption") not in ("required","desired","if_required"):
-            raise Error("Choose encryption policy.")
+            raise Error("Wählen Sie eine Verschlüsselung.")
         return {scope:{"server smb encrypt":data["encryption"]}}
     changes={}
     if data.get("multichannel") in ("yes","no"):changes["server multi channel support"]=data["multichannel"]
     if data.get("encryption") in ("required","desired","if_required"):changes["server smb encrypt"]=data["encryption"]
     if data.get("min_protocol")=="SMB3_00":changes["server min protocol"]="SMB3_00"
-    if not changes:raise Error("No supported settings selected.")
+    if not changes:raise Error("Es wurde nichts geändert.")
     return {"global":changes}
 
 def prepare_changes(changes):
@@ -215,16 +215,16 @@ def ca_changes(data):
     ensure_file_server()
     v=samba_version()
     if not v or v<(4,25,0) or testparam("persistent handles") is None:
-        raise Error("Samba 4.25+ and actual persistent handles support required.")
+        raise Error("Kontinuierliche Verfügbarkeit braucht Samba 4.25 mit persistent handles.")
     share=safe_name(data["share"].lower(),80)
     if share in ("global","homes","printers","print$","ipc$","netlogon","sysvol") or data.get("exclusive") is not True or data.get("all_nodes") is not True:
-        raise Error("Only explicitly verified SMB-only dedicated disk share and identical node config.")
+        raise Error("Bestätigen Sie, dass die Freigabe nur über SMB verwendet wird und alle Knoten gleich eingerichtet sind.")
     mount=exact_mount(data["mount"],data["uuid"])
     path=testparam("path",share)
     if not path or not safe_path(path).is_dir() or not safe_path(path).resolve().is_relative_to(mount) or safe_path(path).resolve()==mount:
-        raise Error("Share must be dedicated subdirectory of verified OCFS2 mount.")
+        raise Error("Die Freigabe muss in einem Unterordner des OCFS2-Dateisystems liegen.")
     if testparam("clustering")!="Yes" and str(testparam("clustering")).lower()!="yes":
-        raise Error("CTDB clustering must already be configured.")
+        raise Error("Der Dateiservercluster ist noch nicht eingerichtet.")
     return {"global":{"persistent handles":"yes"},share:CA_OPTIONS}
 
 def preview(data):
@@ -232,36 +232,43 @@ def preview(data):
     result,_=prepare_changes(changes);return result
 
 def apply_policy(data):
+    # Auf Wunsch Samba für die Änderung kurz beenden; nie bei einem Cluster
+    if data.get("restart") is True and unit("smbd")=="active" and unit("ctdb")!="active" and unit("samba-ad-dc")!="active":
+        ensure_file_server()
+        run(["systemctl","stop","smbd.service"],timeout=180)
+        try:result=apply_policy({k:v for k,v in data.items() if k!="restart"})
+        finally:run(["systemctl","start","smbd.service"],timeout=180)
+        return result|status()
     require_stopped()
-    if data.get("maintenance") is not True:raise Error("Approve maintenance and consistent settings.")
+    if data.get("maintenance") is not True:raise Error("Die Bestätigung fehlt.")
     changes=ca_changes(data) if data.get("ca") is True else policy_changes(data)
     result,new=prepare_changes(changes)
-    if result["hash"]!=data.get("hash"):raise Error("Configuration changed; review again.")
+    if result["hash"]!=data.get("hash"):raise Error("Die smb.conf wurde inzwischen geändert. Versuchen Sie es noch einmal.")
     backup=atomic_replace(SMB,new,result["hash"],lambda p:validate_smb(p,changes))
     return status()|{"backup":backup}
 
 def ip(s):
     try:a=ipaddress.IPv4Address(s)
-    except (ValueError,TypeError) as exc:raise Error("Use IPv4 addresses.") from exc
-    if a.is_loopback or a.is_link_local or a.is_unspecified or a.is_multicast or a.is_reserved:raise Error("Use unicast IPv4.")
+    except (ValueError,TypeError) as exc:raise Error("Geben Sie IPv4-Adressen an.") from exc
+    if a.is_loopback or a.is_link_local or a.is_unspecified or a.is_multicast or a.is_reserved:raise Error("Eine IPv4-Adresse ist ungültig.")
     return a
 
 def cluster_plan(data):
     cluster=safe_name(data["cluster"],16)
     node_rows=[row.split(",") for row in data["nodes"].split()]
-    if not 2<=len(node_rows)<=16 or any(len(row)!=2 for row in node_rows):raise Error("Enter 2–16 hostname,privateIP pairs.")
+    if not 2<=len(node_rows)<=16 or any(len(row)!=2 for row in node_rows):raise Error("Geben Sie 2 bis 16 Knoten an, je Zeile Name,Adresse.")
     names=[safe_name(x[0],63) for x in node_rows];ips=[ip(x[1]) for x in node_rows]
-    if len(set(names))!=len(names) or len(set(ips))!=len(ips):raise Error("Duplicate nodes.")
+    if len(set(names))!=len(names) or len(set(ips))!=len(ips):raise Error("Ein Knoten kommt doppelt vor.")
     interface=safe_name(data["interface"],15)
     try:public=[ipaddress.IPv4Interface(x) for x in data["public"].split()]
-    except ValueError as exc:raise Error("Public addresses need IPv4/prefix.") from exc
-    if not public or len({x.ip for x in public})!=len(public):raise Error("Unique public addresses required.")
+    except ValueError as exc:raise Error("Geben Sie die Clientadressen mit Präfix an, z.B. 192.168.20.21/24.") from exc
+    if not public or len({x.ip for x in public})!=len(public):raise Error("Geben Sie mindestens eine Clientadresse an, jede nur einmal.")
     for a in public:
         ip(str(a.ip))
         if not 1<=a.network.prefixlen<=30 or a.ip in (a.network.network_address,a.network.broadcast_address) or any(x in a.network for x in ips):
-            raise Error("Public VIPs must be on network separate from private cluster addresses.")
+            raise Error("Die Clientadressen müssen in einem anderen Netz liegen als die Knotenadressen.")
     mount=safe_path(data["mount"])
-    if mount==Path("/") or not re.fullmatch("[0-9a-fA-F-]{32,36}",data["uuid"]):raise Error("OCFS2 mount and UUID required.")
+    if mount==Path("/") or not re.fullmatch("[0-9a-fA-F-]{32,36}",data["uuid"]):raise Error("Geben Sie Ordner und UUID des OCFS2-Dateisystems an.")
     block=f"cluster:\n\tnode_count = {len(names)}\n\tname = {cluster}\n\theartbeat_mode = local\n\n"
     for i,(n,a) in enumerate(zip(names,ips)):
         block+=f"node:\n\tip_port = 7777\n\tip_address = {a}\n\tnumber = {i}\n\tname = {n}\n\tcluster = {cluster}\n\n"
@@ -273,10 +280,10 @@ def write_o2cb(data):
     ensure_cluster_locks()
     require_stopped()
     if not installed("ocfs2-tools") or unit("o2cb")=="active" or data.get("confirm") is not True:
-        raise Error("Need installed O2CB, stopped services and explicit confirmation.")
+        raise Error("Dafür müssen die OCFS2-Werkzeuge installiert und die Dienste beendet sein.")
     plan=cluster_plan(data)
-    if O2CB.exists() or O2CB.is_symlink():raise Error("Existing OCFS2 configuration never overwritten.")
-    if output(["hostname"]) not in plan["names"]:raise Error("Exact local hostname must be in cluster.")
+    if O2CB.exists() or O2CB.is_symlink():raise Error("Es gibt schon eine OCFS2-Konfiguration. Überschrieben wird nichts.")
+    if output(["hostname"]) not in plan["names"]:raise Error("Dieser Server steht nicht in der Knotenliste.")
     write_new(O2CB,plan["cluster.conf"],0o644)
     return status()
 
@@ -285,14 +292,14 @@ def register_o2cb(data):
     require_stopped()
     cluster=safe_name(data["cluster"],16)
     if not installed("ocfs2-tools") or not O2CB.is_file() or O2CB.is_symlink() or data.get("confirm") is not True:
-        raise Error("Prepare O2CB membership and confirm all nodes first.")
+        raise Error("Schreiben Sie zuerst die Mitgliedschaft.")
     trusted_file(O2CB)
     if cluster not in output(["o2cb","list-clusters"]).split():
-        raise Error("Unknown O2CB cluster.")
+        raise Error("Diesen O2CB-Cluster gibt es nicht.")
     # Do not replace runtime membership if a cluster is already registered.
     active=Path("/sys/kernel/config/cluster")
     if active.is_dir() and any(active.iterdir()):
-        raise Error("An O2CB cluster is already registered. No modification.")
+        raise Error("Ein O2CB-Cluster ist schon angemeldet.")
     run(["modprobe","ocfs2"])
     run(["o2cb","register-cluster",cluster],timeout=120)
     return status()
@@ -301,24 +308,24 @@ def configure_ctdb(data):
     ensure_cluster_locks()
     require_stopped()
     if not all(installed(p) for p in ("ctdb","ocfs2-tools")):
-        raise Error("Install matching Samba/CTDB and OCFS2 tools.")
+        raise Error("Installieren Sie zuerst Samba mit CTDB und die OCFS2-Werkzeuge.")
     if data.get("lock_tested") is not True or data.get("all_nodes") is not True:
-        raise Error("Confirm same mounted shared OCFS2, cross-node lock test and consistent AD/SID/idmap/config; no competing public IP.")
+        raise Error("Bestätigen Sie die Voraussetzungen.")
     if STATE.exists() or STATE.is_symlink():
-        raise Error("Existing managed CTDB configuration; no overwrite.")
+        raise Error("Der Cluster ist schon eingerichtet. Überschrieben wird nichts.")
     plan=cluster_plan(data)
     mount=exact_mount(plan["mount"],plan["uuid"])
     if not O2CB.is_file() or O2CB.is_symlink() or output(["hostname"]) not in plan["names"]:
-        raise Error("Prepared O2CB membership required.")
+        raise Error("Schreiben Sie zuerst die Mitgliedschaft.")
     listed=run(["o2cb","list-nodes",data["cluster"],"--oneline"],check=False)
     if listed.returncode or any(not re.search(r"(?<![\w.-])"+re.escape(n)+r"(?![\w.-])",listed.stdout) for n in plan["names"]+plan["private"]):
-        raise Error("O2CB membership not verified.")
+        raise Error("Die Mitgliedschaft ließ sich nicht bestätigen.")
     addresses=json.loads(run(["ip","-j","address"]).stdout); allips=set();ifaces=set()
     for dev in addresses:
         ifaces.add(dev["ifname"])
         allips.update(a["local"] for a in dev.get("addr_info",[]) if a.get("family")=="inet")
     if len(allips & set(plan["private"]))!=1 or allips & set(plan["public"]) or data["interface"] not in ifaces:
-        raise Error("Exactly one CTDB private address local, public IPs free, client interface present.")
+        raise Error("Genau eine Knotenadresse muss auf diesem Server liegen, die Clientadressen müssen frei sein, und die Netzwerkverbindung muss es geben.")
     # Existing customized files are never replaced. Default conffiles may change
     # only when matching dpkg checksum and with a backup.
     previous={key:default_conffile(CTDB/key,"ctdb") for key in ("ctdb.conf","nodes","public_addresses")}
@@ -330,13 +337,13 @@ def configure_ctdb(data):
     def dropin(unit_name):
         return Path("/etc/systemd/system")/(unit_name+".service.d")/"90-ice2k-ocfs2.conf"
     for u in ("ctdb","smbd"):
-        if dropin(u).exists() or dropin(u).is_symlink():raise Error("Existing service mount guard.")
-    if unit("ctdb")!="inactive" or unit("smbd")!="inactive":raise Error("Cluster started during preview.")
+        if dropin(u).exists() or dropin(u).is_symlink():raise Error("Die Dienste haben schon eigene Einstellungen.")
+    if unit("ctdb")!="inactive" or unit("smbd")!="inactive":raise Error("Der Cluster wurde inzwischen gestartet.")
     lock=mount/".ice2k-ctdb-lock"
-    if lock.is_symlink() or lock.exists() and not lock.is_file():raise Error("Invalid mutex file.")
+    if lock.is_symlink() or lock.exists() and not lock.is_file():raise Error("Die Sperrdatei ist ungültig.")
     # systemd-escape ensures a valid unit; helper path installed with package.
     helper=Path(__file__).resolve().with_name("smb_guard.py")
-    if not helper.is_file():raise Error("Install console before configuration.")
+    if not helper.is_file():raise Error("Installieren Sie das Paket ice2k-cli.")
     root_dir(helper.parent)
     guard=f"[Unit]\nRequiresMountsFor={mount}\nBindsTo={mount_unit}\nAfter={mount_unit}\n[Service]\nExecStartPre=/usr/bin/python3 -I {helper} {mount} {plan['uuid']}\n"
     run(["systemctl","disable","smbd.service","ctdb.service"])
@@ -347,30 +354,30 @@ def configure_ctdb(data):
     for u in ("ctdb","smbd"):write_new(dropin(u),guard,0o644)
     write_new(STATE,json.dumps({k:plan[k] for k in ("mount","uuid","private","public")},indent=2)+"\n",0o600)
     run(["systemctl","daemon-reload"])
-    return status()|{"backup":backup,"message":"Configured only. Start CTDB explicitly on prepared nodes; verify status before enabling Samba event."}
+    return status()|{"backup":backup,"message":"Der Cluster ist eingerichtet, aber nicht gestartet."}
 
 def ctdb_action(action,data):
     ensure_file_server()
     if data.get("confirm") is not True or not STATE.is_file() or STATE.is_symlink():
-        raise Error("Only assistant-managed CTDB after confirmation.")
+        raise Error("Hier ist kein Dateiservercluster eingerichtet.")
     trusted_file(STATE);state=json.loads(STATE.read_text())
     if action in ("start","samba"):
         ensure_cluster_locks()
         exact_mount(state["mount"],state["uuid"])
-        if str(testparam("clustering")).lower()!="yes":raise Error("Samba clustering not configured.")
+        if str(testparam("clustering")).lower()!="yes":raise Error("Samba ist nicht für den Cluster eingerichtet.")
     if action=="start":
         run(["systemctl","start","ctdb.service"],timeout=180)
     elif action=="samba":
         if data.get("cluster_verified") is not True or unit("ctdb")!="active":
-            raise Error("Verify all nodes healthy, share mount/lock and CTDB public IP ownership.")
+            raise Error("CTDB muss auf allen Knoten laufen.")
         health=run(["ctdb","status"],check=False)
         if health.returncode or not re.search(r"Recovery mode:\s*NORMAL\b",health.stdout,re.I) or len(re.findall(r"^pnn:\s*\d+\s+\S+\s+OK\b",health.stdout,re.M))!=len(state["private"]):
-            raise Error("CTDB does not report all expected nodes OK and normal recovery mode.")
+            raise Error("Nicht alle Knoten sind fehlerfrei.")
         # Native CTDB event management; never start an independent Samba.
         run(["ctdb","event","script","enable","legacy","50.samba"])
     elif action=="stop":
         # Stop local SMB first; CTDB removes/reassigns public IPs.
         run(["systemctl","stop","smbd.service"],timeout=180)
         run(["systemctl","stop","ctdb.service"],timeout=180)
-    else:raise Error("Unsupported action.")
+    else:raise Error("Unbekannter Vorgang.")
     return status()

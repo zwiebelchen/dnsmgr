@@ -889,11 +889,11 @@ public:
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
 	long onShadow(FXObject*, FXSelector, void*) { shadow::configureDialog(this); return 1; }
-    long onSmbSettings(FXObject*, FXSelector sel, void*) {
-        if (!haops::open(haops::Dialog::SMB, FXSELID(sel)==ID_SMBSHARE ? contextShareName.text() : ""))
-            ice2kui::warning(this,MBOX_OK,"SMB3","Nur lokal mit installiertem ice2k-cli verfügbar.");
-        return 1;
-    }
+	long onSmbSettings(FXObject*, FXSelector sel, void*) {
+		if (!haops::open(getApp(), haops::Dialog::SMB, FXSELID(sel)==ID_SMBSHARE ? contextShareName.text() : ""))
+            ice2kui::warning(this, MBOX_OK, "SMB-Einstellungen", "Das Paket ice2k-cli ist auf diesem Computer nicht installiert.");
+		return 1;
+	}
 	long onNewUser(FXObject*, FXSelector, void*);
 	long onNewGroup(FXObject*, FXSelector, void*);
 	long onUserProperties(FXObject*, FXSelector, void*);
@@ -1338,8 +1338,8 @@ void CompMgmt::treeMenu(FXMenuPane* menu) {
 	else if (item == groupsItem) new FXMenuCommand(menu, "Neue &Gruppe...", NULL, this, ID_NEWGROUP);
 	else if (item == sharesItem || item == sharedFoldersItem) {
 		if (item == sharesItem) new FXMenuCommand(menu, "Neue Datei&freigabe...", NULL, this, ID_NEWSHARE);
-        if (ice2kedition::tools() >= ice2kedition::Srv12 && haops::available(haops::Dialog::SMB))
-            new FXMenuCommand(menu, "SMB3- und Dateiserver-HA-Einstellungen...", NULL, this, ID_SMBSETTINGS);
+		if (ice2kedition::tools() >= ice2kedition::Srv12 && haops::available(haops::Dialog::SMB))
+			new FXMenuCommand(menu, "S&MB-Einstellungen...", NULL, this, ID_SMBSETTINGS);
 		// Neu in Server 2003; dort unter "Alle Tasks"
 		if (ice2kedition::tools() >= ice2kedition::Srv03) new FXMenuCommand(menu, "&Schattenkopien konfigurieren...", NULL, this, ID_SHADOW);
 	}
@@ -1398,8 +1398,8 @@ void CompMgmt::listMenu(FXMenuPane* menu) {
 		contextShareName = shares[idx].name;
 		new FXMenuCommand(menu, "Freiga&be aufheben", NULL, this, ID_DELETESHARE);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_SHAREPROPS);
-        if (ice2kedition::tools() >= ice2kedition::Srv12 && haops::available(haops::Dialog::SMB))
-            new FXMenuCommand(menu, "SMB3-Einstellungen dieser Freigabe...", NULL, this, ID_SMBSHARE);
+		if (ice2kedition::tools() >= ice2kedition::Srv12 && haops::available(haops::Dialog::SMB))
+			new FXMenuCommand(menu, "S&MB-Einstellungen...", NULL, this, ID_SMBSHARE);
 	} else if (currentNodeKind == NK_SESSIONS && idx < (int)sessions.size()) {
 		contextRow = idx;
 		new FXMenuCommand(menu, "&Sitzung schließen", NULL, this, ID_CLOSESESSION);
