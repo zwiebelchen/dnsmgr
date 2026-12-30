@@ -1,0 +1,315 @@
+% rezepte-de.tex -- Teil VI, Kochbuch
+\part{Kochbuch}
+\chapter{Rezepte: Personen}\label{ch:rezepte}
+Jedes Rezept beginnt mit dem, was Sie erreichen wollen, und endet mit einem Test. Die Hintergründe stehen in den genannten Abschnitten.
+
+\rezept{Eine neue Kollegin fängt an}
+\emph{Nele Brandt beginnt am 2. Mai im Vertrieb. Um neun soll alles bereitstehen.}
+\begin{enumerate}
+\item \prog{dsadmin}: Clara Berg anklicken, \ui{Kopieren...}. Nele übernimmt damit die Gruppen des Vertriebs. Name \prog{Nele Brandt}, Anmeldename \prog{nbrandt}, Startkennwort, \ui{Benutzer muss Kennwort bei der nächsten Anmeldung ändern}.
+\item \ui{Eigenschaften\then Mitglied von}: Hat Clara Gruppen, die Nele nicht braucht? Entfernen.
+\item Basisordner anlegen (Abschnitt~\ref{sec:basisordner}):
+\begin{lstlisting}
+sudo install -d -o 'FIRMA\nbrandt' -m 700 /srv/daten/benutzer/nbrandt
+\end{lstlisting}
+\item \ui{Eigenschaften\then E-Mail-Adressen\then Neu...}: \prog{nbrandt@firma.example}.
+\item Computer vorbereiten (Rezept \emph{Ein neuer Computer}).
+\item \textbf{Test:} Mit Neles Konto anmelden, Kennwort ändern. Laufwerke \prog{V:} und \prog{H:} da? Testseite gedruckt? Mail an sich selbst angekommen?
+\end{enumerate}
+
+\rezept{Jemand verlässt die Firma}
+\begin{enumerate}
+\item \textbf{Sofort:} \prog{dsadmin}, \ui{Konto deaktivieren}. Dann \ui{Kennwort zurücksetzen...}, damit auch gespeicherte Anmeldungen ungültig werden.
+\item \prog{tsadmin}: offene Sitzungen \ui{Abmelden}. \prog{compmgmt}, \ui{Sitzungen}: Verbindungen schließen.
+\item \prog{rras}, \ui{RAS-Clients}: alle VPN-Clients der Person \ui{Löschen}. \textbf{WireGuard kennt das Domänenkonto nicht.}
+\item E-Mail an die Nachfolge leiten: \ui{Eigenschaften\then Exchange Allgemein\then Übermittlungsoptionen...} oder Adresse übertragen (Kapitel~\ref{ch:postfach}).
+\item Kennwörter ändern, die die Person kannte: gemeinsame Postfächer, WLAN der Gäste, Geräte.
+\item Notebook und Handy zurücknehmen.
+\item \textbf{Nach der vereinbarten Frist:} Daten übergeben, Konto löschen.
+\item \textbf{Test:} Anmeldung am Computer, an der Weboberfläche und über VPN muss scheitern.
+\end{enumerate}
+
+\rezept{Jemand hat sein Kennwort vergessen}
+\begin{enumerate}
+\item Vergewissern Sie sich, dass es wirklich diese Person ist. Rufen Sie zurück.
+\item \prog{dsadmin}, Rechtsklick\then \ui{Kennwort zurücksetzen...}, Startkennwort vergeben, Wechsel bei der nächsten Anmeldung verlangen.
+\item Meldet Windows \emph{Das Konto ist gesperrt}: \ui{Eigenschaften\then Konto}, Sperre aufheben.
+\item Sperrt es sich immer wieder, probiert ein Gerät das alte Kennwort: Handy mit Mail, verbundenes Netzlaufwerk, geplante Aufgabe.
+\end{enumerate}
+
+\rezept{Nur bestimmte Personen sollen in einen Ordner}
+\emph{Die Buchhaltung darf nur David sehen, die Geschäftsführung darf mitlesen.}
+\begin{enumerate}
+\item Zwei Gruppen in \prog{dsadmin}: \prog{Buchhaltung} (schreiben) und \prog{Buchhaltung-Lesen}.
+\item Ordner und Rechte:
+\begin{lstlisting}
+sudo mkdir -p /srv/daten/buchhaltung
+sudo chmod 770 /srv/daten/buchhaltung
+sudo setfacl -m 'g:FIRMA\Buchhaltung:rwx,g:FIRMA\Buchhaltung-Lesen:r-x' \
+  -m 'd:g:FIRMA\Buchhaltung:rwx,d:g:FIRMA\Buchhaltung-Lesen:r-x,d:o::---' \
+  /srv/daten/buchhaltung
+\end{lstlisting}
+\item \prog{compmgmt}: als \prog{Buchhaltung} freigeben.
+\item \textbf{Test} mit drei Konten: David ändert eine Datei, Clara öffnet sie nur, Georg kommt nicht hinein.
+\end{enumerate}
+
+\rezept{Clara soll Kennwörter zurücksetzen dürfen, sonst nichts}
+Rechte an einer OU vergeben Sie mit \prog{dsadmin}: Eigenschaften der OU, \ui{Sicherheit}, \ui{Erweitert...}. Fügen Sie eine Gruppe \prog{Kennworthilfe} hinzu, nicht Clara direkt, und erlauben Sie nur \emph{Kennwort zurücksetzen} für Benutzerobjekte. \textbf{Test:} Clara setzt ein Kennwort im Vertrieb zurück (klappt) und legt einen Benutzer an (muss scheitern).
+
+\rezept{Alle Konten finden, die niemand mehr benutzt}
+\begin{enumerate}
+\item \prog{dsadmin} mit \prog{tools=srv03}: \ui{Gespeicherte Abfragen\then Neu\then Abfrage}, Name \prog{Verwaist}.
+\item \ui{Abfrage definieren...}: \ui{Tage seit letzter Anmeldung} 90.
+\item Alle markieren, \ui{Konto deaktivieren}. Vier Wochen warten. Beschwert sich niemand, löschen.
+\end{enumerate}
+
+\rezept{Jeder soll ein sicheres Kennwort haben, Administratoren ein längeres}
+\begin{enumerate}
+\item Für alle: \prog{secpol -{}-domain}, \ui{Kontorichtlinien}: 12 Zeichen, Sperre nach 10 Versuchen (Abschnitt~\ref{sec:kennwort}).
+\item Für Administratoren (\prog{tools=srv08}): \prog{dsadmin}, Domäne, \ui{Kennworteinstellungen...\then Neu...}: 16 Zeichen, Rangfolge 10, gilt für die Gruppe \prog{Domain Admins}.
+\item \textbf{Test:} \ui{Resultierende...} für beide Kontoarten ansehen.
+\end{enumerate}
+
+% =====================================================================
+\chapter{Rezepte: Computer und Drucker}
+
+\rezept{Ein neuer Computer}
+\begin{enumerate}
+\item Netzwerkkabel einstecken, \prog{ipconfig /all}: Adresse aus \prog{192.168.1.100} bis \prog{.199}, DNS-Server nur \prog{192.168.1.10}.
+\item Umbenennen: \prog{pc07}. Neu starten.
+\item Beitreten (PowerShell als Administrator):
+\begin{lstlisting}
+Add-Computer -DomainName firma.example -Credential FIRMA\adm-sie `
+  -OUPath "OU=Computer,OU=Firma,DC=firma,DC=example" -Restart
+\end{lstlisting}
+\item Nach zwei Neustarts sind Programme, Drucker und WLAN-Profil da, wenn sie per Richtlinie kommen.
+\item \textbf{Test:} \prog{gpresult /r} zeigt die Richtlinien, \prog{Get-Printer} den Drucker.
+\end{enumerate}
+
+\rezept{Ein Gerät soll immer dieselbe Adresse haben}
+\begin{enumerate}
+\item \prog{dhcpmgr}, \ui{Adressleases}: Gerät suchen, MAC-Adresse notieren.
+\item \ui{Reservierungen\then Neue Reservierung...}: Adresse \emph{außerhalb} des Pools, etwa \prog{192.168.1.32}, MAC-Adresse, Name.
+\item \prog{dnsmgr}: \ui{Neuer Host...} mit Name und Adresse.
+\item Gerät neu starten. \textbf{Test:} \prog{ping scanner1}.
+\end{enumerate}
+
+\rezept{Einen Netzwerkdrucker für alle einrichten}
+\begin{enumerate}
+\item Feste Adresse wie im vorigen Rezept: \prog{drucker1}, \prog{192.168.1.30}.
+\item \prog{printmgr}, \ui{Neuer Drucker}: Adresse \prog{drucker1.firma.example}, Protokoll IPP, \ui{Generic}, \ui{IPP Everywhere}, freigeben als \prog{Drucker1}. Testseite.
+\item Auf die Computer verteilen: Startskript aus Kapitel~\ref{ch:drucker}.
+\end{enumerate}
+
+\rezept{Der Farbdrucker nur für den Vertrieb}
+\prog{printmgr}, \ui{Eigenschaften\then Sicherheitseinstellungen}: \prog{@Vertrieb}. \textbf{Test:} Georg druckt, sein Auftrag verschwindet ohne Ausdruck. Windows meldet dabei keinen Fehler, sagen Sie es den Leuten vorher.
+
+\rezept{Der Scanner soll in einen Ordner scannen}
+\begin{enumerate}
+\item Konto für das Gerät: \prog{dsadmin}, Benutzer \prog{scanner}, Kennwort läuft nie ab. Kein Mitglied weiterer Gruppen.
+\item Ordner \file{/srv/daten/scans} mit Schreibrecht für \prog{scanner} und Leserecht für alle, als \prog{Scans} freigeben.
+\item Am Gerät: \prog{\textbackslash\textbackslash srv2\textbackslash Scans}, Benutzer \prog{FIRMA\textbackslash scanner}.
+\item Klappt die Anmeldung nicht, kann das Gerät oft nur SMB 1. Suchen Sie nach neuer Firmware, bevor Sie das alte Protokoll einschalten: Es ist unsicher.
+\end{enumerate}
+
+\rezept{Ein Programm auf allen Computern installieren}
+Kapitel~\ref{ch:software}. Kurz: MSI nach \file{/srv/software}, Richtlinie an der OU \prog{Computer}, \ui{Softwareinstallation\then Neu\then Paket...}, Netzwerkpfad angeben, \ui{Zugewiesen}. Zweimal neu starten.
+
+\rezept{Der Bildschirm soll sich nach zehn Minuten sperren}
+\begin{enumerate}
+\item \prog{gpmc}, Rechtsklick auf die OU \prog{Benutzer}\then \ui{Gruppenrichtlinienobjekt hier erstellen und verknüpfen...}: \prog{Bildschirmsperre}.
+\item \ui{Benutzerkonfiguration\then Administrative Vorlagen\then Systemsteuerung\then Anzeige}: Bildschirmschoner aktivieren, Kennwortschutz aktivieren, Zeitlimit 600 Sekunden.
+\item \textbf{Test:} \prog{gpupdate /force}, zehn Minuten nichts tun.
+\end{enumerate}
+
+\rezept{USB-Sticks sperren}
+\ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen\then Systemdienste} hilft hier nicht. Setzen Sie per Startskript den Wert für den Speichertreiber:
+\begin{lstlisting}
+reg add HKLM\SYSTEM\CurrentControlSet\Services\USBSTOR /v Start /t REG_DWORD /d 4 /f
+\end{lstlisting}
+\prog{4} sperrt, \prog{3} erlaubt wieder. Maus und Tastatur sind nicht betroffen. \textbf{Test} mit einem Stick, der an diesem Computer noch nie steckte.
+
+% =====================================================================
+\chapter{Rezepte: Unterwegs und außer Haus}
+
+\rezept{Erik soll aus dem Hotel an seine Dateien}
+\begin{enumerate}
+\item VPN-Server einrichten, einmalig (Kapitel~\ref{ch:vpn}).
+\item \prog{rras}, \ui{RAS-Clients\then Neuer Client...}: \prog{elang-notebook}. Datei sofort speichern.
+\item WireGuard auf dem Notebook installieren, Datei importieren, Datei löschen.
+\item Erik muss sich mindestens einmal \emph{in der Firma} am Notebook angemeldet haben.
+\item \textbf{Test} über den Handy-Hotspot: Tunnel an, \prog{V:} öffnen.
+\end{enumerate}
+
+\rezept{Eriks Notebook ist gestohlen}
+\begin{enumerate}
+\item \prog{rras}: Client \prog{elang-notebook} löschen. Der Tunnel ist sofort zu.
+\item \prog{dsadmin}: Kennwort von Erik zurücksetzen, Computerkonto \prog{nb-elang} deaktivieren.
+\item Mail auf dem Gerät: Das neue Kennwort sperrt sie aus.
+\item Anzeige erstatten, Datenschutz informieren: Waren Kundendaten darauf, laufen Fristen.
+\item \textbf{Für das nächste Mal:} Festplatte verschlüsseln (BitLocker). Dann ist nur das Gerät weg.
+\end{enumerate}
+
+\rezept{Ein Programm vom Server im Browser benutzen}
+\begin{enumerate}
+\item \prog{remoteapp} auf \prog{srv4}: \ui{RemoteApp-Sitzungshost} und \ui{Web Access} installieren.
+\item \ui{Hinzufügen...}: Programm auswählen.
+\item \ui{Web Access veröffentlichen...}: \prog{apps.firma.example}, Zertifikat der eigenen Stelle. DNS-Eintrag anlegen lassen.
+\item \textbf{Test:} \prog{https://apps.firma.example}, anmelden, Programm anklicken.
+\end{enumerate}
+Alles Weitere, auch wer was darf: Abschnitt~\ref{sec:remoteapp}.
+
+\rezept{Die Programme des Servers im Windows-Startmenü}
+Zertifikat für den Dienst einrichten und auf jedem Computer einmal \ui{Systemsteuerung\then RemoteApp- und Desktopverbindungen} mit \prog{https://srv4.firma.example/RDWeb/Feed/webfeed.aspx}. Schritt für Schritt: Abschnitt~\ref{sec:rdweb}.
+
+\rezept{Gäste sollen ins Internet, aber nicht ins Firmennetz}
+\begin{enumerate}
+\item Am Zugangspunkt ein zweites WLAN \prog{Berg-Gast} mit eigenem VLAN anlegen, etwa 20.
+\item Der Router vergibt dort Adressen (\prog{192.168.20.0/24}) und sperrt den Weg nach \prog{192.168.1.0/24}. Das macht der Router, nicht Active Directory.
+\item \textbf{Test} im Gäste-WLAN: \prog{ping 1.1.1.1} geht, \prog{ping 192.168.1.10} nicht.
+\end{enumerate}
+
+\rezept{Eine Außenstelle anbinden}
+\emph{Kiel bekommt fünf Arbeitsplätze.}
+\begin{enumerate}
+\item Eigenes Netz planen: \prog{192.168.2.0/24}. Zwei Orte dürfen nie dasselbe Netz haben.
+\item Router beider Orte mit einem VPN verbinden (Standort zu Standort). Ein \prog{ping} von Kiel auf \prog{192.168.1.10} muss gehen.
+\item \prog{dssite}: Standort und Subnetz anlegen (Abschnitt~\ref{sec:dssite}).
+\item Ab etwa zehn Personen oder bei schlechter Leitung: eigener Domänencontroller \prog{kiel1} (Abschnitt~\ref{sec:zweiterdc}), in ungesicherten Räumen als RODC (Abschnitt~\ref{sec:rodc}).
+\item Große Dateien mit DFS abgleichen (Abschnitt~\ref{sec:dfs}).
+\item \textbf{Test:} Anmeldung in Kiel, während die Leitung getrennt ist.
+\end{enumerate}
+
+% =====================================================================
+\chapter{Rezepte: Dateien und Sicherung}
+
+\rezept{Eine gelöschte Datei zurückholen}
+\begin{enumerate}
+\item \textbf{Selbst, mit Schattenkopien:} im Explorer Rechtsklick auf den Ordner, \ui{Eigenschaften\then Vorherige Versionen}, Zeitpunkt öffnen, Datei herauskopieren.
+\item \textbf{Aus der Sicherung:} \prog{ntbackup}, \ui{Wiederherstellungs-Assistent}, Datum, Datei ankreuzen, \ui{Alternativer Bereich}. Dann an die richtige Stelle kopieren.
+\end{enumerate}
+
+\rezept{Schattenkopien einschalten}
+Braucht btrfs oder LVM mit Thin-Pool und \prog{tools=srv03}. \prog{compmgmt}, \ui{Freigegebene Ordner}, \ui{Schattenkopien konfigurieren...}, Volume wählen, \ui{Aktivieren}. \textbf{Test:} Datei ändern, nächste Kopie abwarten oder sofort erstellen, \ui{Vorherige Versionen} ansehen.
+
+\rezept{Die Platte läuft voll}
+\begin{enumerate}
+\item \prog{df -h} zeigt, welches Volume.
+\item \prog{fsrm}, \ui{Neuen Bericht planen...}: große, doppelte und lange nicht benutzte Dateien.
+\item Schnell Platz schaffen: \prog{sudo apt clean}, alte Protokolle mit \prog{sudo journalctl -{}-vacuum-time=14d}.
+\item Vergrößern: Festplatte im Hyper-V-Manager vergrößern, dann \prog{diskmgmt}, \ui{Partition erweitern...}.
+\item Damit es nicht wieder passiert: Kontingente und eine Warnung in \prog{perfmon}.
+\end{enumerate}
+
+\rezept{Jede Nacht sichern, eine Kopie außer Haus}
+\begin{enumerate}
+\item \prog{ntbackup}, \ui{Extras\then Sicherungsmedien...}: erstes Medium auf einem Netzwerkspeicher im Haus, zweites auf einem SFTP-Server oder S3-Speicher.
+\item \textbf{Beide Schlüssel ausdrucken} und in den Tresor legen.
+\item \ui{Sicherungs-Assistent}: \ui{Alles auf diesem Computer sichern}, täglich 22 Uhr, erstes Medium. Zweiter Auftrag, sonntags, zweites Medium.
+\item \ui{Extras\then Optionen...}: E-Mail-Adresse für Fehler.
+\item \textbf{Test:} eine Datei von \emph{jedem} Medium zurückholen.
+\end{enumerate}
+
+\rezept{Der Server ist kaputt}
+\begin{enumerate}
+\item Ruhe bewahren. Festplatten nicht wegwerfen.
+\item Läuft noch ein zweiter Domänencontroller, arbeiten die Leute weiter. Den kaputten \emph{nicht} aus der Sicherung zurückholen, sondern neu aufsetzen (Abschnitt~\ref{sec:dcweg}).
+\item War es der einzige: ASR-Stick, \prog{rear recover} (Abschnitt~\ref{sec:asr}).
+\item Danach Anmeldung, DNS, DHCP, Freigaben und Mail prüfen, in dieser Reihenfolge.
+\end{enumerate}
+
+\rezept{Dateien sollen beim Ausfall eines Servers offen bleiben}
+Ausfallsicherer Dateiserver, Abschnitt~\ref{sec:smbcluster}. Sie brauchen ein SAN und zwei Server. Ohne SAN: DFS mit zwei Zielen; dann bleiben die Dateien erreichbar, aber offene gehen verloren.
+
+\rezept{Von einem alten Server umziehen}
+\begin{enumerate}
+\item Dateien: Speichermigration im Admin Center (Abschnitt~\ref{sec:migration}).
+\item Benutzer merken nichts, wenn sie über DFS zugreifen: Verknüpfung auf den neuen Server zeigen lassen. Sonst in \prog{dnsmgr} den alten Namen als Alias auf den neuen legen.
+\item Alten Server zwei Wochen ausgeschaltet stehen lassen, dann erst löschen.
+\end{enumerate}
+
+% =====================================================================
+\chapter{Rezepte: Netz, Web und E-Mail}
+
+\rezept{Ein Intranet mit eigenem Namen}
+Abschnitt~\ref{sec:inetmgr}, \emph{Das Intranet in zehn Minuten}. Für \prog{https} ein Zertifikat aus \prog{certsrv} dazu.
+
+\rezept{Die Browserwarnung soll weg}
+\begin{enumerate}
+\item Stimmt der Name in der Adresszeile mit dem Zertifikat überein? \prog{https://srv4} und \prog{https://srv4.firma.example} sind zwei Namen.
+\item Kennt der Computer Ihre Zertifizierungsstelle? Verteilen: Abschnitt~\ref{sec:caverteilen}.
+\item Ist das Zertifikat abgelaufen? Neu ausstellen und einspielen.
+\end{enumerate}
+
+\rezept{WLAN ohne gemeinsames Kennwort}
+Kapitel~\ref{ch:wlan}. Kurz: Gruppe \prog{WLAN-Benutzer}, Zertifikat, \prog{ias} mit Client und Richtlinie, Zugangspunkt auf WPA2/WPA3-Enterprise.
+
+\rezept{info@firma.example an drei Personen}
+\prog{dsadmin}, \ui{Neu\then Gruppe}, Typ \ui{Verteiler}, E-Mail-Adresse \prog{info@firma.example}, drei Mitglieder. Soll jeder sehen, was schon beantwortet ist, nehmen Sie ein eigenes Postfach (Kapitel~\ref{ch:postfach}).
+
+\rezept{Mail aufs Handy}
+Konto vom Typ \emph{Exchange}, Server \prog{mail.firma.example}, Benutzer \prog{cberg}, Domäne leer. Von außen braucht der Server ein öffentliches Zertifikat (Kapitel~\ref{ch:mailclients}).
+
+\rezept{Mails landen beim Empfänger im Spam}
+\begin{enumerate}
+\item SPF, PTR und Servername prüfen (Abschnitt~\ref{sec:maildns}).
+\item DKIM einrichten (Abschnitt~\ref{sec:dkim}).
+\item Hilft das nicht: über den Mailserver des Anbieters versenden (Smarthost).
+\end{enumerate}
+
+\rezept{Zwei Firmen sollen auf dieselben Dateien zugreifen}
+Vertrauensstellung, Abschnitt~\ref{sec:domadmin}. Danach fremde Gruppen in eine eigene lokale Gruppe aufnehmen und dieser die Rechte geben.
+
+\rezept{Einmal anmelden für alle Webanwendungen}
+\prog{adfs}, Abschnitt~\ref{sec:adfs}. Voraussetzung ist, dass die Anwendung OpenID Connect oder SAML beherrscht.
+
+% =====================================================================
+\chapter{Rezepte: Betrieb}
+
+\rezept{Einen neuen virtuellen Server anlegen}
+\begin{enumerate}
+\item \prog{hvmgr}, \ui{Neu\then Virtueller Computer...}: 2 Prozessoren, 4 GB, 32 GB Platte, Netzwerk \emph{extern}, ISO von Debian 13.
+\item Debian installieren, ohne Desktop, mit SSH.
+\item Name und feste Adresse vergeben, ice2k-Pakete installieren (Abschnitt~\ref{sec:pakete}).
+\item Der Domäne beitreten (Abschnitt~\ref{sec:linuxclient}).
+\item In die Sicherung aufnehmen. \textbf{Das wird gern vergessen.}
+\end{enumerate}
+
+\rezept{Updates einspielen, ohne dass es jemand merkt}
+\begin{enumerate}
+\item Sicherung von heute vorhanden?
+\item Snapshot des virtuellen Computers.
+\item Bei zwei Domänencontrollern einen nach dem anderen, dazwischen die Anmeldung testen. Beim Dateiservercluster vorher \ui{Wartung beginnen...}.
+\item \prog{sudo apt update \&\& sudo apt upgrade}, neu starten, \prog{systemctl -{}-failed}.
+\item Nach zwei Tagen ohne Beschwerden den Snapshot löschen.
+\end{enumerate}
+
+\rezept{Von einem Computer aus alle Server verwalten}
+Konsole öffnen, oberster Eintrag, \ui{Verbindung mit anderem Computer herstellen...} (Abschnitt~\ref{sec:remote}). Hinterlegen Sie Ihren SSH-Schlüssel, dann entfällt die Kennwortfrage:
+\begin{lstlisting}
+ssh-keygen -t ed25519
+ssh-copy-id admin@srv2
+\end{lstlisting}
+
+\rezept{Benachrichtigt werden, bevor etwas ausfällt}
+\begin{tab}{L{56mm}L{92mm}}{\textbf{Was} & \textbf{Womit}}
+Sicherung fehlgeschlagen & \prog{ntbackup}, \ui{Extras\then Optionen...} \\
+Ordner fast voll & \prog{fsrm}, Schwellenwert im Kontingent \\
+Prozessor oder Speicher am Anschlag & \prog{perfmon}, \ui{Neue Warnungseinstellungen...} \\
+Dienst abgestürzt & \prog{services}, \ui{Wiederherstellen}: neu starten lassen \\
+\end{tab}
+
+\rezept{Etwas geht nicht, und ich weiß nicht, was}
+Gehen Sie von unten nach oben. Die erste Zeile, die nicht klappt, ist die Ursache.
+\begin{longtab}{L{8mm}L{62mm}L{76mm}}{ & \textbf{Frage} & \textbf{Prüfen}}
+1 & Hat das Gerät eine Adresse? & \prog{ipconfig}; \prog{169.254...} heißt: kein DHCP \\
+2 & Erreicht es den Server? & \prog{ping 192.168.1.10} \\
+3 & Findet es ihn über den Namen? & \prog{ping srv1.firma.example} \\
+4 & Stimmt die Uhrzeit? & \prog{w32tm /query /status}, höchstens fünf Minuten Abweichung \\
+5 & Läuft der Dienst? & \prog{services} \\
+6 & Kommt man an den Port? & \prog{Test-NetConnection srv2 -Port 445} \\
+7 & Stimmt die Anmeldung? & mit einem anderen Konto probieren \\
+8 & Stimmen die Rechte? & Gruppen, Dateirechte \\
+9 & Was sagt der Server? & \prog{eventvwr}, Zeitpunkt des Fehlers \\
+\end{longtab}
+Und die wichtigste Frage: \emph{Was war gestern anders?}

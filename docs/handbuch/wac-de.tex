@@ -2,6 +2,10 @@
 \chapter{Server im Browser verwalten (Admin Center)}\label{ch:wac}
 Das Admin Center zeigt Ihre Server in einer Weboberfläche, wie das Windows Admin Center von Microsoft. Sie brauchen dafür keinen ice2k-Desktop, ein Browser genügt. Darunter arbeitet Cockpit.
 
+\steckbrief{Verwaltet einen oder mehrere Server im Browser, auch ohne Desktop.}{kein Eintrag; im Browser \prog{https://srv1.firma.example:9090}}{ice2k-wac-setup on}{eigenes Paket, unabhängig vom Versionsschalter; einzelne Seiten ab Profil 2016 oder 2019}{Cockpit}
+\begin{firma}{Sie sind bei Ihren Eltern}
+Sonntagabend, der Drucker spinnt. Sie haben nur ein Tablet dabei. VPN an, Browser auf, Dienst neu gestartet.
+\end{firma}
 \shot[0.95]{wac-uebersicht}{Admin Center: Übersicht eines Servers}
 
 \section{Schritt 1: Einrichten}
@@ -60,45 +64,56 @@ Alles andere & \ui{Terminal} \\
 \ui{Löschen} unter \ui{Dateien und Dateifreigabe} ist endgültig, einen Papierkorb gibt es nicht. Gruppenrichtlinien, Exchange und alles Weitere verwalten Sie mit den Programmen aus den vorigen Kapiteln.
 \end{hinweis}
 
-\section{Cluster, Speicherreplikation, Container und RemoteApp}
-Auf dem jeweils ausgewählten Zielserver die Fachpakete \prog{ice2k-clustermgr} und \prog{ice2k-cli} installieren. Die Seiten nutzen deren installierte Worker über den bestehenden Cockpit-Kanal mit zwingendem Administratorzugriff. Kein zusätzlicher Root-Webdienst, keine fremden Shell-Skripte. Fehlende Pakete/Rechte oder unbekannte Antwort werden ausdrücklich als nicht verfügbar angezeigt.
-\begin{itemize}
-\item \ui{Failover-Cluster}: Quorum, STONITH, Zeuge, Knoten, Ressourcen und Constraints. Standby beenden/setzen, einfache VIP-/Webdienst-Ressourcen aktivieren/deaktivieren; Name bzw. ID eingeben, Fencing und Abhängigkeiten bestätigen. Backend prüft erneut; keine automatische Recovery.
-\item \ui{Dateien und Dateifreigabe} -- \ui{SMB3 / Datei-HA}: effektive Samba-Einstellungen, Freigaben, CTDB/IP und OCFS2/O2CB. Nur Assistent-CTDB starten oder lokal SMB/CTDB stoppen, Zielserver bestätigen. Experimentelle CA nicht produktiv voraussetzen.
-\item \ui{Speicher} -- \ui{Speicherreplikat}: Kernel/Utilities, Rollen, Quorum, Disk- und Replikationszustand. Nur Inventar, keine Promotion, Mounts oder Initial-Synchronisation im Browser.
-\item \ui{Container}: Engine-Einrichtung, systemweite Docker-/rootful Podman-Container, Images, Volumes, Netzwerke und verwaltete Docker-Compose-Projekte.
-\item \ui{RemoteApp / RD-Gateway}: xrdp/Weston-Systemdienste, Connection-Broker-Userdienste des angemeldeten Benutzers und passende Gateway-Container. Kein Ende-zu-Ende-Test der TLS-/OIDC-/RDP-Anmeldung; Einrichtung in den Fachprogrammen.
-\end{itemize}
-Vor Aktionen Zielserver und Auswirkung prüfen. Die echten Mehrserver-, Failover- und Dienste-Abnahmetests bleiben offen; Oberfläche weiterhin Deutsch.
+\section{Cluster, Speicher und RemoteApp}
+Für diese Seiten brauchen Sie auf dem Zielserver die Pakete \prog{ice2k-clustermgr} und \prog{ice2k-cli} und den Administratorzugriff. Fehlt etwas, sagt die Seite es.
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Seite} & \textbf{Was dort geht}}
+\ui{Failover-Cluster} & Zustand von Knoten, Quorum und Fencing. Knoten warten und wieder aufnehmen, einfache Dienste ein- und ausschalten. \\\addlinespace
+\ui{Dateien und Dateifreigabe\then SMB3 / Datei-HA} & Zustand des Dateiservers. Den Dateiservercluster auf diesem Server starten und anhalten. Eingerichtet wird er in der Computerverwaltung (Abschnitt~\ref{sec:smbcluster}). \\\addlinespace
+\ui{Speicher\then Speicherreplikat} & nur ansehen (Abschnitt~\ref{sec:replikat}) \\\addlinespace
+\ui{Container} & nächster Abschnitt \\\addlinespace
+\ui{RemoteApp / RD-Gateway} & laufende Dienste ansehen (Kapitel~\ref{ch:ts}) \\
+\end{longtab}
+Vor jeder Aktion nennt die Seite den Server und verlangt eine Bestätigung. Lesen Sie den Namen, bevor Sie zustimmen.
 
-\subsection{Container-Host und Compose einrichten}
+\section{Container}\label{sec:container}
+Ein \emph{Container} ist ein Programm mit allem, was es braucht, abgeschottet vom übrigen Server. Viele Anwendungen, etwa ein Wiki, gibt es fertig als Container.
 \begin{enumerate}
-\item Im Server-Manager (Profil Server 2016 oder neuer) das Feature \ui{Container} hinzufügen. Der Assistent installiert die Verwaltung, fragt nach dem Öffnen des Admin Centers und ggf. der Cockpit-Aktivierung (HTTPS-Port 9090). Firewall und Zertifikat vorher prüfen.
-\item Zielserver wählen, \ui{Container} -- \ui{Container-Host}. Docker/Compose oder Podman installieren: APT-Vorschau, Paketgruppenname und Wartungsfenster bestätigen. Paketinstallation kann Dienste starten. Docker bei Bedarf separat starten.
-\item Unter Docker bzw. Podman Image mit expliziter Registry laden; optional benanntes lokales Volume oder Bridge-Netzwerk anlegen. Container aus vorhandenem lokalem Image erstellen, ggf. Volume und IPv4-Port wählen. Standard Loopback; LAN-Freigabe bewusst bestätigen. Vorschau und Namen bestätigen. Protokoll, Start/Stopp, Neustart und Entfernen gestoppter Container ohne Volumelöschung sind möglich.
-\item Unter \ui{Docker Compose} Projekt/Dienst anlegen, Vorschau prüfen, Projektnamen bestätigen. Weitere Dienste mit gleichem Projektnamen hinzufügen, solange keine Projektcontainer vorhanden sind. Up startet ohne Build/Pull/erzwungene Neuerstellung; Stop hält an, Down entfernt Projektcontainer/Netz ohne Volumelöschung. Vor Dienst-Ergänzung Down. Fremde Projekte nur Inventar.
+\item Im Server-Manager das Feature \ui{Container} hinzufügen (Profil Server 2016 oder neuer).
+\item Im Admin Center den Zielserver wählen, \ui{Container\then Container-Host}. Docker oder Podman installieren: Paketliste ansehen und bestätigen.
+\item \textbf{Abbild laden}, mit vollem Namen, etwa \prog{docker.io/library/nginx:stable}.
+\item \textbf{Volume anlegen}, wenn die Anwendung Daten behalten soll. Ohne Volume sind sie mit dem Container weg.
+\item \textbf{Container erstellen}: Abbild, Name, Volume und Anschluss. Voreingestellt ist er nur auf dem Server selbst erreichbar (\prog{127.0.0.1}). Für das Firmennetz geben Sie ihn bewusst frei.
+\item \textbf{Testen:} die Adresse im Browser öffnen. Das Protokoll des Containers steht auf derselben Seite.
 \end{enumerate}
-Keine beliebige YAML, Host-Bind-Mounts, privilegierten Container, fremde Rootless-Container, Docker-Socket-Freigabe, Orchestrierung oder LXC. Podman-Compose-Provider installierbar; verwaltete Compose-Projekte nur Docker. Echte Engine- und Mehrserver-Tests stehen aus.
+\subsection*{Mehrere Container zusammen (Compose)}
+Eine Anwendung mit Datenbank besteht aus zwei Containern. Unter \ui{Docker Compose} legen Sie ein Projekt an und fügen beide Dienste hinzu.
+\begin{tab}{L{28mm}L{120mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Up} & startet alle Container des Projekts \\
+\ui{Stop} & hält sie an \\
+\ui{Down} & entfernt Container und Netz. Die Volumes bleiben. Nötig, bevor Sie einen Dienst ergänzen. \\
+\end{tab}
+Eigene Compose-Dateien, Ordner des Servers als Volume und privilegierte Container lässt die Seite aus Sicherheitsgründen nicht zu. Fremde Projekte zeigt sie nur an. Mit echter Docker-Installation noch nicht geprüft.
 
-\subsection{Zeitlich begrenzte lokale Admin-Aufgaben}
-Ab Server-Manager-Profil 2016 das Feature \ui{Befristete Administration (lokal)} hinzufügen. Im Admin Center auf dem gewünschten Zielserver unter \ui{Lokale Benutzer und Gruppen} -- \ui{Zeitlich begrenzte Rechte} sudo/visudo bei Bedarf nach APT-Vorschau installieren.
+\section{Befristete Administratorrechte}\label{sec:jit}
+Ein Kollege soll einen Dienst neu starten dürfen, aber nur heute. Statt ihm das Administratorkennwort zu geben, vergeben Sie genau diese Aufgabe auf Zeit.
 \begin{enumerate}
-\item Lokales interaktives Konto, einen vordefinierten Dienst und Aufgabe (Status, letzte 100 Journal-Einträge oder Neustart) sowie 5--120 Minuten wählen. Log-Vertraulichkeit, vertrauenswürdige Dienstkonfiguration und Auswirkungen prüfen, Vorschau und Kontonamen bestätigen.
-\item Benutzer öffnet \ui{Meine Admin-Aufgaben} am selben Server und führt nur die genehmigte Aufgabe ohne erneute sudo-Kennwortabfrage aus. Keine Root-Shell; Neustart auf HA-konfigurierten Hosts blockiert.
-\item Rechte anhand Lease-ID entziehen, auch abgelaufene Einträge entfernen. Bereits laufende Prozesse werden nicht beendet. Vor Konto-Löschung oder Wiederverwendung von Name/UID Rechte entziehen.
+\item Im Server-Manager das Feature \ui{Befristete Administration (lokal)} hinzufügen (ab Profil 2016).
+\item Im Admin Center \ui{Lokale Benutzer und Gruppen\then Zeitlich begrenzte Rechte}: lokales Konto, Dienst, Aufgabe (Status, letzte Meldungen oder Neustart) und Dauer von 5 bis 120 Minuten wählen.
+\item Der Kollege öffnet am selben Server \ui{Meine Admin-Aufgaben} und führt sie aus. Danach verfällt das Recht.
 \end{enumerate}
-Ablauf in UTC durch sudoers NOTBEFORE/NOTAFTER und Worker erzwungen; lokale Kontoidentität, Shadow-Zustand und Regel geprüft. NTP und Journal (Tag ice2k-jit) überwachen. Minimale Lease-Metadaten sind lokal lesbar (Name, UID, Aufgabe, Zeit, ID, keine Kennwörter). Kein AD-TTL, Bastion-Forest, MIM, MFA oder zentraler Genehmigungsworkflow; bestehende Rechte werden nicht verändert. Live-Tests von sudo/visudo und Cockpit offen.
+Vorher entziehen Sie es auf derselben Seite. Bereits gestartete Vorgänge laufen weiter. Es gilt für lokale Konten, nicht für Domänenkonten. Löschen Sie ein Konto erst, wenn seine Rechte entzogen sind.
 
-\subsection{Speichermigration}
-Ab Server-Manager-Profil 2019 Speichermigrationsdienst hinzufügen. Im bestehenden Admin Center unter \ui{Dateien und Dateifreigabe} -- \ui{Speichermigration} Quelle und Ziel nacheinander verwalten.
+\section{Dateien von einem alten Server holen}\label{sec:migration}
+Die \ui{Speichermigration} kopiert Freigaben von einem Linux-Server auf einen anderen, mit Besitzern und Rechten. Der alte Server bleibt dabei unverändert.
 \begin{enumerate}
-\item Jeweils passende rsync-/SSH-Pakete nach APT-Vorschau installieren; SSH-Start, Firewall und Root-SSH-Policy prüfen. Am Ziel dedizierten Ed25519-Schlüssel erzeugen und öffentlichen Schlüssel/Fingerabdruck übernehmen.
-\item An der Quelle Freigabepfad prüfen, ausschließlich den geprüften Zielschlüssel mit rrsync -ro auf gewähltes Daten-Unterverzeichnis autorisieren (restrict, erzwungener Befehl, keine Shell). SSH muss diese Root-Anmeldung erlauben; SSH-Konfiguration wird nicht geändert. Quell-Hostkey/Fingerabdruck anzeigen und verifizieren.
-\item Am Ziel Jobname, Quellhost/Port, verifizierten Hostkey/Fingerabdruck und vorhandenes root-geschütztes Elternverzeichnis angeben. Dry-run-Vorschau prüfen, Kapazität, UID/GID/ACL-Zuordnung bestätigen, Jobname eingeben. Nur in privates Job-Staging ice2k-migrate-JOB/data übertragen.
-\item Wiederholbare Übertragung; Hardlinks, ACLs und xattrs soweit unterstützt. Unsichere Links, Geräte/Specials übersprungen, Datei-setuid/setgid und security.capability nicht übernommen. Keine echte Löschung, keine Quelländerung.
-\item Quellschreibzugriffe für finalen Transfer und Checksum-Vergleich anhalten. Zusätzliche Zieldateien nur angezeigt, nie gelöscht. ACLs/NTACL, Eigentümer, IDs und ausgelassene Dateien prüfen. Quellschlüssel entziehen. Freigaben, Identität, DNS und Servername erst nach Prüfung separat umstellen.
+\item Im Server-Manager den Speichermigrationsdienst hinzufügen (ab Profil 2019).
+\item \textbf{Ziel:} Im Admin Center \ui{Dateien und Dateifreigabe\then Speichermigration} öffnen, Pakete installieren und einen Schlüssel erzeugen.
+\item \textbf{Quelle:} dort dieselbe Seite öffnen, Ordner angeben und den Schlüssel des Ziels freigeben. Er darf nur diesen Ordner lesen. Den Fingerabdruck der Quelle notieren.
+\item \textbf{Ziel:} Auftrag anlegen: Quelle, Fingerabdruck, Zielordner. \ui{Vorschau} ansehen, dann übertragen. Das lässt sich beliebig oft wiederholen, kopiert wird nur Neues.
+\item Am Umzugstag die Freigabe auf der Quelle schreibgeschützt setzen, ein letztes Mal übertragen und mit \ui{Checksum-Vergleich} prüfen.
+\item Freigabe am Ziel anlegen, mit einem Benutzer testen, DNS oder DFS umstellen, Schlüssel an der Quelle entziehen.
 \end{enumerate}
-Kein automatischer Cutover, keine direkte SMB-Migration von Windows-Servern und keine garantierte Anwendungskonsistenz. Reale SSH-, rrsync-, ACL- und große Transfers noch testen.
+Umgeschaltet wird nichts von selbst. Dateien, die es nur am Ziel gibt, werden angezeigt, nie gelöscht. Von einem Windows-Server geht dieser Weg nicht.
 
 \needspace{50mm}
 \section{Wenn die Verbindung scheitert}

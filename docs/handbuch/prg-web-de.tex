@@ -1,0 +1,129 @@
+% prg-web-de.tex -- Teil III, Websites und Zertifikate
+\chapter{Websites und Zertifikate}\label{ch:web}
+\section{Internetdienste-Manager (inetmgr)}\label{sec:inetmgr}
+\steckbrief{Stellt Websites und FTP bereit: Intranet, Firmenseite, Austausch großer Dateien.}{\menuweg{Internetdienste-Manager}}{inetmgr}{alle Versionen; Benutzerisolierung bei FTP ab \prog{srv03}}{Apache, ProFTPD}
+\begin{firma}{Urlaubsantrag und Speiseplan}
+Alle fragen David nach demselben Formular. Eine kleine Seite im Haus, \prog{http://intranet}, beantwortet die Frage für immer. Das ist ein \emph{Intranet}: eine Website, die nur Ihre Leute erreichen.
+\end{firma}
+\subsection*{Beispiel: das Intranet in zehn Minuten}
+\begin{enumerate}
+\item In \prog{dnsmgr} einen Alias anlegen: \prog{intranet} zeigt auf \prog{srv3}.
+\item Ordner \file{/srv/intranet} anlegen und eine Datei \file{index.html} hineinlegen.
+\item In \prog{inetmgr} \ui{Neu\then Website...}: Beschreibung \prog{Intranet}, Anschluss 80, Hostheader \prog{intranet.firma.example}, Basisverzeichnis \file{/srv/intranet}, nur \ui{Lesen}.
+\item Am Client \prog{http://intranet.firma.example} öffnen.
+\end{enumerate}
+Ohne passenden Hostheader antwortet immer die erste Site des Anschlusses. Deshalb gehört er bei mehreren Websites dazu.
+
+\shot{iis}{Internetdienste-Manager mit einer Website und einem virtuellen Verzeichnis}
+\subsection*{Website anlegen}
+\begin{enumerate}
+\item Server wählen, \ui{Vorgang\then Neu\then Website...}.
+\item Beschreibung eingeben.
+\item IP-Adresse, Anschluss und bei Bedarf Hostheader angeben. Mehrere Sites am selben Anschluss unterscheiden sich durch ihren Hostheader.
+\item Basisverzeichnis wählen. Ohne \ui{Anonymen Zugriff} verlangt die Site eine Anmeldung.
+\item Zugriffsberechtigungen festlegen.
+\end{enumerate}
+Verwendet eine andere Site bereits dieselbe Kombination, wird die neue angelegt, aber nicht gestartet.
+
+\subsection*{Alle Befehle}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Neu\then Website...}, \ui{FTP-Site...}, \ui{Virtuelles Verzeichnis...} & Ein virtuelles Verzeichnis hängt einen anderen Ordner unter eine Adresse: \prog{intranet/formulare} \\
+\ui{Neu\then Benutzerordner (Zusatz)...} & Ordner bei FTP mit Benutzerisolierung \\
+\ui{Öffnen}, \ui{Im Browser öffnen} & Ordner oder Seite ansehen \\
+\ui{Starten}, \ui{Beenden} & einzelne Site \\
+\ui{IIS erneut starten...} & Apache und ProFTPD neu starten \\
+\ui{Sicherungskopie erstellen/Konfiguration wiederherstellen...} & Stand der Konfiguration sichern, vor größeren Änderungen \\
+\ui{Aktuelle Sitzungen...} (Eigenschaften einer FTP-Site) & wer verbunden ist, trennen \\
+\end{longtab}
+
+\subsection*{Eigenschaften}
+\shot{iis-props}{Eigenschaften einer Website}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Register} & \textbf{Inhalt}}
+\ui{Website} & Beschreibung, Adresse, Anschlüsse, Protokollierung \\
+\ui{Leistung} & Bandbreite je Verbindung \\
+\ui{Basisverzeichnis} & Ordner oder Umleitung, Lesen, Durchsuchen, CGI \\
+\ui{Dokumente} & Standarddokumente und ihre Reihenfolge \\
+\ui{Verzeichnissicherheit} & Anmeldung, IP-Beschränkung, Serverzertifikat \\
+\ui{HTTP-Header} & Inhaltsablauf, eigene Header \\
+\ui{Benutzerdefinierte Fehler} & eigene Fehlerseiten \\
+\end{tab}
+\begin{achtung}
+Die Standardauthentifizierung überträgt Kennwörter unverschlüsselt. Verwenden Sie sie nur über den SSL-Anschluss.
+\end{achtung}
+
+\subsection*{SSL einrichten}
+\begin{enumerate}
+\item Zertifikat mit \prog{certsrv} ausstellen (nächster Abschnitt) und samt Schlüssel auf dem Server speichern.
+\item \ui{Eigenschaften\then Verzeichnissicherheit\then Serverzertifikat...}: beide Dateien angeben. Das Programm prüft, ob sie zusammengehören.
+\item Unter \ui{Website} den SSL-Anschluss prüfen, üblich ist 443.
+\end{enumerate}
+
+\subsection*{Änderungen von Hand}
+Handarbeit an den Dateien in \file{/etc/apache2/sites-available} bleibt erhalten. Ausnahme: Abschnitte mit dem Kommentar \prog{ice2k-ssl} schreibt das Programm bei jeder Änderung neu. Lehnt Apache eine Änderung ab, gilt wieder der vorherige Stand.
+
+\subsection*{FTP-Sites}
+\shot{ftp}{Eigenschaften einer FTP-Site}
+FTP-Sites laufen unter ProFTPD. Das Programm bietet die Installation an, sobald Sie die erste Site anlegen.
+\begin{enumerate}
+\item Server wählen, \ui{Vorgang\then Neu\then FTP-Site...}.
+\item Beschreibung, IP-Adresse und Anschluss angeben, üblich ist 21.
+\item Ab \prog{tools=srv03}: Benutzerisolierung wählen. Sie lässt sich später nicht ändern.
+\item Basisverzeichnis und Berechtigungen festlegen. Zusätzlich gelten die Dateirechte unter Linux.
+\end{enumerate}
+Belegt der Hauptserver aus der \file{proftpd.conf} den Anschluss, fragt das Programm, ob es ihn abschalten darf. Haben Sie dort selbst einen FTP-Server eingerichtet, wählen Sie \ui{Nein} und einen anderen Anschluss.
+
+Mit Benutzerisolierung sieht jeder nur seinen eigenen Ordner. \ui{Neu\then Benutzerordner (Zusatz)...} legt ihn an. Wer keinen Ordner hat, kann sich nicht anmelden.
+
+FTPS und SFTP kannte das Original nicht. Beides steht deshalb getrennt unter \ui{Sicherheit (Zusatz)} und ist anfangs ausgeschaltet:
+\begin{itemize}
+\item \ui{FTPS}: braucht ein Zertifikat, zum Beispiel aus \prog{certsrv}. Mit \ui{Verlangen} lehnt der Server unverschlüsselte Verbindungen ab.
+\item \ui{SFTP}: braucht einen eigenen Anschluss, vorgeschlagen ist 2222. Anonyme Benutzer gibt es dort nicht.
+\item \ui{Firewall und NAT}: Legen Sie einen Bereich für passive Verbindungen fest und öffnen Sie ihn in der Firewall.
+\end{itemize}
+\begin{achtung}
+Ohne FTPS überträgt FTP Kennwörter im Klartext. Verlangen Sie FTPS, sobald sich Benutzer mit ihrem Konto anmelden.
+\end{achtung}
+Änderungen starten ProFTPD neu. Laufende Übertragungen brechen dabei ab.
+
+\subsection*{Client und Test}
+\begin{longtab}{L{34mm}L{114mm}}{\textbf{Dienst} & \textbf{Am Client}}
+Website & Browser. Zeigt er eine andere Seite: Hostheader prüfen. \emph{403}: Dateirechte oder fehlende \file{index.html}. \emph{404}: falscher Pfad. \\\addlinespace
+FTP & FileZilla: Server, Benutzer, Kennwort, Verschlüsselung \emph{Explizites FTP über TLS}. Bleibt die Liste leer, sind die passiven Anschlüsse in der Firewall zu. \\\addlinespace
+SFTP & FileZilla, Protokoll SFTP, Anschluss 2222 \\
+\end{longtab}
+
+% ---------------------------------------------------------------------
+\section{Zertifizierungsstelle (certsrv)}\label{sec:certsrv}
+\steckbrief{Stellt Zertifikate aus, damit Verbindungen verschlüsselt sind und Geräte Ihren Servern vertrauen.}{\menuweg{Zertifizierungsstelle}}{certsrv}{alle Versionen}{OpenSSL}
+\begin{firma}{\emph{Diese Verbindung ist nicht sicher}}
+Der Browser warnt vor Ihrem Intranet. Die Verschlüsselung ist nicht das Problem: Er weiß nur nicht, wer der Server ist. Ein \emph{Zertifikat} ist ein Ausweis, und die \emph{Zertifizierungsstelle} (CA) ist das Amt, das ihn ausstellt. Kennt ein Computer Ihr Amt, vertraut er allen Ausweisen daraus.
+\end{firma}
+\begin{tab}{L{56mm}L{92mm}}{\textbf{Eigene Stelle} & \textbf{Öffentliche Stelle, z.\,B. Let's Encrypt}}
+nur für Geräte, auf denen Sie die CA verteilen & jeder Browser vertraut ihr \\
+interne Namen wie \prog{srv4.firma.example} & nur Namen, die im öffentlichen DNS stehen \\
+RADIUS, Intranet, RemoteApp im Haus & Website, Mail und Gateway aus dem Internet \\
+\end{tab}
+\subsection*{Einrichten und ausstellen}
+\begin{enumerate}
+\item \ui{Zertifizierungsstelle einrichten...}: Name \prog{Berg \& Kurz CA}, Gültigkeit zehn Jahre. Sie liegt danach unter \file{/etc/ice2k/ca}.
+\item \ui{CA-Zertifikat exportieren...} und an alle Computer verteilen (Abschnitt~\ref{sec:caverteilen}).
+\item \ui{Neues Zertifikat...}: Name, Verwendungszweck, Gültigkeit. Bei Servern ist der Name der DNS-Name, genau so, wie ihn die Clients aufrufen.
+\item Schlüssel und Zertifikat sofort speichern. Die Stelle bewahrt den privaten Schlüssel nicht auf.
+\end{enumerate}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Verwendungszweck} & \textbf{Wofür}}
+\ui{Serverauthentifizierung} & Website, Mailserver, RADIUS, RemoteApp \\
+\ui{Clientauthentifizierung} & ein Gerät weist sich aus, etwa beim VPN \\
+\ui{Benutzer} & eine Person weist sich aus \\\addlinespace
+\textbf{Weitere Befehle} & \\
+\ui{Zertifikat sperren...} & bei Diebstahl des Schlüssels; mit Grund. Die Sperrliste wird gleich neu geschrieben. \\
+\ui{Veröffentlichen}, \ui{Sperrliste exportieren...} & Sperrliste neu erzeugen und verteilen \\
+\end{longtab}
+\begin{achtung}
+Wer \file{/etc/ice2k/ca/private/ca.key} besitzt, kann beliebige Zertifikate ausstellen. Sichern Sie die Datei getrennt und verschlüsselt. Notieren Sie, wann Zertifikate ablaufen; erneuern müssen Sie sie selbst.
+\end{achtung}
+\textbf{Testen:} die Seite im Browser ohne Warnung öffnen, oder am Server:
+\begin{lstlisting}
+openssl s_client -connect srv4.firma.example:443 \
+  -servername srv4.firma.example -CAfile ca.crt </dev/null | grep Verify
+\end{lstlisting}
+\prog{Verify return code: 0 (ok)} ist richtig. \emph{hostname mismatch} heißt: Der Name im Zertifikat ist ein anderer.

@@ -4,6 +4,11 @@
 % =====================================================================
 \chapter{Mail im Überblick}\label{ch:exchange}
 
+\begin{firma}{Post für Berg \& Kurz}
+Im vierten Monat bittet ein Kunde um Mail an die Firma statt an Claras private Adresse. Jede Person bekommt ein Postfach, dazu gibt es \prog{info@firma.example} für alle. Kalender und Kontakte kommen mit aufs Handy.
+\end{firma}
+\steckbrief{Mailserver mit Postfächern, Kalendern, Kontakten und Weboberfläche, wie Exchange 2000 und 2003.}{Einrichten: \ui{Start\then Ausführen...} oder Server-Manager; Verwalten: \menuweg{Exchange System-Manager}}{exsetup, exadmin}{alle Versionen; Fassung 2003 mit \prog{exchange=2003}}{Postfix, Dovecot, SOGo, Rspamd, Prosody}
+
 \section{Wer bekommt ein Postfach?}
 Jeder Benutzer der Domäne kann ein Postfach haben. Dafür gilt eine einzige Regel:
 \begin{hinweis}
@@ -561,6 +566,26 @@ Protokolle\then HTTP & Weboberfläche wählen \\
 Protokolle\then Instant Messaging & virtuelle Chatserver und Konten (Kapitel~\ref{ch:chat}) \\
 Postfachspeicher\then Postfächer & Größe der Postfächer \\
 \end{tab}
+
+\begin{longtab}{L{66mm}L{82mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\multicolumn{2}{@{}l}{\textbf{Server und Dienste}} \\
+\ui{Exchange-Dienste einrichten...} & fehlende Teile nachinstallieren, ruft \prog{exsetup} auf \\
+\ui{Starten}, \ui{Beenden} & einzelnes Protokoll \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Empfängerrichtlinien}} \\
+\ui{Neu\then Empfängerrichtlinie...} & Abschnitt~\ref{sec:richtlinien} \\
+\ui{Diese Richtlinie jetzt anwenden} & Adressen sofort vergeben \\
+\ui{Priorität erhöhen}, \ui{Priorität verringern} & Je Postfach gilt nur die erste passende. \\
+\ui{Jetzt aktualisieren} & Empfängeraktualisierungsdienst sofort starten \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Warteschlangen}} \\
+\ui{Verbindung erzwingen} & sofort noch einmal zustellen \\
+\ui{Nachrichten suchen...} & Nachricht nach Absender oder Empfänger finden \\
+\ui{Erneut senden}, \ui{Alle Nachrichten erneut senden} & neuer Versuch \\
+\ui{Nachricht löschen} & mit oder ohne Bericht an den Absender \\
+\ui{Ausgehende E-Mail deaktivieren}, \ui{aktivieren} & Versand anhalten, etwa wenn ein Konto Spam verschickt \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Instant Messaging}} \\
+\ui{Virtueller Instant Messaging-Server...}, \ui{Neues Benutzerkonto...} & Kapitel~\ref{ch:chat} \\
+\ui{Kennwort festlegen...}, \ui{Messenger-Kennwort festlegen...} & für Chatkonten \\
+\end{longtab}
 
 \section{Sichern}
 Drei Dinge gehören zusammen: Postfächer, Kalenderdatenbank und Konfiguration. Die Adressen selbst stehen im Active Directory, das Sie ohnehin sichern (Kapitel~\ref{ch:sicherung}).

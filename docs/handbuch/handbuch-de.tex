@@ -223,6 +223,18 @@ Fast alle Programme haben denselben Aufbau: links der Baum, rechts die Liste, ob
 \key{Strg+W} & neues Fenster \\
 \key{Alt} + Buchstabe & unterstrichener Befehl \\
 \end{tab}
+Diese Befehle gibt es in jeder Konsole, sie werden später nicht mehr einzeln erwähnt:
+\begin{longtab}{L{58mm}L{90mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Vorgang} & alles, was mit dem markierten Element geht; dasselbe wie die rechte Maustaste \\
+\ui{Aktualisieren} & neu lesen, was auf dem Server steht \\
+\ui{Eigenschaften} & Einstellungen ansehen und ändern \\
+\ui{Liste exportieren...} & sichtbare Spalten als Textdatei \\
+\ui{Ansicht\then Spalten wählen...}, \ui{Große Symbole} bis \ui{Details} & Darstellung \\
+\ui{Ansicht\then Anpassen...} & Leisten und Konsolenstruktur ein- und ausblenden \\
+\ui{Fenster\then Neues Fenster} & zweite Ansicht derselben Konsole \\
+\ui{Verbindung mit anderem Computer herstellen...} & Abschnitt~\ref{sec:remote} \\
+\ui{?\then Info} & Version, wichtig für Fehlermeldungen \\
+\end{longtab}
 Ein Klick auf einen Spaltenkopf sortiert die Liste, ein zweiter kehrt die Reihenfolge um. Im Menü \ui{Ansicht} wählen Sie Spalten und Darstellung. \ui{Liste exportieren} speichert die sichtbaren Spalten als Datei.
 
 \section{Root-Rechte}
@@ -249,13 +261,17 @@ Nicht möglich ist das in den Active-Directory-Konsolen, Exchange-System-Manager
 Fehlt der Dienst zu einem Programm, bietet es an, ihn zu installieren. Ist er beendet, bietet es den Start an. Die Statuszeile sagt, wenn ein Dienst nicht läuft: Angezeigt wird dann der Stand der Konfigurationsdateien.
 
 \section{Konfiguration des Servers}
+\steckbrief{Startseite für den Server: Was ist eingerichtet, was fehlt, welches Programm gehört dazu?}{\menuweg{Konfiguration des Servers}}{srvcfg}{alle Versionen; ab \prog{srv03} als \emph{Serververwaltung}, ab \prog{srv08} öffnet sich der Server-Manager}{startet die übrigen Programme}
 \shot{srvcfg}{Startseite für alle Aufgaben: Konfiguration des Servers}
-\prog{srvcfg} ist der beste Einstieg. Links stehen die Aufgaben, rechts der Zustand des Dienstes und die Verweise auf das passende Programm.
+\prog{srvcfg} ist der beste Einstieg für einen neuen Server. Links stehen die Aufgaben, rechts der Zustand des Dienstes und die Verweise auf das passende Programm.
 
 Mit \prog{tools=srv03} erscheint stattdessen die \ui{Serververwaltung} (Abbildung~\ref{fig:serververwaltung}). \ui{Funktion hinzufügen oder entfernen} öffnet den Serverkonfigurations-Assistenten. Er zeigt alle Serverfunktionen mit \ui{Konfiguriert: Ja/Nein}, startet das passende Programm und prüft danach das Ergebnis.
 \shot{serververwaltung}{Serververwaltung wie in Windows Server 2003}
 
 \section{Rollen und Features (Server-Manager)}
+\steckbrief{Installiert Rollen und Features samt Paketen und zeigt den Zustand des Servers.}{\menuweg{Server-Manager}; Erstkonfiguration unter \ui{Aufgaben der Erstkonfiguration}}{servermgr}{ab \prog{tools=srv08}}{APT, dpkg, systemd}
+Eine \emph{Rolle} ist eine Aufgabe des Servers, etwa DNS-Server. Ein \emph{Feature} ist eine Zutat, die mehrere Rollen brauchen können, etwa Failovercluster.
+
 Ab \prog{tools=srv08} öffnet \prog{srvcfg} den Server-Manager (Abbildung~\ref{fig:servermanager}, Paket \prog{ice2k-servermgr}). Er ist aufgebaut wie in Windows Server 2008 R2: links \ui{Rollen}, \ui{Features}, \ui{Diagnose}, \ui{Konfiguration} und \ui{Speicher}, rechts die Aktionen zum gewählten Eintrag. Die Startseite zeigt Computername, Domäne, Netzwerk, Firewall, ausstehende Updates sowie die installierten Rollen und Features.
 \shot[0.85]{servermanager}{Server-Manager wie in Windows Server 2008 R2}
 
@@ -287,6 +303,9 @@ Im Server-Manager \ui{IP-Adressverwaltung (IPAM)...} wählen (ab Version 2012) o
 \item \ui{Freie Adressen suchen...} nennt Adressen, die in keiner Quelle vorkommen. Das ist keine Garantie; prüfen Sie die Adresse vor dem Vergeben. DHCP-Reservierungen und DNS-Einträge legen Sie in \prog{dhcpmgr} und \prog{dnsmgr} an.
 \end{enumerate}
 Die Datenbank liegt in \file{~/.local/share/ice2k/ipam/inventory.sqlite3}. Sichern Sie sie bei geschlossenem IPAM. Eine gemeinsame Datenbank für mehrere Administratoren gibt es nicht. Tests mit echten Kea- und DNS-Quellen stehen noch aus.
+\begin{hinweis}
+\textbf{Wofür IPAM?} DHCP weiß nur, was es selbst verteilt hat. Drucker und Server mit fester Adresse stehen nirgends, bis zwei Geräte dieselbe haben. IPAM ist die Liste, die beides zusammenführt. Bis etwa fünfzig Geräte genügt eine Tabelle.
+\end{hinweis}
 
 \input{firma-de}
 \input{netz-de}
@@ -297,82 +316,7 @@ Die Datenbank liegt in \file{~/.local/share/ice2k/ipam/inventory.sqlite3}. Siche
 \input{prg-ad-de}
 \input{prg-netz-de}
 \input{prg-dateien-de}
-% =====================================================================
-\chapter{Websites und Zertifikate}
-
-\section{Internetdienste-Manager (inetmgr)}\label{sec:inetmgr}
-\shot{iis}{Internetdienste-Manager mit einer Website und einem virtuellen Verzeichnis}
-\subsection*{Website anlegen}
-\begin{enumerate}
-\item Server wählen, \ui{Vorgang\then Neu\then Website...}.
-\item Beschreibung eingeben.
-\item IP-Adresse, Anschluss und bei Bedarf Hostheader angeben. Mehrere Sites am selben Anschluss unterscheiden sich durch ihren Hostheader.
-\item Basisverzeichnis wählen. Ohne \ui{Anonymen Zugriff} verlangt die Site eine Anmeldung.
-\item Zugriffsberechtigungen festlegen.
-\end{enumerate}
-Verwendet eine andere Site bereits dieselbe Kombination, wird die neue angelegt, aber nicht gestartet.
-
-\subsection*{Eigenschaften}
-\shot{iis-props}{Eigenschaften einer Website}
-\begin{tab}{L{45mm}L{105mm}}{\textbf{Register} & \textbf{Inhalt}}
-\ui{Website} & Beschreibung, Adresse, Anschlüsse, Protokollierung \\
-\ui{Leistung} & Bandbreite je Verbindung \\
-\ui{Basisverzeichnis} & Ordner oder Umleitung, Lesen, Durchsuchen, CGI \\
-\ui{Dokumente} & Standarddokumente und ihre Reihenfolge \\
-\ui{Verzeichnissicherheit} & Anmeldung, IP-Beschränkung, Serverzertifikat \\
-\ui{HTTP-Header} & Inhaltsablauf, eigene Header \\
-\ui{Benutzerdefinierte Fehler} & eigene Fehlerseiten \\
-\end{tab}
-\begin{achtung}
-Die Standardauthentifizierung überträgt Kennwörter unverschlüsselt. Verwenden Sie sie nur über den SSL-Anschluss.
-\end{achtung}
-
-\subsection*{SSL einrichten}
-\begin{enumerate}
-\item Zertifikat mit \prog{certsrv} ausstellen (nächster Abschnitt) und samt Schlüssel auf dem Server speichern.
-\item \ui{Eigenschaften\then Verzeichnissicherheit\then Serverzertifikat...}: beide Dateien angeben. Das Programm prüft, ob sie zusammengehören.
-\item Unter \ui{Website} den SSL-Anschluss prüfen, üblich ist 443.
-\end{enumerate}
-
-\subsection*{Änderungen von Hand}
-Handarbeit an den Dateien in \file{/etc/apache2/sites-available} bleibt erhalten. Ausnahme: Abschnitte mit dem Kommentar \prog{ice2k-ssl} schreibt das Programm bei jeder Änderung neu. Lehnt Apache eine Änderung ab, gilt wieder der vorherige Stand.
-
-\subsection*{FTP-Sites}
-\shot{ftp}{Eigenschaften einer FTP-Site}
-FTP-Sites laufen unter ProFTPD. Das Programm bietet die Installation an, sobald Sie die erste Site anlegen.
-\begin{enumerate}
-\item Server wählen, \ui{Vorgang\then Neu\then FTP-Site...}.
-\item Beschreibung, IP-Adresse und Anschluss angeben, üblich ist 21.
-\item Ab \prog{tools=srv03}: Benutzerisolierung wählen. Sie lässt sich später nicht ändern.
-\item Basisverzeichnis und Berechtigungen festlegen. Zusätzlich gelten die Dateirechte unter Linux.
-\end{enumerate}
-Belegt der Hauptserver aus der \file{proftpd.conf} den Anschluss, fragt das Programm, ob es ihn abschalten darf. Haben Sie dort selbst einen FTP-Server eingerichtet, wählen Sie \ui{Nein} und einen anderen Anschluss.
-
-Mit Benutzerisolierung sieht jeder nur seinen eigenen Ordner. \ui{Neu\then Benutzerordner (Zusatz)...} legt ihn an. Wer keinen Ordner hat, kann sich nicht anmelden.
-
-FTPS und SFTP kannte das Original nicht. Beides steht deshalb getrennt unter \ui{Sicherheit (Zusatz)} und ist anfangs ausgeschaltet:
-\begin{itemize}
-\item \ui{FTPS}: braucht ein Zertifikat, zum Beispiel aus \prog{certsrv}. Mit \ui{Verlangen} lehnt der Server unverschlüsselte Verbindungen ab.
-\item \ui{SFTP}: braucht einen eigenen Anschluss, vorgeschlagen ist 2222. Anonyme Benutzer gibt es dort nicht.
-\item \ui{Firewall und NAT}: Legen Sie einen Bereich für passive Verbindungen fest und öffnen Sie ihn in der Firewall.
-\end{itemize}
-\begin{achtung}
-Ohne FTPS überträgt FTP Kennwörter im Klartext. Verlangen Sie FTPS, sobald sich Benutzer mit ihrem Konto anmelden.
-\end{achtung}
-Änderungen starten ProFTPD neu. Laufende Übertragungen brechen dabei ab.
-
-\section{Zertifizierungsstelle (certsrv)}\label{sec:certsrv}
-\ui{Zertifizierungsstelle einrichten...} legt eine eigene Stelle unter \file{/etc/ice2k/ca} an. Danach:
-\begin{itemize}
-\item \ui{Neues Zertifikat...}: Name (bei Servern der DNS-Name), Verwendungszweck, Gültigkeit. Speichern Sie Schlüssel und Zertifikat sofort. Die Stelle bewahrt den privaten Schlüssel nicht auf.
-\item \ui{Zertifikat sperren...}: mit Sperrgrund. Die Sperrliste wird gleich neu geschrieben.
-\item \ui{CA-Zertifikat exportieren...}: Diese Datei verteilen Sie an alle Clients, damit sie den Zertifikaten vertrauen.
-\end{itemize}
-\begin{achtung}
-Wer \file{/etc/ice2k/ca/private/ca.key} besitzt, kann beliebige Zertifikate ausstellen. Sichern Sie die Datei getrennt und verschlüsselt.
-\end{achtung}
-
-\input{prg-ts-de}
+\input{prg-web-de}
 \input{prg-ha-de}
 \input{prg-vm-de}
 \input{mail-de}
@@ -381,33 +325,67 @@ Wer \file{/etc/ice2k/ca/private/ca.key} besitzt, kann beliebige Zertifikate auss
 \part{Betrieb}
 
 \input{wac-de}
-\chapter{Überwachung}
+\chapter{Überwachung}\label{ch:ueberwachung}
+\begin{firma}{\emph{Es ist langsam}}
+Mit dieser Meldung können Sie nichts anfangen, bis Sie nachsehen. Drei Programme beantworten drei Fragen: \prog{services}: Läuft alles? \prog{eventvwr}: Was ist schiefgegangen? \prog{perfmon}: Was ist ausgelastet?
+\end{firma}
 
 \section{Dienste (services)}\label{sec:services}
-Die Liste zeigt alle installierten systemd-Dienste. In den Eigenschaften legen Sie Starttyp, Konto und das Verhalten nach einem Fehler fest.
-\begin{tab}{L{40mm}L{110mm}}{\textbf{Starttyp} & \textbf{Entspricht}}
-Automatisch & \prog{systemctl enable} \\
-Manuell & \prog{systemctl disable} \\
-Deaktiviert & \prog{systemctl mask} \\
+\steckbrief{Zeigt alle Programme, die im Hintergrund laufen, und startet oder beendet sie.}{\menuweg{Dienste}}{services}{alle Versionen}{systemd}
+Ein Dienst läuft ohne Fenster und ohne angemeldeten Benutzer: DNS, Samba, der Webserver. Die Liste zeigt alle installierten.
+\begin{longtab}{L{46mm}L{102mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Starten}, \ui{Beenden}, \ui{Neu starten} & sofort. Neu starten liest auch die Konfiguration neu. \\
+\ui{Eigenschaften\then Allgemein} & Starttyp, siehe unten \\
+\ui{Eigenschaften\then Anmelden} & unter welchem Konto der Dienst läuft \\
+\ui{Eigenschaften\then Wiederherstellen} & was nach einem Absturz geschieht, etwa \ui{Dienst neu starten} \\
+\ui{Eigenschaften\then Abhängigkeiten} & was er braucht und wer ihn braucht. Vor dem Beenden ansehen. \\
+\end{longtab}
+\begin{tab}{L{40mm}L{54mm}L{52mm}}{\textbf{Starttyp} & \textbf{Bedeutung} & \textbf{Entspricht}}
+Automatisch & startet mit dem Server & \prog{systemctl enable} \\
+Manuell & startet nur auf Befehl & \prog{systemctl disable} \\
+Deaktiviert & lässt sich nicht starten & \prog{systemctl mask} \\
 \end{tab}
 Änderungen an Konto und Wiederherstellung stehen in \file{/etc/systemd/system/<dienst>.d/ice2k.conf}. Mitgelieferte Dateien bleiben unberührt.
 
 \section{Ereignisanzeige (eventvwr)}\label{sec:eventvwr}
-Die Protokolle \ui{Anwendung}, \ui{Sicherheit} und \ui{System} stammen aus dem systemd-Journal. Mit \ui{Ansicht\then Filter} und \ui{Suchen} grenzen Sie die Einträge ein. Gespeichert wird als Text oder CSV.
-\begin{achtung}
-\ui{Alle Ereignisse löschen} leert das \emph{gesamte} Journal, nicht nur das gewählte Protokoll.
-\end{achtung}
+\steckbrief{Das Tagebuch des Servers: jede Meldung, jeder Fehler, mit Uhrzeit.}{\menuweg{Ereignisanzeige}}{eventvwr}{alle Versionen}{systemd-Journal}
+\begin{enumerate}
+\item Protokoll wählen: \ui{System} (Dienste und Geräte), \ui{Anwendung} (Programme) oder \ui{Sicherheit} (Anmeldungen).
+\item \ui{Ansicht\then Filter...}: nur \ui{Fehler}, Zeitraum um den Vorfall.
+\item Doppelklick zeigt die ganze Meldung. Entscheidend ist meist die \emph{erste} Fehlermeldung, nicht die letzte.
+\end{enumerate}
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Ansicht\then Suchen...} & nach Text, Quelle oder Ereigniskennung \\
+\ui{Ansicht\then Neuere zuerst}, \ui{Ältere zuerst}, \ui{Alle Einträge} & Reihenfolge, Filter aufheben \\
+\ui{Protokolldatei speichern unter...} & als Text oder CSV, zum Beispiel für eine Fehlermeldung \\
+\ui{Alle Ereignisse löschen} & \textbf{leert das gesamte Journal}, nicht nur das gewählte Protokoll \\
+\end{longtab}
+Quellen dieser Programme beginnen mit \prog{ice2k-}, etwa \prog{ice2k-backup} oder \prog{ice2k-fsrm}.
 
-\section{Systemmonitor (perfmon)}
+\section{Systemmonitor (perfmon)}\label{sec:perfmon}
+\steckbrief{Misst Prozessor, Speicher, Platten und Netz, live oder als Aufzeichnung.}{\menuweg{Systemmonitor}}{perfmon}{alle Versionen}{\file{/proc}, \file{/sys}}
 \shot{perfmon}{Systemmonitor mit drei Leistungsindikatoren}
-Das Plus in der Symbolleiste fügt Leistungsindikatoren hinzu, etwa Prozessorzeit oder freien Speicher. Dauerhaft aufzeichnen lässt sich unter \ui{Leistungsprotokolle und Warnungen}:
+Das Plus in der Symbolleiste (\ui{Leistungsindikatoren hinzufügen...}) nimmt Messwerte auf. Für den Anfang genügen vier:
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Indikator} & \textbf{Bedenklich, wenn}}
+Prozessor, \emph{Prozessorzeit (\%)} & dauerhaft über 80 \\
+Speicher, \emph{Verfügbare Bytes} & unter etwa einem Zehntel des Arbeitsspeichers \\
+Speicher, \emph{Seiten/s} & dauerhaft hoch: Der Speicher reicht nicht, der Server lagert auf die Platte aus \\
+Physikalischer Datenträger, Warteschlange & dauerhaft größer als 2: Die Platte ist der Engpass \\
+\end{longtab}
+Messen Sie auch, wenn alles gut läuft. Nur mit einem Vergleichswert erkennen Sie, was ungewöhnlich ist.
+
+\ui{Diagramm}, \ui{Histogramm} und \ui{Bericht} sind drei Darstellungen derselben Werte. \ui{Speichern unter...} legt Bild oder Werte ab. Dauerhaft aufzeichnen lässt sich unter \ui{Leistungsprotokolle und Warnungen}:
 \begin{itemize}
-\item \ui{Leistungsindikatorenprotokolle} schreiben CSV- oder TSV-Dateien nach \file{/var/log/PerfLogs}, auch nach Zeitplan.
-\item \ui{Warnungen} prüfen einen Grenzwert und melden ihn, starten ein Protokoll oder ein Programm. Das Programm läuft als root.
+\item \ui{Leistungsindikatorenprotokolle\then Neue Protokolleinstellungen...} schreibt CSV- oder TSV-Dateien nach \file{/var/log/PerfLogs}, auch nach Zeitplan. \ui{Im Systemmonitor anzeigen} öffnet sie.
+\item \ui{Warnungen\then Neue Warnungseinstellungen...} prüft einen Grenzwert und meldet ihn im Ereignisprotokoll, startet ein Protokoll oder ein Programm. Das Programm läuft als root.
 \end{itemize}
 
 % =====================================================================
 \chapter{Sicherung und Wiederherstellung}\label{ch:sicherung}
+\steckbrief{Sichert Dateien, Einstellungen und auf Wunsch das ganze System, nach Zeitplan und verschlüsselt.}{\menuweg{Sicherung}}{ntbackup}{alle Versionen}{restic, Relax-and-Recover}
+\begin{firma}{Freitag, 16:40 Uhr}
+David löscht aus Versehen den Ordner \emph{Rechnungen}. Um 16:50 Uhr ist er wieder da, weil jede Nacht eine Sicherung läuft und Sie das Zurückholen geübt haben.
+\end{firma}
 \prog{ntbackup} sichert Dateien, Einstellungen und auf Wunsch das ganze System, nach Zeitplan und verschlüsselt. Es braucht das Paket \prog{restic}, für die Systemwiederherstellung zusätzlich \prog{rear}:
 \begin{lstlisting}
 sudo apt install restic rear cifs-utils
@@ -448,6 +426,17 @@ Dienste & DHCP-Leases, DNS-Zonen, Chat, Druckserver \\
 System & Paketliste, Datenträger, Partitionstabelle \\
 \end{tab}
 Nicht enthalten: Freigaben und andere Datenordner, der Inhalt der Websites und die Festplatten virtueller Computer (\file{/var/lib/libvirt/images}). Postfächer wählen Sie als \ui{Exchange-Postfächer}. Virtuelle Computer sichern Sie ausgeschaltet oder über Proxmox, sonst ist ihr Stand nicht verlässlich.
+
+\subsection*{Alle Befehle}
+\begin{longtab}{L{64mm}L{84mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Auftrag\then Neu}, \ui{Starten...} & Auswahl von Hand zusammenstellen und einmal sichern \\
+\ui{Extras\then Sicherungsmedien...} & Ziele verwalten, \ui{Schlüssel anzeigen...} \\
+\ui{Extras\then Bericht...} & was gesichert wurde, was nicht und warum \\
+\ui{Extras\then Laufender Vorgang...} & Fortschritt, abbrechen \\
+\ui{Extras\then Optionen...} & E-Mail-Adresse für Fehlermeldungen \\
+Register \ui{Aufträge planen} & Kalender mit letztem Ergebnis je Auftrag. \ui{Auftrag hinzufügen...}, \ui{Eigenschaften...}, \ui{Zeitplan...} \\
+\end{longtab}
+\textbf{Testen Sie jede neue Sicherung sofort:} eine Datei anlegen, sichern, löschen, zurückholen. Eine nie geprobte Sicherung ist eine Hoffnung.
 
 \section{Dateien zurückholen}
 \begin{enumerate}
@@ -512,7 +501,7 @@ Keine Live-Konfiguration wird ersetzt, kein Samba-Dienst gestartet und keine aut
 Läuft der Server als virtuelle Maschine, ist eine Sicherung der ganzen Maschine die einfachste Lösung. Stellen Sie einen einzelnen Domänencontroller aber nie aus einem alten Schnappschuss wieder her, solange weitere Domänencontroller laufen.
 
 % =====================================================================
-\chapter{Fehlersuche}
+\chapter{Fehlersuche}\label{ch:fehler}
 
 \section{Häufige Probleme}
 \begin{longtab}{L{55mm}L{93mm}}{\textbf{Problem} & \textbf{Prüfen}}
@@ -553,6 +542,8 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \item \textbf{Noch nicht auf echten Servern geprüft:} LVM-Datenträger, Terminaldiensteverwaltung mit xrdp 0.10, Leistungsprotokolle nach Zeitplan, das Starten und Beenden von Diensten in mehreren Programmen.
 \end{itemize}
 Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts unter \emph{Was noch fehlt}.
+
+\input{rezepte-de}
 
 \appendix
 % =====================================================================
