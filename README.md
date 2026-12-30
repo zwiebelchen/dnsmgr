@@ -31,7 +31,7 @@ Nachschlagen:
 | [`diskmgmt/`](diskmgmt/README.md) | Datenträgerverwaltung | lsblk, parted, blkid, LVM, open-iscsi, multipath-tools, nvme-cli | SAN-Inventar, iSCSI- und NVMe-oF-Initiator; Partitionen und dynamische Datenträger (LVM) anlegen, formatieren (Dateisysteme wie gparted), erweitern, verkleinern, spiegeln, reparieren, löschen; Eigenschaften; ab 2003 Schattenkopien; ab 2016 Speicherreplikat (DRBD 9) |
 | [`dnsmgr/`](dnsmgr/README.md) | DNS | BIND9, samba-tool dns | Datei- und Active Directory-integrierte Zonen, alle gängigen Datensatztypen |
 | [`ipamgr/`](ipamgr/README.md) | Linux-Identitätsverwaltung (Zusatz) | FreeIPA über Kerberos/RPC | lokale Container-Einrichtung (Podman), native Benutzer/Gruppen, Hosts, HBAC, sudo, Trust- und OTP-Inventar, kontrollierter OTP-Pilot; IPA-Client für RPC erforderlich |
-| [`adfs/`](adfs/README.md) | Verbunddienste (Server 2003 R2) | Keycloak Admin REST, LDAPS | AD-Benutzer und -Gruppen, OIDC/PKCE und SAML 2.0; lokaler Docker-Compose-Assistent oder externer Keycloak |
+| [`adfs/`](adfs/README.md) | AD FS, Verbunddienste (Server 2003 R2) | Keycloak Admin REST, LDAPS | Aufbau und Symbole aus `adfs.msc`: Active Directory als Anspruchsanbieter, Anwendungen mit OpenID Connect und SAML 2.0, zweiter Faktor je Anwendung, Einrichtungsassistent mit Docker; Windows-Anmeldung mit privacyIDEA im Testbetrieb. Praxistest offen |
 | [`domadmin/`](domadmin/README.md) | AD-Domänen und -Vertrauensstellungen | samba-tool domain trust/level/fsmo, ldb | externe und ab Server 2003 Gesamtstruktur-Vertrauensstellungen, UPN-Suffixe, Betriebsmaster, Schema-Inventar, gestufte native Schema-/DC-/Funktionslevel-Anhebung (Samba 4.25, Live-Abnahme offen) |
 | [`dsadmin/`](dsadmin/README.md) | Active Directory-Benutzer und -Computer | samba-tool, LDAP, SYSVOL | Konten, Gruppen, OUs, GPOs samt Gruppenrichtlinienobjekt-Editor; PSO und RODC-PRP ab 2008; MSA-Inventar ab 2008 R2 und native gMSA/KDS-Verwaltung ab 2012 |
 | [`dssite/`](dssite/README.md) | AD-Standorte und -Dienste | LDAP (`CN=Sites`), samba-tool sites/drs | Standorte, Subnetze, Standortverknüpfungen, Replikationstopologie, SYSVOL-Verwaltung |
@@ -312,7 +312,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/ui/`](common/ui/) | Meldungsfenster mit deutscher Beschriftung ("Ja", "Nein", "Abbrechen") samt eigenen Symbolen -- Ersatz für `FXMessageBox`, dessen Knöpfe fest englisch sind | alle |
 | [`common/ui/dlg.h`](common/ui/dlg.h), `wizard2k.h`, `certdlg.h`, `hours.h` | Dialoge mit Schaltflächen, Tastatur und Fehlermeldung, Assistent im Stil von Windows 2000, Zertifikatauswahl, Stundenraster | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard08.h`](common/ui/wizard08.h) | Assistent im Stil von Server 2008: Schritte links, "Fertig stellen" jederzeit | `hvmgr` |
-| [`common/mmc3/`](common/mmc3/) | Konsole im Aufbau der MMC 3.0 (ab Server 2008): Baum, Liste oder Übersichtsseite, Bereich "Aktionen"; Abfragen und Berichte (`mmc3.h`), Aufruf der Python-Worker über JSON, auch auf einem anderen Server (`worker.h`), Symbole aus den DLLs von 2008 R2 | `servermgr`, `clustermgr`, `rdgateway` |
+| [`common/mmc3/`](common/mmc3/) | Konsole im Aufbau der MMC 3.0 (ab Server 2008): Baum, Liste oder Übersichtsseite, Bereich "Aktionen"; Abfragen und Berichte (`mmc3.h`), Aufruf der Python-Worker über JSON, auch auf einem anderen Server (`worker.h`), Symbole aus den DLLs von 2008 R2 | `servermgr`, `clustermgr`, `rdgateway`, `adfs` |
 | [`common/remote/`](common/remote/) | Anderen Server verwalten: Befehle, Dateien und Root-Rechte über SSH (`remote.h`, GUI-frei), Computerauswahl und Kennwortfragen (`connect.h`), mit Test (`test_remote`) | alle Konsolen außer AD und Exchange |
 | [`common/sysrun/`](common/sysrun/) | Befehle als Benutzer oder root ausführen | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard03.h`](common/ui/wizard03.h) | Bausteine für Fenster und Assistenten im Stil von Server 2003: Kopfleiste, Verweise, Überschriften, laufender Balken | `srvcfg`, `dcpromo` |
@@ -383,7 +383,7 @@ cd ntbackup && make && ./ntbackup
 cd dssite && make && ./dssite
 cd certsrv && make && ./certsrv
 cd domadmin && make && ./domadmin
-# separat: cd adfs && make && python3 adfs.py
+# separat: cd adfs && make && sudo make install
 cd diskmgmt && make && ./diskmgmt
 cd exadmin && make && ./exadmin
 cd tsadmin && make && ./tsadmin
@@ -402,7 +402,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 | Programm | Pakete |
 |---|---|
 | ipamgr | `python3`, `python3-tk`, `python3-ipalib`, `python3-ipaclient`, `python3-gssapi`, `krb5-user`; separat: eingerichteter FreeIPA-Server und Client |
-| adfs | `python3`, `python3-tk`, `ca-certificates`; separat: Keycloak mit PostgreSQL |
+| adfs | `python3`, `openssl`, `ca-certificates`; separat: Keycloak mit PostgreSQL |
 | servermgr | `python3`, `apt`, `dpkg`, `bind9-dnsutils` (IPAM); Änderungen über i2ksudo |
 | dsadmin, secpol, gpmc, domadmin, dssite, dcpromo | `samba`, `ldb-tools`, `ldap-utils` |
 | dnsmgr | `bind9`, `bind9-utils` |

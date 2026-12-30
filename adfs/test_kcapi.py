@@ -55,7 +55,7 @@ class TestKeycloak(unittest.TestCase):
         self.assertEqual(calls[1].get_header("Authorization"), "Bearer TOKEN")
         self.assertEqual(json.loads(calls[1].data)["sslRequired"], "all")
         self.api.close()
-        with self.assertRaisesRegex(ApiError, "Disconnected"):
+        with self.assertRaisesRegex(ApiError, "keine Verbindung"):
             self.api.realm("test")
 
     def test_error_redaction(self):
@@ -65,7 +65,7 @@ class TestKeycloak(unittest.TestCase):
         self.assertNotIn("SECRET", str(e.exception))
         self.assertNotIn("PASSWORD", str(e.exception))
         self.push(URLError("SERVICE_SECRET"))
-        with self.assertRaisesRegex(ApiError, "connection failed") as e:
+        with self.assertRaisesRegex(ApiError, "nicht erreichbar") as e:
             self.api.realm("test")
         self.assertNotIn("SECRET", str(e.exception))
 

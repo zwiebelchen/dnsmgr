@@ -42,10 +42,10 @@ def run(args, timeout=30, check=True, data=None):
                            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
                                 "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"})
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise DeployError(f"{Path(args[0]).name}: unavailable or timed out") from exc
+        raise DeployError(f"{Path(args[0]).name} ist nicht verfügbar oder hat nicht rechtzeitig geantwortet.") from exc
     if check and p.returncode:
         # Native setup output may contain passwords. Do not copy it into GUI/errors.
-        raise DeployError(f"{Path(args[0]).name}: operation failed (exit {p.returncode}). Inspect service status.")
+        raise DeployError(f"{Path(args[0]).name} ist fehlgeschlagen (Code {p.returncode}).")
     return p
 
 
@@ -54,7 +54,7 @@ def fqdn(value):
     if not 1 <= len(value) <= 253 or not re.fullmatch(
         r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", value
     ) or value.rsplit(".", 1)[-1].isdigit() or value.endswith(".localhost"):
-        raise DeployError("Use a fully qualified DNS name, not localhost or an IP address.")
+        raise DeployError("Geben Sie den vollständigen DNS-Namen an, keine IP-Adresse.")
     return value
 
 
@@ -62,9 +62,9 @@ def ipv4(value):
     try:
         ip = ipaddress.IPv4Address(value)
     except ValueError as exc:
-        raise DeployError("Select an existing, dedicated IPv4 address.") from exc
+        raise DeployError("Geben Sie eine IPv4-Adresse dieses Servers an.") from exc
     if ip.is_unspecified or ip.is_loopback or ip.is_multicast or ip.is_link_local or ip.is_reserved:
-        raise DeployError("Use a dedicated non-loopback unicast IPv4 address.")
+        raise DeployError("Geben Sie eine eigene IPv4-Adresse dieses Servers an, nicht 127.0.0.1.")
     return str(ip)
 
 
@@ -72,38 +72,38 @@ def password(value):
     if not isinstance(value, str) or not 12 <= len(value) <= 128 or any(
         c.isspace() or not c.isprintable() for c in value
     ):
-        raise DeployError("Use a strong password of at least 12 characters, without whitespace/control characters.")
+        raise DeployError("Das Kennwort braucht mindestens 12 Zeichen und darf keine Leerzeichen enthalten.")
     return value
 
 
 def image(value, repo, tags=None):
     if not isinstance(value, str) or not value.startswith(repo + ":"):
-        raise DeployError("Select an image from the documented upstream repository.")
+        raise DeployError("Das Abbild stammt nicht aus der vorgesehenen Quelle.")
     tag = value[len(repo)+1:]
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", tag) or tag == "latest":
-        raise DeployError("Specify a version tag, not latest.")
+        raise DeployError("Geben Sie eine Version an, nicht latest.")
     if tags is not None and tag not in tags:
-        raise DeployError("Select a supported base image.")
+        raise DeployError("Dieses Abbild wird nicht unterstützt.")
     return value
 
 
 def ipa_config(data):
     host, domain = fqdn(data["host"]), fqdn(data["domain"])
     if not host.endswith("." + domain):
-        raise DeployError("IPA hostname must belong to its own DNS domain.")
+        raise DeployError("Der Servername muss zur eigenen IPA-Domäne gehören.")
     ad = data.get("ad_domain", "").strip()
     if ad:
         ad = fqdn(ad)
         if domain == ad or domain.endswith("." + ad) or ad.endswith("." + domain):
-            raise DeployError("IPA and AD DNS realms must not overlap.")
+            raise DeployError("IPA-Domäne und AD-Domäne dürfen sich nicht überschneiden.")
     ip = ipv4(data["ip"])
     forwarder = data.get("forwarder", "").strip()
     if forwarder:
         forwarder = ipv4(forwarder)
         if forwarder == ip or not data["dns"]:
-            raise DeployError("DNS forwarder must be a different address and integrated DNS enabled.")
+            raise DeployError("Für eine DNS-Weiterleitung muss der DNS-Dienst eingeschaltet sein und die Adresse eine andere als die des Servers.")
     return {"host": host, "domain": domain, "ip": ip, "forwarder": forwarder,
-            "image": image(data["image"], "quay.io/freeipa/freeipa-server",
+            "image": image(data.get("image", IPA_IMAGE), "quay.io/freeipa/freeipa-server",
                            {"almalinux-9", "almalinux-10", "rocky-9"}),
             "dns": bool(data["dns"]), "admin": password(data["admin"]),
             "dm": password(data["dm"])}
@@ -149,20 +149,20 @@ def local_network(host, ip, ports):
     data = json.loads(run(["/usr/bin/ip", "-j", "address"]).stdout)
     local = {a["local"] for dev in data for a in dev.get("addr_info", []) if a.get("family") == "inet"}
     if ip not in local:
-        raise DeployError("The chosen IP is not already configured on this host. Add it in network administration.")
+        raise DeployError("Diese IP-Adresse hat der Server nicht. Richten Sie sie zuerst in den Netzwerkverbindungen ein.")
     try:
         resolved = {x[4][0] for x in socket.getaddrinfo(host, None, socket.AF_INET)}
         reverse = socket.gethostbyaddr(ip)[0].rstrip(".").lower()
     except OSError as exc:
-        raise DeployError("Forward/reverse DNS resolution failed. Configure DNS first.") from exc
+        raise DeployError("Der Name lässt sich im DNS nicht vorwärts und rückwärts auflösen. Legen Sie A- und PTR-Eintrag an.") from exc
     if resolved != {ip} or reverse != host:
-        raise DeployError("Forward/reverse resolver results must match the selected FQDN and IP exactly.")
+        raise DeployError("A- und PTR-Eintrag im DNS passen nicht zu Name und IP-Adresse.")
     for p, proto in ports:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM) as sock:
                 sock.bind((ip, p))
         except OSError as exc:
-            raise DeployError(f"Port {p}/{proto} is occupied on {ip}; use a dedicated IP/host. No service is stopped.") from exc
+            raise DeployError(f"Der Anschluss {p}/{proto} ist auf {ip} schon belegt. Verwenden Sie eine eigene IP-Adresse.") from exc
 
 
 def installed(package):
@@ -177,7 +177,7 @@ def engine_status(role):
         return {"engine": "Podman (daemonless)", "installed": present, "compose": None,
                 "running": ready, "packages": [] if present else ["podman"]}
     if role not in ("keycloak", "privacyidea"):
-        raise DeployError("Invalid role.")
+        raise DeployError("Unbekannte Rolle.")
     present = Path(DOCKER[0]).is_file()
     compose = present and run([*DOCKER, "compose", "version"], check=False).returncode == 0
     ready = present and run([*DOCKER, "info", "--format", "{{.ServerVersion}}"], check=False).returncode == 0
@@ -204,7 +204,7 @@ def install_engine(role, expected):
     status = engine_status(role)
     packages = status["packages"]
     if packages != expected:
-        raise DeployError("Package requirements changed. Check and confirm again.")
+        raise DeployError("Es werden inzwischen andere Pakete gebraucht. Aktualisieren Sie die Ansicht.")
     if not packages:
         return status
     # Recheck plan; apt cannot remove existing Docker or other packages.
@@ -213,16 +213,16 @@ def install_engine(role, expected):
     run(["/usr/bin/apt-get", "update"], timeout=None)
     plan = run([args[0], "-s", *args[1:]], timeout=120)
     if re.search(r"^Remv |^Purg ", plan.stdout, re.M):
-        raise DeployError("APT would remove an existing package; refused.")
+        raise DeployError("Dabei würden vorhandene Pakete entfernt. Es wurde nichts installiert.")
     run([args[0], "-y", *args[1:]], timeout=None)
     return engine_status(role)
 
 
 def start_engine(role):
     if role not in ("keycloak", "privacyidea"):
-        raise DeployError("Podman has no daemon to start.")
+        raise DeployError("Podman hat keinen Dienst.")
     if not engine_status(role)["installed"]:
-        raise DeployError("Docker is not installed.")
+        raise DeployError("Docker ist nicht installiert.")
     run(["/usr/bin/systemctl", "enable", "--now", "docker.service"], timeout=None)
     return engine_status(role)
 
@@ -235,7 +235,7 @@ def private_file(path, content, mode=0o600):
 def prepare_directory(role):
     BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
     if BASE.is_symlink() or BASE.stat().st_uid != 0 or BASE.stat().st_mode & 0o077:
-        raise DeployError("Deployment base must be a private root-owned directory.")
+        raise DeployError("Der Ordner /var/lib/ice2k/identity muss root gehören und darf für andere nicht zugänglich sein.")
     directory = BASE / role
     directory.mkdir(mode=0o700, exist_ok=False)
     return directory
@@ -246,21 +246,21 @@ def pin_podman(tag):
     raw = json.loads(run([*PODMAN, "image", "inspect", tag]).stdout)
     digest = raw[0]["Digest"]
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        raise DeployError("Could not verify image digest.")
+        raise DeployError("Die Prüfsumme des Abbilds ließ sich nicht feststellen.")
     return tag.rsplit(":", 1)[0] + "@" + digest
 
 
 def create_ipa(data):
     cfg = ipa_config(data)
     if not engine_status("freeipa")["running"]:
-        raise DeployError("Podman is not ready.")
+        raise DeployError("Podman ist nicht bereit.")
     if IPA_QUADLET.exists() or (BASE / "freeipa").exists():
-        raise DeployError("Existing deployment or partial setup; inspect it first. No overwrite.")
+        raise DeployError("Es gibt schon eine Einrichtung oder Reste davon. Überschrieben wird nichts.")
     if run([*PODMAN, "container", "exists", "ice2k-freeipa"], check=False).returncode != 1:
-        raise DeployError("Container already exists or could not be checked.")
+        raise DeployError("Der Container ist schon vorhanden oder ließ sich nicht prüfen.")
     local_network(cfg["host"], cfg["ip"], ipa_ports(cfg["dns"]))
     if run(["/usr/bin/timedatectl", "show", "-p", "NTPSynchronized", "--value"], check=False).stdout.strip() != "yes":
-        raise DeployError("Host time synchronization could not be verified. Configure NTP first.")
+        raise DeployError("Die Uhr des Servers wird nicht abgeglichen. Richten Sie zuerst NTP ein.")
     # Podman supports systemd without a global Docker daemon reconfiguration.
     pinned = pin_podman(cfg["image"])
     # The installer options are read from the protected data volume, not env or Docker inspect.
@@ -290,21 +290,21 @@ def ipa_status():
     # ipactl status contains service names only. Do not expose installer logs with credentials.
     return {"deployed": True, "ready": ready, "url": "https://" + cfg["host"],
             "realm": cfg["domain"].upper(), "unit": status.stdout.strip(),
-            "services": active.stdout.strip() if ready else "Not ready; first setup may take several minutes."}
+            "services": active.stdout.strip() if ready else "Noch nicht bereit. Die erste Einrichtung dauert einige Minuten."}
 
 
 def ipa_action(action):
     if not (BASE / "freeipa" / "deployment.json").is_file() or not IPA_QUADLET.is_file():
-        raise DeployError("No assistant-managed FreeIPA deployment.")
+        raise DeployError("FreeIPA ist auf diesem Server nicht eingerichtet.")
     if action == "ca":
         if not ipa_status()["ready"]:
-            raise DeployError("FreeIPA is not ready.")
+            raise DeployError("FreeIPA ist noch nicht bereit.")
         ca = run([*PODMAN, "exec", "ice2k-freeipa", "cat", "/etc/ipa/ca.crt"]).stdout
         if not ca.startswith("-----BEGIN CERTIFICATE-----"):
-            raise DeployError("CA certificate not available.")
+            raise DeployError("Das CA-Zertifikat ist nicht verfügbar.")
         return {"ca": ca}
     if action not in ("start", "stop"):
-        raise DeployError("Unknown action.")
+        raise DeployError("Unbekannter Vorgang.")
     run(["/usr/bin/systemctl", action, IPA_UNIT], timeout=None)
     return ipa_status()
 
@@ -314,18 +314,18 @@ def keycloak_config(data):
     try:
         port = int(data["port"])
     except (ValueError, TypeError) as exc:
-        raise DeployError("Invalid HTTPS port.") from exc
+        raise DeployError("Der HTTPS-Anschluss ist ungültig.") from exc
     if not 1 <= port <= 65535:
-        raise DeployError("Invalid HTTPS port.")
-    pg = image(data["pg_image"], "docker.io/library/postgres")
+        raise DeployError("Der HTTPS-Anschluss ist ungültig.")
+    pg = image(data.get("pg_image", PG_IMAGE), "docker.io/library/postgres")
     if not re.fullmatch(r"17(?:\.[0-9]+)?", pg.rsplit(":", 1)[1]):
-        raise DeployError("This deployment uses PostgreSQL 17 data layout.")
-    kc = image(data["image"], "quay.io/keycloak/keycloak")
+        raise DeployError("Vorgesehen ist PostgreSQL 17.")
+    kc = image(data.get("image", KC_IMAGE), "quay.io/keycloak/keycloak")
     if not re.fullmatch(r"26\.[0-9]+\.[0-9]+", kc.rsplit(":", 1)[1]):
-        raise DeployError("Select an explicit Keycloak 26 release.")
+        raise DeployError("Geben Sie eine Version von Keycloak 26 an.")
     user = data["admin_user"].strip()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", user):
-        raise DeployError("Invalid bootstrap administrator name.")
+        raise DeployError("Der Name des vorläufigen Administrators ist ungültig.")
     return {"host": host, "ip": ip, "port": port, "image": kc, "pg_image": pg,
             "admin_user": user, "admin": password(data["admin"]),
             "cert": data["cert"], "key": data["key"], "ca": data.get("ca",""),
@@ -337,17 +337,17 @@ def validate_tls(cfg):
     if cfg["ca"]:
         files.append(Path(cfg["ca"]))
     if not all(p.is_file() and 0 < p.stat().st_size <= 1024*1024 for p in files):
-        raise DeployError("Select existing PEM certificate, key and optional CA bundle.")
+        raise DeployError("Wählen Sie vorhandene Dateien für Zertifikat und Schlüssel (PEM).")
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     try:
         ctx.load_cert_chain(cfg["cert"], cfg["key"], password=lambda: "")
         if cfg["ca"]:
             ssl.create_default_context(cafile=cfg["ca"])
     except (OSError, ssl.SSLError) as exc:
-        raise DeployError("Invalid or encrypted TLS key/certificate, mismatched key, or invalid CA bundle.") from exc
+        raise DeployError("Zertifikat und Schlüssel passen nicht zusammen, der Schlüssel hat ein Kennwort, oder die CA-Datei ist ungültig.") from exc
     p = run(["/usr/bin/openssl", "x509", "-in", cfg["cert"], "-noout", "-checkhost", cfg["host"]])
     if "does match certificate" not in p.stdout:
-        raise DeployError("Certificate does not match the selected DNS hostname.")
+        raise DeployError("Das Zertifikat gilt nicht für diesen DNS-Namen.")
     run(["/usr/bin/openssl", "x509", "-in", cfg["cert"], "-noout", "-checkend", "0"])
 
 
@@ -391,7 +391,7 @@ def docker_digest(tag):
         digest = item.rsplit("@", 1)[-1]
         if re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             return tag.rsplit(":",1)[0] + "@" + digest
-    raise DeployError("Could not verify image digest.")
+    raise DeployError("Die Prüfsumme des Abbilds ließ sich nicht feststellen.")
 
 
 def compose_cmd(directory, *args):
@@ -410,10 +410,10 @@ def create_keycloak(data):
     cfg = keycloak_config(data)
     engine = engine_status("keycloak")
     if not (engine["running"] and engine["compose"]):
-        raise DeployError("Docker daemon and Compose V2 must be ready.")
+        raise DeployError("Docker mit Compose muss laufen.")
     validate_tls(cfg)
     if (BASE / "keycloak").exists():
-        raise DeployError("Existing or partial deployment; no overwrite.")
+        raise DeployError("Es gibt schon eine Einrichtung oder Reste davon. Überschrieben wird nichts.")
     local_network(cfg["host"], cfg["ip"], [(cfg["port"],"tcp")])
     kc, pg = docker_digest(cfg["image"]), docker_digest(cfg["pg_image"])
     project = "ice2k-keycloak-" + secrets.token_hex(8)
@@ -455,7 +455,7 @@ def keycloak_status():
     compose = json.loads((directory / "compose.yaml").read_text())
     bootstrap = "KC_BOOTSTRAP_ADMIN_PASSWORD" in compose["services"]["keycloak"]["environment"]
     return {"deployed": True, "ready": ready, "url": cfg["url"], "bootstrap_pending": bootstrap,
-            "services": ps.stdout.strip() if ps.returncode == 0 else "Docker/Compose status unavailable"}
+            "services": ps.stdout.strip() if ps.returncode == 0 else "Docker antwortet nicht."}
 
 
 def remove_bootstrap(compose):
@@ -468,10 +468,10 @@ def remove_bootstrap(compose):
 def keycloak_action(action):
     directory = BASE / "keycloak"
     if not (directory / "deployment.json").is_file() or not (directory / "compose.yaml").is_file():
-        raise DeployError("No assistant-managed Keycloak deployment.")
+        raise DeployError("Der Verbundserver ist auf diesem Server nicht eingerichtet.")
     if action == "clear-bootstrap":
         if not keycloak_status()["ready"]:
-            raise DeployError("Keycloak HTTPS is not ready. Check certificate and service first.")
+            raise DeployError("Der Verbundserver antwortet noch nicht über HTTPS.")
         cfg = remove_bootstrap(json.loads((directory / "compose.yaml").read_text()))
         tmp = directory / (".compose-" + secrets.token_hex(8))
         private_file(tmp, json.dumps(cfg, indent=2) + "\n")
@@ -483,7 +483,7 @@ def keycloak_action(action):
     elif action == "stop":
         run(compose_cmd(directory, "stop"), timeout=None)
     else:
-        raise DeployError("Unknown action.")
+        raise DeployError("Unbekannter Vorgang.")
     return keycloak_status()
 
 
@@ -492,18 +492,18 @@ def privacyidea_config(data):
     try:
         port = int(data["port"])
     except (ValueError, TypeError) as exc:
-        raise DeployError("Invalid HTTPS port.") from exc
+        raise DeployError("Der HTTPS-Anschluss ist ungültig.") from exc
     if not 1 <= port <= 65535:
-        raise DeployError("Invalid HTTPS port.")
-    db = image(data["db_image"], "docker.io/library/mariadb")
+        raise DeployError("Der HTTPS-Anschluss ist ungültig.")
+    db = image(data.get("db_image", PI_DB_IMAGE), "docker.io/library/mariadb")
     if not re.fullmatch(r"10\.11(?:\.[0-9]+)?", db.rsplit(":", 1)[1]):
-        raise DeployError("Use MariaDB 10.11 LTS.")
-    proxy = image(data["proxy_image"], "docker.io/library/caddy")
+        raise DeployError("Vorgesehen ist MariaDB 10.11.")
+    proxy = image(data.get("proxy_image", PI_PROXY_IMAGE), "docker.io/library/caddy")
     if not re.fullmatch(r"2(?:\.[0-9]+){0,2}", proxy.rsplit(":", 1)[1]):
-        raise DeployError("Use Caddy 2.")
+        raise DeployError("Vorgesehen ist Caddy 2.")
     user = data["admin_user"].strip()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", user):
-        raise DeployError("Invalid bootstrap administrator name.")
+        raise DeployError("Der Name des vorläufigen Administrators ist ungültig.")
     return {"host": host, "ip": ip, "port": port, "db_image": db, "proxy_image": proxy,
             "admin_user": user, "admin": password(data["admin"]),
             "cert": data["cert"], "key": data["key"], "ca": data.get("ca",""),
@@ -602,11 +602,11 @@ def docker_version_at_least(args, min_version):
 def privacyidea_engine_ready():
     status = engine_status("privacyidea")
     if status["packages"] or not (status["running"] and status["compose"]):
-        raise DeployError("Prepare Docker, Compose, git and OpenSSL first.")
+        raise DeployError("Docker mit Compose, git und OpenSSL müssen bereit sein.")
     if not docker_version_at_least([*DOCKER,"version","--format","{{.Server.Version}}"], (24,0,0)):
-        raise DeployError("Docker Engine 24 or newer is required.")
+        raise DeployError("Nötig ist Docker 24 oder neuer.")
     if not docker_version_at_least([*DOCKER,"compose","version","--short"], (2,24,0)):
-        raise DeployError("Docker Compose 2.24 or newer is required.")
+        raise DeployError("Nötig ist Docker Compose 2.24 oder neuer.")
 
 
 def privacyidea_build(directory, tag):
@@ -616,7 +616,7 @@ def privacyidea_build(directory, tag):
          "--branch", "v"+PI_VERSION, "--", PI_SOURCE, str(source)], timeout=None)
     sha = run(["/usr/bin/git","-C",str(source),"rev-parse","HEAD"]).stdout.strip()
     if sha != PI_COMMIT:
-        raise DeployError("Upstream release commit differs from the reviewed commit. Refused.")
+        raise DeployError("Der Quellcode von privacyIDEA entspricht nicht der geprüften Fassung. Es wurde nichts gebaut.")
     run([*DOCKER, "build", "--tag", tag, "--build-arg", "GIT_VERSION="+PI_VERSION,
          "--file",str(source/"deploy/docker/Dockerfile"),str(source)], timeout=None)
     return privacyidea_image_id(tag)
@@ -625,7 +625,7 @@ def privacyidea_build(directory, tag):
 def privacyidea_image_id(tag):
     ident = run([*DOCKER, "image", "inspect", "--format", "{{.Id}}", tag]).stdout.strip()
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", ident):
-        raise DeployError("Cannot verify built privacyIDEA image ID.")
+        raise DeployError("Das gebaute Abbild ließ sich nicht prüfen.")
     return ident
 
 
@@ -634,7 +634,7 @@ def privacyidea_dir():
     if not directory.exists():
         return directory
     if directory.is_symlink() or directory.stat().st_uid != 0 or directory.stat().st_mode & 0o077:
-        raise DeployError("privacyIDEA deployment must be a private root-owned directory.")
+        raise DeployError("Der Ordner von privacyIDEA muss root gehören und darf für andere nicht zugänglich sein.")
     return directory
 
 
@@ -644,7 +644,7 @@ def privacyidea_lock():
     # run concurrently. Never put secrets into its contents.
     BASE.mkdir(mode=0o700,parents=True,exist_ok=True)
     if BASE.is_symlink() or BASE.stat().st_uid != 0 or BASE.stat().st_mode & 0o077:
-        raise DeployError("Deployment base must be private and root-owned.")
+        raise DeployError("Der Ordner /var/lib/ice2k/identity muss root gehören und darf für andere nicht zugänglich sein.")
     fd = os.open(BASE / ".privacyidea.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd,"r+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -657,10 +657,10 @@ def create_privacyidea(data):
     validate_tls(cfg)
     with privacyidea_lock():
         if privacyidea_dir().exists():
-            raise DeployError("Existing or partial deployment; never overwrite existing secrets.")
+            raise DeployError("Es gibt schon eine Einrichtung oder Reste davon. Überschrieben wird nichts.")
         local_network(cfg["host"], cfg["ip"], [(cfg["port"],"tcp")])
         if run(["/usr/bin/timedatectl","show","-p","NTPSynchronized","--value"],check=False).stdout.strip() != "yes":
-            raise DeployError("Host time must be synchronized for OTP.")
+            raise DeployError("Die Uhr des Servers wird nicht abgeglichen. Einmalkennwörter brauchen die genaue Zeit.")
         directory = prepare_directory("privacyidea")
         project = "ice2k-privacyidea-" + secrets.token_hex(8)
         tag = project + ":" + PI_VERSION
@@ -709,7 +709,7 @@ def privacyidea_status():
     return {"deployed":True,"ready":ready,"url":cfg["url"],"version":cfg["version"],
             "source_commit":cfg["source_commit"],"bootstrap_pending":
             (directory/"secrets/bootstrap_admin_password").exists(),
-            "services":ps.stdout.strip() if ps.returncode == 0 else "Docker/Compose status unavailable"}
+            "services":ps.stdout.strip() if ps.returncode == 0 else "Docker antwortet nicht."}
 
 
 def privacyidea_remove_bootstrap(compose):
@@ -724,18 +724,18 @@ def privacyidea_action(action):
     with privacyidea_lock():
         directory = privacyidea_dir()
         if not (directory/"deployment.json").is_file() or not (directory/"compose.yaml").is_file():
-            raise DeployError("No complete assistant-managed privacyIDEA deployment.")
+            raise DeployError("privacyIDEA ist auf diesem Server nicht eingerichtet.")
         cfg = json.loads((directory/"deployment.json").read_text())
         if action in ("start","clear-bootstrap"):
             if privacyidea_image_id(cfg["image"]) != cfg["image_id"]:
-                raise DeployError("Local image ID changed; no silent rebuild or upgrade.")
+                raise DeployError("Das Abbild wurde inzwischen verändert.")
         if action == "start":
             run(compose_cmd(directory,"up","-d","--no-build","--pull","never"),timeout=None)
         elif action == "stop":
             run(compose_cmd(directory,"stop"),timeout=None)
         elif action == "clear-bootstrap":
             if not privacyidea_status()["ready"]:
-                raise DeployError("Verify HTTPS and permanent administrator login first.")
+                raise DeployError("privacyIDEA antwortet noch nicht über HTTPS.")
             compose = privacyidea_remove_bootstrap(json.loads((directory/"compose.yaml").read_text()))
             tmp = directory / (".compose-"+secrets.token_hex(8))
             private_file(tmp,json.dumps(compose,indent=2)+"\n")
@@ -746,11 +746,11 @@ def privacyidea_action(action):
             run(compose_cmd(directory,"wait","pi-init"),timeout=None)
             container = run(compose_cmd(directory,"ps","--all","-q","pi-init")).stdout.strip()
             if not re.fullmatch(r"[a-f0-9]{12,64}",container):
-                raise DeployError("Cannot verify completed init container.")
+                raise DeployError("Das Ergebnis der Einrichtung ließ sich nicht prüfen.")
             status = run([*DOCKER,"inspect","--format","{{.State.Status}} {{.State.ExitCode}}",container]).stdout.strip()
             if status != "exited 0":
-                raise DeployError("Initialization did not complete successfully. Bootstrap secret retained.")
+                raise DeployError("Die Einrichtung ist nicht vollständig durchgelaufen. Das vorläufige Kennwort bleibt gespeichert.")
             (directory/"secrets/bootstrap_admin_password").unlink(missing_ok=True)
         else:
-            raise DeployError("Unknown action.")
+            raise DeployError("Unbekannter Vorgang.")
         return privacyidea_status()

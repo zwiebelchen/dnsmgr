@@ -2,7 +2,7 @@
 Type=Application
 Version=1.0
 Name=Remotedesktopgateway-Manager
-Name[de]=Remotedesktop-Gateway
+Name[de]=Remotedesktopgateway-Manager
 Comment=Configure an OIDC-protected Remote Desktop Gateway
 Comment[de]=RD-Gateway mit OIDC und Zielserverliste verwalten
 Exec=rdgateway

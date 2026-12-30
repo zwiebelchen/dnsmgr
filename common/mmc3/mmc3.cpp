@@ -1,5 +1,6 @@
 // mmc3.cpp -- siehe mmc3.h
 #include "mmc3.h"
+#include "../ui/wizard08.h"
 #include "../remote/connect.h"
 
 #include <FXPNGIcon.h>
@@ -72,7 +73,7 @@ void Fields::build(FXComposite* parent, const std::vector<Field>& fields, int la
 		FXWindow* w;
 		if (f.kind == Field::CHECK) {
 			new FXFrame(m, FRAME_NONE, 0,0,0,0, 0,0,0,0);
-			FXCheckButton* c = new FXCheckButton(m, wrap(f.label, 420), NULL, 0, CHECKBUTTON_NORMAL | JUSTIFY_LEFT);
+			FXCheckButton* c = new FXCheckButton(m, wrap(f.label, dynamic_cast<ice2kui::Wizard08*>(parent->getShell()) ? 260 : 420), NULL, 0, CHECKBUTTON_NORMAL | JUSTIFY_LEFT);
 			c->setCheck(!f.value.empty());
 			items.push_back({ f, c });
 			continue;
@@ -440,7 +441,7 @@ void Window::lines(FXComposite* p, const Facts& f) {
 	factGrid(m, f, WHITE, 190);
 }
 void Window::note(FXComposite* p, const std::string& t, bool warning) {
-	FXLabel* l = new FXLabel(p, wrap(t, p->getParent() && p->getParent()->getParent() == pageBox ? 460 : 300), NULL, JUSTIFY_LEFT, 0,0,0,0, 0,0,0,0);
+	FXLabel* l = new FXLabel(p, wrap(t, p->getParent()->getParent() == pageBox ? 460 : p->getParent()->numChildren() > 1 ? 300 : 490), NULL, JUSTIFY_LEFT, 0,0,0,0, 0,0,0,0);
 	l->setBackColor(WHITE);
 	if (warning) l->setTextColor(FXRGB(176, 32, 0));
 }

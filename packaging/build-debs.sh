@@ -68,7 +68,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|ipamgr|smbmgr|drbdmgr|sysvol) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|ipamgr|smbmgr|drbdmgr|sysvol) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -300,16 +300,6 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-ipalib, python3-ipaclient, python3-gssapi, krb5-user, ca-certificates, openssh-client, iproute2" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
 		echo " FreeIPA-Verwaltung über Kerberos/RPC; lokaler Podman-Assistent und SSH-Assistent für Trust." >> "$stage/DEBIAN/control"
-	elif [ "$prog" = adfs ]; then
-		pkg=ice2k-adfs
-		debarch=all
-		make -C "$ROOT/adfs" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
-		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=adfs >/dev/null
-		install -D -m 644 "$ROOT/adfs/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		install -m 644 "$ROOT/adfs/compose.yaml" "$ROOT/adfs/.env.example" "$stage/usr/share/doc/$pkg/"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, openssl, ca-certificates, iproute2" "$recommends" all
-		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " Keycloak-Konsole für HTTPS/Admin-REST, MFA und lokale Docker-Compose-Einrichtung." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = owa ]; then
 		pkg=ice2k-owa
 		debarch=all
@@ -389,11 +379,13 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		# /usr/lib/ice2k (common/mmc3/worker.h)
 		workerdeps=
 		case "$prog" in
+			adfs) workerdeps="python3, openssl, ca-certificates, iproute2" ;;
 			rdgateway) workerdeps="python3, python3-flask, python3-authlib, python3-requests, gunicorn, openssl, ca-certificates, openssh-client" ;;
 			clustermgr) workerdeps="python3, apt, dpkg, iproute2" ;;
 			servermgr) workerdeps="python3, apt, dpkg, iproute2, bind9-dnsutils, openssh-client" ;;
 		esac
 		[ -z "$workerdeps" ] || make -C "$ROOT/$prog" -s install-lib DESTDIR="$stage" PREFIX=/usr >/dev/null
+		[ "$prog" != adfs ] || install -D -m 644 -t "$stage/usr/share/doc/$pkg" "$ROOT/adfs/compose.yaml" "$ROOT/adfs/.env.example"
 		if [ "$prog" = perfmon ]; then
 			# Dienst für Protokolle und Warnungen
 			install -D -m 755 "$ROOT/perfmon/perflogd" "$stage/usr/lib/ice2k/perflogd"

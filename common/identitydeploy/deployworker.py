@@ -11,12 +11,13 @@ import deploycore as core
 
 def main():
     if os.geteuid() != 0:
-        raise core.DeployError("The worker requires explicit administrator authorization.")
+        raise core.DeployError("Dafür sind Root-Rechte nötig.")
     os.umask(0o077)
     req = json.load(sys.stdin)
-    role, action = req["role"], req["action"]
+    # "keycloak/status": so rufen ihn die FOX-Programme auf (deploy.h)
+    role, action = req["action"].split("/", 1) if "/" in req["action"] else (req.get("role"), req["action"])
     if role not in ("freeipa", "keycloak", "privacyidea"):
-        raise core.DeployError("Invalid role.")
+        raise core.DeployError("Unbekannte Rolle.")
     if action == "engine":
         return core.engine_status(role)
     if action == "install-engine":
@@ -44,9 +45,9 @@ def main():
 
 if __name__ == "__main__":
     try:
-        print(json.dumps({"ok": True, "result": main()}))
+        print(json.dumps({"ok": True, "result": main()}, ensure_ascii=False))
     except (core.DeployError, OSError, KeyError, TypeError, ValueError) as exc:
         # Do not echo arbitrary JSON or exception arguments that might hold secrets.
-        error = str(exc) if isinstance(exc, core.DeployError) else "Deployment operation failed; check the protected service state."
-        print(json.dumps({"ok": False, "error": error}))
+        error = str(exc) if isinstance(exc, core.DeployError) else "Der Vorgang ist fehlgeschlagen. Prüfen Sie den Status."
+        print(json.dumps({"ok": False, "error": error}, ensure_ascii=False))
         sys.exit(1)

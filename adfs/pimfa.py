@@ -17,22 +17,22 @@ def endpoint(base):
     url = secure_url(base, base=True)
     parsed = urlsplit(url)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", parsed.hostname or ""):
-        raise ApiError("Use the TLS DNS hostname of the privacyIDEA server")
+        raise ApiError("Geben Sie den DNS-Namen des privacyIDEA-Servers an.")
     if not re.fullmatch(r"(?:/[A-Za-z0-9_.-]+)*", parsed.path) or any(
             x in (".", "..") for x in parsed.path.split("/")):
-        raise ApiError("Use a simple canonical privacyIDEA URL path")
+        raise ApiError("Der Pfad in der Adresse ist ungültig.")
     return url, parsed
 
 
 def domain_name(value):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,14}", value):
-        raise ApiError("Enter the Windows NetBIOS domain name (1–15 characters)")
+        raise ApiError("Geben Sie einen NetBIOS-Namen mit 1 bis 15 Zeichen an.")
     return value.upper()
 
 
 def user_name(value):
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", value):
-        raise ApiError("Use a bare pilot login name, without domain or realm")
+        raise ApiError("Geben Sie den Anmeldenamen ohne Domäne an.")
     return value
 
 
@@ -43,7 +43,7 @@ class PrivacyIDEA:
         try:
             ctx = ssl.create_default_context(cafile=ca_file or None)
         except (OSError, ssl.SSLError):
-            raise ApiError("Cannot load trusted CA file") from None
+            raise ApiError("Das CA-Zertifikat lässt sich nicht lesen.") from None
         self.opener = opener or build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=ctx))
 
     def validate(self, user, otp):
@@ -55,48 +55,48 @@ class PrivacyIDEA:
             with self.opener.open(request, timeout=15) as response:
                 raw = response.read(1024 * 1024 + 1)
             if len(raw) > 1024 * 1024:
-                raise ApiError("privacyIDEA response exceeds limit")
+                raise ApiError("Die Antwort von privacyIDEA ist zu groß.")
             reply = json.loads(raw)
         except HTTPError as exc:
             code = exc.code
             exc.close()
-            raise ApiError(f"privacyIDEA HTTP {code}; check endpoint and policy") from None
+            raise ApiError(f"privacyIDEA meldet HTTP {code}. Prüfen Sie Adresse und Richtlinien.") from None
         except (URLError, OSError, TimeoutError):
-            raise ApiError("privacyIDEA HTTPS connection failed; check network and CA") from None
+            raise ApiError("privacyIDEA ist nicht erreichbar, oder das Zertifikat ist nicht vertrauenswürdig.") from None
         except (ValueError, UnicodeError):
-            raise ApiError("Invalid privacyIDEA JSON response") from None
+            raise ApiError("Die Antwort von privacyIDEA ist unverständlich.") from None
         result = reply.get("result") if isinstance(reply, dict) else None
         if not isinstance(result, dict) or result.get("status") is not True or type(result.get("value")) is not bool:
-            raise ApiError("privacyIDEA did not provide an unambiguous authentication result")
+            raise ApiError("privacyIDEA lieferte kein eindeutiges Ergebnis.")
         detail = reply.get("detail")
         return result["value"], isinstance(detail, dict) and detail.get("type") == "totp" and bool(detail.get("serial"))
 
     def pilot(self, enrolled, unenrolled, unknown, otp):
         names = [user_name(n) for n in (enrolled, unenrolled, unknown)]
         if len(set(n.lower() for n in names)) != 3:
-            raise ApiError("Three distinct pilot identities are required")
+            raise ApiError("Geben Sie drei verschiedene Testkonten an.")
         if not re.fullmatch(r"[0-9]{6,8}", otp):
-            raise ApiError("Enter a fresh TOTP code (6–8 digits)")
+            raise ApiError("Geben Sie den aktuellen Code mit 6 bis 8 Ziffern ein.")
         wrong = "0" * len(otp) if otp != "0" * len(otp) else "1" * len(otp)
-        checks = [("Enrolled, missing OTP", names[0], ""),
-                  ("Enrolled, incorrect OTP", names[0], wrong),
-                  ("Unenrolled account", names[1], wrong),
-                  ("Nonexistent account", names[2], wrong)]
+        checks = [("Konto mit Token, ohne Code", names[0], ""),
+                  ("Konto mit Token, falscher Code", names[0], wrong),
+                  ("Konto ohne Token", names[1], wrong),
+                  ("Unbekanntes Konto", names[2], wrong)]
         outcomes = []
         for label, identity, value in checks:
             success, _ = self.validate(identity, value)
             if success:
-                raise ApiError(label + ": unexpectedly accepted. Do not enforce Windows MFA.")
-            outcomes.append(label + ": denied")
+                raise ApiError(label + ": wurde angenommen, obwohl es abgelehnt werden muss. Erzwingen Sie den zweiten Faktor nicht.")
+            outcomes.append(label + ": abgelehnt")
         success, token = self.validate(names[0], otp)
         if not success or not token:
-            raise ApiError("Valid TOTP not verified. Check enrollment, policy and current code.")
-        return outcomes + ["Enrolled, valid TOTP: accepted by TOTP token"]
+            raise ApiError("Der richtige Code wurde nicht angenommen. Prüfen Sie Token, Richtlinie und Uhrzeit.")
+        return outcomes + ["Konto mit Token, richtiger Code: angenommen"]
 
 
 def _reg_value(key, value):
     if any(c in value for c in ('"', "\\", "\r", "\n")):
-        raise ApiError("Unsafe registry value")
+        raise ApiError("Ein Wert enthält unzulässige Zeichen.")
     return f'"{key}"="{value}"'
 
 
@@ -104,9 +104,9 @@ def registry_profile(base, realm, domain, mode, *, attested=False):
     """Export a Windows Credential Provider 3.8 pilot or one-client enforcement profile.
     Does not install the provider, touch a Windows device, or prove enforcement."""
     if mode not in ("pilot", "enforce", "recovery"):
-        raise ApiError("Unknown Windows profile")
+        raise ApiError("Unbekanntes Profil.")
     if mode == "enforce" and attested is not True:
-        raise ApiError("Confirm completed client tests and recovery before enforcement export")
+        raise ApiError("Bestätigen Sie zuerst die Tests und die Wiederherstellung.")
     if mode == "recovery":
         return ("Windows Registry Editor Version 5.00\r\n\r\n"
                 f"[{REG}]\r\n" + _reg_value("enable_filter", "0") + "\r\n")
@@ -140,17 +140,17 @@ def pilot_msi_sha256(path):
     from pathlib import Path
     p = Path(path)
     if p.suffix.lower() != ".msi" or not p.is_file() or not 0 < p.stat().st_size <= 1024**3:
-        raise ApiError("Select the approved 64-bit privacyIDEA 3.8 MSI (up to 1 GiB).")
+        raise ApiError("Wählen Sie das MSI-Paket von privacyIDEA 3.8 (64 Bit).")
     digest = hashlib.sha256()
     try:
         with p.open("rb") as source:
             if source.read(8) != bytes.fromhex("d0cf11e0a1b11ae1"):
-                raise ApiError("File is not an MSI compound document.")
+                raise ApiError("Die Datei ist kein MSI-Paket.")
             source.seek(0)
             for block in iter(lambda: source.read(1024*1024), b""):
                 digest.update(block)
     except OSError as exc:
-        raise ApiError("Cannot read selected MSI.") from exc
+        raise ApiError("Das MSI-Paket lässt sich nicht lesen.") from exc
     return digest.hexdigest()
 
 
@@ -166,7 +166,7 @@ def pilot_startup_script(base, realm, domain, *, computer, dns_domain, unc, sha2
     computer = domain_name(computer)
     dns_domain = dns_domain.strip().lower()
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", dns_domain) or len(dns_domain) > 253:
-        raise ApiError("Enter the AD DNS domain, e.g. ad.example.org")
+        raise ApiError("Geben Sie den DNS-Namen der Domäne an, z.B. ad.firma.example.")
     # A narrowly defined UNC path: no quotes, metacharacters, device paths,
     # dot segments, ADS or trailing spaces/dots in path components.
     parts = unc.split("\\")
@@ -175,12 +175,12 @@ def pilot_startup_script(base, realm, domain, *, computer, dns_domain, unc, sha2
             or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]{0,95}",p)
                    or p.endswith(("."," ")) for p in parts[3:])
             or not parts[-1].lower().endswith(".msi")):
-        raise ApiError("Use a read-only domain share UNC path to the vendor MSI.")
+        raise ApiError("Geben Sie den Pfad zum MSI-Paket auf einer Freigabe an, z.B. \\\\srv1\\software\\provider.msi.")
     if not re.fullmatch(r"[a-fA-F0-9]{64}",sha256):
-        raise ApiError("Enter the exact approved MSI SHA-256.")
+        raise ApiError("Die Prüfsumme des MSI-Pakets ist ungültig.")
     signer = signer.replace(" ","").upper()
     if not re.fullmatch(r"[A-F0-9]{40}",signer):
-        raise ApiError("Enter the approved Authenticode signer certificate thumbprint (40 hex digits).")
+        raise ApiError("Geben Sie den Fingerabdruck des Signaturzertifikats an (40 Hexadezimalziffern).")
     profile = registry_profile(base, realm, domain, "pilot")
     encoded = base64.b64encode(profile.encode("utf-16")).decode("ascii")
     reg = REG.replace("HKEY_LOCAL_MACHINE", "HKLM:")
@@ -230,7 +230,7 @@ def pilot_startup_script(base, realm, domain, *, computer, dns_domain, unc, sha2
     )
     command = '%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -Command "& {' + ps + '}"'
     if len(command) > 7900 or any(c in ps for c in ('"', '%', '\r', '\n')):
-        raise ApiError("Generated startup command is not safe for CMD.")
+        raise ApiError("Aus diesen Angaben lässt sich kein sicheres Startskript erzeugen.")
     return ("@echo off\r\n"
             "rem ice2k privacyIDEA 3.8 optional pilot; never enforces MFA.\r\n"
             f"rem Target {computer}.{dns_domain}; MSI SHA256 {sha256.upper()}\r\n"
