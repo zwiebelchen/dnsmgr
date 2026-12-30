@@ -2656,7 +2656,7 @@ long DcPromoWizard::onDead(FXObject*, FXSelector, void*) {
 	FXMatrix* fields = new FXMatrix(body, 2, MATRIX_BY_COLUMNS|LAYOUT_FILL_X);
 	new FXLabel(fields, "Ausgefallener DC:", nullptr, JUSTIFY_LEFT);
 	FXListBox* which = new FXListBox(fields, nullptr, 0, FRAME_SUNKEN|FRAME_THICK|LAYOUT_FILL_X|LISTBOX_NORMAL);
-	for (auto& d : dcs) which->appendItem((d.first + (d.second.empty() ? "" : "   (hält Betriebsmasterrollen)")).c_str());
+	for (auto& d : dcs) which->appendItem((d.first + (d.second.empty() ? "" : d.second == "rodc" ? "   (schreibgeschützt)" : "   (hält Betriebsmasterrollen)")).c_str());
 	which->setNumVisible(std::min<FXint>(8, dcs.size()));
 	new FXLabel(fields, "Name zur Bestätigung (nur Austragen):", nullptr, JUSTIFY_LEFT);
 	FXTextField* confirm = new FXTextField(fields, 36, nullptr, 0, FRAME_SUNKEN|FRAME_THICK|LAYOUT_FILL_X);
@@ -2708,6 +2708,13 @@ long DcPromoWizard::onDemote(FXObject*, FXSelector, void*) {
 	const bool listed = listOtherDcs(dcs, listing);
 	getApp()->endWaitCursor();
 	if (!listed) { ice2kui::error(this, MBOX_OK, T, "Die Domänencontroller ließen sich nicht lesen:\n\n%s", listing.c_str()); return 1; }
+	// Ein RODC kann die Domäne nicht weiterführen
+	std::string readOnly;
+	for (size_t i = dcs.size(); i-- > 0; ) if ((dcs[i].second + ",").find("rodc,") != std::string::npos) { readOnly = dcs[i].first; dcs.erase(dcs.begin() + i); }
+	if (dcs.empty() && !readOnly.empty()) {
+		ice2kui::error(this, MBOX_OK, T, "Außer diesem Server gibt es nur noch schreibgeschützte Domänencontroller (%s). Sie können die Domäne nicht weiterführen.\n\nRichten Sie zuerst einen weiteren schreibbaren Domänencontroller ein. Soll die Domäne enden, tragen Sie vorher die schreibgeschützten aus.", readOnly.c_str());
+		return 1;
+	}
 
 	const FXString dom = domainState.realm.lower();
 	const std::string own = ice2kjoin::lower(shortHostName()) + "." + std::string(dom.text());
@@ -2746,7 +2753,7 @@ long DcPromoWizard::onDemote(FXObject*, FXSelector, void*) {
 	text(p, dcs.empty() ? "Active Directory wird von diesem Server entfernt.\nDie Domäne \"" + dom + "\" wird gelöscht." :
 		"Active Directory wird von diesem Server entfernt.\nDie Domäne \"" + dom + "\" bleibt bestehen.\n\nSamba und DNS bleiben auf diesem Server danach abgeschaltet.");
 	FXCheckButton* preview = dcs.empty() ? nullptr : new FXCheckButton(p, "&Nur prüfen, ob die Herabstufung möglich ist");
-	FXCheckButton* attest = new FXCheckButton(p, "&Eine Sicherung der Domäne ist vorhanden, und ihre Wiederherstellung ist getestet");
+	FXCheckButton* attest = new FXCheckButton(p, "&Eine Sicherung der Domäne ist vorhanden und getestet");
 	text(p, "Klicken Sie auf \"Fertig stellen\", um den Vorgang zu starten.");
 	w.leave([&] {
 		if (preview && preview->getCheck()) return true;

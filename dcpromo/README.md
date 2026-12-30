@@ -28,9 +28,9 @@ Forests verwaltet [domadmin](../domadmin/README.md).
    synchronisieren und eine geprüfte Sicherung der Domäne erstellen. Die
    Zieldomäne braucht AD-integriertes DNS. Ein isoliertes Test-/Wartungsfenster vorsehen.
 3. In `dcpromo` (ab `tools=srv03` auf der DC-Typseite, sonst auf der ersten
-   Seite) **Bestehender Domäne beitreten...**
-   wählen und DNS-Domäne, FQDN des vorhandenen DC sowie ein berechtigtes
-   Domänenadministratorkonto mit Kennwort eingeben. Das Kennwort wird über
+   Seite) **Bestehender Domäne beitreten...** wählen. Die Seiten fragen Konto,
+   Kennwort und Domäne ab, dann den Quell-DC (Vorschlag aus dem DNS) und ab
+   2008 den schreibgeschützten Typ (RODC). Das Kennwort wird über
    eine temporäre Datei mit Modus 0600 übergeben, nicht in der Prozessliste.
 4. Die Prüfung kontrolliert die lokale IPv4-Auflösung, den Standalone-Status,
    den Quell-DC und einen eindeutigen AD-Computernamen. Danach sichert sie
@@ -103,12 +103,12 @@ mit genau einer Domäne. Kein letzter DC, kein RODC, kein ausgefallener DC
    dieses Partners konfigurieren. SYSVOL-Quelle und Timer auf dem zu
    entfernenden DC deaktivieren; gegebenenfalls PDC/Quelle, Empfänger und
    SSH-Schlüssel geordnet umstellen. Keine parallelen Verwaltungsänderungen.
-2. Auf der Statusseite **Zusätzlichen DC herabstufen...** wählen;
-   Partner-FQDN, Domänenadministratorkonto und Kennwort eingeben.
-   Zunächst **Nur prüfen** belassen und das Protokoll lesen.
-3. Für die tatsächliche Herabstufung die Prüfung wiederholen lassen,
-   Prüfen-only abwählen, eigenen vollständigen FQDN eintippen und externe
-   Sicherung, SYSVOL/DNS des Partners sowie lokale Anmeldung bestätigen.
+2. Auf der Statusseite **Active Directory entfernen...** wählen. Der Assistent
+   liest die verbleibenden Domänencontroller aus dem Verzeichnis. Konto,
+   Kennwort und Partner angeben, in der Zusammenfassung **Nur prüfen**
+   ankreuzen und das Protokoll lesen.
+3. Den Assistenten ohne **Nur prüfen** noch einmal durchlaufen und die
+   getestete Sicherung bestätigen.
 4. Der Helfer repliziert alle AD- und DNS-Partitionen zum Partner, prüft
    erneut und führt regulär `samba-tool domain demote --server=...` aus.
    Er verifiziert am Partner die entfernten NTDS-Metadaten und das
@@ -188,12 +188,12 @@ nebeneinander mit den von `dnsmgr` verwalteten Zonen.
 
 Genau wie im Original: `dcpromo` auf einem bestehenden Domänencontroller
 noch einmal auszuführen bietet an, Active Directory wieder zu entfernen
-und den Server zu einem eigenständigen Server mit lokaler
-Benutzerverwaltung zu machen. Dieser destruktive Weg löst die gesamte Domäne auf und ist nur bei einem
-Einzel-DC zulässig. Der Assistent prüft die lokale AD-Konfigurationspartition
-auf genau ein eigenes NTDS-Settings-Objekt und sperrt bei Fehlern, mehreren
-DCs oder einem Replikat-Beitrittsmarker. Der Administrator muss zusätzlich
-sicherstellen, dass tatsächlich keine weiteren DCs existieren.
+und den Server zu einem eigenständigen Server zu machen. Ob es der letzte
+Domänencontroller ist, liest der Assistent aus dem Verzeichnis. Gibt es weitere
+schreibbare, stuft er den Server herab (voriger Abschnitt). Bleiben nur
+schreibgeschützte übrig, lehnt er ab: Sie können die Domäne nicht weiterführen.
+Beim letzten löst er die Domäne auf; bei Fehlern oder einem
+Replikat-Beitrittsmarker sperrt er das.
 
 Der Button **"Active Directory entfernen..."** auf der Status-Seite
 warnt deutlich (alle Domänendaten gehen verloren, nicht rückgängig

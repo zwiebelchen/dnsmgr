@@ -63,7 +63,8 @@ def controllers(ldb, db):
         name = identity(server, 'cn')
         host = identity(server, 'dNSHostName').lower() if 'dNSHostName' in server else name.lower() + '.' + db.domain_dns_name().lower()
         result.append(dict(host=host, name=name, dn=str(row.dn), server=str(server.dn), guid=str(db.schema_format_value('objectGUID', row['objectGUID'][0]).decode()),
-                           computer=identity(server, 'serverReference') if 'serverReference' in server else '', roles=roles_of(ldb, db, str(row.dn))))
+                           computer=identity(server, 'serverReference') if 'serverReference' in server else '', roles=roles_of(ldb, db, str(row.dn)),
+                           rodc='msDS-isRODC' in row and str(row['msDS-isRODC'][0]).upper() == 'TRUE'))
     return sorted(result, key=lambda x: x['host'])
 
 
@@ -181,7 +182,7 @@ def main():
     ldb, db = open_local()
     if a.action == 'list':
         for x in controllers(ldb, db):
-            print('dc=%s|%s' % (x['host'], ','.join(x['roles'])))
+            print('dc=%s|%s' % (x['host'], ','.join(list(x['roles']) + (['rodc'] if x['rodc'] else []))))
         return
     host = fqdn(a.host)
     signal.alarm(1800)
