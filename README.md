@@ -264,7 +264,7 @@ Dazu kommt in vorhandenen Programmen:
 - **Hyper-V-Manager** ([`hvmgr/`](hvmgr/README.md)), vorgezogen und benutzbar.
   Es fehlt:
   - Prüfung an einem echten Proxmox-Cluster (Einstellungen, neue Computer,
-    Konsole, Verschieben)
+    Konsole, Verschieben, Klonen)
   - Texte und Symbole des Originals
 - **Windows Admin Center** (seit 2018, als Browseroberfläche): begonnen, siehe
   [`wac/`](wac/README.md). Es löst die MMC teilweise ab und baut nicht auf ihr

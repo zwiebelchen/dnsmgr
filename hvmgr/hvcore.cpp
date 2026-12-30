@@ -448,6 +448,62 @@ std::string newDomain(const Config& c, bool kvm, const std::string& pw) {
 	return x;
 }
 
+// Alles, was zwei Computer nicht gemeinsam haben dürfen, wird neu; der Rest bleibt
+std::string cloneXml(const std::string& text, const std::string& name, const std::string& uuid, const std::map<std::string, std::string>& files, const std::string& nvram, std::vector<std::string>& w) {
+	xml::Node d;
+	if (!xml::parse(text, d) || d.name != "domain") return "";
+	d.unset("id");
+	for (const char* k : { "title", "hwuuid" }) d.drop(k);
+	d.get("name").setText(name);
+	d.get("uuid").setText(uuid);
+	if (xml::Node* g = d.find("genid")) g->setText("");      // libvirt würfelt; Windows erkennt daran die Kopie
+	if (xml::Node* s = d.find("sysinfo")) if (xml::Node* y = s->find("system")) for (auto& x : y->kids) if (x.name == "entry" && x.attr("name") == "uuid") x.setText(uuid);
+	xml::Node* os = d.find("os");
+	if (xml::Node* n = os ? os->find("nvram") : NULL) {
+		if (nvram.empty()) os->drop("nvram");
+		else if (xml::Node* s = n->find("source")) s->set("file", nvram);
+		else n->setText(nvram);
+	}
+	xml::Node& dev = d.get("devices");
+	bool shared = false, passed = false, port = false;
+	for (auto& x : dev.kids) {
+		if (x.name == "disk") {
+			if (x.attr("device") == "floppy") { x.drop("source"); continue; }       // beschreibbar, geht nur einmal
+			const auto f = files.find(x.attr("target", "dev"));
+			if (f == files.end()) { shared = shared || x.find("shareable"); continue; }
+			x.set("type", "file");
+			for (const char* k : { "source", "backingStore", "mirror" }) x.drop(k);
+			x.add("source").set("file", f->second);
+			x.get("driver").set("name", "qemu");
+			x.get("driver").set("type", "qcow2");
+		} else if (x.name == "interface") { x.drop("mac"); x.drop("target"); }
+		else if (x.name == "graphics") {
+			if (!x.attr("passwd").empty()) x.set("passwd", randomPassword());
+			if (x.attr("autoport") == "no" || (x.attr("autoport").empty() && atoi(x.attr("port").c_str()) > 0)) {
+				x.set("port", "-1"); x.set("autoport", "yes"); x.unset("tlsPort");
+				port = true;
+			}
+		} else if (x.name == "channel") {
+			if (xml::Node* s = x.find("source")) if (s->attr("path").find("/channel/target/") != std::string::npos) x.drop("source");
+		} else if (x.name == "hostdev") passed = true;
+	}
+	for (int p = 0; p < 2; p++) for (auto x = dev.kids.begin(); x != dev.kids.end(); ++x) {
+		const std::string t = x->attr("type");
+		if (x->name != "serial" || atoi(x->attr("target", "port").c_str()) != p || (t != "unix" && t != "tcp")) continue;
+		w.push_back("COM " + std::to_string(p + 1) + " ist bei der Kopie nicht verbunden, weil das Original den Anschluss benutzt.");
+		dev.kids.erase(x);
+		// Zu COM 1 gehört ein gleichartiges <console>, das sonst denselben Socket öffnet
+		for (auto y = dev.kids.begin(); p == 0 && y != dev.kids.end(); ) {
+			if (y->name == "console" && y->attr("target", "type") != "virtio") y = dev.kids.erase(y); else ++y;
+		}
+		break;
+	}
+	if (shared) w.push_back("Gemeinsam benutzte Festplatten werden nicht kopiert. Original und Kopie greifen auf dieselbe zu.");
+	if (passed) w.push_back("Durchgereichte Geräte (USB, PCI) stehen auch bei der Kopie. Beide zugleich können sie nicht benutzen.");
+	if (port) w.push_back("Der feste Anschluss für den Bildschirm wird bei der Kopie automatisch vergeben.");
+	return xml::dump(d);
+}
+
 // Plätze: IDE 0 = hda, hdb; IDE 1 = hdc, hdd; SCSI = sda ...
 std::string freeDev(const Config& c, const std::string& bus, int controller) {
 	auto used = [&](const std::string& d) { for (auto& k : c.disks) if (k.dev == d) return true; return false; };
@@ -1466,6 +1522,14 @@ std::vector<Args> moveCommands(const Vm& vm, const Move& m) {
 	return v;
 }
 
+std::vector<Args> cloneCommands(const Vm& vm, const std::string& number, const std::string& name, const std::string& storage, bool noStart) {
+	Args a = { "pvesh", "create", vmPath(vm) + "/clone", "--newid", number, "--name", name, "--full", "1" };
+	if (!storage.empty()) a.insert(a.end(), { "--storage", storage });
+	std::vector<Args> v = { a };
+	if (noStart) v.push_back({ "pvesh", "set", "/nodes/" + vm.node + "/qemu/" + number + "/config", "--onboot", "0" });
+	return v;
+}
+
 // Startet die Befehle losgelöst; ihr Protokoll liest moveStatus
 static const char MOVE[] = R"SH(umask 077
 d=$(mktemp -d /run/ice2k-move.XXXXXX) || exit 1
@@ -1492,19 +1556,27 @@ t() {
 	return 1
 }
 )SH";
-bool Proxmox::startMove(const Vm& vm, const Move& m, std::string& job, std::string& e) {
+bool Proxmox::startJob(const std::vector<Args>& commands, std::string& job, std::string& e) {
 	auto quote = [](const std::string& s) { std::string r = "'"; for (char c : s) if (c == '\'') r += "'\\''"; else r += c; return r + "'"; };
 	std::string s = MOVE_RUN, all;
-	for (auto& c : moveCommands(vm, m)) {
+	for (auto& c : commands) {
 		all += all.empty() ? "t" : " && t";
 		for (auto& a : c) all += " " + quote(a);
 	}
-	if (all.empty()) { e = "Es ist nichts zum Verschieben ausgewählt."; return false; }
 	s += all + "\nif [ $? = 0 ]; then echo ICE2K-FERTIG; else echo ICE2K-FEHLER; fi\n";
 	std::string o;
 	if (!command({ "sh", "-c", MOVE }, o, e, &s)) return false;
 	job = trim(o);
 	return true;
+}
+bool Proxmox::startMove(const Vm& vm, const Move& m, std::string& job, std::string& e) {
+	const std::vector<Args> c = moveCommands(vm, m);
+	if (c.empty()) { e = "Es ist nichts zum Verschieben ausgewählt."; return false; }
+	return startJob(c, job, e);
+}
+bool Proxmox::startClone(const Vm& vm, const std::string& number, const std::string& name, const std::string& storage, std::string& job, std::string& e) {
+	PveConf c;
+	return conf(vm, c, e) && startJob(cloneCommands(vm, number, name, storage, c.count("onboot") && c["onboot"] == "1"), job, e);
 }
 
 MoveStatus readMove(const std::string& log) {
@@ -1554,7 +1626,7 @@ bool Proxmox::cancelMove(const Vm& vm, const std::string& job, std::string& e) {
 	if (!command({ "pvesh", "get", "/nodes/" + vm.node + "/tasks", "--source", "active", "--vmid", vm.id.substr(vm.id.find('/') + 1), "--output-format", "json" }, o, e) || !json(o, j, e)) return false;
 	if (j.is_array()) for (auto& x : j.as_array()) if (x.is_object()) {
 		const std::string t = str(x.as_object(), "type"), u = str(x.as_object(), "upid");
-		if ((t == "qmigrate" || t == "qmmove") && !u.empty()) return command({ "pvesh", "delete", "/nodes/" + vm.node + "/tasks/" + u }, e);
+		if ((t == "qmigrate" || t == "qmmove" || t == "qmclone") && !u.empty()) return command({ "pvesh", "delete", "/nodes/" + vm.node + "/tasks/" + u }, e);
 	}
 	return true;
 }
@@ -1662,12 +1734,17 @@ bool Proxmox::hostInfo(const std::string& node, long& memory, int& cpus, std::st
 	if (const auto* m = j.as_object().if_contains("cpuinfo")) if (m->is_object()) cpus = (int)num(m->as_object(), "cpus");
 	return true;
 }
-bool Proxmox::create(const std::string& node, const PveConf& c, std::string& id, std::string& e) {
+bool Proxmox::nextId(std::string& n, std::string& e) {
 	std::string o;
+	n.clear();
 	if (!command({ "pvesh", "get", "/cluster/nextid", "--output-format", "json" }, o, e)) return false;
-	std::string n;
 	for (char ch : o) if (isdigit((unsigned char)ch)) n += ch;
-	if (n.empty()) { e = "Proxmox hat keine freie Nummer genannt."; return false; }
+	if (n.empty()) e = "Proxmox hat keine freie Nummer genannt.";
+	return !n.empty();
+}
+bool Proxmox::create(const std::string& node, const PveConf& c, std::string& id, std::string& e) {
+	std::string n;
+	if (!nextId(n, e)) return false;
 	Args a = { "pvesh", "create", "/nodes/" + node + "/qemu", "--vmid", n };
 	for (auto& x : c) if (x.first != "digest") { a.push_back("--" + x.first); a.push_back(x.second); }
 	if (!task(a, e)) return false;

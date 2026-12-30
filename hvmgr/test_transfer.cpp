@@ -2,11 +2,13 @@
 //
 //   test_transfer list SEITE
 //   test_transfer move SEITE VM SEITE ORT [Name=Wert ...]
+//   test_transfer clone SEITE VM NAME ORDNER [stopat=Prozent]
 //   test_transfer info|replica|now|failover|disable SEITE VM ...
 // SEITE: "local" oder benutzer@rechner[:anschluss] (Schlüssel muss stimmen)
 #include "transfer.h"
 #include "../common/remote/remote.h"
 #include <cstdio>
+#include <cstring>
 #include <map>
 
 struct End { remote::State st; std::unique_ptr<hv::Backend> b; hv::Side s; };
@@ -56,6 +58,17 @@ int main(int argc, char** argv) {
 		for (auto& x : d) printf("%s %s %.0f\n", x.path.c_str(), x.format.c_str(), x.size);
 		for (auto& x : w) printf("! %s\n", x.c_str());
 		return 0;
+	}
+	if (c == "clone" && argc > 5) {
+		const int at = argc > 6 && !strncmp(argv[6], "stopat=", 7) ? atoi(argv[6] + 7) : 101;
+		hv::Progress p;
+		std::string last, id;
+		p.show = [&](const std::string& l, int n) { const std::string s = l + " " + std::to_string(n); if (s != last) printf("  %s\n", s.c_str()); last = s; if (n >= at) p.stop = true; };
+		std::vector<std::string> w;
+		const bool ok = hv::clone(a->s, vm, argv[4], argv[5], p, id, w, e);
+		for (auto& x : w) printf("! %s\n", x.c_str());
+		printf(ok ? "OK %s\n" : "FEHLER %s\n", ok ? id.c_str() : e.c_str());
+		return !ok;
 	}
 	hv::ReplicaState r;
 	if (c == "move" || c == "replica") {

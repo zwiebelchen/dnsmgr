@@ -258,6 +258,8 @@ public:
 	bool storages(const std::string& node, std::vector<Storage>& out, std::string& error);
 	// Läuft auf dem Server weiter, auch wenn das Programm endet. job: Kennung
 	bool startMove(const Vm& vm, const Move& m, std::string& job, std::string& error);
+	bool startClone(const Vm& vm, const std::string& number, const std::string& name, const std::string& storage, std::string& job, std::string& error);
+	bool nextId(std::string& number, std::string& error);
 	bool moveStatus(const std::string& job, MoveStatus& out, std::string& error);
 	bool cancelMove(const Vm& vm, const std::string& job, std::string& error);
 	void endMove(const std::string& job);        // Protokoll wegräumen
@@ -265,8 +267,12 @@ private:
 	// pvesh endet auch bei gescheiterten Aufgaben mit 0; erst der Status der
 	// Aufgabe sagt, ob sie geklappt hat.
 	bool task(const Args& a, std::string& error);
+	bool startJob(const std::vector<Args>& commands, std::string& job, std::string& error);
 };
 std::vector<Args> moveCommands(const Vm& vm, const Move& m);
+// Klonen: number ist die Nummer der Kopie, storage leer = wie das Original.
+// noStart: Das Original startet automatisch, die Kopie soll das nicht erben.
+std::vector<Args> cloneCommands(const Vm& vm, const std::string& number, const std::string& name, const std::string& storage, bool noStart);
 MoveStatus readMove(const std::string& log);
 
 // Was läuft auf dem Server? Proxmox geht vor, dort gibt es kein libvirt.
@@ -276,6 +282,9 @@ Found probe(const Runner& run);
 // --- Teile, die der Test einzeln prüft ---
 bool readConfig(const std::string& text, Config& c);
 std::string writeConfig(const Config& c);                 // c.xml mit den Änderungen
+// Beschreibung für eine Kopie: eigene Kennung und Netzwerkadressen, Festplatten
+// aus files (Anschluss -> neue Datei, qcow2). warnings: was die Kopie nicht erbt
+std::string cloneXml(const std::string& xml, const std::string& name, const std::string& uuid, const std::map<std::string, std::string>& files, const std::string& nvram, std::vector<std::string>& warnings);
 std::string newDomain(const Config& c, bool kvm, const std::string& password);
 std::string vmDhcpConfig(const Network& n);          // für Kea; leer, wenn es nichts zu verteilen gibt
 std::string networkXml(const Network& n);

@@ -43,6 +43,9 @@ bool readMachine(Side& from, const Vm& vm, Config& c, std::vector<SourceDisk>& d
 bool ownNode(Side& s, std::string& node, std::string& error);
 std::string ownAddress(Side& s);
 bool transfer(Side& from, Side& to, const Transfer& t, Progress& p, std::string& id, std::vector<std::string>& warnings, std::string& error);
+// Vollständige Kopie auf demselben Server (QEMU/KVM), auch von einem laufenden
+// Computer; dir: Ordner für die Festplatten. Bei Proxmox: Proxmox::startClone
+bool clone(Side& s, const Vm& vm, const std::string& name, const std::string& dir, Progress& p, std::string& id, std::vector<std::string>& warnings, std::string& error);
 int percentIn(const std::string& log);     // letzte Prozentangabe, -1: keine
 
 // --- Replikat ---

@@ -44,6 +44,9 @@ bool importDialog(FXWindow* owner, Host& h);
 bool moveVm(FXWindow* owner, Host& h, const hv::Vm& vm, std::string& id);
 // Auf einen anderen verbundenen Server; where und id: wo er danach ist
 bool transferVm(FXWindow* owner, Host& h, const std::vector<Host*>& peers, const hv::Vm& vm, Host*& where, std::string& id);
+// Vollständige Kopie auf demselben Server; id: Kennung der Kopie. false: nichts entstanden
+bool cloneVm(FXWindow* owner, Host& h, const hv::Vm& vm, const std::vector<hv::Vm>& all, std::string& id);
+bool watchClone(FXWindow* owner, hv::Proxmox* p, const hv::Vm& vm, const std::string& what, const std::string& job);   // Fortschritt bei Proxmox
 bool replicaVm(FXWindow* owner, Host& h, const std::vector<Host*>& peers, const hv::Vm& vm);   // true: neu laden
 bool browseFile(FXWindow* owner, const Host& h, FXTextField* f, const char* patterns);
 

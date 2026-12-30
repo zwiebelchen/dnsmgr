@@ -1,4 +1,4 @@
-// movedialogs.cpp -- Verschieben auf einen anderen Server, Replikate
+// movedialogs.cpp -- Verschieben auf einen anderen Server, Klonen, Replikate
 #include "hvdialogs.h"
 #include "hvparts.h"
 #include "res/foxres.h"
@@ -26,13 +26,14 @@ class TransferDlg : public Dlg {
 	FXProgressBar* bar;
 	FXButton* stop;
 	const time_t began = ::time(NULL);
+	bool copy = false;
 protected:
 	TransferDlg() : Dlg(NULL, "") {}
 public:
 	enum { ID_TICK = Dlg::ID_LAST };
 	hv::Progress p;
 	bool ok = false;
-	TransferDlg(FXWindow* owner, const std::string& head, std::function<bool(hv::Progress&)> fn) : Dlg(owner, "Virtuellen Computer verschieben") {
+	TransferDlg(FXWindow* owner, const std::string& head, std::function<bool(hv::Progress&)> fn, bool c = false) : Dlg(owner, c ? "Virtuellen Computer klonen" : "Virtuellen Computer verschieben"), copy(c) {
 		p.show = [this](const std::string& l, int n) { std::lock_guard<std::mutex> g(m); line = l; percent = n; };
 		stop = button(buttons(), "&Abbrechen", [this] { ask(); });
 		text(this, fx(head));
@@ -40,13 +41,13 @@ public:
 		bar->setTotal(100);
 		what = new FXLabel(this, " ", NULL, JUSTIFY_LEFT | LAYOUT_FIX_WIDTH, 0,0,520,0, 0,0,1,1);
 		time_ = text(this, " ");
-		text(this, "Die Daten laufen durch dieses Programm. Lassen Sie es bis zum Ende geöffnet.");
+		text(this, copy ? "Lassen Sie das Programm bis zum Ende geöffnet." : "Die Daten laufen durch dieses Programm. Lassen Sie es bis zum Ende geöffnet.");
 		g_busy = true;
 		worker = std::thread([this, fn] { ok = fn(p); done = true; });
 	}
 	virtual ~TransferDlg() { getApp()->removeTimeout(this, ID_TICK); if (worker.joinable()) worker.join(); g_busy = false; }
 	void ask() {
-		if (p.stop || ice2kui::question(this, MBOX_YES_NO, TITLE, "Soll das Verschieben abgebrochen werden?\n\nDer virtuelle Computer bleibt dann, wo er ist.") != MBOX_CLICKED_YES) return;
+		if (p.stop || ice2kui::question(this, MBOX_YES_NO, TITLE, "%s", copy ? "Soll das Klonen abgebrochen werden?\n\nDie unfertige Kopie wird gelöscht. Das Original bleibt unverändert." : "Soll das Verschieben abgebrochen werden?\n\nDer virtuelle Computer bleibt dann, wo er ist.") != MBOX_CLICKED_YES) return;
 		p.stop = true;
 		stop->disable();
 	}
@@ -246,6 +247,99 @@ bool transferVm(FXWindow* owner, Host& h, const std::vector<Host*>& peers, const
 	std::string x;
 	for (auto& n : notes) x += "\n- " + n;
 	ice2kui::information(owner, MBOX_OK, TITLE, "\"%s\" ist jetzt auf %s.%s%s", t.name.c_str(), to->server.c_str(), t.removeSource || t.live ? "" : "\n\nDas Original ist noch da. Starten Sie es nicht zusammen mit der Kopie: Beide haben dieselbe Netzwerkadresse.", x.empty() ? "" : ("\n\nBitte beachten:" + x).c_str());
+	return true;
+}
+
+// ---------------------------------------------------------------------
+// Klonen: Das Original kennt den Befehl nicht, dort geht es nur über Export und
+// Import. Der Dialog ist deshalb frei gestaltet.
+// ---------------------------------------------------------------------
+bool cloneVm(FXWindow* owner, Host& h, const hv::Vm& vm, const std::vector<hv::Vm>& all, std::string& id) {
+	hv::Proxmox* px = dynamic_cast<hv::Proxmox*>(h.backend);
+	const bool live = vm.phase == hv::RUNNING || vm.phase == hv::PAUSED;
+	std::vector<hv::Storage> stores;
+	std::string e, number;
+	double size = 0;
+	if (px) {
+		hv::PveConf c;
+		if (!work(owner, "Der virtuelle Computer wird untersucht...", [&] { return px->conf(vm, c, e) && px->storages(vm.node, stores, e) && px->nextId(number, e); })) { fail(owner, "Der virtuelle Computer kann nicht geklont werden.", e); return false; }
+		if (live && c.count("tpmstate0")) { fail(owner, "Der virtuelle Computer kann nicht geklont werden.", "Er hat ein TPM. Das kann Proxmox nur kopieren, wenn der Computer ausgeschaltet ist. Fahren Sie ihn zuerst herunter."); return false; }
+		for (auto& x : c) if (hv::isDisk(x.first)) { const hv::PveProp d(x.second); if (d.get("media") != "cdrom") size += hv::pveSize(d.get("size")); }
+	}
+	std::string name;
+	for (int i = 1; ; i++) {
+		name = vm.name + (px ? "-Kopie" : " - Kopie") + (i > 1 ? (px ? "-" : " ") + std::to_string(i) : "");
+		bool taken = false;
+		for (auto& v : all) taken = taken || v.name == name;
+		if (!taken) break;
+	}
+
+	Dlg d(owner, "Virtuellen Computer klonen");
+	FXTextField *n, *dir = NULL, *num = NULL;
+	FXListBox* store = NULL;
+	std::string place;
+	d.okCancel([&] {
+		name = trimmed(n->getText());
+		if (!d.fail(hv::checkName(name))) return false;
+		for (auto& v : all) if (v.name == name) return d.fail("Es gibt bereits einen virtuellen Computer mit diesem Namen.");
+		if (!px) {
+			place = trimmed(dir->getText());
+			while (place.size() > 1 && place.back() == '/') place.pop_back();
+			if (!d.fail(hv::checkPath(place + "/x"))) return false;
+			std::string o;
+			return h.backend->run({ "test", "-d", place }, o, o, NULL) == 0 || d.fail("Geben Sie einen vorhandenen Ordner auf " + h.server + " an.");
+		}
+		for (unsigned char ch : name) if (!(ch < 128 && (isalnum(ch) || ch == '-' || ch == '.'))) return d.fail("Proxmox erlaubt im Namen nur Buchstaben ohne Umlaute, Ziffern, Bindestrich und Punkt.");
+		number = trimmed(num->getText());
+		if (number.size() < 3 || number.size() > 9 || number[0] == '0' || number.find_first_not_of("0123456789") != std::string::npos) return d.fail("Die Nummer muss zwischen 100 und 999999999 liegen.");
+		for (auto& v : all) if (v.id.substr(v.id.find('/') + 1) == number) return d.fail("Die Nummer " + number + " gehört schon zu \"" + v.name + "\".");
+		const int i = store->getCurrentItem() - 1;
+		place = i < 0 ? "" : stores[i].id;
+		if (i >= 0 && size > stores[i].free) return ice2kui::question(&d, MBOX_YES_NO, TITLE, "Auf %s sind nur %s frei, die Festplatten fassen zusammen %s.\n\nDas reicht nur, wenn sie nicht voll belegt sind. Möchten Sie fortfahren?", place.c_str(), gb(stores[i].free).c_str(), gb(size).c_str()) == MBOX_CLICKED_YES;
+		return true;
+	});
+	text(&d, "Von \"" + fx(vm.name) + "\" entsteht eine vollständige, unabhängige Kopie mit eigener Kennung\nund eigenen Netzwerkadressen (MAC). " + fx(wordSnapshot(true)) + " werden nicht übernommen.");
+	FXHorizontalFrame* r = row(&d);
+	label(r, "&Name der Kopie:", 110);
+	n = field(r, name);
+	r = row(&d);
+	if (px) {
+		label(r, "N&ummer (VM-ID):", 110);
+		num = field(r, number, 10);
+		r = row(&d);
+		label(r, "&Speicher:", 110);
+		store = new FXListBox(r, NULL, 0, FIELD | LISTBOX_NORMAL | LAYOUT_FILL_X);
+		store->appendItem("Wie beim Original");
+		for (auto& s : stores) store->appendItem(fx(s.id + "  (" + s.type + ", " + gb(s.free) + " frei)"));
+		store->setNumVisible(std::min(10, store->getNumItems()));
+	} else {
+		label(r, "&Ort:", 110);
+		dir = field(r, h.disks);
+		d.button(r, "&Durchsuchen...", [&] { browseDir(&d, dir); });
+	}
+	if (live) text(&d, "Der virtuelle Computer läuft beim Klonen weiter. Die Kopie hat den Stand, als wäre er in diesem\nMoment ausgeschaltet worden. Bei Datenbanken fahren Sie ihn besser vorher herunter.");
+	text(&d, "Im Betriebssystem der Kopie sind Computername und feste IP-Adressen noch dieselben. Ändern Sie\nsie, bevor beide zugleich im Netz sind. Die Kopie bleibt nach dem Klonen ausgeschaltet.");
+	d.focus(n);
+	n->selectAll();
+	if (!d.execute(PLACEMENT_OWNER)) return false;
+
+	const std::string what = "\"" + vm.name + "\" wird als \"" + name + "\" geklont.";
+	if (px) {
+		std::string job;
+		if (!work(owner, "Das Klonen wird gestartet...", [&] { return px->startClone(vm, number, name, place, job, e); })) { fail(owner, "Das Klonen konnte nicht gestartet werden.", e); return false; }
+		if (watchClone(owner, px, vm, what, job)) id = vm.node + "/" + number;
+		return true;                             // kann im Hintergrund weiterlaufen
+	}
+	hv::Side s = side(h);
+	std::vector<std::string> notes;
+	bool ok;
+	{
+		TransferDlg t(owner, what, [&](hv::Progress& g) { return hv::clone(s, vm, name, place, g, id, notes, e); }, true);
+		t.execute(PLACEMENT_OWNER);
+		ok = t.ok;
+	}
+	if (!ok) { fail(owner, "\"" + vm.name + "\" konnte nicht geklont werden.", e); return false; }
+	if (!notes.empty()) information(owner, MBOX_OK, TITLE, "\"%s\" ist angelegt.\n\nBitte beachten:\n- %s", name.c_str(), joined(notes, "\n- ").c_str());
 	return true;
 }
 

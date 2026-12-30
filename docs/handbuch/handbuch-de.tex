@@ -1215,6 +1215,14 @@ Das Original bleibt ausgeschaltet erhalten, solange Sie nicht \ui{Original samt 
 Eine Livemigration überträgt den Arbeitsspeicher unverschlüsselt. Verwenden Sie sie nur in einem Netz, dem Sie vertrauen. Ist im Gast BitLocker mit TPM eingerichtet, brauchen Sie nach dem Wechsel zwischen QEMU/KVM und Proxmox den Wiederherstellungsschlüssel.
 \end{achtung}
 
+\subsection*{Klonen}
+\ui{Klonen...} legt auf demselben Server eine vollständige, unabhängige Kopie an, bei QEMU/KVM und bei Proxmox. Sie geben den Namen an und wohin die Festplatten kommen, bei Proxmox auch die Nummer. Das Original darf dabei laufen; die Kopie hat dann den Stand, als wäre es in diesem Moment ausgeschaltet worden. Für Datenbanken fahren Sie es besser vorher herunter. Unter Proxmox muss ein Computer mit TPM zum Klonen aus sein.
+
+Die Kopie hat eine eigene Kennung und eigene MAC-Adressen, bleibt ausgeschaltet und startet nicht automatisch. Snapshots werden nicht übernommen.
+\begin{achtung}
+Im Betriebssystem der Kopie sind Computername und feste IP-Adressen noch dieselben. Ändern Sie sie, bevor beide zugleich im Netz sind: Trennen Sie die Kopie dazu in den \ui{Einstellungen} erst vom Netzwerk. Klonen Sie keinen Domänencontroller, um einen zweiten zu bekommen.
+\end{achtung}
+
 \subsection*{Replikation}
 \ui{Replikation...} hält auf einem zweiten Server eine Kopie, die regelmäßig abgeglichen wird, auch im laufenden Betrieb. Fällt der erste Server aus, starten Sie auf dem zweiten \ui{<Name> (Replikat)}. Verloren geht, was seit dem letzten Abgleich geschrieben wurde. \ui{Geplantes Failover...} fährt den Computer herunter, gleicht ein letztes Mal ab und startet ihn drüben.
 \begin{itemize}

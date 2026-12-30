@@ -731,7 +731,11 @@ long Console::listRightClick(void* ptr) {
 	l->setFocus();
 	sync();
 	// Rechtsklick ins Leere: das Menü des Knotens, wie im Original.
-	if (row >= 0) l->selectRow(row); else l->deselect();
+	// Bei Mehrfachauswahl gilt das Menü der ganzen Gruppe nur, wenn die Zeile
+	// dazugehört; sonst wird sie allein markiert.
+	const std::vector<int> was = l->selectedRows();
+	if (row < 0 || std::find(was.begin(), was.end(), row) == was.end()) l->deselect();
+	if (row >= 0) l->selectRow(row);
 	onList = row >= 0;
 	popupAt(ev->root_x, ev->root_y);
 	return 1;

@@ -1215,6 +1215,14 @@ The original stays, turned off, unless you check \ui{Original samt Festplatten l
 Live migration transfers the memory unencrypted. Use it only on a network you trust. If the guest uses BitLocker with a TPM, you need the recovery key after switching between QEMU/KVM and Proxmox.
 \end{achtung}
 
+\subsection*{Cloning}
+\ui{Klonen...} \en{Clone} creates a complete, independent copy on the same server, on QEMU/KVM and on Proxmox. You enter the name and where the disks go, on Proxmox also the number. The original may keep running; the copy is then in the state as if the original had been turned off at that moment. For databases, shut it down first. On Proxmox, a machine with a TPM has to be turned off for cloning.
+
+The copy has its own ID and its own MAC addresses, stays turned off and does not start automatically. Snapshots are not included.
+\begin{achtung}
+Inside the copy, the computer name and static IP addresses are still the same. Change them before both are on the network at the same time: first disconnect the copy from the network in \ui{Einstellungen} \en{Settings}. Do not clone a domain controller to get a second one.
+\end{achtung}
+
 \subsection*{Replication}
 \ui{Replikation...} \en{Replication} keeps a copy on a second server that is updated regularly, even while the machine is running. If the first server fails, start \ui{<Name> (Replikat)} on the second one. Whatever was written since the last update is lost. \ui{Geplantes Failover...} \en{Planned Failover} shuts the machine down, updates the copy one last time and starts it on the other side.
 \begin{itemize}

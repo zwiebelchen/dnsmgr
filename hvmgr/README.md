@@ -26,6 +26,8 @@ nachempfunden, die Symbole selbst gezeichnet.
 - **1. und 2. Generation** (UEFI, sicherer Start, TPM 2.0), dynamischer
   Arbeitsspeicher, COM-Anschlüsse, VLAN, automatische Stoppaktion;
   Netzwerkkarten lassen sich im Betrieb umstecken
+- **Klonen** (Zusatz, im Original geht das nur über Export und Import): vollständige
+  Kopie auf demselben Server, auch im laufenden Betrieb, bei QEMU/KVM und Proxmox
 - **Verschieben** auf einen anderen Server: QEMU/KVM nach QEMU/KVM im laufenden
   Betrieb oder ausgeschaltet, QEMU/KVM nach Proxmox und zurück
 - **Replikation** auf einen zweiten Server, geplantes Failover
@@ -49,6 +51,7 @@ nachempfunden, die Symbole selbst gezeichnet.
 | Generation 2 | Maschine `q35` mit OVMF |
 | Dynamischer Arbeitsspeicher, Stoppaktion | Dienst `ice2k-hvhost` auf dem Server (Balloon, `managedsave`); die Werte stehen in den Metadaten des Computers |
 | Livemigration | `virsh migrate --live --copy-storage-all` |
+| Klonen | aus: `qemu-img convert`; laufend: `virsh backup-begin` (alle Festplatten zum selben Zeitpunkt); bei Proxmox `/clone` mit `full=1` |
 | Replikat | `ice2k-replica-<UUID>.timer`: kurzer externer Snapshot, `rsync`, zurückführen; bei Proxmox dessen eigene Replikation (nur ZFS) |
 
 Der Name eines Computers steht als Titel (`<title>`) in der Beschreibung, denn
@@ -81,6 +84,23 @@ UEFI-Einträge, MAC-Adressen, VLAN, Arbeitsspeicher und Anschlüsse. Nicht
 Proxmox der Inhalt des TPM. Scheitert etwas, wird das Halbfertige am Ziel
 gelöscht, und der Computer startet wieder auf der Quelle. Livemigration zwischen
 QEMU/KVM und Proxmox gibt es nicht.
+
+## Klonen
+
+Die Kopie bekommt eine eigene Kennung (UUID, auch in den SMBIOS-Angaben), eigene
+MAC-Adressen und ein eigenes Bildschirm-Kennwort. UEFI-Einträge und TPM werden
+kopiert. Sie bleibt ausgeschaltet und startet nicht automatisch, auch wenn das
+Original das tut.
+
+Bei QEMU/KVM sind die Festplatten der Kopie immer qcow2 und unabhängig vom
+Original. Läuft der Computer und hat er den qemu-guest-agent, werden die
+Dateisysteme für den Augenblick des Kopierens angehalten. COM-Anschlüsse über
+Socket oder TCP fehlen der Kopie, eine eingelegte Diskette wird ausgeworfen. Mit
+`<shareable/>` eingebundene Festplatten benutzen beide gemeinsam.
+
+Bei Proxmox läuft das Klonen losgelöst auf dem Server weiter. Die Kopie bleibt auf
+demselben Knoten. Ein laufender Computer mit TPM muss vorher aus, das verlangt
+Proxmox. Verknüpfte Klone gibt es nicht, weil Vorlagen nicht in der Liste stehen.
 
 ## Proxmox
 
@@ -121,7 +141,8 @@ Werkzeug, das Verschieben und Replikate von der Befehlszeile aus anstößt.
 
 Geprüft mit libvirt 10.0 und QEMU 8.2, lokal und über SSH, nur in Emulation
 (kein `/dev/kvm`). Livemigration, Verschieben und Replikate liefen mit einem
-Linux-Gast zwischen zwei getrennten libvirt-Servern. Proxmox: Liste und Anzeige
+Linux-Gast zwischen zwei getrennten libvirt-Servern. Klonen lief aus, laufend und
+angehalten, mit UEFI und TPM, samt Abbruch, aber ohne Betriebssystem im Gast. Proxmox: Liste und Anzeige
 an einem echten Server, alles andere nur mit einer Attrappe, deren Verhalten dem
 Quelltext von Proxmox folgt (mit echtem QEMU dahinter). Nicht geprüft: Windows
 als Gast, echte Bridges, VLAN (libvirt ab 11.0), gemeinsamer Speicher,

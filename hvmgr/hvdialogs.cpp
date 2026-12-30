@@ -1111,7 +1111,7 @@ class MoveDlg : public Dlg {
 	FXDECLARE(MoveDlg)
 	hv::Proxmox* p = NULL;
 	hv::Vm vm;
-	std::string job;
+	std::string job, noun;                // "Verschieben" oder "Klonen"
 	FXLabel *line, *time_, *hint;
 	FXProgressBar* bar;
 	FXButton *stop, *close_;
@@ -1122,12 +1122,12 @@ protected:
 public:
 	hv::MoveStatus s;
 	enum { ID_TICK = Dlg::ID_LAST };
-	MoveDlg(FXWindow* owner, hv::Proxmox* b, const hv::Vm& v, const std::string& what, const std::string& j) : Dlg(owner, "Virtuellen Computer verschieben"), p(b), vm(v), job(j) {
+	MoveDlg(FXWindow* owner, hv::Proxmox* b, const hv::Vm& v, const std::string& what, const std::string& j, bool copy = false) : Dlg(owner, copy ? "Virtuellen Computer klonen" : "Virtuellen Computer verschieben"), p(b), vm(v), job(j), noun(copy ? "Klonen" : "Verschieben") {
 		FXHorizontalFrame* r = buttons();
 		stop = button(r, "&Abbrechen", [this] {
-			if (ice2kui::question(this, MBOX_YES_NO, TITLE, "Soll das Verschieben abgebrochen werden?\n\nDer virtuelle Computer bleibt dann, wo er ist.") != MBOX_CLICKED_YES) return;
+			if (ice2kui::question(this, MBOX_YES_NO, TITLE, "Soll das %s abgebrochen werden?\n\n%s", noun.c_str(), noun == "Klonen" ? "Proxmox löscht dann die unfertige Kopie. Das Original bleibt unverändert." : "Der virtuelle Computer bleibt dann, wo er ist.") != MBOX_CLICKED_YES) return;
 			std::string e;
-			if (!work(this, "Das Verschieben wird abgebrochen...", [&] { return p->cancelMove(vm, job, e); })) ::fail(this, "Das Verschieben ließ sich nicht abbrechen.", e);
+			if (!work(this, fx("Das " + noun + " wird abgebrochen..."), [&] { return p->cancelMove(vm, job, e); })) ::fail(this, "Das " + noun + " ließ sich nicht abbrechen.", e);
 		});
 		close_ = button(r, "&Schließen", [this] { finish(true); }, BUTTON_DEFAULT);
 		text(this, fx(what));
@@ -1135,7 +1135,7 @@ public:
 		bar->setTotal(100);
 		line = new FXLabel(this, " ", NULL, JUSTIFY_LEFT | LAYOUT_FIX_WIDTH, 0,0,520,0, 0,0,1,1);
 		time_ = text(this, " ");
-		hint = text(this, "Das Verschieben läuft auf dem Server weiter, auch wenn Sie dieses Fenster schließen.");
+		hint = text(this, fx("Das " + noun + " läuft auf dem Server weiter, auch wenn Sie dieses Fenster schließen."));
 	}
 	virtual ~MoveDlg() { getApp()->removeTimeout(this, ID_TICK); }
 	virtual void create() { Dlg::create(); getApp()->addTimeout(this, ID_TICK, 500); }
@@ -1151,14 +1151,20 @@ public:
 		time_->setText(FXStringFormat("Vergangen: %ld:%02ld:%02ld", n / 3600, n / 60 % 60, n % 60));
 		if (!s.done) { getApp()->addTimeout(this, ID_TICK, 1500); return 1; }
 		stop->disable();
-		hint->setText(s.ok ? "Das Verschieben ist abgeschlossen." : "Das Verschieben ist fehlgeschlagen.");
+		hint->setText(fx("Das " + noun + (s.ok ? " ist abgeschlossen." : " ist fehlgeschlagen.")));
 		if (s.ok) p->endMove(job);
-		else ::fail(this, "\"" + vm.name + "\" konnte nicht verschoben werden.", s.error);
+		else ::fail(this, "\"" + vm.name + (noun == "Klonen" ? "\" konnte nicht geklont werden." : "\" konnte nicht verschoben werden."), s.error);
 		return 1;
 	}
 };
 FXDEFMAP(MoveDlg) MoveMap[] = { FXMAPFUNC(SEL_TIMEOUT, MoveDlg::ID_TICK, MoveDlg::onTick) };
 FXIMPLEMENT(MoveDlg, Dlg, MoveMap, ARRAYNUMBER(MoveMap))
+
+bool watchClone(FXWindow* owner, hv::Proxmox* p, const hv::Vm& vm, const std::string& what, const std::string& job) {
+	MoveDlg d(owner, p, vm, what, job, true);
+	d.execute(PLACEMENT_OWNER);
+	return d.s.ok;
+}
 
 bool moveVm(FXWindow* owner, Host& h, const hv::Vm& vm, std::string& id) {
 	hv::Proxmox* px = dynamic_cast<hv::Proxmox*>(h.backend);

@@ -259,6 +259,26 @@ int main(int argc, char* argv[]) {
 		z = hv::readMove("drive-scsi0: transferred 1.2 GiB of 32.0 GiB (3.75%) in 10s\n2026-12-28 13:20:02 ERROR: migration aborted (duration 00:00:01): no space\nTASK ERROR: migration aborted\n\"UPID:x\"\nICE2K-GRUND migration aborted\nICE2K-FEHLER\n");
 		ok(z.done && !z.ok && z.error == "ERROR: migration aborted (duration 00:00:01): no space" && z.percent == 3, "Fehler beim Verschieben", z.error);
 	}
+	{	// Klonen
+		ok(hv::cloneCommands(v[1], "105", "web-Kopie", "", false) == std::vector<hv::Args>({ { "pvesh", "create", "/nodes/pve1/qemu/100/clone", "--newid", "105", "--name", "web-Kopie", "--full", "1" } }), "Proxmox: klonen");
+		const std::vector<hv::Args> k = hv::cloneCommands(v[1], "105", "x", "san", true);
+		ok(k.size() == 2 && k[0][k[0].size() - 2] == "--storage" && k[1] == hv::Args({ "pvesh", "set", "/nodes/pve1/qemu/105/config", "--onboot", "0" }), "Proxmox: Kopie startet nicht automatisch");
+		const std::string D = "<domain type='kvm' id='3'><name>alt</name><uuid>u-1</uuid><title>Alt</title><genid>g-1</genid><metadata><x:fremd xmlns:x='http://x/'>bleibt</x:fremd></metadata>"
+			"<sysinfo type='smbios'><system><entry name='uuid'>u-1</entry><entry name='serial'>s-1</entry></system></sysinfo><os><nvram template='/t'>/n/alt</nvram></os><devices>"
+			"<disk type='block' device='disk'><driver name='qemu' type='raw' cache='none'/><source dev='/dev/vg/a'/><target dev='vda' bus='virtio'/></disk>"
+			"<disk type='file' device='disk'><source file='/gemeinsam'/><target dev='vdb' bus='virtio'/><shareable/></disk>"
+			"<disk type='file' device='cdrom'><source file='/x.iso'/><target dev='sda' bus='sata'/><readonly/></disk>"
+			"<interface type='network'><mac address='52:54:00:00:00:01'/><source network='default'/><target dev='tap7'/><model type='virtio'/></interface>"
+			"<serial type='tcp'><source mode='bind' host='127.0.0.1' service='4555'/><target port='0'/></serial><console type='tcp'><source mode='bind' host='127.0.0.1' service='4555'/><target type='serial' port='0'/></console>"
+			"<graphics type='vnc' port='5907' autoport='no' passwd='geheim12'/></devices></domain>";
+		std::vector<std::string> w;
+		const std::string t = hv::cloneXml(D, "neu", "u-2", { { "vda", "/k/neu.qcow2" } }, "/n/neu", w);
+		auto has = [&](const char* s) { return t.find(s) != std::string::npos; };
+		ok(has("<name>neu</name>") && has("<uuid>u-2</uuid>") && has("<entry name='uuid'>u-2</entry>") && has(">/n/neu</nvram>") && has("<genid/>") && !has("u-1") && !has("Alt") && !has(" id="), "Klon: eigene Kennung", t);
+		ok(has("<source file='/k/neu.qcow2'/>") && has("type='qcow2'") && has("cache='none'") && !has("/dev/vg/a") && has("/gemeinsam") && has("/x.iso"), "Klon: Festplatten", t);
+		ok(!has("52:54:00") && !has("tap7") && has("network='default'") && !has("4555") && !has("geheim12") && !has("5907") && has("s-1") && has("bleibt"), "Klon: Anschlüsse", t);
+		ok(w.size() == 3, "Klon: Hinweise");
+	}
 	calls.clear();
 	ok(p.power(v[1], hv::SAVE, err) && calls[0] == hv::Args({ "pvesh", "create", "/nodes/pve1/qemu/100/status/suspend", "--todisk", "1" }), "Proxmox: speichern");
 	calls.clear();

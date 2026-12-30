@@ -165,7 +165,7 @@ class HvWindow : public FXMainWindow {
 	std::string actionState;              // wofür der Aktionsbereich gebaut ist
 	std::unique_ptr<FXMenuPane> popup;
 	int ticks = 0;
-	enum Icons { I_ROOT, I_SERVER, I_OFF, I_ON, I_PAUSED, I_SAVED, I_SNAP, I_NOW, I_CONNECT, I_SETTINGS, I_START, I_STOP, I_SHUTDOWN, I_SAVE, I_PAUSE, I_RESUME, I_RESET, I_REVERT, I_DELETE, I_RENAME, I_NEW, I_REFRESH, I_HELP, I_DISK, I_NET, I_ADD };
+	enum Icons { I_ROOT, I_SERVER, I_OFF, I_ON, I_PAUSED, I_SAVED, I_SNAP, I_NOW, I_CONNECT, I_SETTINGS, I_START, I_STOP, I_SHUTDOWN, I_SAVE, I_PAUSE, I_RESUME, I_RESET, I_REVERT, I_DELETE, I_RENAME, I_NEW, I_REFRESH, I_HELP, I_DISK, I_NET, I_ADD, I_CLONE };
 
 protected:
 	HvWindow() {}
@@ -174,7 +174,7 @@ public:
 		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_THUMB, ID_SNAPS, ID_TICK, ID_REFRESH, ID_ABOUT, ID_BUILD,
 		ID_CMD,
 		C_SERVER = ID_CMD, C_NEWVM, C_NEWDISK, C_IMPORT, C_HOST, C_NETS, C_EDITDISK, C_INSPECT, C_SERVICE, C_FORGET, C_INSTALL,
-		C_CONNECT, C_SETTINGS, C_START, C_OFF, C_SHUTDOWN, C_SAVE, C_PAUSE, C_RESUME, C_RESET, C_REBOOT, C_DISCARD, C_SNAPSHOT, C_REVERT, C_EXPORT, C_RENAME, C_DELETE, C_MOVE, C_TRANSFER, C_REPLICA,
+		C_CONNECT, C_SETTINGS, C_START, C_OFF, C_SHUTDOWN, C_SAVE, C_PAUSE, C_RESUME, C_RESET, C_REBOOT, C_DISCARD, C_SNAPSHOT, C_REVERT, C_EXPORT, C_RENAME, C_DELETE, C_MOVE, C_TRANSFER, C_REPLICA, C_CLONE,
 		C_APPLY, C_SNAPRENAME, C_SNAPDELETE, C_SNAPTREE,
 		ID_CMD_LAST
 	};
@@ -406,6 +406,7 @@ public:
 		if (!shownSnaps.empty()) one("&Wiederherstellen...", C_REVERT, I_REVERT);
 		one("-", 0);
 		if (own && p == hv::OFF) one("E&xportieren...", C_EXPORT);
+		if (p == hv::OFF || p == hv::RUNNING || p == hv::PAUSED) one("Kl&onen...", C_CLONE, I_CLONE);
 		if (!own) one("Im Cluster &verschieben...", C_MOVE, I_CONNECT);
 		one(own ? "&Verschieben..." : "Auf anderen Server versc&hieben...", C_TRANSFER, I_CONNECT);
 		one("Re&plikation...", C_REPLICA, I_SERVER);
@@ -475,7 +476,17 @@ public:
 	long onTree(FXObject*, FXSelector, void*) { selected.clear(); load(true); select(""); return 1; }
 	long onTreeMenu(FXObject*, FXSelector, void* p) { return console->treeRightClick(p); }
 	long onList(FXObject*, FXSelector, void*) { Server* s = server(); const int r = list->currentRow(); const std::string id = s && r >= 0 && r < (int)s->vms.size() ? s->vms[r].id : ""; group.clear(); const std::vector<hv::Vm> m = marked(); if (m.size() > 1) for (auto& v : m) group.insert(v.id); if (id != selected) select(id); else buildActions(); return 1; }
-	long onListMenu(FXObject*, FXSelector, void* p) { return console->listRightClick(p); }
+	long onListMenu(FXObject*, FXSelector, void* p) {
+		// Erst auswählen, dann das Menü bauen: Sonst gälte es (auch "Löschen")
+		// noch für den vorher gewählten Computer.
+		const FXEvent* e = (const FXEvent*)p;
+		const int r = list->rowAt(e->win_x, e->win_y);
+		const std::vector<int> was = list->selectedRows();
+		if (r < 0 || std::find(was.begin(), was.end(), r) == was.end()) list->deselect();
+		if (r >= 0) list->selectRow(r);
+		onList(NULL, 0, NULL);
+		return console->listRightClick(p);
+	}
 	long onThumb(FXObject* o, FXSelector sel, void* p) { return ((FXEvent*)p)->click_count == 2 ? onListOpen(o, sel, p) : 1; }
 	long onListOpen(FXObject*, FXSelector, void*) { if (vm()) handle(this, FXSEL(SEL_COMMAND, C_CONNECT), NULL); return 1; }
 	long onSnap(FXObject*, FXSelector, void*) { buildActions(); return 1; }
@@ -588,7 +599,7 @@ FXDEFMAP(HvWindow) HvWindowMap[] = {
 FXIMPLEMENT(HvWindow, FXMainWindow, HvWindowMap, ARRAYNUMBER(HvWindowMap))
 
 HvWindow::HvWindow(FXApp* a, const remote::State& first) : FXMainWindow(a, TITLE, NULL, NULL, DECOR_ALL, 0,0, 1020,640) {
-	static const unsigned char* const D[] = { resico_hv_root, resico_hv_server, resico_hv_vm, resico_hv_vmon, resico_hv_vmpause, resico_hv_vmsaved, resico_hv_snap, resico_hv_now, resico_hv_connect, resico_hv_settings, resico_hv_start, resico_hv_off, resico_hv_shutdown, resico_hv_save, resico_hv_pause, resico_hv_reset, resico_hv_refresh, resico_hv_revert, resico_hv_delete, resico_hv_rename, resico_hv_new, resico_hv_refresh, resico_hv_help, resico_hv_disk, resico_hv_net, resico_hv_add };
+	static const unsigned char* const D[] = { resico_hv_root, resico_hv_server, resico_hv_vm, resico_hv_vmon, resico_hv_vmpause, resico_hv_vmsaved, resico_hv_snap, resico_hv_now, resico_hv_connect, resico_hv_settings, resico_hv_start, resico_hv_off, resico_hv_shutdown, resico_hv_save, resico_hv_pause, resico_hv_reset, resico_hv_refresh, resico_hv_revert, resico_hv_delete, resico_hv_rename, resico_hv_new, resico_hv_refresh, resico_hv_help, resico_hv_disk, resico_hv_net, resico_hv_add, resico_hv_clone };
 	int n = 0;
 	for (const unsigned char* d : D) icons[n++] = new FXPNGIcon(a, d, 0, IMAGE_NEAREST);
 	setIcon(new FXGIFIcon(a, resico_hv_32));
@@ -766,6 +777,11 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		selected = ok ? id : v.id;
 		load(true);
 		select(selected);
+		return 1;
+	}
+	if (c == C_CLONE) {
+		std::string id = v.id;
+		if (cloneVm(this, h, v, s->vms, id)) { selected = id; load(true); select(id); }
 		return 1;
 	}
 	if (h.virt) switch (c) {

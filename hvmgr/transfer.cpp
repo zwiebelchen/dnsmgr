@@ -6,6 +6,7 @@
 #include <boost/json.hpp>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <sstream>
 #include <unistd.h>
 
@@ -72,11 +73,11 @@ public:
 				std::string t = log;
 				for (char& c : t) if (c == '\r') c = '\n';
 				for (auto& l : split(t)) if (!trim(l).empty() && l.find("/100%)") == std::string::npos && l.find(" %]") == std::string::npos) e += (e.empty() ? "" : "\n") + trim(l);
-				if (p.stop) e = "Das Verschieben wurde abgebrochen.";
+				if (p.stop) e = "Der Vorgang wurde abgebrochen.";
 				if (e.empty()) e = "Der Vorgang auf " + s.name + " ist fehlgeschlagen (Code " + rc + ").";
 				return false;
 			}
-			if (p.stop && !asked) { asked = true; if (cancel) cancel(); else { e = "Das Verschieben wurde abgebrochen."; return false; } }
+			if (p.stop && !asked) { asked = true; if (cancel) cancel(); else { e = "Der Vorgang wurde abgebrochen."; return false; } }
 			p.show(what, percentIn(log));
 		}
 	}
@@ -431,6 +432,151 @@ static bool intoVirt(Side& from, Side& to, const Transfer& t, Config c, const st
 	}
 	std::string x;
 	if (autostart && (!v->startNetworks(id, x) || !cmd(to, virsh({ "autostart", id }), x))) w.push_back("Der automatische Start ließ sich nicht einschalten: " + x);
+	return true;
+}
+
+// ---------------------------------------------------------------------
+// Klonen auf demselben QEMU/KVM-Server
+// ---------------------------------------------------------------------
+// Laufender Computer: libvirt sichert alle Festplatten zum selben Zeitpunkt in
+// neue Dateien, der Gast arbeitet weiter. Hat er den Agenten, schreibt er vorher
+// seine Dateisysteme fertig. Bricht jemand ab, endet auch die Sicherung.
+static const char BACKUP[] = R"SH(export LC_ALL=C
+v() { virsh -q -c qemu:///system "$@"; }
+printf '%s' "$2" > "$d/backup.xml"
+fs=; v domfsfreeze "$1" > /dev/null 2>&1 && fs=1
+v backup-begin "$1" "$d/backup.xml" --reuse-external > "$d/begin" 2>&1; r=$?
+[ -z "$fs" ] || v domfsthaw "$1" > /dev/null 2>&1 || { sleep 1; v domfsthaw "$1"; }
+[ $r = 0 ] || { sed 's/^error: //' "$d/begin"; exit 1; }
+trap 'v domjobabort "$1" > /dev/null 2>&1; exit 1' TERM INT HUP
+while j=$(v domjobinfo "$1" 2> /dev/null); do
+	case "$j" in *Unbounded*|*Bounded*) ;; *) break ;; esac
+	echo "$j" | awk '
+		function b(x, u) { return x * (u == "TiB" ? 1048576 : u == "GiB" ? 1024 : u == "MiB" ? 1 : u == "KiB" ? 1 / 1024 : 1 / 1048576) }
+		/^File processed:/ { a = b($3, $4) } /^File total:/ { t = b($3, $4) } END { if (t > 0) printf "[ %d %%]\n", 100 * a / t }'
+	sleep 1
+done
+j=$(v domjobinfo "$1" --completed 2> /dev/null)
+case "$j" in *Completed*) exit 0 ;; esac
+m=$(echo "$j" | sed -n 's/^Error message: *//p')
+echo "${m:-Die Sicherung der Festplatten ist gescheitert, oder der virtuelle Computer wurde ausgeschaltet.}"
+exit 1
+)SH";
+
+bool clone(Side& s, const Vm& vm, const std::string& name, const std::string& dir, Progress& p, std::string& id, std::vector<std::string>& w, std::string& e) {
+	Libvirt* v = s.virt();
+	Config c;
+	std::string o, x;
+	w.clear();
+	p.show("Die Beschreibung wird gelesen...", -1);
+	e = checkName(name);
+	if (!e.empty()) return false;
+	// Der Stand von eben: Inzwischen kann der Computer gestartet worden sein
+	std::vector<Vm> all;
+	Phase now = OTHER;
+	if (!v->list(all, e)) return false;
+	for (auto& k : all) if (k.id == vm.id) now = k.phase;
+	if (now == SAVED) { e = "Der virtuelle Computer ist gespeichert. Setzen Sie ihn fort, oder löschen Sie den gespeicherten Zustand."; return false; }
+	if (now == OTHER) { e = "Der virtuelle Computer ist in einem Zustand, in dem er sich nicht klonen lässt."; return false; }
+	const bool live = now != OFF;
+	// Angezeigt wird der Titel; auch der eigentliche Name muss frei sein
+	if (!nameFree(s, name, e)) return false;
+	if (cmd(s, virsh({ "domuuid", "--domain", name }), o, x)) { e = "Den Namen \"" + name + "\" benutzt libvirt schon für einen anderen virtuellen Computer. Wählen Sie einen anderen."; return false; }
+	if (!cmd(s, { "test", "-d", dir }, x)) { e = "Den Ordner \"" + dir + "\" gibt es auf " + s.name + " nicht."; return false; }
+	if (!v->config(vm.id, c, e)) return false;
+	xml::Node d;
+	if (!xml::parse(c.xml, d) || !cmd(s, { "cat", "/proc/sys/kernel/random/uuid" }, o, e)) return false;
+	const std::string uuid = trim(o);
+
+	struct Copy { std::string dev, from, format, to; double size; };
+	std::vector<Copy> copies;
+	double used = 0;
+	for (auto& k : d.get("devices").kids) if (k.name == "disk" && (k.attr("device") == "disk" || k.attr("device").empty())) {
+		if (k.find("shareable") || k.find("readonly")) continue;
+		Copy y;
+		y.dev = k.attr("target", "dev");
+		y.from = k.attr("type") == "file" ? k.attr("source", "file") : k.attr("type") == "block" ? k.attr("source", "dev") : "";
+		if (y.from.empty()) { e = "Die Festplatte " + y.dev + " liegt nicht in einer Datei oder auf einem Gerät. Das lässt sich hier nicht klonen."; return false; }
+		const xml::Node* src = k.find("source");
+		if (k.find("encryption") || src->find("encryption")) { e = "Die Festplatte " + y.dev + " ist verschlüsselt. Das lässt sich hier nicht klonen."; return false; }
+		ImageInfo i;
+		if (!v->imageInfo(y.from, i, e)) return false;
+		y.format = k.attr("driver", "type").empty() ? i.format : k.attr("driver", "type");
+		y.size = i.size;
+		used += i.used;
+		if (i.snapshots) w.push_back(y.dev + ": Snapshots werden nicht übernommen, nur der jetzige Stand.");
+		copies.push_back(y);
+	}
+	if (cmd(s, { "df", "-B1", "--output=avail", "--", dir }, o, x)) {
+		const size_t nl = o.find('\n');
+		const double free = nl == std::string::npos ? 0 : atof(o.c_str() + nl);
+		if (free > 0 && used > free) { e = "In \"" + dir + "\" sind nur " + sizeText(free) + " frei. Die Festplatten belegen " + sizeText(used) + "."; return false; }
+	}
+
+	std::vector<std::string> made;
+	std::string tpm;
+	auto undo = [&] {
+		std::string a, b;
+		if (!made.empty()) { Args r = { "rm", "-f", "--" }; r.insert(r.end(), made.begin(), made.end()); cmd(s, r, a, b); }
+		if (!tpm.empty()) cmd(s, { "rm", "-rf", "--", tpm }, a, b);
+		return false;
+	};
+	std::map<std::string, std::string> files;
+	std::string stem;
+	for (char ch : name) stem += ch == '/' ? '_' : ch;
+	for (size_t i = 0; i < copies.size(); i++) {
+		// Leer angelegt gehört der Name uns; eine vorhandene Datei bleibt unberührt
+		const std::string base = dir + "/" + stem + (copies.size() > 1 ? "-" + std::to_string(i + 1) : "");
+		if (!sh(s, "umask 077; set -C; n=1; f=$1.qcow2; while [ -e \"$f\" ] || [ -L \"$f\" ]; do n=$((n + 1)); [ $n -lt 1000 ] || exit 1; f=\"$1 ($n).qcow2\"; done; : > \"$f\" && printf '%s\\n' \"$f\"", { base }, o, e)) return undo();
+		copies[i].to = files[copies[i].dev] = trim(o);
+		made.push_back(copies[i].to);
+	}
+
+	if (live && !copies.empty()) {
+		// Selbst angelegt, damit nur root und QEMU die Dateien lesen dürfen
+		for (auto& k : copies) if (!cmd(s, { "qemu-img", "create", "-q", "-f", "qcow2", "--", k.to, std::to_string((long long)k.size) }, e)) return undo();
+		std::string b = "<domainbackup mode='push'><disks>";
+		for (auto& k : copies) b += "<disk name='" + xml::escape(k.dev) + "' backup='yes' type='file'><driver type='qcow2'/><target file='" + xml::escape(k.to) + "'/></disk>";
+		b += "</disks></domainbackup>";
+		bool ok;
+		{
+			Job j(s);
+			ok = j.start(std::string("d=${0%/run}\n") + BACKUP, { vm.id, b }, e) && j.wait(p, copies.size() > 1 ? "Die Festplatten werden im laufenden Betrieb kopiert..." : "Die Festplatte wird im laufenden Betrieb kopiert...", e);
+		}
+		if (!ok) { sleep(2); return undo(); }                // erst wenn die Sicherung beendet ist
+	} else for (size_t i = 0; i < copies.size(); i++) {
+		bool ok;
+		{
+			Job j(s);
+			ok = j.start("exec qemu-img convert -p -f \"$1\" -O qcow2 -- \"$2\" \"$3\"\n", { copies[i].format, copies[i].from, copies[i].to }, e) && j.wait(p, "Festplatte " + std::to_string(i + 1) + " von " + std::to_string(copies.size()) + " wird kopiert...", e);
+		}
+		if (!ok) { sleep(1); return undo(); }
+	}
+	p.show("Der neue virtuelle Computer wird angelegt...", -1);
+
+	std::string vars;
+	if (const xml::Node* os = d.find("os")) if (const xml::Node* n = os->find("nvram")) {
+		const std::string was = n->attr("source", "file").empty() ? n->value() : n->attr("source", "file");
+		vars = varsPath(name);
+		if (cmd(s, { "test", "-e", vars }, x)) { e = "Die Datei " + vars + " gibt es schon. Wählen Sie einen anderen Namen."; return undo(); }
+		// Noch nie gestartet: Dann legt libvirt sie beim ersten Start an
+		if (!was.empty() && cmd(s, { "test", "-e", was }, x)) {
+			made.push_back(vars);
+			if (!cmd(s, { "cp", "-p", "--", was, vars }, e)) return undo();
+		}
+	}
+	if (c.tpm) {
+		const std::string base = "/var/lib/libvirt/swtpm/";
+		if (cmd(s, { "test", "-d", base + vm.id }, x)) {
+			tpm = base + uuid;
+			if (!sh(s, "cp -a -- \"$1\" \"$2\" && find \"$2\" -name .lock -delete", { base + vm.id, tpm }, o, e)) return undo();
+		}
+	}
+	const std::string text = cloneXml(c.xml, name, uuid, files, vars, w);
+	if (text.empty()) { e = "Die Beschreibung des virtuellen Computers ist nicht lesbar."; return undo(); }
+	if (!cmd(s, virsh({ "define", "/dev/stdin" }), o, e, &text)) return undo();
+	id = uuid;
+	if (!v->hostService(c, x)) w.push_back("Dynamischer Arbeitsspeicher und Stoppaktion ließen sich nicht einrichten: " + x);
 	return true;
 }
 
