@@ -10,6 +10,9 @@ ist dann noch belegt, und bei einer Absage würde sich der gesunde Knoten selbst
 sperren (RecoveryBanPeriod). Deshalb wartet der Helfer SEKUNDEN lang auf die Freigabe.
 CTDB bricht nach 120 Sekunden ab.
 
+Nicht warten darf er, wenn der Hauptprozess (ctdbd) ihn startet: Der prüft am Ende jeder
+Wiederherstellung nur, ob die Sperre wirklich belegt ist (ctdb_control_set_recmode).
+
 Ablauf nach ctdb/doc/cluster_mutex_helper.txt: ein Zeichen auf die Standardausgabe
 (0 Sperre gehalten, 1 belegt, 3 Fehler), dann halten, bis CTDB den Helfer beendet
 oder selbst verschwindet."""
@@ -36,12 +39,17 @@ def mounted(path):
                 best = (where, kind, options)
     return best
 
+def caller(pid):
+    try:
+        with open(f"/proc/{pid}/comm") as f: return f.read().strip()
+    except OSError: return ""
+
 def main():
     if len(sys.argv) != 3 or not sys.argv[2].isdigit(): answer("3", "Aufruf: ctdb_lock.py DATEI SEKUNDEN")
-    end = time.monotonic() + min(int(sys.argv[2]), 110)
     path = os.path.realpath(sys.argv[1])
     parent = os.getppid()
     if parent == 1: answer("3", "CTDB läuft nicht mehr.")
+    end = time.monotonic() + (min(int(sys.argv[2]), 110) if caller(parent) == "ctdb_recoverd" else 0)
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): signal.signal(s, lambda *_: os._exit(0))
     try:
         _, kind, options = mounted(path)

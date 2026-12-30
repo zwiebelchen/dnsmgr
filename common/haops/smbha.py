@@ -41,7 +41,7 @@ VOLATILE = Path("/var/lib/samba")
 PERSISTENT = Path("/var/lib/ctdb/persistent")
 HELPER = "/usr/lib/ice2k/haops/ctdb_lock.py"
 SHARED = ".ice2k"                       # Ordner auf dem gemeinsamen Datenträger
-PACKAGES = ("samba", "samba-common-bin", "winbind", "ctdb")
+PACKAGES = ("samba", "samba-common-bin", "winbind", "ctdb", "ethtool", "psmisc")   # ethtool und killall brauchen die Ereignisskripte von CTDB
 MINIMUM = (4, 25, 0)
 
 # Erkennungszeit: O2CB (Herzschlag auf der Platte, Netz) und CTDB
@@ -323,7 +323,8 @@ def check(d):
     if unit("samba-ad-dc") == "active": bad.append("Dieser Server ist Domänencontroller. Ein Dateiservercluster braucht eigene Server.")
     if not new_enough(): bad.append("Samba 4.25 ist noch nicht installiert.")
     elif smb.testparam("persistent handles") is None: bad.append("Dieses Samba kennt keine persistenten Handles.")
-    if not installed("ctdb") or not installed("ocfs2-tools"): bad.append("Die Pakete ctdb oder ocfs2-tools fehlen.")
+    missing = [x for x in ("ctdb", "ocfs2-tools", "ethtool", "psmisc") if not installed(x)]
+    if missing: bad.append("Diese Pakete fehlen: " + ", ".join(missing) + ". Installieren Sie sie auf der Seite \"Samba 4.25\".")
     if not kernel_has("ocfs2"): bad.append("Der Kernel enthält kein OCFS2. Verwenden Sie den Standardkernel von Debian (nicht \"cloud\").")
     if not Path(p["device"]).exists(): bad.append(f"Den Datenträger {p['device']} gibt es hier nicht. Er muss auf allen Servern verbunden sein.")
     if not Path(HELPER).is_file(): bad.append("Das Paket ice2k-cli ist hier nicht installiert oder zu alt.")

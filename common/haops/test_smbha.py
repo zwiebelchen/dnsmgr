@@ -97,13 +97,14 @@ class Sync(unittest.TestCase):
 
 class Lock(unittest.TestCase):
     """Protokoll des Sperrhelfers. OCFS2 wird vorgetäuscht, die Sperren sind echt."""
-    def helper(self, path, seconds):
-        code = "import sys; sys.path.insert(0, %r); import ctdb_lock as l; l.mounted = lambda p: ('/', 'ocfs2', 'rw'); l.main()" % str(Path(ha.__file__).parent)
+    def helper(self, path, seconds, caller="ctdb_recoverd"):
+        code = "import sys; sys.path.insert(0, %r); import ctdb_lock as l; l.mounted = lambda p: ('/', 'ocfs2', 'rw'); l.caller = lambda p: %r; l.main()" % (str(Path(ha.__file__).parent), caller)
         return subprocess.Popen([sys.executable, "-c", code, str(path), str(seconds)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     def test_take_wait_release(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "lock"; one = self.helper(f, 5); self.assertEqual(one.stdout.read(1), b"0")
             two = self.helper(f, 0); self.assertEqual(two.communicate(timeout=10)[0], b"1")
+            check = self.helper(f, 20, "ctdbd"); t = time.monotonic(); self.assertEqual(check.communicate(timeout=10)[0], b"1"); self.assertLess(time.monotonic() - t, 3)
             three = self.helper(f, 20); time.sleep(1); one.kill(); one.wait()      # Knoten fällt aus: der nächste bekommt sie
             self.assertEqual(three.stdout.read(1), b"0"); three.terminate(); three.wait(timeout=5)
             for p in (one, two, three): p.stdout.close(); p.stderr.close()
