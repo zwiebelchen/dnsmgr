@@ -62,9 +62,11 @@ Dafür gibt es noch keinen Assistenten, aber einen Befehl. Er gibt einer Gruppe 
 SID=$(sudo samba-tool group show Kennworthilfe \
       --attributes=objectSid | sed -n 's/^objectSid: //p')
 U=bf967aba-0de6-11d0-a285-00aa003049e2
+R1="(OA;CIIO;CR;00299570-246d-11d0-a768-00aa006e0529;$U;$SID)"
+R2="(OA;CIIO;WP;bf967a0a-0de6-11d0-a285-00aa003049e2;$U;$SID)"
 sudo samba-tool dsacl set \
   --objectdn="OU=Vertrieb,OU=Benutzer,OU=Firma,DC=firma,DC=example" \
-  --sddl="(OA;CIIO;CR;00299570-246d-11d0-a768-00aa006e0529;$U;$SID)(OA;CIIO;WP;bf967a0a-0de6-11d0-a285-00aa003049e2;$U;$SID)"
+  --sddl="$R1$R2"
 \end{lstlisting}
 Das erste Recht setzt Kennwörter zurück, das zweite verlangt die Änderung bei der nächsten Anmeldung.
 \item Clara benutzt auf ihrem Windows-Computer die Microsoft-Verwaltungstools (RSAT), oder unter Linux:
