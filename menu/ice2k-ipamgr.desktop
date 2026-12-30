@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Linux Identity Management (FreeIPA)
-Name[de]=Linux-Identitätsverwaltung (FreeIPA)
-Comment=Manage native IPA identities, access policy inventory and OTP
-Comment[de]=Linux-Identitäten, Richtlinienübersicht und OTP verwalten
+Name=Linux Identity Management
+Name[de]=Linux-Identitätsverwaltung
+Comment=Manage users, groups and access rules of a FreeIPA domain
+Comment[de]=Benutzer, Gruppen und Rechte einer FreeIPA-Domäne verwalten
 Exec=ipamgr
 Icon=/usr/share/icons/hicolor/16x16/apps/ice2k-ipamgr.png
 Terminal=false

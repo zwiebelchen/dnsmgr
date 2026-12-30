@@ -26,11 +26,11 @@ def need(ok, message):
         raise IPAError(message)
 
 def name(value):
-    need(isinstance(value, str) and NAME.fullmatch(value), "Invalid native IPA name (letters, digits, dot, underscore, hyphen; max 64).")
+    need(isinstance(value, str) and NAME.fullmatch(value), "Der Name ist ungültig. Erlaubt sind Buchstaben, Ziffern, Punkt, Unterstrich und Bindestrich, höchstens 64 Zeichen.")
     return value.lower()
 
 def label(value, optional=False):
-    need(isinstance(value, str) and len(value)<=256 and not any(ord(c)<32 or ord(c)==127 for c in value) and (optional or bool(value.strip())), "Invalid text field.")
+    need(isinstance(value, str) and len(value)<=256 and not any(ord(c)<32 or ord(c)==127 for c in value) and (optional or bool(value.strip())), "Ein Feld ist leer oder enthält unzulässige Zeichen.")
     return value.strip()
 
 def values(entry, key):
@@ -47,14 +47,14 @@ def project(entry, fields):
 
 def scalar(entry, key):
     vals = values(entry, key)
-    need(len(vals)==1, "Missing or ambiguous IPA field: "+key)
+    need(len(vals)==1, "Der Server lieferte einen unerwarteten Wert: "+key)
     return str(vals[0])
 
 def flag(entry, key, default=False):
     vals = values(entry,key)
     if not vals:
         return default
-    need(len(vals)==1 and str(vals[0]).lower() in ("true","false","1","0"), "Unrecognized boolean: "+key)
+    need(len(vals)==1 and str(vals[0]).lower() in ("true","false","1","0"), "Der Server lieferte einen unerwarteten Wert: "+key)
     return str(vals[0]).lower() in ("true","1")
 
 def timestamp(value):
@@ -65,7 +65,7 @@ def timestamp(value):
             return datetime.strptime(str(value),fmt).replace(tzinfo=timezone.utc)
         except ValueError:
             pass
-    raise IPAError("Unrecognized OTP validity timestamp; check in IPA web console.")
+    raise IPAError("Die Gültigkeit eines Tokens ist nicht lesbar. Prüfen Sie es in der Webverwaltung.")
 
 def token_active(entry, now):
     if flag(entry,"ipatokendisabled"):
@@ -73,7 +73,7 @@ def token_active(entry, now):
     for field, check in (("ipatokennotbefore", lambda t: t<=now), ("ipatokennotafter", lambda t: now<t)):
         vals=values(entry,field)
         if vals:
-            need(len(vals)==1, "Ambiguous OTP validity.")
+            need(len(vals)==1, "Die Gültigkeit eines Tokens ist nicht eindeutig.")
             if not check(timestamp(vals[0])):
                 return False
     return True
@@ -84,12 +84,12 @@ class Manager:
         self.realm=str(realm).upper()
         self.server=str(server).lower()
         self.domain=str(domain).lower()
-        need(FQDN.fullmatch(self.server) and FQDN.fullmatch(self.domain) and self.realm == self.domain.upper(),"Invalid or unexpected enrolled IPA server/realm.")
-        need("@" in principal and principal.rsplit("@",1)[1].upper()==self.realm,"A native IPA Kerberos ticket in the configured realm is required.")
+        need(FQDN.fullmatch(self.server) and FQDN.fullmatch(self.domain) and self.realm == self.domain.upper(),"Dieser Computer ist nicht richtig in eine FreeIPA-Domäne aufgenommen.")
+        need("@" in principal and principal.rsplit("@",1)[1].upper()==self.realm,"Melden Sie sich mit einem Konto der FreeIPA-Domäne an.")
         result=self.call("user_find", whoami=True, all=True, sizelimit=2)
-        need(not result.get("truncated") and len(result.get("result",[]))==1, "Cannot identify a native IPA account.")
+        need(not result.get("truncated") and len(result.get("result",[]))==1, "Das angemeldete Konto ist kein FreeIPA-Konto.")
         self.caller=scalar(result["result"][0],"uid").lower()
-        need(principal.casefold() in {x.casefold() for x in strings(result["result"][0],"krbprincipalname")}, "Ticket identity does not match IPA account.")
+        need(principal.casefold() in {x.casefold() for x in strings(result["result"][0],"krbprincipalname")}, "Das Kerberos-Ticket passt nicht zum FreeIPA-Konto.")
         self.identity={"realm":self.realm,"server":self.server,"domain":self.domain,"user":self.caller}
 
     def call(self, cmd, *args, **kwargs):
@@ -98,7 +98,7 @@ class Manager:
     def user(self, uid):
         uid=name(uid)
         entry=self.call("user_show",uid,all=True,no_members=False)["result"]
-        need(scalar(entry,"uid").casefold()==uid and (uid+"@"+self.realm).casefold() in {x.casefold() for x in strings(entry,"krbprincipalname")}, "Not a native IPA user.")
+        need(scalar(entry,"uid").casefold()==uid and (uid+"@"+self.realm).casefold() in {x.casefold() for x in strings(entry,"krbprincipalname")}, "Das ist kein Benutzer dieser FreeIPA-Domäne.")
         return entry
 
     def tokens(self, uid):
@@ -120,32 +120,32 @@ class Manager:
     def pilot(self, uid, require, attested):
         entry=self.user(uid)
         groups={s.casefold() for k in ("memberof_group","memberofindirect_group") for s in strings(entry,k)}
-        need(uid != self.caller and uid not in PROTECTED and not groups.intersection({"admins","trust admins"}), "Pilot excludes current administrator and built-in privileged users.")
-        need(not flag(entry,"nsaccountlock"), "User account is disabled.")
+        need(uid != self.caller and uid not in PROTECTED and not groups.intersection({"admins","trust admins"}), "Für das eigene Konto und für Administratoren lässt sich das hier nicht ändern.")
+        need(not flag(entry,"nsaccountlock"), "Das Konto ist deaktiviert.")
         current=self.current_types(entry)
-        need(current in ({"password"},{"password","otp"},{"otp"}), "Existing authentication methods are not password/OTP only; no change.")
+        need(current in ({"password"},{"password","otp"},{"otp"}), "Für das Konto sind noch andere Anmeldearten eingestellt. Es wurde nichts geändert.")
         if current=={"otp"}:
-            return {"message":"OTP already required; no change."}
+            return {"message":"Das Einmalkennwort wird schon verlangt."}
         if require:
-            need(attested is True and current=={"password","otp"}, "Prepare first, confirm verified OTP login and separate recovery administration.")
+            need(attested is True and current=={"password","otp"}, "Erlauben Sie zuerst das Einmalkennwort und testen Sie die Anmeldung damit.")
             tokens,truncated=self.tokens(uid)
-            need(not truncated and any(token_active(t,datetime.now(timezone.utc)) for t in tokens), "No verifiably active token, or incomplete inventory.")
+            need(not truncated and any(token_active(t,datetime.now(timezone.utc)) for t in tokens), "Der Benutzer hat kein gültiges Token.")
             target=["otp"]
         else:
             if current=={"password","otp"}:
-                return {"message":"Password and OTP already permitted; password-only login is still possible."}
+                return {"message":"Das Einmalkennwort ist schon erlaubt. Das Kennwort allein genügt weiterhin."}
             target=["password","otp"]
         self.call("user_mod",uid,ipauserauthtype=target)
         actual=self.current_types(self.user(uid))
-        need(actual==set(target),"Postcondition could not be verified. Refresh; do not retry blindly.")
-        return {"message":"OTP-only authentication type configured for this native IPA user; test Kerberos/PAM and LDAP separately." if require else "OTP permitted. Password-only login remains possible until enforcement."}
+        need(actual==set(target),"Die Änderung ließ sich nicht bestätigen. Aktualisieren Sie die Ansicht.")
+        return {"message":"Der Benutzer braucht jetzt Kennwort und Einmalkennwort. Testen Sie die Anmeldung." if require else "Das Einmalkennwort ist erlaubt. Das Kennwort allein genügt weiterhin."}
 
     def execute(self, req):
-        need(isinstance(req,dict),"Invalid request.")
+        need(isinstance(req,dict),"Die Anfrage ist ungültig.")
         op=req.get("op")
         if op=="connect":
             return {"identity":self.identity}
-        need(req.get("identity")==self.identity,"IPA server or administrator identity changed. Reconnect.")
+        need(req.get("identity")==self.identity,"Die Anmeldung hat sich geändert. Verbinden Sie sich neu.")
         if op in TABLES:
             cmd,fields=TABLES[op]
             search=label(req.get("search",""),True)
@@ -157,26 +157,26 @@ class Manager:
             rows,truncated=self.tokens(uid)
             return {"rows":[project(x,TOKEN_FIELDS) for x in rows],"truncated":truncated,
                     "auth_types":sorted(self.current_types(self.user(uid)))}
-        need(op in WRITES,"Unknown operation.")
-        need(req.get("confirm") is True,"Explicit confirmation required.")
+        need(op in WRITES,"Unbekannter Vorgang.")
+        need(req.get("confirm") is True,"Die Bestätigung fehlt.")
         if op=="user_add":
             uid=name(req.get("uid"))
             self.call("user_add",uid,givenname=label(req.get("given")),sn=label(req.get("surname")))
             self.user(uid)
-            return {"message":"Native IPA user created without password. Set initial credentials separately."}
+            return {"message":"Der Benutzer ist angelegt. Er hat noch kein Kennwort; vergeben Sie es in der Webverwaltung."}
         if op=="group_add":
             group=name(req.get("group"))
-            need(group not in PROTECTED,"Protected group.")
+            need(group not in PROTECTED,"Diese Gruppe ist geschützt.")
             self.call("group_add",group,description=label(req.get("description",""),True))
-            return {"message":"IPA group created."}
+            return {"message":"Die Gruppe ist angelegt."}
         if op in {"member_add","member_remove"}:
             group=name(req.get("group"))
             uid=name(req.get("uid"))
-            need(group not in PROTECTED and uid!=self.caller,"Protected group or current account.")
+            need(group not in PROTECTED and uid!=self.caller,"Diese Gruppe ist geschützt, oder es ist Ihr eigenes Konto.")
             self.user(uid)
             result=self.call("group_add_member" if op=="member_add" else "group_remove_member",group,user=[uid])
-            need(result.get("completed")==1,"IPA did not report one successful membership change; refresh before retrying.")
-            return {"message":"Group membership updated."}
+            need(result.get("completed")==1,"Die Mitgliedschaft wurde nicht geändert. Womöglich bestand sie schon.")
+            return {"message":"Die Mitgliedschaft ist geändert."}
         if op in {"otp_prepare","otp_require"}:
             return self.pilot(name(req.get("uid")),op=="otp_require",req.get("attested"))
-        raise IPAError("Unknown operation.")
+        raise IPAError("Unbekannter Vorgang.")
