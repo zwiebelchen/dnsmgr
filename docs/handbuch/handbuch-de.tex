@@ -647,34 +647,37 @@ Ab \prog{tools=srv03} speichert \ui{Vorgang\then Sichern...} am Server Bereiche,
 Ohne abgestimmtes DHCP-Failover darf in einem Netz nur ein DHCP-Server Adressen vergeben. Schalten Sie den DHCP-Server des Routers vorher ab.
 \end{achtung}
 
-\subsection*{Adresskonfliktprüfung (IPv4)}
-Rechtsklick auf den DHCP-Server, \ui{Adresskonfliktprüfung (IPv4)...}. Kea~3.x lädt den nativen Ping-Check-Hook aus \prog{kea-common}; falls er fehlt, kann der Assistent einen geprüften APT-Plan aus bereits eingerichteten Trixie-Backports anzeigen und nach Bestätigung ausführen. Wartungsfenster einplanen; keine Quellen werden hinzugefügt, keine Pakete entfernt. HA-Mitglieder nicht über diesen Assistenten aktualisieren.
-\begin{enumerate}
-\item Ping-Check aktivieren, 1--5 Versuche und 50--2000 Millisekunden je Versuch eingeben.
-\item Bestehende Bereichsüberschreibungen haben Vorrang. Sie werden nicht geändert; bei solchen Einträgen ist eine globale Deaktivierung gesperrt.
-\item Bestätigen: \prog{kea-dhcp4 -T} prüft den Hook, die alte Konfiguration wird geschützt unter \prog{/var/lib/ice2k/dhcp-config-backups/} gesichert. Nur ein laufender Dienst wird neu gestartet; bei Fehler wird die vorherige Datei zurückgespielt.
-\end{enumerate}
-Keine Ping-Antwort beweist keine freie Adresse. Statisch vergebene Adressen weiterhin ausschließen. Nur IPv4, geeignete nicht aktive und nicht reservierte Adressen; keine Garantie bei ICMP-Filter oder Netzfehler. Keine automatische Rücknahme eines Paketupgrades. Praxisprüfung noch offen. Keine Demo-Bereiche mehr beim Öffnen; unlesbare bestehende Konfigurationen bleiben unangetastet.
+\subsection*{Konflikterkennung}
+Rechtsklick auf den Server oder \ui{IPv4}\then \ui{Konflikterkennung...}: Der Server fragt dann vor jeder Vergabe mit einem Ping, ob die Adresse schon benutzt wird. Ein bis zwei Versuche genügen. Dafür ist Kea~3 aus den Debian-13-Backports nötig; fehlt es, bietet das Programm die Installation an.
 
-\subsection*{DHCP-Failover (ab Server 2012)}
-Native Kea-HA statt VIP/Pacemaker. Zwei Kea~3.x-Server mit übereinstimmenden Bereichen, IDs, Reservierungen und Optionen, persistenter lokaler Memfile-Datenbank. Nur der primäre Knoten darf vorhandene Leases haben; leerer neuer Partner. Beide DHCP-Relay-Ziele konfigurieren.
-\begin{enumerate}
-\item Dedizierte HA-CA, je Host TLS-Zertifikat mit IP-SAN und Server-/Client-EKU sowie passenden Schlüssel unter \prog{/etc/kea} bereitstellen; Dateien root-geschützt, für Kea lesbar. Firewall: HA-TCP-Port (8005) ausschließlich zwischen den Knoten.
-\item Im Wartungsfenster beide Dienste ausdrücklich stoppen. Nicht rebooten oder von außen starten lassen. Am Server \ui{DHCP-Failover...}; auf beiden Hosts gleiche Paarwerte, unterschiedliche lokale Rolle und Zertifikat angeben. Hot-Standby behält Pools, Load-Balancing teilt einfache Pools in zwei Klassenhälften. Automatisches Failover nach Kea-Erkennung ist optional.
-\item Lokale Konfiguration prüfen und sichern; Dienst bleibt aus. Prüfsummen beider Knoten für Bereiche/Optionen/Paarparameter vergleichen und weitere Host-Einstellungen sowie Lease-Daten kontrollieren. Danach explizit beide starten, Normalzustand und Lease-Synchronisation mit Testclient prüfen.
-\item \ui{DHCP-Failover...} zeigt tatsächliches \prog{status-get} am UNIX-Socket mitsamt letzter Partnerinformation. Wartung am verbleibenden Server starten, beide Zustände verifizieren, erst danach Partner stoppen. Nach Wiederstart Synchronisation und Normalzustand abwarten. Wartungsabbruch nur mit erreichbarem Partner.
-\end{enumerate}
-Keine erzwungene Partner-Down-Umschaltung. Netzwerkpartitionen benötigen verlässliche Isolation. Einzelserver-Schreiboperationen, Lease-Löschung und Sicherungsrückspielung für HA gesperrt; Ping-Check nur auf gestopptem Mitglied. Keine automatische Fernaktivierung, Zertifikats-, Firewall-, Relay- oder gemeinsame Bereichskonfiguration. Nur einfache Memfile-Konfigurationen; realer Zwei-Knoten-Test ausstehend.
+Geräte, die Pings nicht beantworten, erkennt das nicht. Fest vergebene Adressen deshalb weiterhin ausschließen.
 
-\subsection*{DHCPv6 (ab Server 2008)}
-Ab Server 2008 werden IPv4 und IPv6 in getrennten Zweigen der vorhandenen DHCP-Konsole angezeigt. Unter IPv6 \ui{IPv6 verwalten...} öffnen; alternativ über Rollen und Features zum DHCP-Programm wechseln.
+\subsection*{IPv6 (ab 2008)}
+\shot{dhcpv6}{IPv4 und IPv6 in getrennten Zweigen}
 \begin{enumerate}
-\item Bei fehlendem DHCPv6 APT-Vorschau prüfen und bestätigen. Das Paket \prog{kea-dhcp6-server} wird passend zum vorhandenen \prog{kea-common} aus vorhandenen Quellen installiert, ohne Upgrades oder Entfernungen. Der Dienst bleibt gestoppt und deaktiviert. Bei Fehlern Paketstatus und Dienstmaske prüfen.
-\item Vorhandene Beispielbereiche überprüfen/löschen. Eindeutige vorhandene Schnittstellen als Kommaliste auswählen (kein Wildcard). IPv6-CIDR-Bereich, Adresspool und/oder getrennten Prefix-Delegation-Pool mit delegierter Länge anlegen. DNS-Server, Suchdomänen und Gültigkeitsdauer einstellen.
-\item Unter \ui{Neue Reservierung...} DUID und feste IPv6-Adresse außerhalb dynamischer Pools eingeben. Änderungen nur bei gestopptem Dienst. Löschen von Bereichen/Reservierungen nur ohne Lease-Historie. \prog{kea-dhcp6 -T} prüft Änderungen; vorige Konfiguration wird geschützt unter \file{/var/lib/ice2k/dhcp-config-backups/} gesichert.
-\item Erst nach Prüfung sämtlicher Bereiche und Schnittstellen den Dienst ausdrücklich starten. Router Advertisements (Standardgateway, M-/O-Flag) separat am Router einrichten; Firewall/Relay separat konfigurieren. Der Assistent aktiviert keinen automatischen Dienststart beim Booten.
+\item Fehlt der DHCPv6-Dienst, den Eintrag unter \ui{IPv6} doppelklicken und ihn installieren.
+\item Rechtsklick auf \ui{IPv6}\then \ui{Neuer Bereich...}: Präfix, Adresspool, Leasedauer und DNS-Server eingeben.
+\item Unter \ui{Bindungen...} die Netzwerkkarten auswählen, über die der Server Adressen verteilt.
+\item Den Dienst starten, wenn das Programm danach fragt, oder später über \ui{Alle Tasks\then Starten}.
 \end{enumerate}
-\ui{Lease-Historie...} zeigt bis zu 200 letzte Datensätze der aktuellen Memfile-Datei, keine vollständige aktuelle Lease-Liste. Erweiterte Konfigurationen (Shared Networks, Hooks/HA, externe Datenbanken, Client-Klassen) sind nur lesbar. Keine IPv6-HA-, DDNS- oder RA-Einrichtung. IPv4 bleibt unverändert. Praxistest mit echten Clients steht aus.
+Ein Standardgateway verteilt DHCPv6 nicht. Das machen die Router mit Routerankündigungen. Dort muss auch eingestellt sein, dass die Clients DHCPv6 verwenden (M-Flag).
+
+Für \ui{Neue Reservierung...} brauchen Sie die DUID des Geräts, nicht die MAC-Adresse. Windows zeigt sie mit \prog{ipconfig /all}. Die Adresse muss außerhalb des Adresspools liegen. Bereiche und Reservierungen lassen sich erst löschen, wenn in der Leasedatei nichts mehr steht.
+
+\subsection*{Failover (ab 2012)}
+Zwei DHCP-Server teilen sich die Bereiche. Fällt einer aus, verteilt der andere weiter Adressen. Beide brauchen Kea~3.
+\begin{enumerate}
+\item Auf beiden Servern dieselben Bereiche, Reservierungen und Optionen anlegen. Der zweite Server darf noch keine Leases haben.
+\item Für jeden Server ein Zertifikat mit seiner IP-Adresse unter \file{/etc/kea/ha} ablegen, ausgestellt von einer gemeinsamen Zertifizierungsstelle. In der Firewall den TCP-Port 8005 nur zwischen den beiden Servern öffnen.
+\item Auf beiden Servern den DHCP-Dienst beenden.
+\item Auf beiden \ui{Failover konfigurieren...} mit denselben Angaben ausfüllen; nur \ui{Dieser Server ist} und die Zertifikate unterscheiden sich. Bei \ui{Hot Standby} arbeitet der zweite Server erst beim Ausfall, bei \ui{Lastenausgleich} arbeiten beide.
+\item Zeigen beide dieselbe Prüfsumme, den Dienst auf beiden starten.
+\end{enumerate}
+Danach zeigt derselbe Menüpunkt den Zustand beider Server. Vor Arbeiten am Partner auf dem anderen Server \ui{Partner warten} wählen, nach der Rückkehr \ui{Wartung beenden}. Solange das Paar besteht, sind Änderungen an Bereichen gesperrt, weil sie sonst nur auf einem Server ankämen.
+\begin{achtung}
+Schalten Sie das automatische Umschalten nur ein, wenn die Verbindung zwischen den Servern verlässlich ist. Reißt nur sie ab, verteilen sonst beide Server dieselben Adressen.
+\end{achtung}
+Konflikterkennung, IPv6 mit echten Clients und Failover zwischen zwei Servern sind noch nicht im Betrieb erprobt.
 
 \section{Routing, VPN und Paketfilter (rras)}\label{sec:rras}
 \shot{rras}{Routing und RAS}
