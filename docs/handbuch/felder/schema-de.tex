@@ -1,0 +1,12 @@
+\subsubsection*{Was die Eigenschaften im Schema bedeuten}
+\begin{longtab}{L{84mm}L{64mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Klasse ist aktiv}, \ui{Attribut ist aktiv} & Neue Objekte dürfen es benutzen. Aus dem Schema entfernen lässt sich nie etwas, nur stilllegen. \\\addlinespace
+\ui{Beziehung} & von welcher Klasse diese abstammt und worin sie liegen darf \\\addlinespace
+\ui{Syntax und Bereich} & Text, Zahl oder Datum; Mindest- und Höchstlänge; ein oder mehrere Werte \\\addlinespace
+\ui{Dieses Attribut indizieren} & Suchen danach werden schneller, Schreiben etwas langsamer \\\addlinespace
+\ui{Dieses Attribut für Containersuche indizieren} & dasselbe für die Suche in einer einzelnen OU \\\addlinespace
+\ui{Auflösung mehrdeutiger Namen (ANR, Ambiguous Name Resolution)} & Das Attribut wird mit durchsucht, wenn jemand nur \emph{Berg} eintippt. \\\addlinespace
+\ui{Attribut in den globalen Katalog replizieren} & in der ganzen Gesamtstruktur findbar \\\addlinespace
+\ui{Attribut wird kopiert, wenn ein Benutzer dupliziert wird} & bestimmt, was \ui{Kopieren...} in \prog{dsadmin} übernimmt \\
+\end{longtab}
+\ui{Modus wechseln} in den Eigenschaften der Domäne hebt eine Domäne aus dem gemischten in den einheitlichen Modus. Er stammt aus der Zeit, als noch Windows-NT-Server mitliefen, und lässt sich nicht zurücknehmen.

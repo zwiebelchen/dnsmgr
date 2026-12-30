@@ -1,0 +1,20 @@
+\subsection*{Jedes Feld}
+\begin{longtab}{L{80mm}L{68mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\multicolumn{2}{@{}l}{\textbf{Eigenschaften des Servers}} \\
+\ui{Nur LAN-Routing} & leitet zwischen Netzwerkkarten weiter \\
+\ui{LAN und bei Bedarf wählendes Routing} & zusätzlich über Verbindungen, die erst aufgebaut werden \\
+\ui{RAS-Server} & nimmt VPN-Clients an \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Schnittstelle unter NAT/Basisfirewall}} \\
+\ui{Private Schnittstelle, mit dem privaten Netzwerk verbunden} & Seite Ihrer Computer \\
+\ui{Öffentliche Schnittstelle, mit dem Internet verbunden (NAT)} & Seite des Internets. Vertauschen Sie beide, geht nichts oder alles steht offen. \\
+\ui{Basisfirewall auf dieser Schnittstelle aktivieren} & lässt nur Antworten herein, dazu, was unter \ui{Dienste und Ports} steht \\
+\ui{Nur Basisfirewall} & Schutz ohne Adressumsetzung, wenn Sie selbst öffentliche Adressen haben \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Dienste und Ports}} \\
+\ui{Dieser Server (Port in der Basisfirewall öffnen)} & Der Dienst läuft hier. \\
+sonst: private Adresse und Port & Portweiterleitung zu einem anderen Computer \\
+\ui{Hairpin-NAT: auch aus privaten Netzen über diese öffentliche IPv4} & Damit funktioniert \prog{mail.firma.example} auch im Haus unter der öffentlichen Adresse. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Filter}} \\
+\ui{Quellnetzwerk}, \ui{Zielnetzwerk} & leer heißt: jedes \\
+\end{longtab}
+\subsection*{NAT mit einem Bild erklärt}
+Ihre Computer haben Adressen, die es weltweit millionenfach gibt. Der Router verhält sich wie eine Poststelle: Er schreibt seine eigene Adresse auf jeden Brief und merkt sich, wer ihn geschickt hat. Kommt eine Antwort, weiß er, wohin damit. Kommt ein Brief \emph{ohne} vorherige Anfrage, landet er im Papierkorb, es sei denn, Sie haben eine Portweiterleitung angelegt.

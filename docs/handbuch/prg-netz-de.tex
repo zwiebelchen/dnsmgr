@@ -92,6 +92,8 @@ Es antwortet ein anderer Server & Am Client ist der Router als DNS-Server einget
 Interne Namen gehen, Internet nicht & Weiterleitung prüfen. \\
 \end{longtab}
 
+\input{felder/dns-de}
+
 % ---------------------------------------------------------------------
 \section{DHCP (dhcpmgr)}\label{sec:dhcp}
 \steckbrief{Gibt jedem Gerät im Netz von selbst eine Adresse und nennt ihm Router und DNS-Server.}{\menuweg{DHCP}}{dhcpmgr}{alle Versionen; Sichern ab \prog{srv03}, IPv6 ab \prog{srv08}, Failover ab \prog{srv12}}{Kea (\prog{kea-dhcp4-server}, für IPv6 \prog{kea-dhcp6-server})}
@@ -204,6 +206,8 @@ Schalten Sie das automatische Umschalten nur ein, wenn die Verbindung zwischen d
 \end{achtung}
 Konflikterkennung, IPv6 mit echten Clients und Failover zwischen zwei Servern sind noch nicht im Betrieb erprobt.
 
+\input{felder/dhcp-de}
+
 % ---------------------------------------------------------------------
 \section{Routing, VPN und Paketfilter (rras)}\label{sec:rras}
 \steckbrief{Verbindet Netze: Zugang von unterwegs (VPN), Internet für ein privates Netz (NAT), feste Wege zwischen Netzen (Routen) und Firewall-Regeln.}{\menuweg{Routing und RAS}}{rras}{alle Versionen}{Linux-Kernel, nftables, WireGuard, OpenVPN, strongSwan}
@@ -275,6 +279,8 @@ Portweiterleitung & von \emph{außen} aufrufen, nicht aus dem eigenen Netz (auß
 Route & \prog{tracert 192.168.2.10} (Windows), \prog{ip route get 192.168.2.10} (Linux) \\
 \end{longtab}
 
+\input{felder/rras-de}
+
 % ---------------------------------------------------------------------
 \section{Internetauthentifizierungsdienst (ias)}\label{sec:ias}
 \steckbrief{Prüft Anmeldungen an Netzwerkgeräten zentral: WLAN, Switch, VPN. Jeder verwendet sein Domänenkonto.}{\menuweg{Internetauthentifizierungsdienst}}{ias}{alle Versionen}{FreeRADIUS}
@@ -325,3 +331,5 @@ Clients müssen das Serverzertifikat prüfen. Sonst kann sich ein fremder Zugang
 \item Mit einem Konto \emph{außerhalb} der Gruppe anmelden: Es muss scheitern, Grund \emph{keine Richtlinie}.
 \item Erscheint gar kein Versuch, erreicht der Zugangspunkt den Server nicht: Adresse, Schlüssel, Firewall (UDP 1812).
 \end{enumerate}
+
+\input{felder/ias-de}

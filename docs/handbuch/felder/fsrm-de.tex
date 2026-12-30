@@ -1,0 +1,27 @@
+\subsection*{Jedes Feld}
+\begin{longtab}{L{80mm}L{68mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\multicolumn{2}{@{}l}{\textbf{Kontingent}} \\
+\ui{Speicherplatzgrenze} & Größe in MB oder GB \\
+\ui{Harte Grenze: Benutzer können sie nicht überschreiten} & Speichern scheitert mit \emph{nicht genug Speicherplatz} \\
+\ui{Weiche Grenze: nur überwachen und melden} & zum Einstieg: vier Wochen beobachten, dann hart schalten \\
+\ui{Schwellenwerte für Benachrichtigungen} & Prozentwerte, zum Beispiel 85 und 95 \\
+\ui{E-Mail an den Administrator senden}, \ui{Warnung an das Ereignisprotokoll senden} & je Schwelle \\
+\ui{Kontingent für diesen Ordner erstellen} & ein Ordner, eine Grenze \\
+\ui{Vorlage automatisch auf Unterordner anwenden, auch auf künftige} & jeder Unterordner bekommt seine eigene. Richtig für die Basisordner. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Dateiprüfung}} \\
+\ui{Aktiv: Benutzer können solche Dateien nicht speichern} & verhindert \\
+\ui{Passiv: speichern erlauben, aber melden} & beobachtet. Immer zuerst. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Berichte und Optionen}} \\
+\ui{Bericht als E-Mail an den Administrator senden} & sonst liegt er nur auf dem Server \\
+\ui{E-Mail-Benachrichtigungen}, \ui{Test-E-Mail senden} & Mailserver und Empfänger. Testen, bevor Sie sich darauf verlassen. \\
+\end{longtab}
+Mitgelieferte Dateigruppen: \ui{Ausführbare Dateien}, \ui{Audio- und Videodateien}, \ui{Bilddateien}, \ui{E-Mail-Dateien}, \ui{Komprimierte Dateien}, \ui{Office-Dateien}, \ui{Sicherungsdateien}, \ui{Temporäre Dateien}, \ui{Textdateien}, \ui{Webseitendateien}. Geprüft wird die Endung, nicht der Inhalt: \file{film.mp4}, umbenannt in \file{film.txt}, kommt durch.
+
+\subsection*{Beispiel: Basisordner mit 10 GB}
+\begin{enumerate}
+\item \ui{Kontingentvorlage erstellen...}: \emph{Basisordner 10 GB}, weich, Schwellen 85 und 95 mit E-Mail.
+\item \ui{Kontingent erstellen...} auf \file{/srv/daten/benutzer}, automatisch auf Unterordner.
+\item Nach vier Wochen Bericht ansehen. Wer liegt darüber, und warum? Fatma mit ihren Zeichnungen braucht eine eigene Vorlage.
+\item Vorlage auf hart umstellen und auf alle abgeleiteten Kontingente übertragen.
+\item \textbf{Testen:} am Client eine große Datei kopieren, bis die Meldung kommt.
+\end{enumerate}

@@ -1,0 +1,37 @@
+\subsection*{Jedes Feld}
+\begin{longtab}{L{74mm}L{74mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Gültigkeitsdauer der Lease für DHCP-Clients} & \\
+\quad\ui{Begrenzt auf} & Büro: 8 Tage. Gäste-WLAN: 2 Stunden, sonst gehen die Adressen aus. Vor einem Umbau: 1 Stunde, damit alle schnell die neuen Werte holen. \\
+\quad\ui{Unbegrenzt} & Adressen kommen nie zurück. Nicht verwenden; für feste Adressen gibt es Reservierungen. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Failover}} \\
+\ui{Beziehung} & Name des Paares und welcher Partner die Hauptlast trägt \\
+\ui{Automatisch umschalten, wenn der Partner nicht mehr antwortet} & Ohne Haken entscheiden Sie. Mit Haken besteht die Gefahr, dass bei einer Störung \emph{zwischen} den Servern beide verteilen. \\
+\ui{Verschlüsselung zwischen den Servern} & immer, wenn die Leitung nicht nur Ihnen gehört \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{IPv6}} \\
+\ui{Start-IPv6-Adresse}, \ui{End-IPv6-Adresse} & Bereich wie bei IPv4 \\
+\ui{Präfixpool}, \ui{Delegierte Präfixlänge} & verteilt ganze Netze an nachgeschaltete Router, etwa /56 \\
+\ui{Domänensuchliste} & Endungen, die Clients an kurze Namen hängen \\
+\end{longtab}
+\subsection*{Wie ein Gerät seine Adresse bekommt}
+\begin{enumerate}
+\item \textbf{Discover}: Das Gerät ruft ins Netz: \emph{Gibt es hier einen DHCP-Server?}
+\item \textbf{Offer}: Der Server bietet \prog{192.168.1.117} an.
+\item \textbf{Request}: Das Gerät nimmt an.
+\item \textbf{Ack}: Der Server bestätigt und trägt die Lease ein.
+\end{enumerate}
+Nach der halben Leasedauer verlängert das Gerät still. Der Ruf kommt nicht über Router hinweg. Für ein zweites Netz braucht der Router dort einen \emph{DHCP-Relay-Agent}, der die Anfrage an \prog{192.168.1.10} weiterreicht, und Sie legen für dieses Netz einen eigenen Bereich an.
+
+Mitlesen am Server, während Sie am Client \prog{ipconfig /renew} eingeben:
+\begin{lstlisting}
+sudo tcpdump -ni any port 67 or port 68
+\end{lstlisting}
+Sehen Sie nur \emph{Discover}, antwortet Ihr Server nicht. Sehen Sie zwei verschiedene \emph{Offer}, gibt es einen zweiten DHCP-Server; seine Adresse steht dabei.
+
+\subsection*{Optionen, die man wirklich braucht}
+\begin{longtab}{L{52mm}L{42mm}L{52mm}}{\textbf{Option} & \textbf{Beispiel} & \textbf{Wofür}}
+003 Router & \prog{192.168.1.1} & Weg ins Internet \\
+006 DNS-Server & \prog{192.168.1.10} & Domäne finden \\
+015 DNS-Domänenname & \prog{firma.example} & kurze Namen \\
+042 NTP-Server & \prog{192.168.1.10} & Uhrzeit für Telefone, Kameras \\
+066 Boot-Server, 067 Datei & \prog{192.168.1.11} & Start über das Netz, Telefone \\
+\end{longtab}

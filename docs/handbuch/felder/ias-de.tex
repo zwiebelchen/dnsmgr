@@ -1,0 +1,29 @@
+\subsection*{Jedes Feld}
+\begin{longtab}{L{80mm}L{68mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\multicolumn{2}{@{}l}{\textbf{Client (Zugangspunkt, Switch, VPN-Server)}} \\
+\ui{Angezeigter Name}, \ui{Clientadresse (IP oder Netz)} & eine Adresse oder ein Netz wie \prog{192.168.1.0/28} für mehrere Zugangspunkte \\
+gemeinsamer geheimer Schlüssel, \ui{Schlüssel bestätigen} & auf beiden Seiten gleich, 22 Zeichen oder mehr. Für jeden Client einen eigenen. \\
+\ui{Client muss immer das Signaturattribut mitsenden} & ja, wenn das Gerät es kann. Schützt vor gefälschten Anfragen; seit 2024 dringend empfohlen. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Richtlinie}} \\
+\ui{Richtlinie aktiviert} & zum Ausprobieren ausschalten statt löschen \\
+\ui{Wenn ein Benutzer die Bedingungen erfüllt} & \ui{RAS-Berechtigung erteilen} oder \ui{RAS-Berechtigung verweigern} \\
+\ui{Profil bearbeiten...} & Verfahren, Zeiten, VLAN für die, die hineindürfen \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Protokoll}} \\
+\ui{Kontoführungsanforderungen, z.B. Start und Ende einer Sitzung} & wer wie lange verbunden war. Personenbezogen, mit dem Datenschutz klären. \\
+\ui{Neue Protokolldatei} & täglich, wöchentlich, monatlich oder nach Größe \\
+\end{longtab}
+Die Richtlinien werden von oben nach unten geprüft. Die erste passende entscheidet, auch wenn sie verweigert. Trifft keine zu, wird abgelehnt.
+
+\subsection*{Verschiedene Netze je Gruppe (VLAN)}
+Der Zugangspunkt kann jede Person nach der Anmeldung in ihr Netz stecken: Mitarbeitende ins Firmennetz, Prüfer in ein eigenes.
+\begin{enumerate}
+\item Gruppe \prog{WLAN-Extern}, Richtlinie \emph{oberhalb} von \prog{WLAN}.
+\item Im Profil diese Attribute zurückgeben:
+\begin{tab}{L{66mm}L{60mm}}{\textbf{Attribut} & \textbf{Wert}}
+\prog{Tunnel-Type} & \prog{VLAN} (13) \\
+\prog{Tunnel-Medium-Type} & \prog{802} (6) \\
+\prog{Tunnel-Private-Group-ID} & \prog{20} \\
+\end{tab}
+\item Am Zugangspunkt \emph{dynamisches VLAN} einschalten, am Switch VLAN 20 bis zum Zugangspunkt führen.
+\end{enumerate}
+\textbf{Testen:} Anmelden als externe Person. Die Adresse muss aus dem zweiten Netz kommen.

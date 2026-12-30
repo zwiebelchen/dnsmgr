@@ -1,0 +1,21 @@
+\subsection*{Jedes Feld}
+\begin{longtab}{L{74mm}L{74mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\multicolumn{2}{@{}l}{\textbf{Assistent}} \\
+\ui{Folgenden Anschluss verwenden} & vorhandener Anschluss, auch USB \\
+\ui{Einen neuen Standard-TCP/IP-Anschluss erstellen} & Netzwerkdrucker \\
+\ui{Geräte suchen} & fragt das Netz. Findet nur Geräte, die sich melden. \\
+\ui{Drucker nicht freigeben}, \ui{Freigegeben als} & Name im Netz: kurz, ohne Leerzeichen \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Eigenschaften}} \\
+\ui{Neuer Treiber...} & Modell wechseln \\
+\ui{Trennseite davor}, \ui{Trennseite danach} & Blatt mit dem Namen des Absenders. Nützlich ab zehn Personen an einem Gerät. \\
+\ui{Bei einem Druckfehler} & Auftrag wiederholen, verwerfen oder Drucker anhalten. \emph{Anhalten} ist die Vorgabe und der Grund, warum nach einem Papierstau nichts mehr kommt: \ui{Fortsetzen} wählen. \\
+\ui{Nur diese Benutzer und Gruppen (Gruppen mit @ davor)} & durch Leerzeichen getrennt: \prog{cberg @Vertrieb} \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Auftrag}} \\
+\ui{Datentyp}, \ui{Gesendet} & Format und Uhrzeit \\
+\end{longtab}
+\subsection*{Welches Protokoll?}
+\begin{tab}{L{40mm}L{30mm}L{76mm}}{\textbf{Protokoll} & \textbf{Port} & \textbf{Wann}}
+IPP & 631 & Geräte ab etwa 2010. Braucht oft keinen Treiber und meldet Papierstau zurück. \\
+RAW (JetDirect) & 9100 & fast alle Netzwerkdrucker. Keine Rückmeldung. \\
+LPD & 515 & sehr alte Geräte und Druckserver \\
+\end{tab}
