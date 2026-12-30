@@ -2134,7 +2134,7 @@ long DhcpManager::onHA(FXObject*, FXSelector, void*) {
 		Dlg dlg(this, "Eigenschaften von IPv4 - Failover");
 		dlg.button(dlg.buttons(), "Schließen", [&] { dlg.finish(true); }, BUTTON_DEFAULT | BUTTON_INITIAL);
 		FXLabel* mode = text(&dlg, " ");
-		mmc::List* servers = listBox(&dlg, 90, { { "Server", 130 }, { "Rolle", 90 }, { "Adresse", 200 }, { "Zustand", 190 } });
+		mmc::List* servers = listBox(&dlg, 90, { { "Server", 130 }, { "Rolle", 80 }, { "Zustand", 180 }, { "Adresse", 200 } });
 		FXLabel* note = text(&dlg, " ");
 		auto s = [](const json::value& v, const char* k) -> std::string { return v.is_object() ? dhcp::str(v.as_object(), k) : ""; };
 		auto display = [&] {
@@ -2153,7 +2153,7 @@ long DhcpManager::onHA(FXObject*, FXSelector, void*) {
 				if (!own && partner.is_object()) if (auto* x = partner.as_object().if_contains("in-touch")) touch = !x->is_bool() || x->as_bool();
 				const std::string z = own ? s(local, "state") : touch ? s(partner, "last-state") : "unavailable";
 				const std::string role = s(p, "role");
-				servers->appendItem(fx(s(p, "name") + (own ? " (dieser)" : "") + "\t" + (role == "primary" ? "Primär" : role == "secondary" ? "Sekundär" : role == "standby" ? "Standby" : role) + "\t" + s(p, "url") + "\t" + haStateName(z)), icoServer, icoServer);
+				servers->appendItem(fx(s(p, "name") + (own ? " (dieser)" : "") + "\t" + (role == "primary" ? "Primär" : role == "secondary" ? "Sekundär" : role == "standby" ? "Standby" : role) + "\t" + haStateName(z) + "\t" + s(p, "url")), icoServer, icoServer);
 			}
 			const std::string err = dhcp::str(state, "runtime-error");
 			note->setText(fx(err.empty() ? "Bevor Sie den Partner neu starten, wählen Sie hier \"Partner warten\"." : "Der Zustand ließ sich nicht abfragen: " + err));
@@ -2195,7 +2195,7 @@ long DhcpManager::onHA(FXObject*, FXSelector, void*) {
 	mode->appendItem("Hot Standby"); mode->appendItem("Lastenausgleich"); mode->setNumVisible(2);
 	FXTextField* port = fieldRow(g, "&TCP-Port:", "8005", 8);
 	FXCheckButton* autoFail = new FXCheckButton(g, "&Automatisch umschalten, wenn der Partner nicht mehr antwortet");
-	autoFail->setCheck(TRUE);
+	autoFail->setCheck(FALSE);
 	g = group(&dlg, "Verschlüsselung zwischen den Servern");
 	FXTextField* ca = fieldRow(g, "&Zertifizierungsstelle:", "/etc/kea/ha/ca.crt");
 	FXTextField* cert = fieldRow(g, "Z&ertifikat dieses Servers:", "/etc/kea/ha/server.crt");
