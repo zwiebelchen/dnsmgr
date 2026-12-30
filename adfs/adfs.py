@@ -11,7 +11,8 @@ from pathlib import Path
 import webbrowser
 
 from kcapi import Keycloak, ApiError
-from pimfa import PrivacyIDEA, endpoint as pi_endpoint, domain_name, registry_profile, PROVIDER_DOWNLOAD, PROVIDER_DOCS
+from pimfa import (PrivacyIDEA, endpoint as pi_endpoint, domain_name, registry_profile,
+                   pilot_startup_script, pilot_msi_sha256, PROVIDER_DOWNLOAD, PROVIDER_DOCS)
 try:
     from deployui import open_deploy
 except ModuleNotFoundError:
@@ -135,10 +136,12 @@ class Console(tk.Tk):
         self.button(b, "Pilot-Profil (.reg)", lambda: self.pi_export("pilot"), remote=False)
         self.button(b, "Erzwingung (.reg)", lambda: self.pi_export("enforce"), remote=False)
         self.button(b, "Recovery (.reg)", lambda: self.pi_export("recovery"), remote=False)
+        self.button(b, "GPO-MSI-Pilot (.cmd)", self.pi_gpo, remote=False)
         ttk.Label(windows, textvariable=self.pi_status, wraplength=760).grid(row=9, columnspan=3, sticky="w", pady=8)
         ttk.Label(windows, text="API-Test ist kein Nachweis der Windows-Anmeldung. Erst am Pilot-PC lokalen Logon, "
                   "Sperren, RDP/NLA, falsches AD-Kennwort, fehlendes OTP, Ausfall und Recovery prüfen. "
-                  "Kein automatischer GPO-Rollout. Andere Kerberos-/NTLM-/SMB-Pfade bleiben ungeschützt.",
+                  "GPO-MSI-Pilot: optionaler Provider, nur Test-PC, separate Test-OU. "
+                  "Andere Kerberos-/NTLM-/SMB-Pfade bleiben ungeschützt.",
                   wraplength=760).grid(row=10, columnspan=3, sticky="w")
         self.status = tk.StringVar(value="Nicht verbunden / Not connected")
         ttk.Label(base, textvariable=self.status, wraplength=800).pack(fill="x", pady=(8, 0))
@@ -200,6 +203,12 @@ class Console(tk.Tk):
                 var = self.entry(f, row, label, initial, secret=mode == "secret")
                 if mode == "file":
                     ttk.Button(f, text="…", command=lambda v=var: self.choose(v)).grid(row=row, column=2)
+                elif mode == "msi":
+                    def choose_msi(v=var):
+                        path = filedialog.askopenfilename(parent=win,filetypes=[("Windows Installer","*.msi")])
+                        if path:
+                            v.set(path)
+                    ttk.Button(f,text="…",command=choose_msi).grid(row=row,column=2)
             values[key] = var
         result = []
         def accept():
@@ -304,6 +313,54 @@ class Console(tk.Tk):
                     "Nur am isolierten Pilot-PC mit installiertem Credential Provider anwenden.", parent=self)
             except OSError:
                 messagebox.showerror("privacyIDEA", "Datei konnte nicht geschrieben werden.", parent=self)
+
+    def pi_gpo(self):
+        try:
+            settings = self.pi_settings()
+            if (not self.pi_verified or self.pi_verified[0] != settings
+                    or time.monotonic() - self.pi_verified[1] > 900):
+                raise ApiError("First pass a fresh API pilot (15 min) for these exact connection settings")
+        except ApiError as exc:
+            messagebox.showerror("privacyIDEA",str(exc),parent=self)
+            return
+        values = self.form("privacyIDEA – Optionaler GPO-MSI-Pilot / Optional pilot", [
+            ("computer","Genau ein Test-PC / computer name","",""),
+            ("domain","AD-DNS-Domäne / AD DNS domain","",""),
+            ("msi","Freigegebene 3.8 x64 MSI (lokal / local)","","msi"),
+            ("unc","MSI auf Lesefreigabe / read-only UNC",r"\\server\software\privacyidea.msi",""),
+            ("signer","Authenticode-Zertifikat: Thumbprint (40 hex)","",""),
+            ("agree","Original-MSI, Lizenz und Herausgeber geprüft / MSI, license and signer verified",False,"check"),
+            ("recovery","Isolierter Windows-10/11-Test-PC, CA vertraut, Offline-Recovery geprüft",False,"check")])
+        if not values or not values["agree"] or not values["recovery"]:
+            return
+        def job():
+            digest = pilot_msi_sha256(values["msi"])
+            script = pilot_startup_script(settings[0],settings[1],settings[2],
+                    computer=values["computer"].strip(),dns_domain=values["domain"].strip(),
+                    unc=values["unc"].strip(),sha256=digest,signer=values["signer"].strip())
+            return digest,script
+        def done(result):
+            digest,script = result
+            if not messagebox.askyesno("privacyIDEA – GPO",
+                "Nur optionalen Provider für " + values["computer"] + "." + values["domain"] +
+                " bereitstellen?\nSHA-256: " + digest + "\n\n"
+                "Das exportierte Startskript ändert keine GPO. In gpmc ein neues, zunächst "
+                "unverknüpftes GPO anlegen, Computer → Starten → Hinzufügen → Durchsuchen; "
+                "nur mit isolierter Test-OU verknüpfen. Kein Erzwingungsprofil per GPO.",
+                parent=self, default="no"):
+                return
+            path = filedialog.asksaveasfilename(parent=self,defaultextension=".cmd",
+                    initialfile="privacyidea-pilot-"+values["computer"].lower()+".cmd",
+                    filetypes=[("Windows startup script","*.cmd")])
+            if path:
+                try:
+                    Path(path).write_bytes(script.encode("ascii"))
+                    messagebox.showinfo("privacyIDEA",
+                        "Startskript gespeichert. GPO-Import und gezielte Verknüpfung in gpmc. "
+                        "Provider bleibt optional (Filter aus); echte Anmeldung testen.",parent=self)
+                except OSError:
+                    messagebox.showerror("privacyIDEA","Datei konnte nicht geschrieben werden.",parent=self)
+        self.run(job,done,"MSI-Prüfsumme / MSI fingerprint …")
 
     def connection(self):
         return (self.url.get(), self.auth.get(), self.client.get(), self.secret.get(), self.ca.get())

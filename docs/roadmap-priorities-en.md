@@ -33,8 +33,9 @@ servers and Samba-initiated one-way forest trusts. Real IPA testing pending.
 Keycloak application MFA (TOTP, WebAuthn or either, per-client verified flow)
 is implemented; real login tests pending. A separate privacyIDEA TOTP Windows
 Credential Provider pilot in adfs now verifies the API and exports profiles;
-local privacyIDEA 3.14 container setup wizard implemented; live container test,
-MSI deployment, GPO rollout and actual Windows testing remain open. Smart cards deferred; no claim that an IPA trust or web MFA secures native AD logon.
+local privacyIDEA 3.14 container setup wizard implemented; optional signed/hash-verified MSI pilot through
+existing GPMC startup scripts implemented; live container and Windows tests remain open.
+No automatic linking or GPO filter enforcement. Smart cards deferred; no claim that an IPA trust or web MFA secures native AD logon.
 The agreed numbered sequence is unchanged.
 
 Next round: item 22 begins with native IPv4 ping-check in DHCP Management (Kea 3.x; live acceptance pending), and native DHCPv4 HA pilot (hot-standby/load-balancing, mutual TLS, per-host staged setup and maintenance), both live acceptance pending. DHCPv6 base scopes, prefix delegation, DUID reservations, options and guarded service setup are implemented in dhcpmgr; real client validation remains open. AD recovery wizard in ntbackup restores native Samba domain archives to an isolated directory; live cutover and recovery lab test pending.

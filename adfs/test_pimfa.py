@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import parse_qs
 
 from kcapi import ApiError
-from pimfa import PrivacyIDEA, endpoint, registry_profile, REG
+from pimfa import PrivacyIDEA, endpoint, registry_profile, pilot_startup_script, pilot_msi_sha256, REG
 
 
 class Response(io.BytesIO):
@@ -73,6 +73,56 @@ class PilotTests(unittest.TestCase):
         self.assertIn(f"[{REG}]",r)
         self.assertIn('"enable_filter"="0"',r)
         self.assertNotIn("hostname",r)
+
+
+class StartupPilotTests(unittest.TestCase):
+    def script(self, **kw):
+        options = dict(computer="PILOT1",dns_domain="ad.example.org",
+                       unc=r"\\fileserver\software\Provider 3.8.msi",
+                       sha256="a"*64,signer="b"*40) | kw
+        return pilot_startup_script("https://mfa.example.org:8443/pi","pilot","AD",**options)
+
+    def test_scoped_signed_optional_script(self):
+        import base64
+        import re
+        script = self.script()
+        for value in ("$env:COMPUTERNAME -ine 'PILOT1'","$cs.DomainRole -ne 1",
+                      "$cs.Domain -ine 'ad.example.org'","$os.ProductType -ne 1",
+                      "S-1-5-18", "Get-FileHash -Algorithm SHA256",
+                      "Get-AuthenticodeSignature", "$sig.Status -ne 'Valid'",
+                      "A"*64,"B"*40,"ENABLE_FILTER=0","CPUS_LOGON=0d",
+                      "SSL_IGNORE_UNKNOWN_CA=0","SSL_IGNORE_INVALID_CN=0",
+                      "Test-Path -LiteralPath $reg","REBOOT=ReallySuppress"):
+            self.assertIn(value,script)
+        self.assertNotIn("ENABLE_FILTER=1",script)
+        self.assertNotIn("ExecutionPolicy",script)
+        self.assertNotIn("EncodedCommand",script)
+        self.assertLess(max(map(len,script.splitlines())),7900)
+        profile = base64.b64decode(re.search(r"FromBase64String\('([A-Za-z0-9+/=]+)'\)", script)[1]).decode("utf-16")
+        self.assertEqual(profile,registry_profile("https://mfa.example.org:8443/pi","pilot","AD","pilot"))
+        self.assertLess(script.index("Get-AuthenticodeSignature"),script.index("reg.exe import"))
+        self.assertLess(script.index("reg.exe import"),script.index("msiexec.exe"))
+
+    def test_reject_unsafe_values(self):
+        for kw in ({"computer":"*"},{"computer":"PILOT1;exit"},{"dns_domain":"ad.example.org'"},
+                   {"dns_domain":"ad"},{"unc":r"C:\temp\pi.msi"},
+                   {"unc":r"\\.\C$\pi.msi"},{"unc":r"\\server\share\..\pi.msi"},
+                   {"unc":r"\\server\share\pi%PATH%.msi"},{"unc":r"\\server\share\pi&foo.msi"},
+                   {"sha256":"abc"}, {"signer":"abcd"}):
+            with self.subTest(kw=kw),self.assertRaises(ApiError):
+                self.script(**kw)
+
+    def test_fingerprint(self):
+        from pathlib import Path
+        import hashlib
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"test.msi"
+            p.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1")+b"test")
+            self.assertEqual(pilot_msi_sha256(p),hashlib.sha256(p.read_bytes()).hexdigest())
+            p.write_bytes(b"not an msi")
+            with self.assertRaises(ApiError):
+                pilot_msi_sha256(p)
 
 
 if __name__ == "__main__":

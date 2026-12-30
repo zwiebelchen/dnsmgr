@@ -132,3 +132,107 @@ def registry_profile(base, realm, domain, mode, *, attested=False):
                                       "autologon_domain", "autologon_password")]
     lines += ["", f"[{REG}\\realm-mapping]", _reg_value(domain, realm), ""]
     return "\r\n".join(lines)
+
+
+def pilot_msi_sha256(path):
+    """Fingerprint a selected, already obtained vendor MSI. Never download it."""
+    import hashlib
+    from pathlib import Path
+    p = Path(path)
+    if p.suffix.lower() != ".msi" or not p.is_file() or not 0 < p.stat().st_size <= 1024**3:
+        raise ApiError("Select the approved 64-bit privacyIDEA 3.8 MSI (up to 1 GiB).")
+    digest = hashlib.sha256()
+    try:
+        with p.open("rb") as source:
+            if source.read(8) != bytes.fromhex("d0cf11e0a1b11ae1"):
+                raise ApiError("File is not an MSI compound document.")
+            source.seek(0)
+            for block in iter(lambda: source.read(1024*1024), b""):
+                digest.update(block)
+    except OSError as exc:
+        raise ApiError("Cannot read selected MSI.") from exc
+    return digest.hexdigest()
+
+
+def pilot_startup_script(base, realm, domain, *, computer, dns_domain, unc, sha256, signer):
+    """Single CMD for GPMC Computer Startup Scripts, not an enforcement policy.
+
+    Only a fresh x86-64 Windows 10/11 AD member matching BOTH machine name
+    and AD DNS domain is eligible. No upgrade or modification of an existing
+    provider. MSI copied to a randomly named protected directory, verified
+    against both an approved file hash and a trusted signer before execution.
+    """
+    import base64
+    computer = domain_name(computer)
+    dns_domain = dns_domain.strip().lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", dns_domain) or len(dns_domain) > 253:
+        raise ApiError("Enter the AD DNS domain, e.g. ad.example.org")
+    # A narrowly defined UNC path: no quotes, metacharacters, device paths,
+    # dot segments, ADS or trailing spaces/dots in path components.
+    parts = unc.split("\\")
+    if (len(parts) < 5 or parts[:2] != ["",""] or len(unc) > 240
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}",parts[2])
+            or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]{0,95}",p)
+                   or p.endswith(("."," ")) for p in parts[3:])
+            or not parts[-1].lower().endswith(".msi")):
+        raise ApiError("Use a read-only domain share UNC path to the vendor MSI.")
+    if not re.fullmatch(r"[a-fA-F0-9]{64}",sha256):
+        raise ApiError("Enter the exact approved MSI SHA-256.")
+    signer = signer.replace(" ","").upper()
+    if not re.fullmatch(r"[A-F0-9]{40}",signer):
+        raise ApiError("Enter the approved Authenticode signer certificate thumbprint (40 hex digits).")
+    profile = registry_profile(base, realm, domain, "pilot")
+    encoded = base64.b64encode(profile.encode("utf-16")).decode("ascii")
+    reg = REG.replace("HKEY_LOCAL_MACHINE", "HKLM:")
+    provider = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{7BAF541E-F8E0-4EDF-B69A-BD2771139E8E}"
+    provider_filter = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Provider Filters\{34065473-D75F-4BC2-9782-E98E63ED0D41}"
+    # All interpolated values have restricted syntax. PowerShell source stays
+    # readable in the CMD; no execution-policy changes or encoded commands.
+    ps = (
+        "$ErrorActionPreference='Stop';"
+        f"if($env:COMPUTERNAME -ine '{computer}'){{exit 0}};"
+        "if(-not [Environment]::Is64BitProcess -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64'){exit 1};"
+        "$cs=Get-CimInstance Win32_ComputerSystem;$os=Get-CimInstance Win32_OperatingSystem;"
+        f"if(-not $cs.PartOfDomain -or $cs.DomainRole -ne 1 -or $cs.Domain -ine '{dns_domain}' -or "
+        "$os.ProductType -ne 1 -or ([version]$os.Version).Major -ne 10){exit 1};"
+        "if([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -ne 'S-1-5-18'){exit 1};"
+        f"$reg='{reg}';"
+        f"if((Test-Path -LiteralPath $reg) -or (Test-Path -LiteralPath '{provider}') -or "
+        f"(Test-Path -LiteralPath '{provider_filter}')){{exit 0}};"
+        "$dir=Join-Path $env:SystemRoot ('System32\\ice2k-pi-'+[guid]::NewGuid().ToString('N'));"
+        "$log=Join-Path $env:SystemRoot 'Logs\\ice2k-privacyidea-pilot.log';"
+        "$started=$false;"
+        "try{"
+        "New-Item -ItemType Directory -Path $dir | Out-Null;"
+        "$msi=Join-Path $dir 'provider.msi';$profile=Join-Path $dir 'pilot.reg';"
+        f"Copy-Item -LiteralPath '{unc}' -Destination $msi;"
+        f"if((Get-FileHash -Algorithm SHA256 -LiteralPath $msi).Hash -ine '{sha256.upper()}'){{throw 'MSI hash mismatch'}};"
+        "$sig=Get-AuthenticodeSignature -LiteralPath $msi;"
+        f"if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne '{signer}'){{throw 'Invalid or unexpected MSI signer'}};"
+        # Import safe defaults before MSI registers the filter, and again
+        # after MSI to retain the selected profile; existing configs never touched.
+        f"[IO.File]::WriteAllBytes($profile,[Convert]::FromBase64String('{encoded}'));"
+        "$started=$true;& reg.exe import $profile /reg:64 | Out-Null;"
+        "if($LASTEXITCODE -ne 0){throw 'Pilot profile import failed'};"
+        "$quoted=[char]34+$msi+[char]34;"
+        "$proc=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\msiexec.exe') -ArgumentList "
+        "@('/i',$quoted,'/qn','/norestart','REBOOT=ReallySuppress','ENABLE_FILTER=0','CPUS_LOGON=0d','CPUS_UNLOCK=0d','CPUS_CREDUI=0d',"
+        "'SSL_IGNORE_UNKNOWN_CA=0','SSL_IGNORE_INVALID_CN=0','TWO_STEP_SEND_PASSWORD=0','TWO_STEP_SEND_EMPTY_PASSWORD=0','USERNAME_PASSWORD=1') -Wait -PassThru;"
+        "if($proc.ExitCode -notin @(0,3010)){throw ('MSI failed: '+$proc.ExitCode)};"
+        "& reg.exe import $profile /reg:64 | Out-Null;if($LASTEXITCODE -ne 0){throw 'Post-install profile import failed'};"
+        "if((Get-ItemPropertyValue -LiteralPath $reg -Name enable_filter) -ne '0'){throw 'Filter state unexpected'};"
+        f"if(-not (Test-Path -LiteralPath '{provider}')){{throw 'Provider registration missing'}};"
+        "Add-Content -LiteralPath $log -Value ((Get-Date).ToString('s')+' Optional pilot installed; MSI exit '+$proc.ExitCode);exit 0"
+        "}catch{"
+        "if($started -and (Test-Path -LiteralPath $reg)){Set-ItemProperty -LiteralPath $reg -Name enable_filter -Value '0' -ErrorAction SilentlyContinue};"
+        "Add-Content -LiteralPath $log -Value ((Get-Date).ToString('s')+' Failed: '+$_.Exception.Message);exit 1"
+        "}finally{if(Test-Path -LiteralPath $dir){Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue}}"
+    )
+    command = '%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -Command "& {' + ps + '}"'
+    if len(command) > 7900 or any(c in ps for c in ('"', '%', '\r', '\n')):
+        raise ApiError("Generated startup command is not safe for CMD.")
+    return ("@echo off\r\n"
+            "rem ice2k privacyIDEA 3.8 optional pilot; never enforces MFA.\r\n"
+            f"rem Target {computer}.{dns_domain}; MSI SHA256 {sha256.upper()}\r\n"
+            "rem Use only in an explicitly scoped test OU. No upgrade or existing-install repair.\r\n"
+            + command + "\r\nexit /b %ERRORLEVEL%\r\n")

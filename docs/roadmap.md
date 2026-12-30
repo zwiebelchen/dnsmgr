@@ -55,8 +55,9 @@ vorgezogen und ausdrücklich dokumentiert.
   (TOTP, WebAuthn oder alternativ; geprüfter Client-Flow, realer Login-Test offen).
   Windows-Domänenanmeldung ohne Smartcard: privacyIDEA-TOTP-Pilot in adfs
   mit HTTPS-API-Prüfung und Windows-Provider-Profilen; lokaler Container-Assistent
-  für privacyIDEA 3.14 implementiert. Echter Container-Test, MSI-Installation,
-  GPO-Rollout und echte Windows-Anmeldung offen.
+  für privacyIDEA 3.14 implementiert. Optionaler signatur-/hashgeprüfter MSI-Pilot
+  über vorhandene GPMC-Startskripte implementiert; echter Container-/Windows-Test
+  weiterhin offen. Kein automatischer GPO-Link/Filterzwang.
   Smartcard/PKINIT ausdrücklich zurückgestellt. Keine Behauptung, dass IPA
   Trust-OTP oder Keycloak allein Windows-Logon/SMB absichert. Geplante
   Prioritäten 16, 17, 31 usw. bleiben bestehen.

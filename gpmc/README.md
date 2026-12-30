@@ -57,3 +57,20 @@ Geprüft gegen Samba-AD 4.19: sichern, in vorhandene, gelöschte und halb gelös
 Objekte wiederherstellen, kopieren, filtern (`samba-tool gpo aclcheck` ohne Befund),
 Verknüpfungen, Vererbung, Bericht, Delegierung (Anmeldung als berechtigter Benutzer),
 WMI-Filter, Modellierung samt Loopback. Nicht geprüft: Wirkung auf echten Windows-Clients.
+
+
+## privacyIDEA-Pilot / privacyIDEA pilot
+
+Das vorhandene GPO-Startskript-Frontend kann das von `adfs` exportierte,
+rechnerspezifische **GPO-MSI-Pilot (.cmd)** übernehmen. Neues unverknüpftes
+GPO anlegen, Computer → Windows-Einstellungen → Skripts → Starten →
+Hinzufügen → Durchsuchen, Datei in SYSVOL kopieren lassen; keine Parameter.
+Nur isolierte Pilot-OU verknüpfen, niemals Domänenstamm oder DCs. Signierter
+MSI, SHA-256 und optionaler Credential Provider (Filter aus) vorbereitet in
+adfs. Keine automatische Verknüpfung oder MFA-Erzwingung. Siehe
+[adfs-README](../adfs/README.md).
+
+English: create an unlinked GPO, use Computer Configuration / Windows Settings /
+Scripts / Startup / Add / Browse to copy the generated pilot CMD to SYSVOL,
+no parameters. Link only to an isolated test OU. No domain-wide installation,
+automatic GPO linking or enforced MFA; see the linked adfs instructions.

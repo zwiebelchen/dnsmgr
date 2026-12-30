@@ -314,7 +314,7 @@ upgrades or partial-deployment overwrite. Live container/AD/Windows tests pendin
    nicht auf produktive Clients verteilen.
 
 **Grenze:** Der API-Pilot allein beweist weder echte Windows-MFA noch
-vollständige Erzwingung; GPO-Rollout, automatisches MSI-Deployment,
+vollständige Erzwingung; automatisches GPO-Verknüpfen, MFA-Erzwingung per GPO,
 Offline-Token-Regeln und native Ende-zu-Ende-Tests fehlen. Kein Schutz von
 direktem Kerberos, NTLM, SMB, LDAP, Dienstkonten oder anderen nicht vom
 Credential Provider erfassten Wegen. Nicht auf DCs oder produktiven Rechnern
@@ -340,12 +340,69 @@ remote logon/unlock, RDP/NLA, wrong AD password, missing/wrong OTP, network
 failure and recovery. Only then attest and export the enforcement .reg
 for that single test PC. The filter excludes alternatives for logon/unlock;
 CredUI deliberately retains alternatives. Recovery .reg disables the filter.
-No automatic MSI deployment, GPO rollout, offline token management,
-or real client test yet. Direct Kerberos/NTLM/SMB/LDAP and service accounts
+Optional MSI pilot deployment uses the startup-script export below. No automatic
+GPO linking/enforcement, offline token management or real client test yet. Direct Kerberos/NTLM/SMB/LDAP and service accounts
 are not protected by a Windows credential provider. No smartcards; no changes
 to Samba AD or FreeIPA.
 
+### GPO-MSI-Pilot (optional, kein Filterzwang / no enforced filtering)
+
+Der Knopf **GPO-MSI-Pilot (.cmd)** ist nach einem frischen, bestandenen
+HTTPS-API-Pilot verfügbar. Vorher Recovery-Datei exportieren und tatsächlich
+Offline-Recovery testen, CA im Computerkontospeicher des Test-PCs vertrauen.
+Nur originale, signierte privacyIDEA-Provider-Version 3.8 x64 mit geeigneter
+Lizenz verwenden. MSI lokal auswählen, identische Datei auf einer
+schreibgeschützten SMB-Freigabe für das Test-Computerkonto bereitstellen
+(z.B. per bestehender Dateifreigabe-Verwaltung). In den Windows-Dateieigenschaften
+digitale Signatur und Herausgeber prüfen; Zertifikatdetails → Fingerabdruck.
+Rechnername (ein einzelner AMD64-Windows-10/11-AD-Mitgliedsclient),
+AD-DNS-Domäne, UNC-MSI-Pfad, Fingerabdruck (40 Hex-Zeichen) im Assistenten
+angeben. SHA-256 wird aus der ausgewählten MSI berechnet; keine Speicherung
+von Anmeldedaten, kein automatischer MSI-Download oder Lizenzumgang.
+
+1. In vorhandener Gruppenrichtlinienverwaltung `gpmc` **Gruppenrichtlinienobjekte**
+   ein neues, unverknüpftes GPO anlegen.
+2. Bearbeiten → Computerkonfiguration → Windows-Einstellungen →
+   Skripts (Starten/Herunterfahren) → Starten → Hinzufügen → Durchsuchen.
+   Exportierte CMD wählen und Kopieren nach SYSVOL bestätigen; keine Parameter.
+3. Nur mit isolierter Test-OU verknüpfen; keine Domänenstamm-Verknüpfung,
+   keine DCs. Neustart mit erreichbarem DC und Freigabe. Skript läuft als SYSTEM,
+   prüft exakten Namen, AD-Domäne, Mitglieds-/Clientrolle und AMD64.
+   Es kopiert die MSI in ein zufällig benanntes Verzeichnis unter System32,
+   prüft SHA-256 und gültige Authenticode-Signatur samt festem Fingerabdruck.
+   Vor und nach Installation wird ausschließlich das optionale Pilotprofil
+   (Filter aus) geschrieben. Kein Neustart erzwungen, keine Änderung bestehender
+   Provider-Konfiguration und keine Upgrade/Repair-Versuche.
+4. Ergebnis: `C:\Windows\Logs\ice2k-privacyidea-pilot.log` (bei nicht zutreffendem
+   Ziel/Bestandsinstallation keine Installationsaktion). Fehlende Freigabe,
+   falscher Hash/Signatur, Installation-/Importfehler verhindern Erfolg.
+   Teilinstallation am Pilot-PC kontrolliert prüfen/reparieren, nicht per GPO
+   erneut überschreiben. GPO nach erfolgreichem Test entkoppeln; Entkoppeln
+   deinstalliert die MSI nicht. Nur nach den vollständigen Client-Tests
+   das separate Ein-Rechner-Erzwingungsprofil erwägen. Kein GPO-Filterzwang.
+
+English: select **GPO-MSI-Pilot (.cmd)** after the API pilot. Approve the signed
+vendor 3.8 x64 MSI and license, select the local file, publish the identical MSI
+on a read-only SMB share available to the isolated computer account, enter one
+AMD64 Windows 10/11 AD member's name and AD DNS domain, MSI UNC path and the
+verified Authenticode signer thumbprint (40 hexadecimal digits, Windows file
+properties). The assistant calculates the file hash. Trust the CA and test
+offline recovery before starting. In existing GPMC create an unlinked GPO,
+edit Computer Configuration → Windows Settings → Scripts (Startup/Shutdown)
+→ Startup → Add → Browse, accept copying the CMD into SYSVOL, no parameters.
+Link only to the isolated pilot OU. Startup script checks exact client/domain,
+SYSTEM, workstation role, architecture, approved hash and valid signed MSI.
+It installs only on a fresh machine, applies the optional profile with filter
+off, never forces a restart or repairs/upgrades an existing provider. Review
+C:/Windows/Logs/ice2k-privacyidea-pilot.log. Unlink the GPO after the test;
+unlinking does not uninstall. Recover/uninstall incomplete installations
+locally. No automatic GPO link or filter enforcement, no actual Windows run
+yet. The script generator has automated tests; PowerShell and MSI behavior
+must still be validated on the target Windows pilot.
+
 References:
+- https://privacyidea-credential-provider.readthedocs.io/en/v3.8.0.0/installation.html
+- https://github.com/privacyidea/privacyidea-credential-provider/blob/v3.8.0.0/WiXSetup/Product.wxs
 - https://www.freeipa.org/page/Windows_authentication_against_FreeIPA
 - https://privacyidea.readthedocs.io/en/stable/installation/index.html
 - https://privacyidea-credential-provider.readthedocs.io/en/v3.8.0.0/configuration.html
