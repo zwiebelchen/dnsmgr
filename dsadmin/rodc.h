@@ -64,6 +64,12 @@ inline bool ordinary(const Record& r,const std::string& domainSid,const std::set
     }
     return seenPrimary;
 }
+// "B:96:<hex>:CN=..." -> "CN=..."; gewöhnliche DNs bleiben
+inline std::string plainDn(const std::string& v) {
+    if (v.compare(0,2,"B:")!=0) return v;
+    size_t a=v.find(':',2), b=a==std::string::npos?a:v.find(':',a+1);
+    return b==std::string::npos?v:v.substr(b+1);
+}
 inline bool mayRemoveDeny(const std::string& sid,const std::string& domainSid) {
     // All default/built-in/foreign identities remain protected.
     return msa::domainPrincipal(sid,domainSid);

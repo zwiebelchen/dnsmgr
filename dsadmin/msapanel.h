@@ -20,7 +20,7 @@ inline bool run(FXWindow* owner,const std::vector<std::string>& cmd,std::string&
     for (auto& s:cmd) args.push_back(s.c_str());
     raw.clear();
     if (runAsRootCaptured(args,raw)!=0)
-        return error(owner,"Samba meldet einen Fehler. Zustand erneut prüfen:\n"+condenseSambaToolError(raw));
+        return error(owner,"Samba meldet einen Fehler:\n\n"+condenseSambaToolError(raw));
     return true;
 }
 inline const std::vector<std::string>& accountAttrs() {
@@ -109,17 +109,17 @@ inline bool loadState(const DomainInfo& domain,State& state) {
     return true;
 }
 inline std::string keyStatus(const State& state) {
-    if (!state.writable) return "Nur Lesen: gMSA benötigt Profil und AD-Funktionsebenen ab 2012 sowie einen schreibbaren DC mit nativer Samba-Unterstützung.";
-    if (!state.keysReadable) return "KDS-Stammschlüssel nicht lesbar – neue gMSA gesperrt.";
-    if (state.keys.empty()) return "Keine KDS-Stammschlüssel vorhanden.";
-    if (!state.usable()) return "KDS-Schlüssel vorhanden, aber noch nicht verwendbar (Wartezeit mindestens 10 Stunden).";
-    return "Verwendbarer KDS-Stammschlüssel am lokalen DC vorhanden.";
+    if (!state.writable) return "Nur Anzeige. Zum Ändern sind tools=srv12, die Funktionsebenen Windows Server 2012\nund eine Samba-Version mit \"samba-tool service-account\" nötig.";
+    if (!state.keysReadable) return "Der KDS-Stammschlüssel lässt sich nicht lesen. Neue Konten sind deshalb gesperrt.";
+    if (state.keys.empty()) return "Es gibt noch keinen KDS-Stammschlüssel. Erstellen Sie ihn mit \"KDS-Schlüssel...\".";
+    if (!state.usable()) return "Der KDS-Stammschlüssel ist noch nicht verwendbar. Das dauert mindestens 10 Stunden.";
+    return "Der KDS-Stammschlüssel ist verwendbar.";
 }
 inline bool getTrustees(FXWindow* owner,const Record& r,std::vector<std::string>& values) {
     std::string raw;
     if (!run(owner,msa::membership("show",first(r,"samaccountname")),raw)) return false;
     if (!msa::parseMembership(raw,first(r,"dn"),values))
-        return error(owner,"Samba konnte die Berechtigungsliste nicht eindeutig ausgeben. Änderungen gesperrt.");
+        return error(owner,"Die Liste der Berechtigten ließ sich nicht lesen.");
     return true;
 }
 inline bool lookup(const std::string& base,const std::string& filter,const std::vector<std::string>& attrs,
@@ -180,7 +180,7 @@ inline std::string keyInfo(const State& s) {
         int64_t start,created;
         if (!msa::keyMetadata(k,start,created)) continue;
         v+="\n"+first(k,"name")+"\nErstellt: "+utc(created)+"\nNutzbar ab (AD): "+utc(start)+
-           "\n"+(msa::usableKey(k,std::time(nullptr))?"Lokale Zeitprüfung bestanden":"Warten / Zeit und Replikation prüfen")+"\n";
+           "\n"+(msa::usableKey(k,std::time(nullptr))?"Verwendbar":"Noch nicht verwendbar")+"\n";
     }
     return v;
 }
@@ -191,162 +191,102 @@ inline bool stillCurrent(const DomainInfo& domain,const State& s,const Record* o
     auto* r=find(rows,account);
     return old?(r && pso::same(*old,*r)):!r;
 }
-inline bool form(FXWindow* owner,const State& s,bool create,std::string& account,std::string& hostname,int& days) {
-    ice2kui::Dlg d(owner,create?"Neues gruppenverwaltetes Dienstkonto":"DNS-Hostname ändern");
-    auto row=[&](const char* title,const std::string& value) {
-        auto* line=new FXHorizontalFrame(&d,LAYOUT_FILL_X);
-        new FXLabel(line,title,NULL,JUSTIFY_LEFT|LAYOUT_FIX_WIDTH,0,0,185,0);
-        auto* f=new FXTextField(line,36,NULL,0,FRAME_SUNKEN|FRAME_THICK|LAYOUT_FILL_X);
-        f->setText(value.c_str()); return f;
-    };
-    auto* n=row(create?"Name (ohne $)":"Anmeldename",account); if (!create) n->disable();
-    auto* h=row("DNS-Hostname (FQDN)",hostname);
-    FXTextField* i=nullptr;
-    if (create) i=row("Kennwortintervall (Tage)",std::to_string(days));
-    new FXLabel(&d,create?"Samba erzeugt das Kennwort automatisch.\nZunächst keine zusätzlichen Hosts oder Gruppen berechtigt.\n"
-                       "Nativer Standard-Administratorzugriff bleibt bestehen.\nDNS, SPNs und Dienste werden nicht eingerichtet."
-                       :"Dienstabhängigkeiten und SPNs vor einer DNS-Namensänderung prüfen.\n"
-                        "Das Kennwortintervall bleibt unverändert.",NULL,JUSTIFY_LEFT);
+inline bool form(FXWindow* owner,const State& s,bool create,std::string& account,std::string& hostname,int& days,const Record& old) {
+    using namespace ice2kui;
+    Dlg d(owner,create?FXString("Neues gruppenverwaltetes Dienstkonto"):FXString("Eigenschaften von ")+account.c_str());
+    const bool change=create||(s.writable&&msa::gmsa(old)&&msa::sam(account));
+    auto* m=new FXMatrix(&d,2,MATRIX_BY_COLUMNS|LAYOUT_FILL_X,0,0,0,0,0,0,0,4,8,6);
+    label(m,"&Name:");              auto* n=field(m,create?"":account,38);
+    if(!create) n->disable();
+    label(m,"&DNS-Hostname:");      auto* h=field(m,hostname,38);
+    if(!change) h->disable();
+    label(m,"&Kennwort ändern alle (Tage):"); auto* i=field(m,create?std::to_string(days):first(old,"msds-managedpasswordinterval"),8);
+    if(!create) {
+        i->disable();
+        text(&d,"Dienstprinzipalnamen:");
+        auto* l=listBox(&d,90,{{"Name",400}});
+        auto spn=old.equal_range("serviceprincipalname");
+        for(auto it=spn.first;it!=spn.second;++it) l->appendItem(fx(it->second));
+        text(&d,change?"Prüfen Sie vor einer Umbenennung, welche Dienste den alten DNS-Namen verwenden.":"Dieses Konto lässt sich hier nur ansehen.");
+    } else text(&d,"Das Kennwort erzeugt und wechselt das Active Directory selbst. Fügen Sie danach die Server hinzu,\ndie es abrufen dürfen. DNS-Eintrag und Dienst richten Sie getrennt ein.");
     d.okCancel([&]{
-        std::string entered=n->getText().text(), dns=h->getText().text();
+        if(!change) return true;
+        std::string entered=trimmed(n->getText()), dns=trimmed(h->getText());
         int interval=days;
-        if ((create && (!msa::name(entered)||!pso::bounded(i->getText().text(),interval,1,365))) ||
-             !msa::fqdn(dns,s.realm)) return d.fail("Name: 1–15 ASCII-Buchstaben, Ziffern oder innere Bindestriche.\n"
-                "DNS-Hostname: gültiger FQDN in dieser Domäne. Intervall: 1–365 Tage.");
+        if(create&&!msa::name(entered)) return d.fail("Der Name darf 1 bis 15 Zeichen lang sein und aus Buchstaben ohne Umlaute, Ziffern und Bindestrichen bestehen.");
+        if(!msa::fqdn(dns,s.realm)) return d.fail("Der DNS-Hostname muss vollständig sein und zu dieser Domäne gehören.");
+        if(create&&!pso::bounded(trimmed(i->getText()),interval,1,365)) return d.fail("Geben Sie eine Zahl von 1 bis 365 Tagen ein.");
         account=create?entered+"$":entered; hostname=dns; days=interval; return true;
     });
-    return d.execute(PLACEMENT_OWNER)!=0;
+    return d.execute(PLACEMENT_OWNER)!=0&&change;
 }
-inline void manage(FXWindow* owner,const DomainInfo& domain) {
-    enum Action {Close,New,Details,Edit,Grant,Revoke,Delete,Keys,CreateKey,Refresh};
-    std::string previous;
-    for (;;) {
-        State s;
-        std::vector<Record> rows;
-        if (!loadState(domain,s)||!inventory(s.base,rows)) {
-            error(owner,"Lokaler Samba-DC, RootDSE oder Dienstkonten nicht vollständig lesbar. Keine Änderung."); return;
-        }
-        if (ice2kedition::tools()<ice2kedition::Srv12)
-            rows.erase(std::remove_if(rows.begin(),rows.end(),[](const auto& r){return msa::gmsa(r);}),rows.end());
-        ice2kui::Dlg d(owner,"Verwaltete Dienstkonten");
-        new FXLabel(&d,keyStatus(s).c_str(),NULL,JUSTIFY_LEFT);
-        new FXLabel(&d,"Anmeldename · Typ · DNS-Hostname · Kennwortintervall (Tage)");
-        auto* list=new FXList(&d,NULL,0,LIST_BROWSESELECT|FRAME_SUNKEN|FRAME_THICK|LAYOUT_FIX_WIDTH|LAYOUT_FIX_HEIGHT,0,0,700,245);
-        int selected=0;
-        for (size_t j=0;j<rows.size();++j) {
-            auto& r=rows[j]; const auto account=first(r,"samaccountname");
-            list->appendItem((account+"    "+(msa::gmsa(r)?"gMSA":"MSA (nur Lesen)")+"    "+
-                first(r,"dnshostname")+"    "+first(r,"msds-managedpasswordinterval")).c_str());
-            if (account==previous) selected=static_cast<int>(j);
-        }
-        if (!rows.empty()) list->setCurrentItem(selected);
-        else new FXLabel(&d,"Keine Dienstkonten in diesem Profil vorhanden.",NULL,JUSTIFY_LEFT);
-        Action act=Close;
-        auto button=[&](FXComposite* p,const char* label,Action a,bool enable) {
-            auto* b=d.button(p,label,[&,a]{act=a;d.finish(true);},LAYOUT_FILL_X);
-            if (!enable) b->disable();
-        };
-        auto* b=new FXHorizontalFrame(&d,LAYOUT_FILL_X|PACK_UNIFORM_WIDTH);
-        button(b,"Neue gMSA...",New,s.writable&&s.usable());
-        button(b,"Details...",Details,!rows.empty());
-        button(b,"DNS-Hostname ändern...",Edit,s.writable&&!rows.empty());
-        button(b,"Löschen...",Delete,s.writable&&!rows.empty());
-        auto* c=new FXHorizontalFrame(&d,LAYOUT_FILL_X|PACK_UNIFORM_WIDTH);
-        button(c,"Abruf erlauben...",Grant,s.writable&&!rows.empty());
-        button(c,"Abruf entziehen...",Revoke,s.writable&&!rows.empty());
-        button(c,"KDS-Schlüssel...",Keys,s.writable);
-        button(c,"Ersten KDS-Schlüssel erstellen...",CreateKey,s.writable&&s.keysReadable&&s.keys.empty());
-        auto* end=new FXHorizontalFrame(&d,LAYOUT_FILL_X);
-        button(end,"Aktualisieren",Refresh,true); button(end,"Schließen",Close,true);
-        if (!d.execute(PLACEMENT_OWNER)||act==Close) return;
-        if (act==Refresh) continue;
-        if (act==Keys) { report(owner,"KDS-Stammschlüssel – nur Metadaten",keyInfo(s)); continue; }
-        if (act==CreateKey) {
-            if (!confirm(owner,"Der erste KDS-Stammschlüssel gilt für die gesamte Gesamtstruktur.\n"
-                "Nur einmal und koordiniert auf einem DC erstellen. Native Samba-Wartezeit, kein Rückdatieren.\n"
-                "Replikation auf alle DCs und mindestens 10 Stunden Wartezeit vor Nutzung prüfen. Erstellen?")) continue;
+enum Action { New, Edit, Grant, Revoke, Delete };
+inline std::string pick(FXWindow* owner,const DomainInfo& domain) {
+    std::vector<GroupEntry> c;
+    for (auto& e:listMemberCandidates(domain)) if (e.icon!=resico_user) c.push_back(e);
+    GroupPickerDialog p(owner,domain.realm,c,"Computer oder Gruppe auswählen",resico_server);
+    if (!p.execute(PLACEMENT_OWNER) || p.getResult().empty()) return "";
+    if (p.getResult().size()>1) { error(owner,"Es kann nur ein Objekt ausgewählt werden."); return ""; }
+    return c[p.getResult()[0]].sam.text();
+}
+inline void createKey(FXWindow* owner,const DomainInfo& domain,const State& s) {
+            if (!confirm(owner,"Der KDS-Stammschlüssel gilt für die gesamte Gesamtstruktur und wird nur einmal gebraucht.\n"
+                "Verwenden lässt er sich erst nach mindestens 10 Stunden, wenn alle Domänencontroller ihn haben.\n\n"
+                "Möchten Sie den Schlüssel erstellen?")) return;
             State fresh;
             if (!loadState(domain,fresh)||!fresh.writable||!fresh.keysReadable||!fresh.keys.empty()||fresh.config!=s.config) {
-                error(owner,"KDS-Zustand hat sich geändert oder ist nicht eindeutig lesbar."); continue;
+                error(owner,"Es gibt inzwischen einen KDS-Stammschlüssel, oder er lässt sich nicht lesen."); return;
             }
             std::string raw;
-            if (!run(owner,{"samba-tool","domain","kds","root-key","create"},raw)) continue;
+            if (!run(owner,{"samba-tool","domain","kds","root-key","create"},raw)) return;
             State after;
             if (!loadState(domain,after)||!after.keysReadable||after.keys.size()!=1)
-                error(owner,"Erstellung gemeldet, aber Rückleseprüfung nicht eindeutig. Nicht wiederholen!");
-            else report(owner,"KDS-Stammschlüssel erstellt – Wartestatus",keyInfo(after));
-            continue;
-        }
+                error(owner,"Samba hat den Schlüssel gemeldet, er steht aber nicht wie erwartet im Verzeichnis. Erstellen Sie keinen zweiten, bevor das geklärt ist.");
+            else report(owner,"KDS-Stammschlüssel erstellt",keyInfo(after));
+}
+inline void perform(FXWindow* owner,const DomainInfo& domain,const State& s,const std::vector<Record>& rows,int act,int idx,const std::string& member) {
         bool create=act==New;
-        int idx=list->getCurrentItem();
-        if (!create && (idx<0||static_cast<size_t>(idx)>=rows.size())) continue;
+                if (!create && (idx<0||static_cast<size_t>(idx)>=rows.size())) return;
         Record old=create?Record{}:rows[idx];
         std::string account=create?"":first(old,"samaccountname"), dns=create?"":first(old,"dnshostname");
-        previous=account;
-        if (act==Details) {
-            std::string v="Anmeldename: "+account+"\nTyp: "+(msa::gmsa(old)?"gMSA":"MSA (nur Lesen)")+
-              "\nDN: "+first(old,"dn")+"\nDNS-Hostname: "+dns+"\nKennwortintervall: "+first(old,"msds-managedpasswordinterval")+" Tage\n";
-            auto spn=old.equal_range("serviceprincipalname");
-            v+="\nService Principal Names (nur Lesen):\n";
-            for (auto it=spn.first;it!=spn.second;++it) v+=it->second+"\n";
-            if (msa::gmsa(old)&&msa::sam(account)) {
-                std::vector<std::string> trustees;
-                if (getTrustees(owner,old,trustees)) {
-                    v+="\nDirekte Abrufberechtigungen (keine Kennwörter):\n";
-                    for (auto& t:trustees) v+=t+"\n";
-                    if (trustees.empty()) v+="Keine\n";
-                } else v+="\nAbrufliste nicht lesbar.\n";
-            }
-            report(owner,"Dienstkonto "+account,v); continue;
-        }
         if (!s.writable || (!create && (!msa::gmsa(old)||!msa::sam(account)||first(old,"msds-groupmsamembership").empty()))) {
-            error(owner,"Dieses Konto kann nicht sicher über die native gMSA-Verwaltung bearbeitet werden. Nur Details."); continue;
+            error(owner,"Dieses Konto lässt sich hier nur ansehen."); return;
         }
         int days=30;
         Record trustee; std::string targetName;
         std::vector<std::string> before;
         if (create||act==Edit) {
-            if (create&&!s.usable()) {error(owner,"Kein verwendbarer KDS-Stammschlüssel.");continue;}
-            if (!form(owner,s,create,account,dns,days)) continue;
-            if (!create&&fold(dns)==fold(first(old,"dnshostname"))) continue;
-            if (!unique(s,account,dns,create?nullptr:&old)) {error(owner,"Name/DNS-Hostname ist bereits vergeben oder nicht eindeutig prüfbar.");continue;}
-            if (!confirm(owner,(create?"Neues gMSA anlegen: ":"DNS-Hostname des Dienstkontos ändern: ")+account+"\n"+dns+"\nFortfahren?")) continue;
+            if (create&&!s.usable()) {error(owner,"Kein verwendbarer KDS-Stammschlüssel.");return;}
+            if (!form(owner,s,create,account,dns,days,old)) return;
+            if (!create&&fold(dns)==fold(first(old,"dnshostname"))) return;
+            if (!unique(s,account,dns,create?nullptr:&old)) {error(owner,"Der Name oder der DNS-Hostname ist schon vergeben.");return;}
+            if (!confirm(owner,(create?"Neues gMSA anlegen: ":"DNS-Hostname des Dienstkontos ändern: ")+account+"\n"+dns+"\nFortfahren?")) return;
         } else if (act==Grant||act==Revoke) {
-            if (!getTrustees(owner,old,before)) continue;
-            if (act==Revoke) {
-                std::string v="Aktuell direkt berechtigt:\n";
-                for (auto& t:before) v+=t+"\n";
-                report(owner,"Direkte Abrufberechtigungen",v);
-            }
-            FXString input;
-            if (!mmc::askText(owner,act==Grant?"Abruf erlauben":"Abruf entziehen",
-                    "Anmeldename (sAMAccountName; Computer mit $):",input,true)) continue;
-            targetName=input.text();
+            if (!getTrustees(owner,old,before)) return;
+            targetName=member.empty()?pick(owner,domain):member;
+            if (targetName.empty()) return;
             if (!principal(s,targetName,trustee) || (act==Grant&&!eligible(s,trustee))) {
-                error(owner,"Ziel nicht eindeutig zulässig. Neue Freigaben nur an lokale Domänencomputer oder eigens angelegte globale Sicherheitsgruppen mit ausschließlich direkten Computermitgliedern (max. 256).");continue;
+                error(owner,"Wählen Sie einen Computer dieser Domäne oder eine globale Sicherheitsgruppe aus, die nur Computer enthält (höchstens 256).");return;
             }
             bool already=std::find(before.begin(),before.end(),fold(first(trustee,"dn")))!=before.end();
-            if (already==(act==Grant)) {error(owner,"Die direkte Abrufberechtigung hat bereits den gewünschten Zustand.");continue;}
+            if (already==(act==Grant)) {error(owner,"Das Konto steht schon in der Liste.");return;}
             std::string msg=(act==Grant?"Kennwortabruf erlauben für: ":"Kennwortabruf entziehen für: ")+first(trustee,"dn")+
                 "\nDienstkonto: "+account+"\nSID: "+msa::sid(first(trustee,"objectsid"))+
                 "\nDas berechtigt zur Nutzung der Dienstidentität bzw. verändert den Zugriff.\n"
                 "Gruppenmitgliedschaft, Replikation und bereits ausgegebene Anmeldedaten separat beachten.";
-            if (!confirm(owner,msg)) continue;
+            if (!confirm(owner,msg)) return;
         } else if (act==Delete) {
-            FXString input;
-            if (!mmc::askText(owner,"Dienstkonto löschen",
-                ("Dienste können ausfallen. Zum endgültigen Löschen "+account+" eingeben:").c_str(),input,true)||
-                std::string(input.text())!=account) continue;
-        } else continue;
+            if (!confirm(owner,"Dienste, die sich mit \""+account+"\" anmelden, laufen danach nicht mehr. Möchten Sie das Dienstkonto löschen?")) return;
+        } else return;
         State fresh; std::vector<Record> current;
-        if (!stillCurrent(domain,s,create?nullptr:&old,account,fresh,current)) {error(owner,"Domäne oder Dienstkonto wurde verändert/ist nicht mehr lesbar.");continue;}
-        if (create&&(!fresh.usable()||!unique(fresh,account,dns))) {error(owner,"KDS oder Name nicht mehr eindeutig.");continue;}
-        if (act==Edit&&!unique(fresh,account,dns,&old)) {error(owner,"DNS-Hostname nicht mehr verfügbar.");continue;}
+        if (!stillCurrent(domain,s,create?nullptr:&old,account,fresh,current)) {error(owner,"Das Dienstkonto wurde inzwischen geändert. Wiederholen Sie den Vorgang.");return;}
+        if (create&&(!fresh.usable()||!unique(fresh,account,dns))) {error(owner,"Der Name ist inzwischen vergeben, oder der KDS-Stammschlüssel fehlt.");return;}
+        if (act==Edit&&!unique(fresh,account,dns,&old)) {error(owner,"Der DNS-Hostname ist inzwischen vergeben.");return;}
         if (act==Grant||act==Revoke) {
             Record checked; std::vector<std::string> seen;
             if (!principal(fresh,targetName,checked)||!pso::same(trustee,checked)||
                 (act==Grant&&!eligible(fresh,checked))||!getTrustees(owner,old,seen)||seen!=before) {
-                error(owner,"Zielkonto oder Berechtigungen wurden inzwischen verändert."); continue;
+                error(owner,"Die Berechtigungen wurden inzwischen geändert. Wiederholen Sie den Vorgang."); return;
             }
         }
         std::vector<std::string> command;
@@ -355,7 +295,7 @@ inline void manage(FXWindow* owner,const DomainInfo& domain) {
         else if (act==Delete) command=msa::remove(account);
         else command=msa::membership(act==Grant?"add":"remove",account,msa::sid(first(trustee,"objectsid")),s.domainSid);
         std::string raw;
-        if (!run(owner,command,raw)) continue;
+        if (!run(owner,command,raw)) return;
         std::vector<Record> after; bool ok=inventory(s.base,after);
         auto* saved=ok?find(after,account):nullptr;
         if (ok&&act==Delete) {
@@ -386,9 +326,82 @@ inline void manage(FXWindow* owner,const DomainInfo& domain) {
                 ok=ok&&getTrustees(owner,*saved,got)&&msa::membershipChange(before,got,first(trustee,"dn"),act==Grant);
             }
         } else ok=false;
-        if (!ok) error(owner,"Samba meldet Erfolg, aber lokale Rückleseprüfung nicht bestätigt. Zustand prüfen; nicht blind erneut ausführen.");
-        else ice2kui::information(owner,MBOX_OK,"Verwaltete Dienstkonten","Änderung am lokalen DC verifiziert. Replikation und Dienstanmeldung separat prüfen.");
-        previous=account;
-    }
+        if (!ok) error(owner,"Samba hat die Änderung gemeldet, sie steht aber nicht wie erwartet im Verzeichnis. Prüfen Sie das Konto, bevor Sie sie wiederholen.");
+}
+inline void manage(FXWindow* owner,const DomainInfo& domain) {
+    using namespace ice2kui;
+    State s;
+    std::vector<Record> rows;
+    std::vector<std::string> trustees;
+    Dlg d(owner,"Verwaltete Dienstkonten");
+    d.button(d.buttons(),"Schließen",[&]{d.finish(true);},BUTTON_DEFAULT|BUTTON_INITIAL);
+    auto* status=text(&d," ");
+    auto* upper=row(&d);
+    auto* p=new FXVerticalFrame(upper,LAYOUT_FILL_X,0,0,0,0,0,0,0,0,0,0);
+    auto* list=listBox(p,150,{{"Name",130},{"Typ",150},{"DNS-Hostname",230},{"Kennwortwechsel",110}});
+    auto* side=new FXVerticalFrame(upper,PACK_UNIFORM_WIDTH,0,0,0,0,0,0,0,0,0,6);
+    text(&d,"&Kennwort darf abgerufen werden von:");
+    auto* lower=row(&d);
+    p=new FXVerticalFrame(lower,LAYOUT_FILL_X,0,0,0,0,0,0,0,0,0,0);
+    auto* who=listBox(p,110,{{"Name",220},{"Domänendienstordner",380}});
+    auto* side2=new FXVerticalFrame(lower,PACK_UNIFORM_WIDTH,0,0,0,0,0,0,0,0,0,6);
+    std::vector<FXButton*> writers;
+    auto showWho=[&]{
+        who->clearItems(); trustees.clear();
+        const int i=list->currentRow();
+        if (i<0||i>=(int)rows.size()||!s.writable||!msa::gmsa(rows[i])||!msa::sam(first(rows[i],"samaccountname"))) return;
+        if (!getTrustees(&d,rows[i],trustees)) return;
+        for (auto& t:trustees) who->appendItem(fx(t.compare(0,5,"<sid=")==0?t:std::string(dnLeafName(t).text())+"\t"+dnToFolder(t).text()));
+    };
+    auto load=[&](const std::string& keep){
+        list->clearItems();
+        if (!loadState(domain,s)||!inventory(s.base,rows)) { rows.clear(); s.writable=false; d.fail("Der Domänencontroller oder die Dienstkonten ließen sich nicht vollständig lesen."); }
+        if (ice2kedition::tools()<ice2kedition::Srv12)
+            rows.erase(std::remove_if(rows.begin(),rows.end(),[](const auto& r){return msa::gmsa(r);}),rows.end());
+        int sel=0;
+        for (size_t i=0;i<rows.size();++i) {
+            auto& r=rows[i]; const std::string a=first(r,"samaccountname"),t=first(r,"msds-managedpasswordinterval");
+            list->appendItem(fx(a+"\t"+(msa::gmsa(r)?"Gruppenverwaltet (gMSA)":"Verwaltet (MSA)")+"\t"+first(r,"dnshostname")+"\t"+(t.empty()?"":"alle "+t+" Tage")));
+            if (a==keep) sel=(int)i;
+        }
+        if (!rows.empty()) list->selectRow(sel);
+        status->setText(fx(keyStatus(s)));
+        for (auto* b:writers) setOn(b,s.writable);
+        showWho();
+    };
+    auto act=[&](int a,const std::string& member){
+        const int i=list->currentRow();
+        if (a!=New&&(i<0||i>=(int)rows.size())) { d.fail("Wählen Sie ein Dienstkonto aus."); return; }
+        const std::string keep=a==New?"":first(rows[i],"samaccountname");
+        perform(&d,domain,s,rows,a,i,member);
+        load(keep);
+    };
+    list->setTarget(d.on(showWho,SEL_SELECTED));
+    writers.push_back(d.button(side,"&Neu...",[&]{
+        if (!s.usable()) { d.fail(keyStatus(s)); return; }
+        act(New,"");
+    }));
+    d.button(side,"&Eigenschaften",[&]{
+        const int i=list->currentRow();
+        if (i<0||i>=(int)rows.size()) { d.fail("Wählen Sie ein Dienstkonto aus."); return; }
+        if (s.writable&&msa::gmsa(rows[i])&&msa::sam(first(rows[i],"samaccountname"))) { act(Edit,""); return; }
+        std::string a=first(rows[i],"samaccountname"),h=first(rows[i],"dnshostname"); int days=30;
+        form(&d,s,false,a,h,days,rows[i]);
+    });
+    writers.push_back(d.button(side,"&Löschen",[&]{act(Delete,"");}));
+    writers.push_back(d.button(side,"KDS-&Schlüssel...",[&]{
+        if (!s.keysReadable||!s.keys.empty()) { report(&d,"KDS-Stammschlüssel",keyInfo(s)); return; }
+        createKey(&d,domain,s);
+        load("");
+    }));
+    writers.push_back(d.button(side2,"&Hinzufügen...",[&]{act(Grant,"");}));
+    writers.push_back(d.button(side2,"En&tfernen",[&]{
+        const int i=who->currentRow();
+        if (i<0||i>=(int)trustees.size()) { d.fail("Wählen Sie einen Eintrag aus."); return; }
+        const std::string sam=trustees[i].compare(0,5,"<sid=")==0?"":ldapiReadAttr(trustees[i],"sAMAccountName");
+        if (sam.empty()) d.fail("Das Konto ließ sich nicht lesen."); else act(Revoke,sam);
+    }));
+    load("");
+    d.execute(PLACEMENT_OWNER);
 }
 } // namespace msapanel

@@ -46,5 +46,7 @@ int main() {
     assert(!mayRemoveDeny("S-1-5-32-544",domain));
     assert(!mayRemoveDeny("S-1-5-21-4-5-6-1401",domain));
     assert(mayRemoveDeny(domain+"-1401",domain));
+    assert(plainDn("B:4:AB12:CN=x,DC=y")=="CN=x,DC=y");
+    assert(plainDn("CN=x,DC=y")=="CN=x,DC=y");
     std::cout<<"RODC PRP model tests passed.\n";
 }

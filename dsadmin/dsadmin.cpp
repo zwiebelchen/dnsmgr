@@ -10642,7 +10642,7 @@ static std::string rdnEscape(const std::string& v) {
 
 #include "psopanel.h"
 #include "msapanel.h"
-#include "rodcpanel.h"
+#include "computerprops.h"
 
 static bool isOU(const FXString& relDN);
 
@@ -10696,7 +10696,7 @@ public:
 		ID_FIND,
 		ID_ADD_TO_GROUP, ID_NEW_CONTACT, ID_NEW_DYNGROUP, ID_CONTACT_PROPS, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK,
 		ID_ENABLE_ACCOUNT, ID_DISABLE_ACCOUNT, ID_RESET_COMPUTER, ID_COPY_USER, ID_OPSMASTER, ID_FILTER,
-		ID_NEW_QUERY, ID_NEW_QFOLDER, ID_EDIT_QUERY, ID_EXPORT_QUERY, ID_IMPORT_QUERY, ID_DELETE_QUERY, ID_RENAME_QUERY, ID_MULTI_PROPS, ID_PSO, ID_MSA, ID_RODC
+		ID_NEW_QUERY, ID_NEW_QFOLDER, ID_EDIT_QUERY, ID_EXPORT_QUERY, ID_IMPORT_QUERY, ID_DELETE_QUERY, ID_RENAME_QUERY, ID_MULTI_PROPS, ID_PSO, ID_MSA, ID_COMPUTER_PROPS
 	};
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -10724,7 +10724,7 @@ public:
 	long onOpsMaster(FXObject*, FXSelector, void*);
 	long onPso(FXObject*, FXSelector, void*);
 	long onMsa(FXObject*, FXSelector, void*);
-	long onRodc(FXObject*, FXSelector, void*);
+	long onComputerProperties(FXObject*, FXSelector, void*);
 	long onFilter(FXObject*, FXSelector, void*);
 	long onNewQuery(FXObject*, FXSelector, void*);
 	long onNewQueryFolder(FXObject*, FXSelector, void*);
@@ -10757,7 +10757,7 @@ public:
 FXDEFMAP(DsAdminWindow) DsAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_PSO, DsAdminWindow::onPso),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_MSA, DsAdminWindow::onMsa),
-	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_RODC, DsAdminWindow::onRodc),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_COMPUTER_PROPS, DsAdminWindow::onComputerProperties),
 	FXMAPFUNC(SEL_CHANGED, DsAdminWindow::ID_TREE, DsAdminWindow::onTreeChanged),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, DsAdminWindow::ID_TREE, DsAdminWindow::onTreeRightClick),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, DsAdminWindow::ID_LIST, DsAdminWindow::onListRightClick),
@@ -11131,10 +11131,7 @@ void DsAdminWindow::treeMenu(FXMenuPane* menu) {
 	fillNewMenu(console->submenu(menu, "&Neu"));
 	if (relDN.empty()) new FXMenuCommand(menu, "Betriebs&master...", NULL, this, ID_OPSMASTER);
 	if (domain.isDC && relDN.empty() && ice2kedition::tools() >= ice2kedition::Srv08)
-		new FXMenuCommand(menu, "Kennwortrichtlinien (&PSO)...", NULL, this, ID_PSO);
-	if (domain.isDC && ice2kedition::tools() >= ice2kedition::Srv08 &&
-	    (relDN.empty() || lowerCopy(relDN.text())=="ou=domain controllers"))
-		new FXMenuCommand(menu, "RODC-Kennwortreplikation...", NULL, this, ID_RODC);
+		new FXMenuCommand(menu, "&Kennworteinstellungen...", NULL, this, ID_PSO);
 	if (domain.isDC && ice2kedition::tools() >= ice2kedition::Srv08R2 &&
 	    (relDN.empty() || lowerCopy(relDN.text()) == "cn=managed service accounts"))
 		new FXMenuCommand(menu, "Verwaltete &Dienstkonten...", NULL, this, ID_MSA);
@@ -11196,6 +11193,7 @@ void DsAdminWindow::listMenu(FXMenuPane* menu) {
 	new FXMenuCommand(menu, "&Umbenennen", NULL, this, ID_RENAME_OBJECT);
 	if (obj.type == OBJ_USER) new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_USER_PROPS);
 	else if (obj.type == OBJ_GROUP) new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_GROUP_PROPS);
+	else if (obj.type == OBJ_COMPUTER) new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_COMPUTER_PROPS);
 	else if (kind == "contact") new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_CONTACT_PROPS);
 	else if (obj.type == OBJ_OU) {
 		propertiesFromList = true;
@@ -11304,8 +11302,12 @@ long DsAdminWindow::onResetComputer(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
-long DsAdminWindow::onRodc(FXObject*, FXSelector, void*) {
-	if (ice2kedition::tools()>=ice2kedition::Srv08) rodcpanel::manage(this,domain);
+long DsAdminWindow::onComputerProperties(FXObject*, FXSelector, void*) {
+	const int idx = list->currentRow();
+	if (idx < 0 || idx >= (int)currentObjects.size() || currentObjects[idx].type != OBJ_COMPUTER) return 1;
+	const DirObject obj = currentObjects[idx];
+	computerprops::show(this, domain, obj);
+	onRefresh(NULL, 0, NULL);
 	return 1;
 }
 
@@ -11511,6 +11513,8 @@ long DsAdminWindow::onListDoubleClick(FXObject*, FXSelector, void*) {
 			return onUserProperties(NULL, 0, NULL);
 		case OBJ_GROUP:
 			return onGroupProperties(NULL, 0, NULL);
+		case OBJ_COMPUTER:
+			return onComputerProperties(NULL, 0, NULL);
 		case OBJ_OU:
 		case OBJ_CONTAINER:
 			for (auto& kv : itemToRelDN) {

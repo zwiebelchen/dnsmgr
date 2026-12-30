@@ -1,6 +1,7 @@
 // Included after dsadmin's existing local LDAPI / root / UI helpers.
 #pragma once
 #include "pso.h"
+#include "../common/ui/dlg.h"
 
 namespace psopanel {
 inline bool search(const std::string& base, const char* scope, const std::string& filter,
@@ -56,10 +57,10 @@ inline const pso::Record* find(const std::vector<pso::Record>& rows,const std::s
     return nullptr;
 }
 inline bool fail(FXWindow* owner,const char* msg) {
-    ice2kui::error(owner,MBOX_OK,"Kennwortrichtlinien (PSO)","%s",msg); return false;
+    ice2kui::error(owner,MBOX_OK,"Kennworteinstellungen","%s",msg); return false;
 }
 inline bool confirm(FXWindow* owner,const char* msg) {
-    return ice2kui::question(owner,MBOX_YES_NO,"Kennwortrichtlinien (PSO)","%s",msg)==MBOX_CLICKED_YES;
+    return ice2kui::question(owner,MBOX_YES_NO,"Kennworteinstellungen","%s",msg)==MBOX_CLICKED_YES;
 }
 inline bool run(FXWindow* owner,const std::vector<std::string>& cmd,std::string& raw) {
     if (cmd.empty()) return fail(owner,"Ungültige Einstellungen.");
@@ -68,7 +69,7 @@ inline bool run(FXWindow* owner,const std::vector<std::string>& cmd,std::string&
     raw.clear();
     if (runAsRootCaptured(args,raw)!=0) {
         auto msg=condenseSambaToolError(raw);
-        return fail(owner,("Samba meldet einen Fehler. Zustand erneut prüfen:\n"+msg).c_str());
+        return fail(owner,("Samba meldet einen Fehler:\n\n"+msg).c_str());
     }
     return true;
 }
@@ -79,110 +80,90 @@ inline void report(FXWindow* owner,const std::string& title,const std::string& v
     new FXButton(&dlg,"Schließen",NULL,&dlg,FXDialogBox::ID_ACCEPT,BUTTON_NORMAL|LAYOUT_RIGHT);
     dlg.execute(PLACEMENT_OWNER);
 }
+// Aufbau nach "Kennworteinstellungen erstellen" im Active Directory-Verwaltungscenter
 inline bool edit(FXWindow* owner,std::string& name,pso::Settings& s,bool create) {
-    FXDialogBox dlg(owner,create?"Neue Kennwortrichtlinie":"Kennwortrichtlinie bearbeiten",
-        DECOR_TITLE|DECOR_BORDER|DECOR_CLOSE,0,0,520,0);
-    auto* body=new FXVerticalFrame(&dlg,LAYOUT_FILL_X|LAYOUT_FILL_Y,0,0,0,0,12,12,12,12);
-    auto row=[&](const char* title,const std::string& value) {
-        auto* line=new FXHorizontalFrame(body,LAYOUT_FILL_X);
-        new FXLabel(line,title,NULL,JUSTIFY_LEFT|LAYOUT_FIX_WIDTH,0,0,290,0);
-        auto* f=new FXTextField(line,20,NULL,0,FRAME_SUNKEN|FRAME_THICK|LAYOUT_FILL_X);
-        f->setText(value.c_str()); return f;
+    using namespace ice2kui;
+    Dlg d(owner,create?FXString("Kennworteinstellungen erstellen"):FXString("Kennworteinstellungen: ")+name.c_str());
+    auto* top=new FXMatrix(&d,2,MATRIX_BY_COLUMNS|LAYOUT_FILL_X,0,0,0,0,0,0,0,4,8,6);
+    label(top,"&Name:");
+    auto* n=field(top,name,40); if(!create) n->disable();
+    label(top,"&Rangfolge:");
+    auto* pr=field(top,std::to_string(s.precedence),8);
+    auto* two=new FXHorizontalFrame(&d,LAYOUT_FILL_X,0,0,0,0,0,0,0,0,10,0);
+    struct Num { FXCheckButton* on; FXTextField* f; int pso::Settings::* val; int lo,hi; const char* what; };
+    std::vector<Num> nums;
+    // Kontrollkästchen mit Zahl darunter; aus bedeutet 0
+    auto num=[&](FXComposite* p,const char* check,const char* what,int pso::Settings::* val,int lo,int hi,int fallback) {
+        auto* c=new FXCheckButton(p,check);
+        c->setCheck(s.*val!=0);
+        auto* r=row(p); r->setPadLeft(20);
+        label(r,what);
+        auto* f=field(r,std::to_string(s.*val?s.*val:fallback),7);
+        nums.push_back({c,f,val,lo,hi,what});
+        auto upd=[c,f]{if(c->getCheck()) f->enable(); else f->disable();};
+        c->setTarget(d.on(upd)); upd();
     };
-    auto* n=row("Name",name); if (!create) n->disable();
-    struct Field { int* val; int lo,hi; FXTextField* edit; };
-    std::vector<Field> fields;
-    auto number=[&](const char* title,int& val,int lo,int hi) {
-        fields.push_back({&val,lo,hi,row(title,std::to_string(val))});
-    };
-    number("Rangfolge (kleiner = vorrangig)",s.precedence,1,pso::maxPrecedence);
-    number("Kennwortchronik",s.history,0,1024);
-    number("Mindestlänge",s.length,0,255);
-    number("Mindestalter (Tage)",s.minAge,0,pso::maxDays);
-    number("Höchstalter (Tage, 0 = unbegrenzt)",s.maxAge,0,pso::maxDays);
-    number("Sperrschwelle (0 = aus)",s.threshold,0,65535);
-    number("Sperrdauer (Min., 0 = manuell)",s.duration,0,pso::maxMins);
-    number("Fehlversuche zurücksetzen (Min.)",s.window,0,pso::maxMins);
-    auto* complexity=new FXCheckButton(body,"Kennwortkomplexität erforderlich");
-    auto* reversible=new FXCheckButton(body,"Umkehrbare Kennwortverschlüsselung (unsicher)");
+    auto* left=new FXVerticalFrame(two,0,0,0,0,0,0,0,0,0,0,6);
+    auto* g=group(left,"Kennwort");
+    num(g,"&Minimale Kennwortlänge erzwingen","Minimale Kennwortlänge (Zeichen):",&pso::Settings::length,1,255,7);
+    num(g,"Kennwort&chronik erzwingen","Anzahl der gespeicherten Kennwörter:",&pso::Settings::history,1,1024,24);
+    auto* complexity=new FXCheckButton(g,"Kennwort muss &Komplexitätsvoraussetzungen entsprechen");
+    auto* reversible=new FXCheckButton(g,"Kennwort mit &umkehrbarer Verschlüsselung speichern");
     complexity->setCheck(s.complexity); reversible->setCheck(s.reversible);
-    new FXLabel(body,create?"Explizite Vorschlagswerte; die neue Richtlinie bleibt unzugewiesen.\n"
-                           "Die Werte vor dem Speichern an die eigene Domäne anpassen."
-                           :"Änderungen an bereits zugewiesenen Richtlinien wirken auf Konten.",NULL,JUSTIFY_LEFT);
-    auto* buttons=new FXHorizontalFrame(body,LAYOUT_FILL_X|PACK_UNIFORM_WIDTH);
-    new FXButton(buttons,"Speichern",NULL,&dlg,FXDialogBox::ID_ACCEPT,BUTTON_NORMAL|LAYOUT_RIGHT);
-    new FXButton(buttons,"Abbrechen",NULL,&dlg,FXDialogBox::ID_CANCEL,BUTTON_NORMAL|LAYOUT_RIGHT);
-    while (dlg.execute(PLACEMENT_OWNER)) {
+    auto* right=new FXVerticalFrame(two,LAYOUT_FILL_X,0,0,0,0,0,0,0,0,0,6);
+    g=group(right,"Kennwortalteroptionen");
+    num(g,"M&inimales Kennwortalter erzwingen","Benutzer kann das Kennwort nicht ändern innerhalb von (Tagen):",&pso::Settings::minAge,1,pso::maxDays,1);
+    num(g,"M&aximales Kennwortalter erzwingen","Benutzer muss das Kennwort ändern nach (Tagen):",&pso::Settings::maxAge,1,pso::maxDays,42);
+    g=group(right,"Kontosperrung");
+    auto* lock=new FXCheckButton(g,"Kontosperrungsrichtlinie &erzwingen");
+    lock->setCheck(s.threshold!=0);
+    auto* m=new FXMatrix(g,2,MATRIX_BY_COLUMNS,0,0,0,0,20,0,0,0,8,4);
+    label(m,"Zulässige fehlgeschlagene Anmeldeversuche:"); auto* th=field(m,std::to_string(s.threshold?s.threshold:5),7);
+    label(m,"Zähler zurücksetzen nach (Minuten):");           auto* wi=field(m,std::to_string(s.window?s.window:30),7);
+    text(g,"Konto wird gesperrt:")->setPadLeft(20);
+    auto* r=row(g); r->setPadLeft(20);
+    auto* forTime=new FXRadioButton(r,"Für eine Dauer &von (Minuten):",NULL,0,RADIOBUTTON_NORMAL|LAYOUT_CENTER_Y);
+    auto* du=field(r,std::to_string(s.duration?s.duration:30),7);
+    r=row(g); r->setPadLeft(20);
+    auto* manual=new FXRadioButton(r,"&Bis ein Administrator das Konto manuell entsperrt");
+    forTime->setCheck(s.duration!=0); manual->setCheck(s.duration==0);
+    auto locks=[=]{
+        const bool on=lock->getCheck();
+        for(FXWindow* w:{(FXWindow*)th,(FXWindow*)wi,(FXWindow*)forTime,(FXWindow*)manual}) setOn(w,on);
+        setOn(du,on&&forTime->getCheck());
+    };
+    d.radios({forTime,manual},locks);
+    lock->setTarget(d.on(locks)); locks();
+    if(!create) text(&d,"Änderungen wirken sofort auf alle Konten, für die diese Einstellungen gelten.");
+    d.okCancel([&]{
         std::string entered=n->getText().text();
-        bool ok=pso::safeName(entered);
-        for (auto& f:fields) {
-            if (!pso::bounded(f.edit->getText().text(),*f.val,f.lo,f.hi)) ok=false;
+        if(!pso::safeName(entered)) return d.fail("Der Name darf aus Buchstaben ohne Umlaute, Ziffern, Leerzeichen und . _ - $ bestehen.");
+        pso::Settings now=s;
+        auto take=[&](FXTextField* f,int& val,int lo,int hi,const std::string& what){
+            if(pso::bounded(trimmed(f->getText()),val,lo,hi)) return true;
+            return d.fail(what+"\n\nGeben Sie eine Zahl von "+std::to_string(lo)+" bis "+std::to_string(hi)+" ein.");
+        };
+        if(!take(pr,now.precedence,1,pso::maxPrecedence,"Rangfolge:")) return false;
+        for(auto& x:nums) {
+            int v=0;
+            if(x.on->getCheck()&&!take(x.f,v,x.lo,x.hi,x.what)) return false;
+            now.*x.val=v;
         }
-        s.complexity=complexity->getCheck(); s.reversible=reversible->getCheck();
-        if (!ok || !pso::valid(s)) {
-            fail(&dlg,"Name oder Werte ungültig. Erlaubt: ASCII-Buchstaben, Ziffern, Leerzeichen, . _ - $\n"
-                "Mindestalter muss kleiner als Höchstalter sein (außer 0).\n"
-                "Bei aktiver Sperre muss das Rücksetzintervall positiv sein und darf die Sperrdauer\n"
-                "(außer bei manueller Entsperrung) nicht überschreiten.");
-            continue;
+        now.threshold=0;
+        if(lock->getCheck()) {
+            if(!take(th,now.threshold,1,65535,"Zulässige fehlgeschlagene Anmeldeversuche:")||!take(wi,now.window,1,pso::maxMins,"Zähler zurücksetzen nach:")) return false;
+            now.duration=0;
+            if(forTime->getCheck()&&!take(du,now.duration,1,pso::maxMins,"Dauer der Sperre:")) return false;
         }
-        if (s.reversible && !confirm(&dlg,"Umkehrbare Verschlüsselung ist praktisch Klartextspeicherung.\n"
-                    "Möchten Sie diese Einstellung ausdrücklich speichern?")) continue;
-        name=entered; return true;
-    }
-    return false;
+        now.complexity=complexity->getCheck(); now.reversible=reversible->getCheck();
+        if(!pso::valid(now)) return d.fail("Das minimale Kennwortalter muss kleiner sein als das maximale.\nDer Zähler darf nicht später zurückgesetzt werden, als die Sperre dauert.");
+        if(now.reversible&&!s.reversible&&!confirm(&d,"Umkehrbar verschlüsselte Kennwörter sind fast so unsicher wie Klartext. Möchten Sie die Einstellung verwenden?")) return false;
+        name=entered; s=now; return true;
+    });
+    return d.execute(PLACEMENT_OWNER)!=0;
 }
 
-// Modal list with explicit commands; refresh after each command.
-class Chooser : public FXDialogBox {
-    FXDECLARE(Chooser)
-    FXList* list=nullptr;
-    int action=0;
-protected:
-    Chooser() {}
-public:
-    enum { New=FXDialogBox::ID_LAST, Edit, Details, Assign, Unassign, Delete, Effective, Refresh };
-    Chooser(FXWindow* owner,const std::vector<pso::Record>& rows,const std::string& previous)
-      : FXDialogBox(owner,"Fein abgestufte Kennwortrichtlinien (PSO)",
-          DECOR_TITLE|DECOR_BORDER|DECOR_CLOSE|DECOR_RESIZE,0,0,760,410) {
-        auto* main=new FXVerticalFrame(this,LAYOUT_FILL_X|LAYOUT_FILL_Y,0,0,0,0,12,12,12,12);
-        new FXLabel(main,"Kennwortrichtlinien der lokalen AD-Domäne",NULL,JUSTIFY_LEFT);
-        new FXLabel(main,"Rangfolge · Name · direkte Zuweisungen (Benutzer/globale Sicherheitsgruppen)",NULL,JUSTIFY_LEFT);
-        list=new FXList(main,NULL,0,LIST_BROWSESELECT|FRAME_SUNKEN|FRAME_THICK|LAYOUT_FILL_X|LAYOUT_FILL_Y);
-        int selected=0;
-        for (size_t i=0;i<rows.size();++i) {
-            auto& r=rows[i];
-            auto name=pso::first(r,"name");
-            std::string line=pso::first(r,"msds-passwordsettingsprecedence")+"    "+name+
-                "    ("+std::to_string(pso::links(r).size())+")";
-            list->appendItem(line.c_str());
-            if (name==previous) selected=static_cast<int>(i);
-        }
-        if (!rows.empty()) list->setCurrentItem(selected);
-        else new FXLabel(main,"Keine Kennwortrichtlinien vorhanden.",NULL,JUSTIFY_LEFT);
-        auto* b=new FXHorizontalFrame(main,LAYOUT_FILL_X|PACK_UNIFORM_WIDTH);
-        auto button=[&](FXComposite* p,const char* label,int id,bool needsSelection) {
-            auto* w=new FXButton(p,label,NULL,this,id,BUTTON_NORMAL|LAYOUT_FILL_X);
-            if (needsSelection && rows.empty()) w->disable();
-        };
-        button(b,"Neu...",New,false); button(b,"Bearbeiten...",Edit,true);
-        button(b,"Details...",Details,true); button(b,"Löschen...",Delete,true);
-        auto* c=new FXHorizontalFrame(main,LAYOUT_FILL_X|PACK_UNIFORM_WIDTH);
-        button(c,"Zuweisen...",Assign,true); button(c,"Zuweisung entfernen...",Unassign,true);
-        button(c,"Wirksam für Benutzer...",Effective,false); button(c,"Aktualisieren",Refresh,false);
-        new FXButton(main,"Schließen",NULL,this,FXDialogBox::ID_CANCEL,BUTTON_NORMAL|LAYOUT_RIGHT);
-    }
-    long onAction(FXObject*,FXSelector sel,void*) {
-        action=FXSELID(sel);
-        return handle(this,FXSEL(SEL_COMMAND,FXDialogBox::ID_ACCEPT),nullptr);
-    }
-    int selected() const { return list->getCurrentItem(); }
-    int choice() const { return action; }
-};
-FXDEFMAP(Chooser) ChooserMap[]={
-    FXMAPFUNCS(SEL_COMMAND,Chooser::New,Chooser::Refresh,Chooser::onAction)
-};
-FXIMPLEMENT(Chooser,FXDialogBox,ChooserMap,ARRAYNUMBER(ChooserMap))
+enum { New, Edit, Assign, Unassign, Delete };
 
 inline bool target(const std::string& base,const std::string& account,pso::Record& r) {
     if (!pso::safeName(account)) return false;
@@ -204,120 +185,98 @@ inline bool user(const pso::Record& r) {
 inline bool eligible(const pso::Record& r) {
     return user(r) || (hasClass(r,"group") && pso::globalSecurityGroup(pso::first(r,"grouptype")));
 }
-inline void effective(FXWindow* owner,const std::string& base) {
-    FXString input;
-    if (!mmc::askText(owner,"Wirksame Kennwortrichtlinie","Anmeldename (sAMAccountName) eines Benutzers:",input,true)) return;
-    std::string account=input.text(), raw;
+// Anmeldename eines Benutzers oder einer globalen Sicherheitsgruppe
+inline std::string pick(FXWindow* owner,const FXString& realm,const std::string& base,bool usersOnly) {
+    DomainInfo dom; dom.baseDN=base.c_str();
+    std::vector<GroupEntry> c;
+    for (auto& e:listMemberCandidates(dom)) if (e.icon==resico_user || (!usersOnly && e.icon==resico_users)) c.push_back(e);
+    GroupPickerDialog p(owner,realm,c,usersOnly?"Benutzer auswählen":"Benutzer oder Gruppe auswählen",resico_user);
+    if (!p.execute(PLACEMENT_OWNER) || p.getResult().empty()) return "";
+    if (p.getResult().size()>1) { fail(owner,"Es kann nur ein Objekt ausgewählt werden."); return ""; }
+    return c[p.getResult()[0]].sam.text();
+}
+inline void effective(FXWindow* owner,const FXString& realm,const std::string& base) {
+    std::string account=pick(owner,realm,base,true), raw;
+    if (account.empty()) return;
     pso::Record r;
-    if (!target(base,account,r) || !user(r)) { fail(owner,"Kein eindeutig lesbares Benutzerkonto mit diesem Anmeldenamen."); return; }
+    if (!target(base,account,r) || !user(r)) { fail(owner,"Das Benutzerkonto ließ sich nicht lesen."); return; }
     // Ask Samba itself: direct-user precedence, inherited groups, AD tie-breaking.
     if (!run(owner,{"samba-tool","domain","passwordsettings","pso","show-user",account},raw)) return;
     if (raw.find("Password information for PSO '")!=std::string::npos) {
-        report(owner,"Wirksame Kennwortrichtlinie – "+account,raw);
+        report(owner,"Resultierende Kennworteinstellungen: "+account,raw);
     } else if (raw.find("The default domain settings apply.")!=std::string::npos) {
         std::string defaults;
         if (run(owner,{"samba-tool","domain","passwordsettings","show"},defaults))
-            report(owner,"Wirksame Kennwortrichtlinie – "+account,raw+"\n"+defaults);
-    } else fail(owner,"Samba hat keine eindeutige wirksame Richtlinie zurückgegeben.");
+            report(owner,"Resultierende Kennworteinstellungen: "+account,raw+"\n"+defaults);
+    } else fail(owner,"Die resultierende Richtlinie ließ sich nicht feststellen.");
 }
-inline void manage(FXWindow* owner,const DomainInfo& domain) {
-    std::string base=domain.baseDN.text(), previous;
-    if (!domain.isDC || base.empty() || !available(base)) {
-        fail(owner,"PSO benötigen einen erreichbaren lokalen Samba-AD-DC mit Domänenfunktionsebene ab 2008 und lesbarem PSO-Container."); return;
-    }
-    for (;;) {
-        std::vector<pso::Record> rows;
-        if (!inventory(base,rows)) { fail(owner,"PSO-Inventar nicht vollständig lesbar. Keine Änderung durchgeführt."); return; }
-        Chooser dlg(owner,rows,previous);
-        if (!dlg.execute(PLACEMENT_OWNER)) return;
-        int action=dlg.choice(), index=dlg.selected();
-        if (action==Chooser::Refresh) continue;
-        if (action==Chooser::Effective) { effective(owner,base); continue; }
-        bool create=action==Chooser::New;
-        if (!create && (index<0 || static_cast<size_t>(index)>=rows.size())) continue;
+// Eine Änderung ausführen und zurücklesen
+inline bool perform(FXWindow* owner,const DomainInfo& domain,const std::vector<pso::Record>& rows,int action,int index,const std::string& member) {
+        const std::string base=domain.baseDN.text();
+        bool create=action==New;
+        if (!create && (index<0 || static_cast<size_t>(index)>=rows.size())) return false;
         pso::Record old=create?pso::Record{}:rows[index];
         std::string name=create?"":pso::first(old,"name"), raw, account;
-        previous=name;
-        if (action==Chooser::Details) {
-            std::string detail="Name: "+name+"\n";
-            for (auto& attr:pso::attrs()) {
-                auto k=pso::fold(attr);
-                if (k=="objectguid" || k=="name" || k=="msds-psoappliesto") continue;
-                detail+=attr+": "+pso::first(old,k)+"\n";
-            }
-            detail+="\nDirekte Zuweisungen (DN):\n";
-            for (auto& link:pso::links(old)) detail+=link+"\n";
-            if (pso::links(old).empty()) detail+="Keine\n";
-            // Human-readable values as reported by Samba; raw inventory also works for unusual names.
-            if (pso::safeName(name) && run(owner,{"samba-tool","domain","passwordsettings","pso","show",name},raw))
-                detail=raw+"\nLDAP-Rohwerte:\n"+detail;
-            report(owner,"Kennwortrichtlinie – "+name,detail); continue;
-        }
         if (!create && !pso::safeName(name)) {
-            fail(owner,"Dieser vorhandene Name enthält Zeichen, die der Samba-PSO-CLI nicht sicher übergeben werden können. Nur Details sind verfügbar."); continue;
+            fail(owner,"Der Name enthält Zeichen, mit denen samba-tool nicht umgehen kann. Benennen Sie das Objekt in einem LDAP-Editor um."); return false;
         }
         pso::Settings settings, original;
         pso::Record accountRecord;
-        bool change=action==Chooser::Edit || create;
+        bool change=action==Edit || create;
         if (change) {
-            if (!create && !pso::decode(old,settings)) { fail(owner,"Externe Werte sind nicht exakt in den unterstützten Bereichen darstellbar. Bearbeiten gesperrt."); continue; }
+            if (!create && !pso::decode(old,settings)) { fail(owner,"Die Werte stammen aus einem anderen Programm und lassen sich hier nicht genau darstellen. Bearbeiten ist deshalb gesperrt."); return false; }
             original=settings;
-            if (!edit(owner,name,settings,create)) continue;
-            if (!create && settings==original) continue;
-            if (!create && !confirm(owner,"Diese Änderung kann auf alle zugewiesenen Konten wirken. Speichern?")) continue;
-        } else if (action==Chooser::Assign || action==Chooser::Unassign) {
-            if (action==Chooser::Assign && !pso::decode(old,settings)) {
-                fail(owner,"Die Einstellungen sind nicht exakt darstellbar. Neue Zuweisung gesperrt."); continue;
+            if (!edit(owner,name,settings,create)) return false;
+            if (!create && settings==original) return false;
+        } else if (action==Assign || action==Unassign) {
+            if (action==Assign && !pso::decode(old,settings)) {
+                fail(owner,"Die Werte stammen aus einem anderen Programm und lassen sich hier nicht genau darstellen. Neue Zuweisungen sind deshalb gesperrt."); return false;
             }
-            FXString input;
-            if (!mmc::askText(owner,action==Chooser::Assign?"Richtlinie zuweisen":"Zuweisung entfernen",
-                "Anmeldename (sAMAccountName) eines Benutzers oder einer globalen Sicherheitsgruppe:",input,true)) continue;
-            account=input.text();
-            if (!target(base,account,accountRecord) || (action==Chooser::Assign && !eligible(accountRecord))) {
-                fail(owner,"Konto nicht eindeutig lesbar oder kein Benutzer/keine globale Sicherheitsgruppe."); continue;
+            account=member.empty()?pick(owner,domain.realm,base,false):member;
+            if (account.empty()) return false;
+            if (!target(base,account,accountRecord) || (action==Assign && !eligible(accountRecord))) {
+                fail(owner,"Wählen Sie einen Benutzer oder eine globale Sicherheitsgruppe aus."); return false;
             }
             bool already=pso::linked(old,pso::first(accountRecord,"dn"));
-            if (already==(action==Chooser::Assign)) { fail(owner,"Die direkte Zuweisung hat bereits den gewünschten Zustand."); continue; }
-            std::string question=(action==Chooser::Assign?"Zuweisen: ":"Zuweisung entfernen: ")+pso::first(accountRecord,"dn")+
-                "\nRichtlinie: "+name+"\nDie wirksamen Kennwort- und Sperrregeln betroffener Konten können sich ändern. Fortfahren?";
-            if (!confirm(owner,question.c_str())) continue;
-        } else if (action==Chooser::Delete) {
-            if (!pso::links(old).empty()) { fail(owner,"Vor dem Löschen alle direkten Zuweisungen ausdrücklich entfernen."); continue; }
-            if (!confirm(owner,("Nicht zugewiesene Richtlinie '"+name+"' endgültig löschen?").c_str())) continue;
-        } else continue;
+            if (already==(action==Assign)) { fail(owner,"Das Konto steht schon in der Liste."); return false; }
+            if (action==Unassign && !confirm(owner,("Für \""+std::string(dnLeafName(pso::first(accountRecord,"dn")).text())+"\" gelten danach andere Kennwortregeln. Möchten Sie das Konto entfernen?").c_str())) return false;
+        } else if (action==Delete) {
+            if (!pso::links(old).empty()) { fail(owner,"Entfernen Sie zuerst alle Konten unter \"Gilt direkt für\"."); return false; }
+            if (!confirm(owner,("Möchten Sie die Kennworteinstellungen \""+name+"\" löschen?").c_str())) return false;
+        } else return false;
 
         // Re-read after the dialogs, before any write. Compare object GUID and
         // all settings/links, not just the display name. No distributed lock.
         std::vector<pso::Record> fresh;
-        if (!available(base) || !inventory(base,fresh)) { fail(owner,"Domäne/PSO-Inventar nicht mehr lesbar."); continue; }
+        if (!available(base) || !inventory(base,fresh)) { fail(owner,"Die Kennworteinstellungen ließen sich nicht mehr lesen. Es wurde nichts geändert."); return false; }
         auto* current=find(fresh,name);
         if ((create && current) || (!create && (!current || !pso::same(*current,old)))) {
-            fail(owner,"Die Richtlinie wurde inzwischen geändert/angelegt/gelöscht. Bitte neu auswählen."); continue;
+            fail(owner,"Die Kennworteinstellungen wurden inzwischen geändert. Wiederholen Sie den Vorgang."); return false;
         }
         if (change && (create || settings.precedence!=original.precedence)) {
             bool duplicate=false;
             for (auto& r:fresh) if (&r!=current && pso::first(r,"msds-passwordsettingsprecedence")==std::to_string(settings.precedence)) duplicate=true;
-            if (duplicate) { fail(owner,"Diese Rangfolge ist bereits vergeben. Wählen Sie eine eindeutige Rangfolge."); continue; }
+            if (duplicate) { fail(owner,"Diese Rangfolge ist schon vergeben. Geben Sie eine andere ein."); return false; }
         }
         if (!account.empty()) {
             pso::Record checked;
             if (!target(base,account,checked) || !pso::same(checked,accountRecord)) {
-                fail(owner,"Das Zielkonto wurde inzwischen verändert. Keine Änderung."); continue;
+                fail(owner,"Das Konto wurde inzwischen geändert. Wiederholen Sie den Vorgang."); return false;
             }
         }
         std::vector<std::string> command;
         if (change) command=pso::command(create?"create":"set",name,settings);
         else {
             command={"samba-tool","domain","passwordsettings","pso",
-                action==Chooser::Assign?"apply":action==Chooser::Unassign?"unapply":"delete",name};
+                action==Assign?"apply":action==Unassign?"unapply":"delete",name};
             if (!account.empty()) command.push_back(account);
         }
-        if (!run(owner,command,raw)) continue;
+        if (!run(owner,command,raw)) return false;
         // A successful CLI exit is not enough. Verify local readback.
         std::vector<pso::Record> after;
         bool ok=inventory(base,after);
         auto* saved=ok?find(after,name):nullptr;
-        if (ok && action==Chooser::Delete) ok=!saved;
+        if (ok && action==Delete) ok=!saved;
         else if (ok && saved) {
             ok=create || pso::first(*saved,"objectguid")==pso::first(old,"objectguid");
             if (change) {
@@ -326,7 +285,7 @@ inline void manage(FXWindow* owner,const DomainInfo& domain) {
             } else {
                 auto expected=pso::links(old);
                 auto dn=pso::first(accountRecord,"dn");
-                if (action==Chooser::Assign) expected.push_back(dn);
+                if (action==Assign) expected.push_back(dn);
                 else expected.erase(std::remove_if(expected.begin(),expected.end(),
                     [&](auto& v){return pso::fold(v)==pso::fold(dn);}),expected.end());
                 for (auto& v:expected) v=pso::fold(v);
@@ -335,10 +294,69 @@ inline void manage(FXWindow* owner,const DomainInfo& domain) {
                 ok=ok && expected==actual;
             }
         } else ok=false;
-        if (!ok) fail(owner,"Samba meldete Erfolg, die lokale Rückleseprüfung konnte ihn aber nicht bestätigen. Zustand prüfen, nicht blind wiederholen.");
-        else ice2kui::information(owner,MBOX_OK,"Kennwortrichtlinien (PSO)",
-            "Änderung am lokalen DC verifiziert. AD-Replikation und Client-Anmeldung getrennt prüfen.");
-        previous=name;
+        if (!ok) fail(owner,"Samba hat die Änderung gemeldet, sie steht aber nicht wie erwartet im Verzeichnis. Prüfen Sie die Einstellungen, bevor Sie sie wiederholen.");
+        return ok;
+}
+inline void manage(FXWindow* owner,const DomainInfo& domain) {
+    using namespace ice2kui;
+    const std::string base=domain.baseDN.text();
+    if (!domain.isDC || base.empty() || !available(base)) {
+        fail(owner,"Kennworteinstellungsobjekte benötigen die Domänenfunktionsebene Windows Server 2008 und einen erreichbaren lokalen Domänencontroller."); return;
     }
+    Dlg d(owner,"Kennworteinstellungen");
+    d.button(d.buttons(),"Schließen",[&]{d.finish(true);},BUTTON_DEFAULT|BUTTON_INITIAL);
+    text(&d,"Kennworteinstellungen gelten für einzelne Benutzer und globale Sicherheitsgruppen und haben Vorrang vor der\nDomänenrichtlinie. Treffen mehrere zu, gewinnt die kleinste Rangfolge.");
+    auto* upper=row(&d);
+    auto* lp=new FXVerticalFrame(upper,LAYOUT_FILL_X,0,0,0,0,0,0,0,0,0,0);
+    auto* list=listBox(lp,150,{{"Name",220},{"Rangfolge",80},{"Minimale Länge",110},{"Kontosperrung",130}});
+    auto* side=new FXVerticalFrame(upper,PACK_UNIFORM_WIDTH,0,0,0,0,0,0,0,0,0,6);
+    text(&d,"&Gilt direkt für:");
+    auto* lower=row(&d);
+    lp=new FXVerticalFrame(lower,LAYOUT_FILL_X,0,0,0,0,0,0,0,0,0,0);
+    auto* members=listBox(lp,120,{{"Name",220},{"Domänendienstordner",320}});
+    auto* side2=new FXVerticalFrame(lower,PACK_UNIFORM_WIDTH,0,0,0,0,0,0,0,0,0,6);
+    std::vector<pso::Record> rows;
+    std::vector<std::string> links;
+    auto showMembers=[&]{
+        members->clearItems(); links.clear();
+        const int i=list->currentRow();
+        if (i<0||i>=(int)rows.size()) return;
+        links=pso::links(rows[i]);
+        for (auto& dn:links) members->appendItem(dnLeafName(dn)+"\t"+dnToFolder(dn));
+    };
+    auto load=[&](const std::string& keep){
+        list->clearItems();
+        if (!inventory(base,rows)) { rows.clear(); d.fail("Die Kennworteinstellungen ließen sich nicht vollständig lesen."); }
+        int sel=0;
+        for (size_t i=0;i<rows.size();++i) {
+            pso::Settings v; const bool ok=pso::decode(rows[i],v);
+            const std::string n=pso::first(rows[i],"name");
+            list->appendItem(fx(n+"\t"+pso::first(rows[i],"msds-passwordsettingsprecedence")+"\t"+(ok?std::to_string(v.length):"")+"\t"+(ok?v.threshold?"nach "+std::to_string(v.threshold)+" Versuchen":"Nein":"")));
+            if (n==keep) sel=(int)i;
+        }
+        if (!rows.empty()) list->selectRow(sel);
+        showMembers();
+    };
+    auto act=[&](int action,const std::string& member){
+        const int i=list->currentRow();
+        if (action!=New&&(i<0||i>=(int)rows.size())) { d.fail("Wählen Sie Kennworteinstellungen aus."); return; }
+        const std::string keep=action==New?"":pso::first(rows[i],"name");
+        perform(&d,domain,rows,action,i,member);
+        load(keep);
+    };
+    list->setTarget(d.on(showMembers,SEL_SELECTED));
+    d.button(side,"&Neu...",[&]{act(New,"");});
+    d.button(side,"&Eigenschaften...",[&]{act(Edit,"");});
+    d.button(side,"&Löschen",[&]{act(Delete,"");});
+    d.button(side,"&Resultierende...",[&]{effective(&d,domain.realm,base);});
+    d.button(side2,"&Hinzufügen...",[&]{act(Assign,"");});
+    d.button(side2,"En&tfernen",[&]{
+        const int i=members->currentRow();
+        if (i<0||i>=(int)links.size()) { d.fail("Wählen Sie ein Konto aus."); return; }
+        const std::string sam=ldapiReadAttr(links[i],"sAMAccountName");
+        if (sam.empty()) d.fail("Das Konto ließ sich nicht lesen."); else act(Unassign,sam);
+    });
+    load("");
+    d.execute(PLACEMENT_OWNER);
 }
 } // namespace psopanel
