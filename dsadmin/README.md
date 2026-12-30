@@ -800,7 +800,8 @@ alle Verknüpfungen zu anderen Containern verschwinden.
 
 ### Fein abgestufte Kennwortrichtlinien (PSO, Server 2008+)
 
-Domäne im Baum markieren → **Vorgang → Kennwortrichtlinien (PSO)**.
+Domäne im Baum markieren → **Vorgang → Kennworteinstellungen...** (Dialog nach dem
+Active Directory-Verwaltungscenter).
 Nur ab Werkzeugprofil Server 2008 und tatsächlicher Domänenfunktionsebene
 2008 (msDS-Behavior-Version >= 3); lokaler Samba-AD-DC und lesbarer
 Password Settings Container erforderlich. Keine zusätzlichen Pakete
@@ -833,7 +834,7 @@ entfernen, Standardrichtlinie als Rückfall prüfen, PSO löschen, Replikation
 auf zweiten DC und Windows-Kennwortänderung/Anmeldung prüfen. Vollständiger
 FOX-Build und Live-Abnahme in dieser Umgebung noch offen.
 
-English: **Action → Kennwortrichtlinien (PSO)** on the domain node, from
+English: **Action → Kennworteinstellungen...** on the domain node, from
 the Server 2008 tool profile and domain functional level. The local
 Samba AD DC stores and computes native PSOs. Create unassigned policies,
 edit all password/lockout values, assign/remove users and global security
@@ -916,8 +917,10 @@ Windows/Linux services. Model tests passed; FOX build/live test pending.
 ## RODC-Kennwortreplikationsrichtlinie / Password Replication Policy (2008+)
 
 Auf einem schreibbaren DC, ab Profil 2008 und Domänenfunktionsebene
-2008: Domäne oder OU Domain Controllers markieren, **Vorgang →
-RODC-Kennwortreplikation...**. RODC auswählen, direkte Erlaubnis- und
+2008: Computerkonto des RODC öffnen, Registerkarte
+**Kennwortreplikationsrichtlinie**; "Erweitert..." mit Richtlinienverwendung
+und Richtlinienergebnis (nach `dsadmin.dll`, `computerprops.h` und
+`rodcpanel.h`). direkte Erlaubnis- und
 Verweigerungs-DNs anzeigen oder einen einzelnen Eintrag hinzufügen /
 entfernen (sAMAccountName, Computer mit Dollarzeichen). Direkte neue
 Erlaubnis ausschließlich für normale Benutzer/Computer der eigenen
@@ -937,7 +940,7 @@ zurücksetzen. Lokal auf dem RODC keine privilegierte AD-/GPO-Verwaltung.
 Bei nicht lesbaren Richtlinien/Standard-Verweigerungen keine Änderungen.
 
 English: on a writable DC with 2008+ profile/domain level, choose the
-domain or Domain Controllers OU, Action → RODC password replication.
+properties of the RODC computer account, tab Kennwortreplikationsrichtlinie.
 Inspect direct allow/deny DNs; add/remove individual linked values using
 the logon name. New direct allows are restricted to ordinary local users
 or member computers with a verifiable group token and no protected

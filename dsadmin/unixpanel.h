@@ -82,8 +82,8 @@ public:
 		new FXTabItem(tabs, "UNIX-Attribute", NULL);
 		auto* page = new FXVerticalFrame(tabs, FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y,
 		                                0,0,0,0, 12,12,12,12, 0,6);
-		new FXLabel(page, group ? "Damit UNIX-Rechner diese Gruppe verwenden können, braucht sie eine Gruppenkennung (GID)."
-		                        : "Damit sich dieser Benutzer an UNIX-Rechnern anmelden kann, braucht er eine Benutzerkennung (UID)\nund eine primäre UNIX-Gruppe.", NULL, JUSTIFY_LEFT);
+		new FXLabel(page, group ? "Damit UNIX-Rechner diese Gruppe verwenden können, braucht sie eine\nGruppenkennung (GID)."
+		                        : "Damit sich dieser Benutzer an UNIX-Rechnern anmelden kann, braucht er eine\nBenutzerkennung (UID) und eine primäre UNIX-Gruppe.", NULL, JUSTIFY_LEFT);
 		std::vector<std::string> attrs = group ? std::vector<std::string>{"gidNumber"}
 			: std::vector<std::string>{"uidNumber","gidNumber","unixHomeDirectory","loginShell","gecos"};
 		std::vector<Record> rows;
