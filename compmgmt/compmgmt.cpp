@@ -1334,7 +1334,8 @@ long CompMgmt::onTreeChanged(FXObject*, FXSelector, void*) {
 // (32830, 32893).
 void CompMgmt::treeMenu(FXMenuPane* menu) {
 	FXTreeItem* item = tree->getCurrentItem();
-	if (item == usersItem) new FXMenuCommand(menu, "&Neuer Benutzer...", NULL, this, ID_NEWUSER);
+	if (item == diskItem && diskItem) diskPanel->fillMenu(menu);
+	else if (item == usersItem) new FXMenuCommand(menu, "&Neuer Benutzer...", NULL, this, ID_NEWUSER);
 	else if (item == groupsItem) new FXMenuCommand(menu, "Neue &Gruppe...", NULL, this, ID_NEWGROUP);
 	else if (item == sharesItem || item == sharedFoldersItem) {
 		if (item == sharesItem) new FXMenuCommand(menu, "Neue Datei&freigabe...", NULL, this, ID_NEWSHARE);

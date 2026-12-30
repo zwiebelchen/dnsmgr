@@ -2,7 +2,7 @@
 #include "../remote/remote.h"
 #include "../mmc/ask.h"
 #include "diskpanel.h"
-#include "sanpanel.h"
+#include "sandlg.h"
 #include "../haops/launch.h"
 #include "../edition/edition.h"
 
@@ -296,7 +296,7 @@ FXDEFMAP(DiskPanel) DiskPanelMap[] = {
 	FXMAPFUNCS(SEL_COMMAND, DiskPanel::ID_CONVERT, DiskPanel::ID_DELETE_VOL, DiskPanel::onDynamicAction),
 	FXMAPFUNCS(SEL_COMMAND, DiskPanel::ID_ADD_MIRROR, DiskPanel::ID_RESYNC, DiskPanel::onMirrorAction),
 	FXMAPFUNC(SEL_COMMAND, DiskPanel::ID_PROPERTIES, DiskPanel::onProperties),
-	FXMAPFUNC(SEL_COMMAND, DiskPanel::ID_SAN, DiskPanel::onSan),
+	FXMAPFUNCS(SEL_COMMAND, DiskPanel::ID_ISCSI, DiskPanel::ID_NVME, DiskPanel::onSan),
 	FXMAPFUNC(SEL_COMMAND, DiskPanel::ID_REPLICA, DiskPanel::onReplica),
 	FXMAPFUNC(SEL_DOUBLECLICKED, DiskPanel::ID_VOLUMES, DiskPanel::onOpenProperties),
 	FXMAPFUNC(SEL_DOUBLECLICKED, DiskPanel::ID_MAP, DiskPanel::onOpenProperties),
@@ -305,11 +305,6 @@ FXIMPLEMENT(DiskPanel, FXVerticalFrame, DiskPanelMap, ARRAYNUMBER(DiskPanelMap))
 
 DiskPanel::DiskPanel(FXComposite* p, FXuint opts)
 	: FXVerticalFrame(p, opts, 0,0,0,0, 0,0,0,0, 0,0) {
-	auto* sanBar = new FXHorizontalFrame(this, LAYOUT_FILL_X, 0,0,0,0, 4,4,3,3);
-	new FXButton(sanBar, "SAN-Speicher / iSCSI / NVMe-oF...", NULL, this, ID_SAN, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
-	if (ice2kedition::tools() >= ice2kedition::Srv16 && haops::available(haops::Dialog::Replica))
-		new FXButton(sanBar,"Speicherreplikat...",NULL,this,ID_REPLICA,BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
-	new FXLabel(sanBar, "FC-/iSCSI-/NVMe-oF und Multipath: geschützte Anzeige.", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
 	FXSplitter* split = new FXSplitter(this, SPLITTER_VERTICAL | SPLITTER_TRACKING | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	FXPacker* top = new FXPacker(split, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,160, 0,0,0,0);
 	volumes = new FXIconList(top, this, ID_VOLUMES, ICONLIST_DETAILED | ICONLIST_BROWSESELECT | LAYOUT_FILL_X | LAYOUT_FILL_Y);
@@ -890,9 +885,6 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 		}
 	}
 	if (any) new FXMenuSeparator(&menu);
-	new FXMenuCommand(&menu, "SAN-Speicher / iSCSI / NVMe-oF...", NULL, this, ID_SAN);
-	if (ice2kedition::tools() >= ice2kedition::Srv16 && haops::available(haops::Dialog::Replica))
-		new FXMenuCommand(&menu,"Speicherreplikat...",NULL,this,ID_REPLICA);
 	new FXMenuCommand(&menu, "&Festplatten neu einlesen", NULL, this, ID_RESCAN);   // Text 2057
 	bool propsPossible = d >= 0 && (s < 0 || (snap.disks[d].segments[s].kind != disk::SEG_UNALLOCATED &&
 	                                          snap.disks[d].segments[s].kind != disk::SEG_FREE));
@@ -911,9 +903,23 @@ long DiskPanel::onReplica(FXObject*, FXSelector, void*) {
 		ice2kui::warning(this, MBOX_OK, "Speicherreplikat", "Das Paket ice2k-cli ist auf diesem Computer nicht installiert.");
 	return 1;
 }
-long DiskPanel::onSan(FXObject*, FXSelector, void*) {
-	if (sanDialog(this,runAsRoot)) reload();
+long DiskPanel::onSan(FXObject*, FXSelector sel, void*) {
+	if (FXSELID(sel) == ID_ISCSI) san::iscsiDialog(this);
+	else if (FXSELID(sel) == ID_MPIO) san::mpioDialog(this, runAsRoot);
+	else if (FXSELID(sel) == ID_SANDISKS) san::devicesDialog(this, runAsRoot);
+	else san::nvmeDialog(this, runAsRoot);
+	reload();
 	return 1;
+}
+// Speicher im Netz: in Windows eigene Programme unter "Verwaltung"
+void DiskPanel::fillMenu(FXMenuPane* menu) {
+	new FXMenuCommand(menu, "&Festplatten neu einlesen", NULL, this, ID_RESCAN);
+	new FXMenuSeparator(menu);
+	new FXMenuCommand(menu, "&iSCSI-Initiator...", NULL, this, ID_ISCSI);
+	new FXMenuCommand(menu, "&MPIO...", NULL, this, ID_MPIO);
+	new FXMenuCommand(menu, "SAN-&Datenträger...", NULL, this, ID_SANDISKS);
+	new FXMenuCommand(menu, "&NVMe over Fabrics...", NULL, this, ID_NVME);
+	if (ice2kedition::tools() >= ice2kedition::Srv16 && haops::available(haops::Dialog::Replica)) new FXMenuCommand(menu, "&Speicherreplikat...", NULL, this, ID_REPLICA);
 }
 
 long DiskPanel::onAction(FXObject*, FXSelector sel, void*) {

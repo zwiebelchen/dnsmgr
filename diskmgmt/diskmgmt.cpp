@@ -46,6 +46,7 @@ public:
 		statusbar = new FXLabel(this, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_SIDE_BOTTOM | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
 		panel = new DiskPanel(this);
 		panel->setTarget(this);
+		console->treeMenu = [this](FXMenuPane* m) { panel->fillMenu(m); };
 		panel->setSelector(ID_PANEL);
 	}
 	virtual void create() {
@@ -64,7 +65,7 @@ public:
 			"Datenträgerverwaltung (ice2k)\n\n"
 			"Datenträger, Partitionen und LVM. Basisdatenträger sind Platten mit\n"
 			"klassischer Partitionstabelle; dynamische Datenträger sind LVM-Volumes.\n\n"
-			"Partitionen und LVM lassen sich nach Befehlsvorschau ändern.\nSAN-Speicher: Inventar, iSCSI- und NVMe-oF-Initiator; keine LUN-Partitionierung.");
+			"Partitionen und LVM lassen sich nach Befehlsvorschau ändern.\nDatenträger aus einem SAN werden nur angezeigt, nicht partitioniert.");
 		return 1;
 	}
 	virtual ~DiskMgmtWindow() {}

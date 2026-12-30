@@ -180,9 +180,9 @@ Löschen) werden übersprungen -- die reine Linux-Kontoverwaltung
   Passwort außerhalb von `compmgmt` (z.B. per `passwd`), läuft der
   Samba-Hash auseinander, bis er hier erneut gesetzt wird.
 
-## SAN-Speicher
+## Speicher im Netz
 
-Unter **Datenspeicher → Datenträgerverwaltung → SAN-Speicher / iSCSI / NVMe-oF...** steht derselbe SAN-Dialog wie in [diskmgmt](../diskmgmt/README.md) bereit: FC-/iSCSI-/NVMe-oF-Geräte, Multipath-WWIDs und Pfadstatus, iSCSI-Discovery, Anmeldung und Sitzungs-Rescan sowie NVMe-TCP/RDMA-Discovery, explizite Verbindung, ANA/Health und Namespace-Inventar. Erkannte SAN-Pfade und beteiligte Volumegruppen bleiben von gewöhnlichen Partitions- und LVM-Aktionen ausgeschlossen. Kein automatischer Logout oder Array-Provisionierung.
+iSCSI-Initiator, MPIO, SAN-Datenträger und NVMe over Fabrics stehen unter `Vorgang`, wenn die Datenträgerverwaltung im Baum gewählt ist; siehe [diskmgmt](../diskmgmt/README.md).
 
 ## SMB3 / Datei-HA (ab Server 2012)
 
