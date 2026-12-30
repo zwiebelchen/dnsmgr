@@ -1,0 +1,469 @@
+% prg-ad-de.tex -- Teil III, Active Directory
+\chapter{Active Directory}\label{ch:ad}
+Active Directory ist das Verzeichnis der Firma: Personen, Gruppen, Computer und die Regeln für sie. Was das ist und wie Sie planen, steht in Kapitel~\ref{ch:planung}. Hier folgen die Programme.
+
+% ---------------------------------------------------------------------
+\section{Domäne anlegen (dcpromo)}\label{sec:dcpromo}
+\steckbrief{Macht einen Server zum Domänencontroller, nimmt weitere auf oder baut sie wieder zurück.}{kein Eintrag; \ui{Start\then Ausführen...} oder \menuweg{Konfiguration des Servers}}{dcpromo}{alle Versionen; weitere Domänencontroller ab \prog{srv03}, RODC ab \prog{srv08}}{Samba, BIND 9, ntpsec, Kerberos}
+\begin{firma}{ein Konto für alles}
+Bisher hat jedes Notebook eigene Benutzer. Vergisst Georg sein Kennwort, muss jemand an \emph{seinen} Computer. Mit der Domäne gibt es ein Konto je Person, das an jedem Computer, für Freigaben, Drucker, WLAN und E-Mail gilt.
+\end{firma}
+Den Ablauf Schritt für Schritt zeigt Kapitel~\ref{ch:dc}. Der Assistent fragt nach dem Domänennamen, dem Administratorkennwort und der Betriebsart:
+\begin{tab}{L{38mm}L{54mm}L{54mm}}{ & \textbf{Windows-2000-kompatibel} & \textbf{Moderne AD-Integration}}
+Funktionsebene & 2000 & 2003 \\
+DNS für die Domäne & Sambas eigener DNS-Server & BIND 9 (DLZ) \\
+Windows-2000-Clients & ja & nein \\
+Alte Protokolle & SMB1, NTLMv1 erlaubt & abgeschaltet \\
+\end{tab}
+\begin{achtung}
+Der kompatible Modus schaltet veraltete, angreifbare Protokolle ein. Wählen Sie ihn nur, wenn Sie wirklich Windows-2000-Clients einbinden, und nur in einem abgeschotteten Netz.
+\end{achtung}
+Der Assistent installiert fehlende Pakete und richtet auch das Umfeld ein: Zeitdienst mit signierten Antworten für Windows, Anmeldung von Domänenkonten am Server selbst, \file{/etc/hosts} und Kerberos.
+
+\textbf{Client anbinden:} Kapitel~\ref{ch:clients}. \textbf{Testen:} die fünf Befehle in Kapitel~\ref{ch:dc}, Abschnitt \emph{Ergebnis prüfen}.
+
+\subsection*{Später ändern}
+Rufen Sie \prog{dcpromo} auf dem Domänencontroller erneut auf. Es bietet dann an:
+\begin{itemize}
+\item die Windows-2000-Kompatibilität aufzuheben. Das geht nur in diese Richtung und nur, solange es keine weiteren Domänencontroller gibt.
+\item \ui{Active Directory entfernen...}. Ob dies der letzte Domänencontroller ist, liest der Assistent aus dem Verzeichnis. Beim letzten \textbf{gehen alle Konten und Richtlinien der Domäne verloren}; sonst stuft er den Server herab (siehe unten). Bleiben nur schreibgeschützte Domänencontroller übrig, lehnt er ab.
+\end{itemize}
+
+
+\section{Zweiter Domänencontroller (dcpromo)}\label{sec:zweiterdc}
+\begin{enumerate}
+\item Einen frischen, eigenständigen Server mit statischer IPv4-Adresse, eindeutigem Rechnernamen (maximal 15 Zeichen) und eigenem FQDN auf dieser Adresse vorbereiten. DNS muss auf einen bestehenden DC der Domäne zeigen; die Uhren müssen synchron sein. Geprüfte Sicherung und Wartungsfenster vorsehen.
+\item In \prog{dcpromo} \ui{Bestehender Domäne beitreten...} wählen (ab \prog{tools=srv03} auf der DC-Typseite, sonst auf der ersten Seite). Auf den folgenden Seiten Domäne, Konto und Kennwort angeben; den Quell-DC schlägt der Assistent aus dem DNS vor. Der Assistent prüft die Angaben, verwendet Samba DRS und richtet DNS, Kerberos und Dienste ein: BIND9-DLZ in einer modernen Domäne, Sambas eigenen DNS-Server in einer Windows-2000-kompatiblen. Der bisherige AD-DNS-Resolver bleibt bestehen.
+\item Das Protokoll und die Replikation auf beiden DCs mit \prog{samba-tool drs showrepl} und \prog{samba-tool dbcheck} prüfen; DNS-SRV, Kerberos und Anmeldung separat testen. Bestehende Dateifreigaben werden nicht übernommen.
+\end{enumerate}
+\begin{achtung}
+AD-Datenbank und AD-DNS werden per DRS repliziert. \textbf{SYSVOL} muss nach dem Beitritt getrennt eingerichtet werden (Abschnitt~\ref{sec:sysvolsync}). Vor produktiver Client-Nutzung SYSVOL samt ACLs synchronisieren und prüfen. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebenen 2000 und 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus. Virtuelle Netzwerkkarten wie \file{virbr0} oder \file{docker0} hält \prog{dcpromo} aus dem DNS heraus (Zeile \file{interfaces} in \file{smb.conf}). Stehen ihre Adressen, etwa \file{192.168.122.1}, von früher noch dort, bietet \prog{dcpromo} beim Öffnen auf dem Domänencontroller die Berichtigung an. Bei einem Fehler bleiben Beitrittsmarker, Daten und Sicherung erhalten; nicht erneut beitreten oder Daten löschen, ohne die AD-Metadaten zu prüfen.
+\end{achtung}
+
+\textbf{Am Client} beide Server als DNS-Server eintragen, im DHCP bei Option 006. Sonst nützt der zweite nichts, wenn der erste ausfällt. \textbf{Testen:} den ersten herunterfahren und sich an einem Computer mit einem Konto anmelden, das dort noch nie benutzt wurde. \prog{echo \%logonserver\%} zeigt den zweiten.
+
+\section{Schreibgeschützter Domänencontroller (RODC)}\label{sec:rodc}
+\begin{firma}{der Server unter der Treppe}
+In Kiel steht der Server in keinem abgeschlossenen Raum. Würde ein normaler Domänencontroller gestohlen, hätte der Dieb die Kennwörter aller Mitarbeiter. Ein RODC speichert nur die, die Sie erlauben, und niemand kann auf ihm etwas ändern.
+\end{firma}
+\textbf{Voraussetzungen:} \prog{tools=srv08} oder höher, Funktionsebenen von Domäne und Gesamtstruktur mindestens 2008, ein erreichbarer schreibbarer Domänencontroller, funktionierendes DNS, gleiche Uhrzeit.
+\begin{enumerate}
+\item Den Standort in \prog{dssite} anlegen (Abschnitt~\ref{sec:dssite}).
+\item In \prog{dcpromo} \ui{Bestehender Domäne beitreten...}. Auf der Seite mit dem Quell-DC \ui{Schreibgeschützter Domänencontroller (RODC)} ankreuzen und den Standort angeben. Der Assistent prüft alles vor dem Beitritt.
+\item Mit \prog{sysvolmgr} den RODC als Empfänger des PDC-Emulators einrichten (Abschnitt~\ref{sec:sysvolsync}).
+\item Auf dem schreibbaren Domänencontroller festlegen, wessen Kennwörter er speichern darf (Abschnitt~\ref{sec:prp}).
+\end{enumerate}
+\textbf{Testen:} Die Verbindung zur Zentrale trennen. Ein zugelassener Benutzer muss sich an einem zugelassenen Computer anmelden können, ein anderer nicht.
+
+Die Konsolen für Benutzer, Richtlinien, Standorte und DNS lassen auf dem RODC keine Änderungen zu. Herabstufen kann ihn der Assistent nicht: abschalten und auf einem anderen Domänencontroller mit \ui{Ausgefallenen DC austragen...} entfernen. Noch nicht mit echten Clients geprüft.
+
+\section{Domänencontroller entfernen}\label{sec:dcweg}
+\subsection*{Zusätzlichen DC regulär herabstufen}
+\shot[0.55]{dcpromo-entfernen}{Der Assistent nennt die verbleibenden Domänencontroller}
+Nur für mit \prog{dcpromo} hinzugefügte schreibbare Samba-DCs mit ursprünglicher Standalone-Konfiguration und genau einer Domäne in der Gesamtstruktur. Kein letzter DC, kein RODC und kein ausgefallener DC (dafür der folgende Abschnitt).
+\begin{enumerate}
+\item Eine extern gespeicherte, geprüfte AD-Sicherung und lokale Anmeldung sicherstellen. Alle Betriebsmasterrollen (FSMO) müssen auf anderen DCs liegen. Einen gesunden verbleibenden schreibbaren Global Catalog mit DNS, SYSVOL und NETLOGON prüfen; Replikation in beide Richtungen kontrollieren. DNS des lokalen Servers ausschließlich auf die IPv4-Adresse dieses Partners einstellen. SYSVOL-Quelle und Timer auf dem zu entfernenden DC deaktivieren; gegebenenfalls PDC, Quelle, Empfänger und SSH-Schlüssel umstellen. Wartungsfenster ohne parallele Verwaltungsänderungen.
+\item Auf der Statusseite \ui{Active Directory entfernen...} wählen. Der Assistent zeigt, welche Domänencontroller bleiben. Konto, Kennwort und den Partner angeben, in der Zusammenfassung \ui{Nur prüfen} ankreuzen und das Protokoll lesen.
+\item Zum Ausführen den Assistenten noch einmal ohne \ui{Nur prüfen} durchlaufen und die geprüfte Sicherung bestätigen. Der Helfer repliziert alle AD- und DNS-Partitionen zum Partner, prüft erneut und ruft die reguläre Samba-Herabstufung auf. NTDS-Metadaten und Computerkonto werden am Partner kontrolliert.
+\item Samba- und BIND-Dienste werden gestoppt, die ursprüngliche Standalone-Konfiguration wiederhergestellt und nur die von \prog{dcpromo} erzeugten BIND-Einträge entfernt. Das AD-Computerkonto bleibt bestehen; keine automatische Einrichtung als Mitgliedsserver.
+\item Auf dem verbleibenden DC \prog{samba-tool drs showrepl}, \prog{samba-tool fsmo show}, \prog{samba-tool ntacl sysvolcheck}, DNS-SRV, Client-Anmeldung und Gruppenrichtlinien prüfen. Auf dem ehemaligen DC lokale Anmeldung, PAM/NSS/Kerberos/NTP, Freigaben und DNS prüfen; benötigte Standalone-Dienste bewusst starten.
+\end{enumerate}
+\begin{achtung}
+Unter \file{/var/lib/samba/ice2k-demotion} liegen \file{state.json}, Konfigurationskopien und in \file{retired-data} die alten AD-Daten (kein konsistentes AD-Backup). Persistente Startsperren verhindern den Wiederanlauf des alten DCs; bei einem unvollständigen Vorgang ist auch BIND gesperrt. Bei Fehlern beide DCs prüfen, bei Unsicherheit den Alt-DC isolieren; nicht erneut herabstufen oder die alte AD-Datenbank starten. Wiederverwendung nur nach kontrollierter Bereinigung oder Neuinstallation. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebenen 2000 und 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus.
+\end{achtung}
+
+\subsection*{Ausgefallenen Domänencontroller austragen}
+Ist ein Domänencontroller endgültig verloren, bleiben seine Einträge in Verzeichnis und DNS stehen: Clients versuchen weiter, sich dort anzumelden, und seine Betriebsmasterrollen fehlen.
+\begin{enumerate}
+\item Auf einem verbleibenden schreibbaren Domänencontroller \prog{dcpromo} öffnen und \ui{Ausgefallenen DC austragen...} wählen.
+\item Den ausgefallenen Server auswählen und \ui{Nur prüfen} zunächst aktiviert lassen. Das Protokoll nennt seine Betriebsmasterrollen und den letzten Abgleich. Antwortet er noch, bricht die Prüfung ab: Dann gehört er regulär herabgestuft.
+\item Zum Austragen die Option deaktivieren, seinen vollständigen Namen eintippen und eine geprüfte Sicherung bestätigen. Dieser Server übernimmt die Rollen und entfernt NTDS-Objekt, Computerkonto und DNS-Einträge.
+\item War er PDC-Emulator, ist jetzt dieser Server die Quelle für SYSVOL. Die nötigen Schritte stehen im Protokoll und in Abschnitt~\ref{sec:sysvolsync}. Den alten Server bei Clients und im DHCP als DNS-Server austragen. Im Verzeichnis können danach verwaiste Verweise auf den entfernten Server übrig sein; \prog{samba-tool dbcheck -{}-cross-ncs -{}-fix} räumt sie weg.
+\end{enumerate}
+\begin{achtung}
+Schalten Sie den ausgetragenen Server nicht wieder ein. Er hielte sich weiter für einen Domänencontroller und könnte Kennungen doppelt vergeben. Setzen Sie ihn neu auf; danach darf er unter demselben Namen beitreten. Änderungen, die nur er kannte, sind verloren.
+\end{achtung}
+
+% ---------------------------------------------------------------------
+\section{Benutzer und Computer (dsadmin)}\label{sec:dsadmin}
+\steckbrief{Verwaltet Personen, Gruppen und Computer der Firma. Das Programm, das Sie am häufigsten öffnen.}{\menuweg{Active Directory-Benutzer und -Computer}}{dsadmin}{alle Versionen; Abfragen, Mehrfachbearbeitung und UNIX-Attribute ab \prog{srv03}, Kennworteinstellungen ab \prog{srv08}, gMSA ab \prog{srv12}}{Samba, LDAP}
+\shot{dsadmin}{Active Directory-Benutzer und -Computer}
+\begin{firma}{Montag, acht Uhr}
+Nele fängt an, Georg hat sein Kennwort vergessen, und Clara möchte wissen, wer noch zu \prog{Vertrieb} gehört. Alles drei erledigen Sie hier in fünf Minuten.
+\end{firma}
+
+\subsection*{Anlegen: Vorgang, Neu}
+\begin{longtab}{L{48mm}L{100mm}}{\textbf{Objekt} & \textbf{Wofür}}
+\ui{Benutzer} & eine Person \\
+\ui{Gruppe} & fasst Benutzer zusammen, damit Sie Rechte nur einmal vergeben. Typ \ui{Sicherheit} für Rechte, \ui{Verteilung} nur für E-Mail. \\
+\ui{Computer} & Konto im Voraus anlegen, damit der Computer gleich in der richtigen OU landet \\
+\ui{Organisationseinheit} & Ordner, an dem Gruppenrichtlinien hängen \\
+\ui{Kontakt} & Person außerhalb der Firma, mit E-Mail, ohne Anmeldung \\
+\ui{Freigegebener Ordner} & macht eine Freigabe im Verzeichnis auffindbar \\
+\ui{Abfragebasierte Verteilergruppe} & E-Mail-Verteiler, der seine Mitglieder selbst findet, etwa \emph{alle im Vertrieb} (ab Exchange 2003) \\
+\end{longtab}
+
+\subsection*{Befehle an einem Objekt}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Kopieren...} & neuer Benutzer mit denselben Gruppen und Kontooptionen \\
+\ui{Mitglieder einer Gruppe hinzufügen...} & Benutzer in eine Gruppe aufnehmen \\
+\ui{Kennwort zurücksetzen...} & neues Kennwort, auf Wunsch mit Zwang zum Wechsel \\
+\ui{Konto deaktivieren}, \ui{Konto aktivieren} & sperren, ohne etwas zu löschen \\
+\ui{Konto zurücksetzen} & beim Computer: damit er der Domäne neu beitreten kann \\
+\ui{Verschieben...} & in eine andere OU. Danach gelten deren Richtlinien. \\
+\ui{Umbenennen}, \ui{Löschen} & Ein gelöschtes Konto kommt durch Neuanlegen \emph{nicht} zurück. \\
+\ui{Suchen...} & findet Objekte in der ganzen Domäne \\
+\end{longtab}
+
+\subsection*{Eigenschaften eines Benutzers}
+\begin{longtab}{L{40mm}L{108mm}}{\textbf{Register} & \textbf{Inhalt}}
+\ui{Allgemein}, \ui{Adresse}, \ui{Rufnummern}, \ui{Organisation} & Angaben für das Adressbuch, Abteilung und Vorgesetzte \\\addlinespace
+\ui{Konto} & Anmeldename, \ui{Anmeldezeiten...}, \ui{Anmelden...} (nur an bestimmten Computern), Ablaufdatum und Optionen: Kennwort läuft nie ab, Konto deaktiviert, Wechsel bei nächster Anmeldung \\\addlinespace
+\ui{Profil} & Anmeldeskript, Basisordner (Laufwerk \prog{H:}), servergespeichertes Profil \\\addlinespace
+\ui{Mitglied von} & Gruppen \\\addlinespace
+\ui{Exchange Allgemein}, \ui{E-Mail-Adressen}, \ui{Exchange-Features} & Postfach (Kapitel~\ref{ch:postfach}) \\\addlinespace
+\ui{UNIX-Attribute} & Kennung für Linux-Computer (ab 2003) \\
+\end{longtab}
+
+\subsection*{Befehle an der Domäne}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Betriebsmaster...} & zeigt und verschiebt die Rollen RID, PDC und Infrastruktur. Vor dem Abschalten eines Domänencontrollers seine Rollen verschieben. \\
+\ui{Eigenschaften\then Gruppenrichtlinie} & Richtlinien der Domäne \\
+\ui{Kennworteinstellungen...}, \ui{Verwaltete Dienstkonten...} & siehe unten \\
+\ui{Ansicht\then Filteroptionen...} & nur bestimmte Objekte anzeigen \\
+\end{longtab}
+
+\subsection*{Client und Test}
+Nach jeder Änderung hilft ein Blick vom Client: \prog{net user cberg /domain} zeigt Konto, Ablauf und Gruppen, \prog{whoami /groups} die Gruppen der laufenden Anmeldung. Unterscheiden sich beide, muss sich der Benutzer neu anmelden.
+
+\subsection*{Gespeicherte Abfragen (ab 2003)}
+\shot{abfragen}{Eine gespeicherte Abfrage zeigt alle deaktivierten Benutzer}
+Eine Abfrage findet Objekte in der ganzen Domäne, egal in welcher Organisationseinheit sie liegen. Sie gehört zu Ihrem Benutzerkonto auf diesem Server, andere sehen sie nicht.
+\begin{enumerate}
+\item \ui{Gespeicherte Abfragen} wählen, \ui{Vorgang\then Neu\then Abfrage}, Namen eingeben.
+\item \ui{Abfrage definieren...}: zum Beispiel auf \ui{Benutzer} \ui{Deaktivierte Konten} ankreuzen oder \ui{Tage seit letzter Anmeldung} auf 90 stellen. \ui{Benutzerdefinierte Suche} nimmt eine LDAP-Abfrage an.
+\item \ui{Abfragestamm} bei Bedarf auf eine Organisationseinheit einschränken, \ui{OK}.
+\end{enumerate}
+Im Ergebnis arbeiten Sie wie in jedem Container: Kontextmenü, Eigenschaften, Löschen. Konten, an denen sich noch nie jemand angemeldet hat, erscheinen bei \ui{Tage seit letzter Anmeldung} nicht.
+
+\subsection*{Mehrere Objekte auf einmal (ab 2003)}
+\shot[0.6]{mehrere}{Nur angehakte Zeilen werden geändert}
+Markieren Sie mehrere Einträge mit gedrückter \key{Strg}- oder \key{Umschalt}-Taste. Das Kontextmenü zeigt dann, was sich auf alle anwenden lässt: in Gruppen aufnehmen, aktivieren, deaktivieren, verschieben, löschen. Sind es nur Benutzer, ändert \ui{Eigenschaften} Adresse, Abteilung, Ablaufdatum oder Basisordner bei allen zugleich. \prog{\%username\%} steht dabei für den jeweiligen Anmeldenamen.
+
+\subsection*{UNIX-Attribute (ab 2003)}
+Damit sich ein Benutzer an UNIX-Rechnern anmelden kann, braucht er eine Benutzerkennung (UID) und eine primäre UNIX-Gruppe.
+\begin{enumerate}
+\item In den Eigenschaften einer Gruppe, Registerkarte \ui{UNIX-Attribute}, eine freie GID eintragen.
+\item In den Eigenschaften des Benutzers auf derselben Registerkarte UID, Anmeldeshell und Basisverzeichnis eintragen und die Gruppe auswählen.
+\end{enumerate}
+Vergebene Kennungen lehnt das Programm ab. Wer eine vorhandene UID oder GID ändert, muss den Besitz der Dateien selbst anpassen. Die UNIX-Rechner lesen die Werte erst, wenn dort Winbind oder SSSD dafür eingerichtet ist.
+
+\subsection*{Eigenschaften von Computern und Kennwortreplikation am RODC}\label{sec:prp}
+\shot[0.6]{rodc}{Kennwortreplikationsrichtlinie eines RODC}
+Ein Doppelklick auf einen Computer zeigt DNS-Name, Funktion, Betriebssystem, Gruppen, Standort und Verantwortliche. Bei einem schreibgeschützten Domänencontroller kommt ab \prog{tools=srv08} die Registerkarte \ui{Kennwortreplikationsrichtlinie} hinzu. Sie bestimmt, wessen Kennwörter der RODC speichern darf.
+\begin{enumerate}
+\item In \ui{Domain Controllers} den RODC öffnen und die Registerkarte wählen.
+\item \ui{Hinzufügen...}, dann \ui{Zulassen} oder \ui{Verweigern} und das Konto auswählen. Verweigern hat Vorrang.
+\item Damit sich jemand in der Außenstelle auch ohne Verbindung zur Zentrale anmelden kann, den Benutzer \emph{und} seinen Computer zulassen.
+\end{enumerate}
+Zulassen lassen sich nur einzelne Benutzer und Computer ohne Administratorrechte. Die vordefinierten Verweigerungen schützen Administratorkonten und bleiben immer stehen.
+
+\ui{Erweitert...} zeigt, welche Kennwörter der RODC schon gespeichert hat und wer sich dort angemeldet hat. Unter \ui{Richtlinienergebnis} lässt sich für jedes Konto prüfen, ob es zugelassen ist.
+\begin{hinweis}
+Einen Eintrag zu entfernen, löscht keine Kennwörter vom RODC. Wird das Gerät gestohlen, exportieren Sie unter \ui{Erweitert...} die Liste der gespeicherten Konten und setzen deren Kennwörter zurück.
+\end{hinweis}
+
+\subsection*{Kennworteinstellungen (PSO, ab 2008)}
+\shot[0.7]{pso}{Strengere Regeln für eine Gruppe}
+Mit Kennworteinstellungen gelten für einzelne Benutzer oder globale Sicherheitsgruppen andere Kennwortregeln als für den Rest der Domäne.
+\begin{enumerate}
+\item Die Domäne markieren und \ui{Vorgang\then Kennworteinstellungen...} wählen.
+\item \ui{Neu...}: Name, Rangfolge, Kennwortregeln und Kontosperrung festlegen.
+\item Unter \ui{Gilt direkt für} mit \ui{Hinzufügen...} die Benutzer oder Gruppen auswählen.
+\item Mit \ui{Resultierende...} für einen Benutzer nachsehen, welche Regeln wirklich gelten.
+\end{enumerate}
+Einstellungen, die einem Benutzer direkt zugewiesen sind, gehen denen seiner Gruppen vor. Sonst gewinnt die kleinste Rangfolge. Zum Löschen zuerst alle Konten entfernen.
+
+\subsection*{Verwaltete Dienstkonten (ab 2008 R2)}
+Das Kennwort eines gruppenverwalteten Dienstkontos (gMSA) erzeugt und wechselt das Active Directory selbst; berechtigte Server rufen es ab. Zum Anlegen sind \prog{tools=srv12}, die Domänen- und Gesamtstrukturfunktionsebene Windows Server 2012 und eine Samba-Version mit \prog{samba-tool service-account} nötig.
+\begin{enumerate}
+\item Die Domäne markieren und \ui{Vorgang\then Verwaltete Dienstkonten...} wählen.
+\item Fehlt der KDS-Stammschlüssel, ihn mit \ui{KDS-Schlüssel...} einmal für die ganze Gesamtstruktur erstellen. Verwendbar ist er nach mindestens 10 Stunden.
+\item \ui{Neu...}: Name, DNS-Hostname und Kennwortwechsel eintragen.
+\item Unter \ui{Kennwort darf abgerufen werden von} die Server hinzufügen, auf denen der Dienst läuft, oder eine globale Sicherheitsgruppe, die nur Computer enthält.
+\end{enumerate}
+Vor dem Löschen den Dienst auf ein anderes Konto umstellen.
+
+UNIX-Attribute, Kennworteinstellungen und RODC-Richtlinie sind an einem Samba-DC (4.19) mit einem RODC geprüft, gMSA und Anmeldungen von Windows-Rechnern noch nicht.
+
+% ---------------------------------------------------------------------
+\section{Gruppenrichtlinien (gpmc)}\label{sec:gpo}
+\steckbrief{Stellt viele Computer und Benutzer auf einmal ein: Kennwortregeln, Programme, Laufwerke, Verbote.}{\menuweg{Gruppenrichtlinienverwaltung}}{gpmc}{alle Versionen; auch in \prog{dsadmin}, Eigenschaften einer OU, Register \ui{Gruppenrichtlinie}}{Samba (SYSVOL), LDAP}
+\begin{firma}{vierzigmal dasselbe}
+Der Bildschirm soll sich nach zehn Minuten sperren, 7-Zip soll überall installiert sein, und Laufwerk \prog{V:} soll auf den Vertrieb zeigen. An vierzig Computern wäre das ein Tag Arbeit. Mit Richtlinien stellen Sie es einmal ein, und neue Computer übernehmen es von selbst.
+\end{firma}
+Eine Einführung mit Beispielen steht in Kapitel~\ref{ch:gpo}, Softwareverteilung in Kapitel~\ref{ch:software}.
+
+\subsection*{Der Baum}
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Eintrag} & \textbf{Inhalt und Befehle}}
+Domäne, Organisationseinheiten & Verknüpfungen. \ui{Gruppenrichtlinienobjekt hier erstellen und verknüpfen...}, \ui{Vorhandenes Gruppenrichtlinienobjekt verknüpfen...}, Vererbung deaktivieren. Register \ui{Verknüpfte Gruppenrichtlinienobjekte}, \ui{Gruppenrichtlinienvererbung}, \ui{Delegierung}. \\\addlinespace
+\ui{Gruppenrichtlinienobjekte} & alle Objekte. \ui{Neu...}, \ui{Alle sichern...}, \ui{Sicherungen verwalten...} \\\addlinespace
+ein Objekt & \ui{Bearbeiten...}, \ui{Sichern...}, \ui{Von Sicherung wiederherstellen...}, \ui{Einstellungen importieren...}, Kopieren, Umbenennen, Löschen. Register \ui{Bereich}, \ui{Details}, \ui{Einstellungen}, \ui{Delegierung}. \\\addlinespace
+eine Verknüpfung & aktivieren, \ui{Erzwungen}, Reihenfolge. Löschen entfernt nur die Verknüpfung, nicht das Objekt. \\\addlinespace
+\ui{WMI-Filter} & Richtlinie nur für bestimmte Computer \\\addlinespace
+\ui{Standorte} & Richtlinien für einen Ort \\\addlinespace
+\ui{Gruppenrichtlinienmodellierung} & rechnet vorher aus, was für einen Benutzer an einem Computer gilt \\
+\end{longtab}
+
+\subsection*{Der Editor}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Zweig} & \textbf{Was dort steht}}
+\ui{Softwareeinstellungen} & MSI-Pakete verteilen \\
+\ui{Windows-Einstellungen\then Skripts} & beim Starten, Herunterfahren, Anmelden, Abmelden \\
+\ui{Sicherheitseinstellungen} & Kennwörter, Überwachung, Benutzerrechte, eingeschränkte Gruppen, Systemdienste, Registrierung, Dateisystem \\
+\ui{Ordnerumleitung} & Eigene Dateien, Desktop, Startmenü auf den Server legen \\
+\ui{Administrative Vorlagen} & Einstellungen von Windows. Braucht die ADM-Dateien von Microsoft; fehlen sie, bietet das Programm den Download an. \\
+\end{longtab}
+\begin{hinweis}
+Kennwort- und Kontosperrungsrichtlinien für Domänenkonten wirken nur, wenn die Richtlinie mit der \emph{Domäne} verknüpft ist, nicht mit einer Organisationseinheit. Ausnahmen für einzelne Gruppen: \ui{Kennworteinstellungen} in \prog{dsadmin}.
+\end{hinweis}
+\textbf{Am Client:} nichts zu installieren. \textbf{Testen:} \prog{gpupdate /force}, dann \prog{gpresult /h bericht.html}.
+
+% ---------------------------------------------------------------------
+\section{Sicherheitsrichtlinien (secpol)}\label{sec:secpol}
+\steckbrief{Der kurze Weg zu Kennwortregeln, Benutzerrechten und Überwachung, ohne den ganzen Richtlinien-Editor.}{\ui{Start\then Programme\then Verwaltung}, dann \ui{Sicherheitsrichtlinie für Domänen}, \ui{Sicherheitsrichtlinie für Domänencontroller} oder \ui{Lokale Sicherheitsrichtlinie}}{secpol --domain, secpol --dc, secpol --local}{alle Versionen}{Gruppenrichtlinien, Samba}
+\begin{tab}{L{40mm}L{54mm}L{52mm}}{\textbf{Aufruf} & \textbf{Bearbeitet} & \textbf{Gilt für}}
+\prog{secpol -{}-domain} & Default Domain Policy & alle Computer und Konten \\
+\prog{secpol -{}-dc} & Default Domain Controllers Policy & nur Domänencontroller \\
+\prog{secpol -{}-local} & lokale Richtlinie & nur diesen Server \\
+\end{tab}
+\begin{longtab}{L{46mm}L{102mm}}{\textbf{Zweig} & \textbf{Beispiel}}
+\ui{Kontorichtlinien} & Mindestlänge der Kennwörter, Sperre nach zehn Fehlversuchen, Kerberos \\
+\ui{Lokale Richtlinien\then Überwachung} & fehlgeschlagene Anmeldungen aufzeichnen \\
+\ui{Lokale Richtlinien\then Zuweisen von Benutzerrechten} & wer sich lokal oder über Remotedesktop anmelden, wer herunterfahren darf \\
+\ui{Lokale Richtlinien\then Sicherheitsoptionen} & Meldung vor der Anmeldung, letzten Benutzer nicht anzeigen \\
+\ui{Ereignisprotokoll}, \ui{Eingeschränkte Gruppen}, \ui{Systemdienste}, \ui{Registrierung}, \ui{Dateisystem} & Größe der Protokolle, feste Gruppenmitglieder, Dienste und Rechte auf allen Computern \\
+\end{longtab}
+Die lokale Richtlinie zeigt neben der \ui{Lokalen Einstellung} die \ui{Effektive Einstellung}: Eine Domänenrichtlinie geht vor. Lokale Werte werden gespeichert und angezeigt, aber noch nicht auf das Linux-System angewendet.
+
+\textbf{Testen:} am Client \prog{net accounts /domain} (Kennwortregeln), am Server \prog{sudo samba-tool domain passwordsettings show}.
+
+% ---------------------------------------------------------------------
+\section{Vertrauensstellungen und Betriebsmaster (domadmin)}\label{sec:domadmin}
+\steckbrief{Verbindet Ihre Domäne mit einer anderen und hebt die Funktionsebene an.}{\menuweg{Active Directory-Domänen und -Vertrauensstellungen}}{domadmin}{alle Versionen; Gesamtstruktur-Vertrauensstellung ab \prog{srv03}}{Samba}
+\begin{firma}{Berg \& Kurz kauft einen Zulieferer}
+Der Zulieferer hat seine eigene Domäne \prog{sattel.example}. Seine Mitarbeiter sollen die Zeichnungen öffnen, ohne ein zweites Konto. Mit einer \emph{Vertrauensstellung} erkennt Ihre Domäne die Konten der anderen an. Rechte bekommen sie trotzdem nur, wo Sie sie vergeben.
+\end{firma}
+\begin{longtab}{L{64mm}L{84mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Eigenschaften} (oberster Eintrag)\then \ui{UPN-Suffixe} & zusätzliche Endungen für Anmeldenamen, etwa \prog{cberg@bergkurz.example} statt \prog{@firma.example} \\
+\ui{Betriebsmaster...} & Domänennamen-Betriebsmaster verschieben \\
+\ui{Verwalten} & öffnet \prog{dsadmin} für die Domäne \\
+\ui{Eigenschaften\then Vertrauensstellungen} & anlegen, prüfen, aufheben \\
+\ui{Domänenfunktionsebene heraufstufen...}, \ui{Gesamtstrukturfunktionsebene heraufstufen...} & siehe unten \\
+\ui{Active Directory vorbereiten (Adprep)...}, \ui{Active Directory-Schema} & siehe unten \\
+\end{longtab}
+
+In den Eigenschaften der Domäne, Register \ui{Vertrauensstellungen}, legen Sie externe Vertrauensstellungen an, prüfen sie und heben sie auf. Am Wurzelknoten verwalten Sie zusätzliche UPN-Suffixe und unter \ui{Betriebsmaster...} den Domänennamen-Betriebsmaster.
+
+Ab \prog{tools=srv03} können Sie an der Stammdomäne auch eine transitive Gesamtstruktur-Vertrauensstellung einrichten. Stellen Sie vorher sicher, dass beide Gesamtstrukturen unabhängig bestehen, ihre DNS-Stammdomänen gegenseitig aufgelöst werden und beide mindestens auf Funktionsebene 2003 arbeiten. Mit einer Windows-2000-kompatiblen Domäne ist nur eine externe Vertrauensstellung möglich, auch beidseitig.
+
+Für die Namensauflösung legen Sie auf beiden Seiten in \prog{dnsmgr} eine bedingte Weiterleitung zur jeweils anderen Domäne an.
+\begin{enumerate}
+\item \prog{domadmin} öffnen und in den Domäneneigenschaften \ui{Vertrauensstellungen} auswählen.
+\item \ui{Hinzufügen...} wählen, DNS-Namen der Partner-Stammdomäne eingeben und als Geltungsbereich \ui{Gesamtstruktur (transitiv)} auswählen.
+\item Vertrauensrichtung wählen: ausgehend (wir vertrauen dem Partner), eingehend (Partner vertraut uns) oder beidseitig. Zugriff auf konkrete Ressourcen wird weiterhin durch deren Berechtigungen gesteuert.
+\item Administratorkonto des Partners (UPN oder \prog{DOMÄNE\textbackslash Benutzer}) und Kennwort eingeben. Samba legt den Trust auf beiden Seiten an und prüft ihn; bei Fehlern vor erneutem Versuch den Zustand beider Seiten prüfen.
+\item In den Eigenschaften \ui{Überprüfen} für ausgehende bzw. beidseitige Trusts nutzen; eingehende Trusts auf der Partnerseite prüfen. \ui{Namensräume prüfen...} zeigt DNS-Namensräume und mögliche Konflikte, ohne Einstellungen zu ändern. \ui{Vertrauensstellung aufheben} benötigt erneut das Partnerkonto und entfernt beide Seiten.
+\end{enumerate}
+Die Funktion nutzt Sambas Forest-Trust-Unterstützung; sie erzeugt keine untergeordnete Domäne. Geprüft am 30.12.2026 zwischen zwei Samba-Gesamtstrukturen (4.19): beidseitig und einseitig, Anmeldung an Freigaben mit Kerberos und NTLM. Gegen Windows ist sie noch nicht geprüft. Testen Sie Kerberos, Gruppen und Zugriff auf Freigaben vor dem Produktiveinsatz.
+\begin{hinweis}
+Samba merkt sich die Verbindung einer entfernten Vertrauensstellung bis zum Neustart. Legen Sie zur selben Domäne eine neue an, bietet \prog{domadmin} an, \prog{samba-ad-dc} auf diesem Server neu zu starten. Meldet es danach weiter eine alte Verbindung, starten Sie den Dienst auch auf der Gegenseite neu.
+\end{hinweis}
+
+
+
+\subsection{Funktionsebenen und Schema}
+\shot[0.45]{funktionsebene}{Domänenfunktionsebene heraufstufen}
+Je höher die Funktionsebene, desto mehr kann die Domäne, und desto weniger alte Domänencontroller nimmt sie noch auf. Eine Anhebung lässt sich nicht zurücknehmen. Angeboten werden nur Ebenen, die \prog{tools=} kennt; Samba kann höchstens Windows Server 2016. Zum Ändern ist Samba 4.25 oder neuer nötig, zum Ansehen nicht.
+
+\subsubsection*{Beispiel: eine Domäne von 2008 R2 auf 2016 anheben}
+\begin{enumerate}
+\item Das Active Directory mit \prog{ntbackup} sichern und die Wiederherstellung in einer Testumgebung ausprobieren.
+\item In \prog{domadmin} die Wurzel markieren und \ui{Vorgang\then Active Directory vorbereiten (Adprep)...} öffnen. Die Liste zeigt vier Schritte, ihren Stand und den Server, auf dem sie auszuführen sind.
+\item Schritt 1 auf \emph{jedem} Domänencontroller ausführen. Samba startet dabei neu.
+\item Schritt 2 und 3 auf dem Schemamaster, Schritt 4 auf dem Infrastrukturmaster ausführen. Nach jedem Schritt die Replikation abwarten.
+\item Auf dem PDC-Emulator die Domäne markieren und \ui{Vorgang\then Domänenfunktionsebene heraufstufen...} wählen.
+\item Zuletzt auf dem Domänennamenmaster die Wurzel markieren und \ui{Vorgang\then Gesamtstrukturfunktionsebene heraufstufen...} wählen.
+\end{enumerate}
+Vor jeder Änderung prüft das Programm die Domäne. Es bricht ab, wenn die Gesamtstruktur mehrere Domänen oder einen RODC enthält, wenn ein Domänencontroller nicht erreichbar ist oder wenn die Replikation Fehler meldet. Domänen auf der Ebene 2000 zuerst mit \prog{dcpromo} anheben.
+
+Bricht eine Änderung mittendrin ab, sind weitere gesperrt. Die Angaben dazu stehen in \file{/var/lib/samba/ice2k-adlevels-pending.json}. Zustand und Replikation klären und die Datei erst danach löschen.
+
+\subsubsection*{Active Directory-Schema}
+\shot[0.85]{adschema}{Active Directory-Schema, Klassen}
+\ui{Vorgang\then Active Directory-Schema} an der Wurzel zeigt alle Klassen und Attribute. Ein Doppelklick öffnet die Eigenschaften, \ui{Suchen...} filtert nach Namen oder OID. Ändern lässt sich das Schema hier nicht.
+
+Die Anzeige ist an einem Samba-DC (4.19) geprüft. Das Heraufstufen selbst ist mit Samba 4.25 und mehreren Domänencontrollern noch nicht erprobt.
+
+% ---------------------------------------------------------------------
+\section{Standorte und Replikation (dssite)}\label{sec:dssite}
+\steckbrief{Sagt dem Active Directory, wo Ihre Server und Netze stehen, damit sich jeder am nächsten Server anmeldet.}{\menuweg{Active Directory-Standorte und -Dienste}}{dssite}{alle Versionen}{Samba, LDAP}
+\begin{firma}{Kiel meldet sich in der Zentrale an}
+Seit Kiel einen eigenen Domänencontroller hat, dauert die Anmeldung dort trotzdem lang. Die Computer wissen nicht, welcher Server in der Nähe steht, und nehmen irgendeinen. Mit einem \emph{Standort} und seinem \emph{Subnetz} finden sie den richtigen.
+\end{firma}
+\begin{enumerate}
+\item Rechtsklick auf \ui{Sites}\then \ui{Neuer Standort...}: \prog{Kiel}. Den vorhandenen \prog{Default-First-Site-Name} in \prog{Zentrale} umbenennen.
+\item \ui{Subnets\then Neues Subnetz...}: \prog{192.168.2.0/24} gehört zu \prog{Kiel}, \prog{192.168.1.0/24} zu \prog{Zentrale}. Mit \ui{Standort zuweisen...} lässt sich das ändern.
+\item Den Server in seinen Standort verschieben.
+\item Unter \ui{Inter-Site Transports\then IP} in den \ui{Eigenschaften} der Verknüpfung Kosten und Abstand festlegen. Niedrige Kosten werden bevorzugt.
+\end{enumerate}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Jetzt replizieren} (an einer Verbindung unter \ui{NTDS Settings}) & sofort abgleichen statt warten \\
+\ui{Topologie prüfen} & Verbindungen neu berechnen lassen \\
+\ui{Neue Active Directory-Verbindung...} & Verbindung von Hand, selten nötig \\
+\ui{Replikation\then SYSVOL verwalten...} & öffnet \prog{sysvolmgr} (nächster Abschnitt) \\
+\end{longtab}
+\textbf{Testen} an einem Computer in Kiel: \prog{nltest /dsgetsite} nennt den Standort, \prog{echo \%logonserver\%} den Server. Am Server: \prog{sudo samba-tool drs showrepl}.
+
+\section{SYSVOL-Replikation (sysvolmgr)}\label{sec:sysvolsync}
+\steckbrief{Bringt Gruppenrichtlinien und Anmeldeskripts auf alle Domänencontroller.}{kein Eintrag; aus \prog{dssite} (\ui{Replikation\then SYSVOL verwalten...}) oder \prog{dcpromo}}{sysvolmgr}{alle Versionen; nötig ab dem zweiten Domänencontroller}{SSH, Samba}
+\shot[0.85]{sysvol}{SYSVOL-Replikation auf einem Empfänger}
+Samba repliziert das Active Directory, aber nicht den Ordner SYSVOL mit Gruppenrichtlinien und Anmeldeskripts. \prog{sysvolmgr} holt ihn vom PDC-Emulator auf die anderen Domänencontroller. Sie öffnen es auch in \prog{dssite} mit \ui{Replikation\then SYSVOL verwalten...} oder aus \prog{dcpromo}.
+\begin{achtung}
+Ändern Sie Gruppenrichtlinien und Anmeldeskripts nur auf dem PDC-Emulator. Die Replikation geht nur in eine Richtung und ist nicht mit FRS oder DFS-R von Windows kompatibel.
+\end{achtung}
+\begin{enumerate}
+\item Paket \prog{ice2k-sysvol} auf beiden Domänencontrollern installieren. Mit \prog{samba-tool drs showrepl} prüfen, ob das Active Directory repliziert.
+\item Auf dem PDC-Emulator muss SSH auf Anschluss 22 laufen und root nur mit Schlüssel und festem Befehl zulassen (\prog{PermitRootLogin forced-commands-only}).
+\item Auf dem Empfänger in \file{smb.conf} bei \texttt{[sysvol]} und \texttt{[netlogon]} \texttt{read only = yes} setzen und Samba neu laden.
+\item PDC-Emulator: \ui{Quelle freigeben...}, dann \ui{Hostschlüssel dieses Servers...} auf einem vertrauenswürdigen Weg zum Empfänger bringen.
+\item Empfänger: \ui{Quelle angeben...} mit Namen und Hostschlüssel. Das Programm zeigt danach den Schlüssel dieses Servers.
+\item PDC-Emulator: \ui{Mitgliedschaften\then Mitglied hinzufügen...} mit diesem Schlüssel. Er erlaubt nur das Lesen von SYSVOL.
+\item Empfänger: \ui{Nach Änderungen suchen...}, Liste ansehen, \ui{Änderungen übernehmen...}.
+\item Gruppenrichtlinien mit einem Testclient prüfen, dann \ui{Zeitplan einschalten...}. Ab jetzt holt der Server alle fünf Minuten neue und geänderte Dateien.
+\end{enumerate}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Meldung} & \textbf{Was tun}}
+Löschungen müssen Sie selbst bestätigen & \ui{Nach Änderungen suchen...}, ansehen und übernehmen. \\\addlinespace
+Konflikt & SYSVOL wurde auf dem Empfänger geändert. Zeitplan ausschalten, Änderung auf dem PDC-Emulator nachtragen, alten Stand des Empfängers aus der Sicherung zurückholen. \\\addlinespace
+Noch nicht repliziert & Active Directory ist noch nicht auf gleichem Stand. Abwarten oder in \prog{dssite} replizieren. \\\addlinespace
+Übernahme wurde unterbrochen & \ui{Unterbrochene Übernahme wiederherstellen...}. Geht das nicht, beide Ordner aufheben und von Hand entscheiden. \\\addlinespace
+PDC-Emulator hat gewechselt & Alte Quelle sperren, auf dem neuen die Freigaben beschreibbar machen und freigeben, dann ab Schritt 4. \\
+\end{tab}
+Der vorige Stand bleibt unter \file{/var/lib/samba/.ice2k-sysvol-*} erhalten. Grenzen: 512 MB und 20\,000 Dateien, SYSVOL am üblichen Ort. Weitere Einzelheiten stehen in \file{sysvol/README.md}.
+
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Weitere Befehle} & \textbf{Wirkung}}
+\ui{Schlüssel dieses Servers...}, \ui{Hostschlüssel dieses Servers...} & noch einmal anzeigen \\
+\ui{Zeitplan ausschalten}, \ui{Quelle sperren...} & Abgleich anhalten, zum Beispiel beim Wechsel des PDC-Emulators \\
+\ui{Ausstehende Änderungen} & was beim letzten Suchen gefunden wurde \\
+\end{longtab}
+\textbf{Testen:} eine Testrichtlinie auf dem PDC-Emulator anlegen, übernehmen, dann am Client \prog{dir \textbackslash\textbackslash kiel1\textbackslash sysvol\textbackslash firma.example\textbackslash Policies}. Der neue Ordner muss da sein.
+
+% ---------------------------------------------------------------------
+\section{Verbunddienste (adfs)}\label{sec:adfs}
+\steckbrief{Einmal anmelden, viele Webanwendungen benutzen, auf Wunsch mit zweitem Faktor.}{\menuweg{AD FS}}{adfs}{ab \prog{tools=srv03r2}}{Keycloak, privacyIDEA (in Docker)}
+\begin{firma}{sieben Webseiten, sieben Kennwörter}
+Ticketsystem, Wiki, Zeiterfassung: Jede Anwendung will ein eigenes Kennwort. Mit einem \emph{Verbundserver} leitet jede Anwendung zur gleichen Anmeldeseite. Dort gilt das Domänenkonto, und wer schon angemeldet ist, wird nicht noch einmal gefragt.
+\end{firma}
+\shot[0.85]{adfs}{AD FS mit vertrauenden Seiten}
+Mit den Verbunddiensten melden sich Benutzer einmal mit ihrem Domänenkonto an und nutzen damit Webanwendungen. \prog{adfs} gibt es ab \prog{tools=srv03r2}. Der Verbundserver ist Keycloak; er beherrscht OpenID Connect und SAML 2.0, nicht WS-Federation.
+
+\subsection*{Verbundserver einrichten}
+Gibt es schon ein Keycloak, überspringen Sie diesen Abschnitt.
+\begin{enumerate}
+\item Voraussetzungen: eigene IP-Adresse des Servers, DNS-Name mit A- und PTR-Eintrag, Zertifikat mit Schlüssel (PEM).
+\item \ui{Dienst\then Server\then Keycloak einrichten...}. Fehlt Docker, bietet das Programm die Installation an.
+\item Unter \ui{Webverwaltung öffnen} einen dauerhaften Administrator anlegen, sich damit anmelden und den vorläufigen löschen. Danach \ui{Vorläufige Anmeldedaten entfernen...}.
+\item Einen Bereich (Realm) für die Anwendungen anlegen, darin einen vertraulichen Client mit Dienstkonto für die Konsole, zum Beispiel \prog{ice2k-admin-api}. Welche Rollen er braucht, steht in \file{adfs/README.md}.
+\end{enumerate}
+Sichern Sie Datenbank und \file{/var/lib/ice2k/identity/keycloak}.
+
+\subsection*{Verbinden und Active Directory anbinden}
+\begin{enumerate}
+\item \ui{Mit Verbundserver verbinden...}: Adresse, Bereich, Client-ID und Geheimnis. Das Geheimnis wird nicht gespeichert.
+\item \ui{Vertrauensstellungen\then Anspruchsanbieter-Vertrauensstellungen}, dann \ui{Anspruchsanbieter-Vertrauensstellung hinzufügen...}: Domänencontroller mit \prog{ldaps://}, ein Dienstkonto mit wenig Rechten und der Benutzercontainer. Der Verbundserver liest nur und muss dem Zertifikat des Domänencontrollers vertrauen.
+\item \ui{Benutzer synchronisieren...} und bei Bedarf \ui{Gruppen übernehmen...}.
+\end{enumerate}
+
+\subsection*{Anwendungen}
+\begin{enumerate}
+\item \ui{Vertrauensstellung der vertrauenden Seite hinzufügen...} startet den Assistenten (Abbildung~\ref{fig:adfsassistent}). Protokoll und Adressen nennt die Anleitung der Anwendung.
+\item In der Anwendung eintragen: die Adresse unter \ui{Dienst\then Endpunkte} und, bei OpenID Connect, das Geheimnis aus \ui{Geheimnis anzeigen...}.
+\item Neue Vertrauensstellungen sind deaktiviert. \ui{Aktivieren...} erst, wenn alles eingetragen ist.
+\end{enumerate}
+\shot[0.7]{adfsassistent}{Eine Anwendung hinzufügen}
+Ändern lassen sich nur Vertrauensstellungen, die diese Konsole angelegt hat. Löschen und Feineinstellungen gehören in die Webverwaltung.
+
+\subsection*{Zweiter Faktor für Anwendungen}
+\begin{enumerate}
+\item Testbenutzer registrieren ihren Faktor in der Kontoverwaltung (\ui{Endpunkte}).
+\item Vertrauensstellung deaktivieren, dann \ui{Mehrstufige Authentifizierung\then Methoden bearbeiten...}: Code aus einer App, Sicherheitsschlüssel oder beides.
+\item Wieder aktivieren und mit richtigem, falschem und fehlendem Faktor testen.
+\end{enumerate}
+\begin{achtung}
+Wer keinen Faktor registriert hat, wird abgewiesen. Der Schutz gilt nur für diese Anwendung: Kommt jemand anderswo nur mit Kennwort hinein, kann er dort womöglich einen eigenen Faktor registrieren. Schon laufende Sitzungen bleiben bestehen.
+\end{achtung}
+
+\subsection*{Zweiter Faktor bei der Windows-Anmeldung (Testbetrieb)}
+privacyIDEA prüft den Code, Windows weiter das Kennwort. Bisher ist das nur für einen einzelnen Testcomputer gedacht.
+\begin{enumerate}
+\item \ui{Windows-Anmeldung\then privacyIDEA-Server\then privacyIDEA einrichten...}. Das Bauen dauert. Danach in der Weboberfläche Active Directory über LDAPS, einen eigenen Bereich und Token einrichten.
+\item \ui{privacyIDEA-Server angeben...} und \ui{privacyIDEA prüfen...} mit drei Testkonten. Das Ergebnis gilt 15 Minuten.
+\item \ui{Profil zur Wiederherstellung speichern...} und auf dem Testcomputer ohne Netz ausprobieren.
+\item Anmeldeanbieter installieren, Profil zum Testen einspielen. Oder \ui{Startskript erstellen...} und in \prog{gpmc} als Startskript eintragen, verknüpft nur mit einer Test-OU.
+\item Anmelden, Sperren, Remotedesktop, falscher Code und Ausfall des Servers testen. Erst dann das Profil zum Erzwingen.
+\end{enumerate}
+\begin{achtung}
+Erzwingen Sie den Faktor, ohne die Wiederherstellung getestet zu haben, kommt bei einem Ausfall niemand mehr an den Computer. Nicht auf Domänencontrollern einsetzen. Zugriffe über Kerberos, NTLM, SMB und LDAP brauchen weiter nur das Kennwort. Alle Teile sind bisher nur mit nachgebildeten Servern getestet.
+\end{achtung}
+
+\subsection*{Client und Test}
+Am Client genügt ein Browser. Test: Die Anwendung in einem privaten Fenster öffnen. Es muss die Anmeldeseite des Verbundservers erscheinen, danach die Anwendung. Eine zweite Anwendung im selben Fenster darf nicht mehr fragen. \ui{Richtlinie prüfen} und \ui{Registrierte Faktoren eines Benutzers...} zeigen, ob der zweite Faktor greift.
+
+% ---------------------------------------------------------------------
+\section{Linux-Identitätsverwaltung (ipamgr)}\label{sec:ipamgr}
+\steckbrief{Eigene Domäne für Linux-Computer: wer sich wo anmelden und was mit \prog{sudo} tun darf.}{\menuweg{Linux-Identitätsverwaltung}}{ipamgr}{alle Versionen (Zusatz ohne Vorbild in Windows)}{FreeIPA}
+\begin{hinweis}
+\textbf{Brauche ich das?} Für wenige Linux-Rechner genügt der Beitritt zum Active Directory (Abschnitt~\ref{sec:linuxclient}). FreeIPA lohnt sich, wenn Sie viele Linux-Server haben und Anmelderechte und \prog{sudo} zentral regeln wollen. Verwechseln Sie es nicht mit IPAM, der IP-Adressverwaltung im Server-Manager.
+\end{hinweis}
+\shot[0.85]{ipamgr}{Benutzer einer FreeIPA-Domäne}
+FreeIPA ist eine eigene Domäne für Linux-Computer mit Benutzern, Gruppen, Anmelderechten und sudo-Regeln. Windows-Computer bleiben im Active Directory. \prog{ipamgr} hat kein Vorbild in Windows.
+
+\subsection*{Anmelden}
+Der Computer muss zur FreeIPA-Domäne gehören (\prog{ipa-client-install}). Starten Sie \prog{ipamgr} als normaler Benutzer und wählen Sie \ui{Anmelden...}. Haben Sie schon ein Kerberos-Ticket, verwendet das Programm es von selbst.
+
+\subsection*{Benutzer und Gruppen}
+\ui{Neuer Benutzer...} legt ein Konto ohne Kennwort an; vergeben Sie es in der Webverwaltung. Mitglieder einer Gruppe ändern Sie nach dem Markieren der Gruppe. Computer, Anmelderechte und sudo-Regeln zeigt das Programm nur an. Löschen geht nur in der Webverwaltung.
+
+\subsection*{Einmalkennwörter}
+\begin{enumerate}
+\item Benutzer doppelklicken, dann \ui{Einmalkennwort erlauben...}. Das Kennwort allein genügt noch.
+\item Der Benutzer registriert sein Token in der Webverwaltung und meldet sich zum Test mit Kennwort und angehängtem Code an.
+\item \ui{Einmalkennwort verlangen...}, wenn der Test klappt und ein anderer Administrator das Konto wiederherstellen kann.
+\end{enumerate}
+\begin{hinweis}
+Einmalkennwörter gelten nur für FreeIPA-Konten, nicht für Benutzer aus dem Active Directory und nicht für die Windows-Anmeldung.
+\end{hinweis}
+
+\subsection*{FreeIPA-Server einrichten}
+\ui{FreeIPA-Server\then FreeIPA einrichten...} startet FreeIPA in einem Podman-Container auf diesem Computer.
+\begin{enumerate}
+\item Voraussetzungen: eigene IP-Adresse des Servers, DNS-Name mit A- und PTR-Eintrag, abgeglichene Uhr. Die IPA-Domäne darf sich nicht mit der AD-Domäne überschneiden, etwa \prog{ipa.firma.example} neben \prog{ad.firma.example}.
+\item Kennwörter für \prog{admin} und das Verzeichnis festlegen und das zweite gut aufbewahren.
+\item Nach einigen Minuten steht der Status auf \ui{Bereit}. \ui{CA-Zertifikat speichern...} und auf den Clients als vertrauenswürdig einrichten.
+\end{enumerate}
+Sichern Sie \file{/var/lib/ice2k/identity/freeipa} bei beendetem Dienst.
+
+\subsection*{Vertrauensstellung mit Active Directory}
+\shot[0.85]{ipatrust}{Die Schritte zur Vertrauensstellung}
+Danach können sich Benutzer aus dem Active Directory (Samba) an Linux-Computern der FreeIPA-Domäne anmelden, nicht umgekehrt. Verwenden Sie einen eigenen FreeIPA-Server, nicht den Container.
+\begin{enumerate}
+\item Namensauflösung in beide Richtungen, gleiche Uhrzeit, Firewall, geprüfte SSH-Hostschlüssel und Sicherungen vorbereiten.
+\item \ui{Vertrauensstellungen\then Vertrauensstellung einrichten\then Server angeben...}
+\item Die acht Schritte der Reihe nach ausführen. Das Programm zeigt die Befehle, dann laufen sie in einem Terminal. Kennwörter geben Sie nur dort ein.
+\item In der Webverwaltung externe Gruppen und Anmelderechte einrichten. Mit einem erlaubten und einem unerlaubten Benutzer testen.
+\end{enumerate}
+\begin{achtung}
+Bricht ein Schritt ab, sehen Sie beide Seiten an, bevor Sie ihn wiederholen. Rückgängig gemacht wird nichts. Server, Einmalkennwörter und Vertrauensstellung sind noch nicht mit echten Systemen getestet.
+\end{achtung}
+
+\subsection*{Client und Test}
+Linux-Computer aufnehmen: \prog{sudo ipa-client-install -{}-domain=ipa.firma.example}. Test: \prog{id benutzer}, dann über SSH anmelden. Ein Benutzer ohne Anmelderecht muss abgewiesen werden.

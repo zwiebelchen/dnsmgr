@@ -1,0 +1,155 @@
+% prg-ha-de.tex -- Teil III, Ausfallsicherheit
+\chapter{Wenn ein Server ausfällt}\label{ch:ha}
+
+\section{Welcher Weg wofür?}
+\begin{firma}{ein Netzteil kostet einen Tag}
+Im zehnten Monat fällt an einem Dienstag ein Netzteil aus. Vierzig Personen warten bis Mittwoch auf das Ersatzteil. David rechnet nach: Der zweite Server ist billiger als dieser eine Tag.
+\end{firma}
+Ausfallsicherheit heißt: Ein zweiter Server übernimmt. Wie er das tut, hängt vom Dienst ab.
+\begin{longtab}{L{40mm}L{66mm}L{40mm}}{\textbf{Dienst} & \textbf{Der richtige Weg} & \textbf{Nachlesen}}
+Anmeldung, DNS & zweiter Domänencontroller. Clients nehmen von selbst den anderen. & Abschnitt~\ref{sec:zweiterdc} \\\addlinespace
+DHCP & Failover zwischen zwei Servern & Abschnitt~\ref{sec:dhcp} \\\addlinespace
+Freigaben & Dateiservercluster: Offene Dateien bleiben offen. & Abschnitt~\ref{sec:smbcluster} \\\addlinespace
+Freigaben, ohne SAN & DFS mit zwei Zielen, oder Speicherreplikat mit Failovercluster & Abschnitt~\ref{sec:dfs}, \ref{sec:replikat} \\\addlinespace
+Website, Proxy & gemeinsame Adresse oder Failovercluster & Abschnitt~\ref{sec:clustermgr} \\\addlinespace
+virtuelle Computer & Hochverfügbarkeit von Proxmox, oder Replikation & Abschnitt~\ref{sec:hvmgr} \\\addlinespace
+RemoteApp & Farm mit mehreren Sitzungshosts & Abschnitt~\ref{sec:rdgateway} \\
+\end{longtab}
+\begin{achtung}
+Ausfallsicherheit ersetzt keine Sicherung. Löscht jemand einen Ordner, ist er auf \emph{beiden} Servern weg.
+\end{achtung}
+
+\section{Ausfallsicherer Dateiserver}\label{sec:smbcluster}
+\steckbrief{Mehrere Server bieten dieselben Freigaben an. Fällt einer aus, arbeiten die Benutzer nach einer kurzen Pause weiter, auch mit offenen Dateien.}{\menuweg{Computerverwaltung}, dann \ui{Freigegebene Ordner\then SMB-Einstellungen...}, Zweig \ui{Dateiservercluster}}{compmgmt --smb-settings}{ab \prog{tools=srv12}}{Samba 4.25, CTDB, OCFS2 auf einer SAN-LUN}
+\shot[0.8]{smbcluster}{Zwei Server, ein Name}
+Mehrere Server bieten dieselben Freigaben unter einem Namen an. Fällt einer aus, übernimmt ein anderer. Offene Dateien bleiben offen; der Zugriff steht währenddessen still.
+
+\textbf{Sie brauchen:}
+\begin{itemize}
+\item mindestens zwei Server mit Debian 13, keine Domänencontroller; \prog{ice2k-cli} auf jedem
+\item eine SAN-LUN, die alle Server gleichzeitig sehen (in Proxmox im Format raw, nicht qcow2)
+\item je Server eine freie Adresse für Clients
+\item Clients ab Windows 8 oder Server 2012
+\end{itemize}
+\textbf{Einrichten:}
+\begin{enumerate}
+\item \ui{Dateiservercluster\then Dateiservercluster einrichten...}
+\item \ui{Server}: die anderen Server mit \ui{Hinzufügen...} über SSH aufnehmen.
+\item \ui{Samba 4.25}: \ui{Samba 4.25 installieren...}. Der Assistent trägt trixie-backports ein, sichert die Konfiguration nach \file{/var/backups/ice2k-samba} und kommentiert Einstellungen aus, die es nicht mehr gibt.
+\item \ui{Gemeinsamer Datenträger}: LUN wählen. Ein leerer Datenträger wird formatiert, ein vorhandenes OCFS2 übernommen.
+\item \ui{Zugriff für Clients}: Name und Adressen, z.\,B. \file{192.168.20.21/24}.
+\item \ui{Verhalten bei einem Ausfall}: 30 Sekunden passen meist. Die Zeit muss länger sein als ein Pfadwechsel im SAN, sonst starten gesunde Server neu.
+\item \ui{Domäne}: Konto angeben, das Computer aufnehmen darf.
+\item \ui{Jetzt prüfen}, dann \ui{Fertig stellen}. Nach einem Fehler beheben Sie die Ursache und drücken noch einmal \ui{Fertig stellen}.
+\item Unter \ui{Freigaben im Cluster} Freigaben anlegen oder bei vorhandenen \ui{Kontinuierliche Verfügbarkeit einschalten...} wählen.
+\end{enumerate}
+\shot[0.7]{smbcluster-assistent}{Zusammenfassung vor dem Einrichten}
+\begin{tab}{L{55mm}L{95mm}}{\textbf{Aufgabe} & \textbf{Weg}}
+Server aktualisieren oder neu starten & Auf diesem Server \ui{Wartung beginnen...}, danach \ui{Wartung beenden}. Laufende Kopien gehen weiter. \\\addlinespace
+Sehen, welche Clients geschützt sind & \ui{Verbundene Clients} \\\addlinespace
+\file{smb.conf} ändern & Auf einem beliebigen Server; die anderen übernehmen sie innerhalb einer Minute. \\\addlinespace
+Cluster von Hand übernehmen & Der Assistent schlägt die vorhandenen Angaben vor und behält die Daten. \\
+\end{tab}
+\begin{warnbox}{Vor dem Einsatz testen}
+Die Übernahme offener Dateien ist in Samba 4.25 noch ein Versuch. ice2k hat sie mit zwei Knoten auf einem Rechner geprüft, nicht mit echtem SAN und nicht mit Windows. Schalten Sie jeden Server einmal hart aus, während Ihre Programme arbeiten und große Dateien kopieren, bevor Sie wichtige Daten darauf legen.
+\end{warnbox}
+Kontinuierlich verfügbare Freigaben nur über SMB verwenden, nicht über NFS oder lokale Programme. Das SAN selbst muss redundant sein. Einzelheiten: \file{common/haops/SMB.md}.
+
+\subsection*{Was beim Ausfall passiert}
+\begin{enumerate}
+\item Der Server antwortet nicht mehr. Die übrigen warten die eingestellte Zeit, damit sicher ist, dass er nicht mehr schreibt.
+\item Ein anderer übernimmt seine Adresse und die Liste der offenen Dateien.
+\item Windows verbindet sich von selbst neu. Kopiervorgänge, Word und Excel bleiben stehen und machen dann weiter.
+\end{enumerate}
+Bei einer Wartung entfällt das Warten. Gemessen mit zwei Knoten auf einem Rechner und schneller Erkennung: Wartung 0,3~Sekunden, Stromausfall 5 bis 7~Sekunden, jeweils mit laufenden Kopien in beide Richtungen; danach stimmten alle Prüfsummen.
+
+\subsection*{Befehle}
+\begin{longtab}{L{58mm}L{90mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Dateiservercluster einrichten...} & Assistent für alle Server \\
+\ui{Wartung beginnen...}, \ui{Wartung beenden} & Clients auf die anderen Server verlagern, Server wieder aufnehmen \\
+\ui{Cluster starten}, \ui{Cluster anhalten...} & CTDB und Samba auf diesem Server \\
+\ui{Konfiguration jetzt abgleichen} & \file{smb.conf} sofort verteilen statt nach höchstens einer Minute \\
+\ui{Neue Freigabe...} & Ordner auf dem gemeinsamen Datenträger, gleich ausfallsicher \\
+\ui{Kontinuierliche Verfügbarkeit einschalten...} & für eine vorhandene Freigabe \\
+\end{longtab}
+
+\subsection*{Client und Test}
+Clients verwenden den Namen des Clusters: \prog{\textbackslash\textbackslash DATEIEN\textbackslash Vertrieb}, nie den eines einzelnen Servers.
+\begin{enumerate}
+\item PowerShell am Client: \prog{Get-SmbConnection | select ShareName,ContinuouslyAvailable} muss \prog{True} zeigen.
+\item Eine große Datei kopieren, währenddessen \ui{Wartung beginnen...}. Der Balken stockt kurz.
+\item Dasselbe, aber dem Server hart den Strom nehmen. Danach die Kopie mit dem Original vergleichen: \prog{certutil -hashfile DATEI SHA256}.
+\item Den Server wieder einschalten und warten, bis er \ui{Online} zeigt. Erst dann den anderen testen.
+\end{enumerate}
+
+\section{Speicherreplikat (Datenträgerverwaltung)}\label{sec:replikat}
+\steckbrief{Spiegelt ein Volume laufend auf einen zweiten Server, ohne SAN.}{\menuweg{Computerverwaltung}, dann \ui{Datenspeicher\then Datenträgerverwaltung}, \ui{Vorgang\then Speicherreplikat...}}{diskmgmt --storage-replica}{ab \prog{tools=srv16}}{DRBD 9}
+\shot[0.85]{speicherreplikat}{Ein Replikat mit zweitem Server und Zeuge}
+Ab \prog{tools=srv16} spiegelt \ui{Speicherreplikat...} in der Datenträgerverwaltung ein logisches Volume laufend auf einen zweiten Server (DRBD 9). Immer nur ein Server kann das Volume verwenden.
+
+\textbf{Voraussetzungen:} Kernelmodul DRBD 9.0.18 oder neuer (Debian enthält nur 8.4), zwei Server mit einem leeren, auf das Byte gleich großen LVM-Volume auf eigenen Festplatten, ein dritter Server als Zeuge und ein eigenes Netz.
+\begin{enumerate}
+\item Auf allen drei Servern \ui{Replikat erstellen...} mit denselben Angaben.
+\item Auf den beiden Servern mit Volume \ui{Metadaten anlegen...}. Das Programm lehnt Volumes ab, auf denen schon Daten sind.
+\item Auf allen drei Servern \ui{Starten...}.
+\item Die erste Synchronisierung lösen Sie selbst mit \prog{drbdadm} aus. Nur Sie wissen, welcher Server die richtigen Daten hat.
+\item Danach überall \ui{Beenden...} und einmal \ui{In den Failovercluster aufnehmen...}. Dateisystem, Dienst und Adresse richten Sie im Cluster ein.
+\end{enumerate}
+\begin{warnbox}{Noch nicht mit echten Servern geprüft}
+Testen Sie erste Synchronisierung, Netzausfall und Knotenausfall, bevor Sie Daten darauf legen. Ein Replikat ersetzt keine Sicherung. Einzelheiten stehen in \file{common/haops/DRBD.md}.
+\end{warnbox}
+
+\section{Failovercluster-Manager (clustermgr)}\label{sec:clustermgr}
+\steckbrief{Lässt Dienste beim Ausfall eines Servers auf einem anderen weiterlaufen.}{\menuweg{Failovercluster-Manager}}{clustermgr}{alle Versionen; clusterfähiges Aktualisieren ab \prog{srv12}}{Pacemaker, Corosync, Keepalived}
+\begin{longtab}{L{44mm}L{104mm}}{\textbf{Eintrag im Baum} & \textbf{Befehle}}
+oberster Eintrag & \ui{Konfiguration überprüfen...}, \ui{Cluster erstellen...}, \ui{Diesen Server als Zeugen einrichten...} \\\addlinespace
+Cluster & \ui{Dienst oder Anwendung konfigurieren...}, \ui{Clusterquorumeinstellungen konfigurieren...}, Zustand und Fehler \\\addlinespace
+\ui{Dienste und Anwendungen} & \ui{Online schalten...}, \ui{Offline schalten...}, \ui{Abhängigkeit hinzufügen...}; welcher Knoten gerade zuständig ist \\\addlinespace
+\ui{Knoten} & \ui{Anhalten...}, \ui{Fortsetzen...} \\\addlinespace
+\ui{Fencing} & \ui{IPMI-Kennwort hinterlegen...}, \ui{Fencing-Gerät hinzufügen...}, \ui{Fencing testen...} \\\addlinespace
+\ui{Clusterereignisse} & Meldungen von Pacemaker und Corosync \\\addlinespace
+\ui{Gemeinsame Adresse (Zusatz)} & \ui{Gemeinsame Adresse einrichten...}, \ui{Starten...}, \ui{Beenden...} \\
+\end{longtab}
+\shot[0.85]{clusterdienste}{Failovercluster-Manager mit Diensten und Anwendungen}
+In einem Failovercluster übernimmt beim Ausfall eines Servers ein anderer dessen Aufgaben. \prog{clustermgr} ist aufgebaut wie in Windows Server 2008 R2; den Cluster betreiben Pacemaker und Corosync, auch wenn das Fenster zu ist. Geeignet sind Adressen und Dienste ohne eigene Daten. Active Directory, DNS und DHCP haben eine eigene Replikation, virtuelle Computer sichert Proxmox.
+
+\subsection*{Cluster erstellen}
+\begin{enumerate}
+\item Voraussetzungen: 2 bis 16 Server ohne vorhandene Clusterkonfiguration, je ein DNS-Name mit genau einer IPv4-Adresse, gleiche Uhrzeit, abgeschottetes Verwaltungsnetz mit Anschluss 2224.
+\item Auf jedem Knoten \ui{Cluster erstellen...} und \ui{Diesen Knoten vorbereiten} wählen. Fehlende Pakete bietet das Programm zur Installation an. Vergeben Sie überall dasselbe Kennwort für \prog{hacluster}.
+\item Auf einem der Knoten \ui{Cluster erstellen...} und \ui{Cluster aus vorbereiteten Knoten erstellen} wählen, Namen und alle Knoten angeben.
+\item Bei zwei Knoten auf einem dritten, unabhängigen Server \ui{Diesen Server als Zeugen einrichten...} wählen (Anschlüsse 2224 und 5403), dann im Cluster \ui{Quorum\then Clusterquorumeinstellungen konfigurieren...}.
+\item \ui{Konfiguration überprüfen...} zeigt, was noch fehlt.
+\end{enumerate}
+
+\subsection*{Fencing}
+Fencing schaltet einen hängenden Knoten über seine Fernwartung ab, bevor ein anderer dessen Dienste übernimmt. Ohne Fencing bleiben Dienste gesperrt.
+\begin{enumerate}
+\item \ui{IPMI-Kennwort hinterlegen...} auf jedem Knoten, für jedes Gerät unter demselben Namen.
+\item \ui{Fencing-Gerät hinzufügen...} einmal je Knoten.
+\item \ui{Fencing testen...} startet den gewählten Knoten sofort hart neu. Testen Sie jeden Knoten, solange noch keine Dienste laufen.
+\end{enumerate}
+
+\subsection*{Dienste einrichten}
+\ui{Dienst oder Anwendung konfigurieren...} öffnet den Assistenten für hohe Verfügbarkeit (Abbildung~\ref{fig:haassistent}). Neue Einträge sind offline; \ui{Online schalten...} nimmt sie in Betrieb. Gehören Adresse und Dienst zusammen, legen Sie mit \ui{Abhängigkeit hinzufügen...} Reihenfolge und gemeinsamen Knoten fest. Der eigene Autostart des Dienstes muss auf allen Knoten aus sein. \ui{Anhalten...} bei einem Knoten verschiebt dessen Dienste.
+\shot[0.7]{haassistent}{Assistent für hohe Verfügbarkeit}
+
+\subsection*{Knoten aktualisieren}
+Ab \prog{tools=srv12} führt \ui{Clusterfähiges Aktualisieren} durch die Wartung des Knotens, auf dem Sie angemeldet sind. Warten Sie immer nur einen Knoten.
+\begin{enumerate}
+\item \ui{Diesen Knoten leeren...}: Die Dienste wechseln auf andere Knoten.
+\item \ui{Updates suchen...}: Liste prüfen und installieren. Entfernte Pakete, neue Pakete und Wechsel der Hauptversion bei den Clusterdiensten lehnt das Programm ab.
+\item \ui{Knoten neu starten...}, falls nötig. Der Knoten bleibt auch danach angehalten.
+\item \ui{Knoten wieder aufnehmen...}, wenn Dienste, Speicher und Replikation fehlerfrei arbeiten.
+\end{enumerate}
+Schlägt ein Schritt fehl, bleibt der Knoten angehalten; automatisch läuft nichts weiter. Dienste außerhalb des Clusters, etwa DRBD oder Kea, müssen Sie selbst prüfen.
+
+\subsection*{Gemeinsame Adresse ohne Cluster (Zusatz)}
+Zwei unabhängige Web- oder Proxyserver können sich mit Keepalived eine Adresse teilen. Richten Sie sie auf beiden Servern ein: eigene und Partneradresse vertauscht, gleiche Gruppe, verschiedene Priorität. Dieselbe Adresse darf nicht zugleich eine Clusteradresse sein.
+
+\begin{warnbox}{Noch nicht mit echten Knoten geprüft}
+Kern und Oberfläche sind mit nachgebildeten Daten getestet. Probieren Sie Fencing, Zeugen und Ausfälle in einem Testcluster aus, bevor Sie sich darauf verlassen. Mehr dazu in \file{docs/ha-plan-de.md}.
+\end{warnbox}
+
+\subsection*{Client und Test}
+Clients verwenden die Clusteradresse oder deren DNS-Namen. Testen Sie: \prog{ping -t} auf die Adresse laufen lassen und den zuständigen Knoten \ui{Anhalten...}. Wenige Antworten dürfen fehlen. Danach denselben Test mit gezogenem Stromkabel.

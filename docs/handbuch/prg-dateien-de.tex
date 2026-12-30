@@ -1,0 +1,333 @@
+% prg-dateien-de.tex -- Teil III, Dateien, Datenträger und Drucker
+\chapter{Dateien, Datenträger und Drucker}\label{ch:prgdateien}
+
+\section{Computerverwaltung (compmgmt)}\label{sec:compmgmt}
+\steckbrief{Die Sammelkonsole für einen Server: Ordner freigeben, lokale Benutzer, Ereignisse, Datenträger, Dienste.}{\menuweg{Computerverwaltung}}{compmgmt}{alle Versionen; Schattenkopien ab \prog{srv03}, SMB-Einstellungen ab \prog{srv12}}{Linux-Konten, Samba, NFS, systemd}
+\shot{compmgmt}{Computerverwaltung}
+\begin{firma}{Claras Preisliste}
+Clara schickt die Preisliste jede Woche per Mail herum. Bald gibt es sechs Fassungen, und niemand weiß, welche gilt. Eine \emph{Freigabe} löst das: ein Ordner auf dem Server, den alle über das Netz öffnen. Es gibt nur noch eine Datei.
+\end{firma}
+
+\subsection*{Der Baum}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Eintrag} & \textbf{Wofür}}
+\multicolumn{2}{@{}l}{\textbf{System}} \\
+\ui{Ereignisanzeige} & Meldungen des Servers (Abschnitt~\ref{sec:eventvwr}) \\
+\ui{Freigegebene Ordner\then Freigaben} & Ordner im Netz bereitstellen \\
+\ui{Freigegebene Ordner\then Sitzungen} & wer gerade verbunden ist \\
+\ui{Freigegebene Ordner\then Geöffnete Dateien} & welche Dateien gerade offen sind \\
+\ui{Freigegebene Ordner\then NFS-Freigaben}, \ui{NFS-Clients} & dasselbe für Linux und UNIX \\
+\ui{Lokale Benutzer und Gruppen} & Konten nur für diesen Server \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Datenspeicher}} \\
+\ui{Datenträgerverwaltung} & Festplatten (Abschnitt~\ref{sec:diskmgmt}) \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Dienste und Anwendungen}} \\
+\ui{DHCP}, \ui{DNS}, \ui{Routing und RAS} & öffnen das jeweilige Programm \\
+\ui{Dienste} & starten und beenden (Abschnitt~\ref{sec:services}) \\
+\end{longtab}
+
+\subsection*{Ordner freigeben}
+\begin{enumerate}
+\item \ui{Freigegebene Ordner\then Freigaben} wählen, \ui{Vorgang\then Neue Dateifreigabe...}.
+\item Ordner, Freigabename und Beschreibung angeben. Ein \prog{\$} am Ende des Namens blendet die Freigabe in der Netzwerkumgebung aus. Bei Bedarf \ui{Schreibgeschützt}.
+\item Wer zugreifen darf, bestimmen die Dateirechte des Ordners unter Linux. Das Beispiel mit Gruppen steht in Kapitel~\ref{ch:dateien}.
+\end{enumerate}
+\begin{longtab}{L{54mm}L{94mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Öffnen} & zeigt den Ordner \\
+\ui{Eigenschaften} & Pfad, Beschreibung, Schreibschutz ändern. Der Name bleibt fest: aufheben und neu anlegen. \\
+\ui{Freigabe aufheben} & Der Ordner ist nicht mehr im Netz, die Dateien bleiben. \\
+\ui{Sitzung schließen}, \ui{Alle Sitzungen trennen} & trennt Benutzer. Windows verbindet sich beim nächsten Zugriff neu. \\
+\ui{Geöffnete Datei schließen}, \ui{Alle geöffneten Dateien trennen} & Samba kann keine einzelne Datei schließen, es trennt die ganze Freigabe des Benutzers. Ungespeichertes geht verloren. \\
+\ui{Schattenkopien konfigurieren...} & siehe unten \\
+\ui{SMB-Einstellungen...} & Verschlüsselung und Dateiservercluster (Abschnitt~\ref{sec:smb}) \\
+\end{longtab}
+
+\textbf{Client anbinden.} Windows: \key{Windows}+\key{R}, \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb}. Dauerhaft als Laufwerk: im Explorer Rechtsklick auf \ui{Dieser PC\then Netzlaufwerk verbinden...}, oder für alle per Richtlinie (Abschnitt~\ref{sec:laufwerke}). Mac: Finder, \ui{Gehe zu\then Mit Server verbinden...}, \prog{smb://srv2.firma.example/Vertrieb}. Linux:
+\begin{lstlisting}
+smbclient //srv2/Vertrieb -U cberg              # ansehen
+sudo mount -t cifs //srv2/Vertrieb /mnt -o username=cberg,domain=FIRMA
+\end{lstlisting}
+
+\textbf{Testen} mit zwei Konten: eines \emph{mit} Berechtigung (Datei anlegen, ändern, löschen), eines \emph{ohne} (muss abgewiesen werden).
+\begin{longtab}{L{60mm}L{88mm}}{\textbf{Meldung} & \textbf{Ursache}}
+\emph{Netzwerkpfad nicht gefunden} & Name, DNS, Firewall (TCP 445) oder Samba läuft nicht \\\addlinespace
+\emph{Zugriff verweigert} & Dateirechte. \prog{getfacl /srv/daten/vertrieb} zeigt sie. Neue Gruppen wirken erst nach neuer Anmeldung. \\\addlinespace
+\emph{Mehrfache Verbindungen ... mit verschiedenen Benutzernamen} & Windows ist schon mit einem anderen Konto verbunden: \prog{net use * /delete} \\
+\end{longtab}
+
+\subsection*{Lokale Benutzer und Gruppen}
+Ein lokales Konto gilt nur auf diesem Server. Sie brauchen es ohne Domäne oder für Geräte, etwa den Scanner, der in einen Ordner schreibt. Es entsteht immer doppelt: als Linux-Konto und als Samba-Konto mit demselben Kennwort. Ändern Sie Kennwörter deshalb hier und nicht mit \prog{passwd}, sonst laufen beide auseinander. Auf einem Domänencontroller verwalten Sie Konten stattdessen mit \prog{dsadmin}.
+\begin{longtab}{L{54mm}L{94mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Neuer Benutzer...}, \ui{Neue Gruppe...} & anlegen; der Dialog bleibt für weitere offen \\
+\ui{Kennwort festlegen...} & neues Kennwort für Linux und Samba \\
+\ui{Eigenschaften} & Name, Beschreibung, \ui{Konto ist deaktiviert}; bei Gruppen die Mitglieder \\
+\ui{Umbenennen} & Kennwort und Rechte bleiben. Konten des Systems sind geschützt. \\
+\ui{Löschen} & \textbf{löscht auch das Benutzerverzeichnis} \\
+\end{longtab}
+
+\subsection*{NFS-Freigaben für Linux und UNIX}\label{sec:nfs}
+Unter Windows gehörte das zu den \emph{Diensten für UNIX}. Hier steht es neben den Windows-Freigaben.
+\begin{enumerate}
+\item \ui{Freigegebene Ordner\then NFS-Freigaben} wählen. Fehlt der NFS-Server, bietet das Programm die Installation an.
+\item \ui{Neue NFS-Freigabe...}: Ordner angeben. Fehlt er, wird er angelegt.
+\item \ui{Hinzufügen...}: Computer, Adresse oder Netz eintragen, etwa \prog{192.168.1.0/24}, und Lesen oder Schreiben erlauben.
+\item Auf dem Client einhängen: \prog{mount -t nfs srv1:/srv/daten /mnt}.
+\end{enumerate}
+\ui{NFS-Clients} zeigt, wer verbunden ist. Vorhandene Einträge in \file{/etc/exports} erscheinen ebenfalls in der Liste; Kommentare und unbekannte Optionen bleiben beim Ändern erhalten.
+\begin{achtung}
+Ohne Kerberos prüft NFS kein Kennwort: Der Server glaubt dem Client die Benutzerkennung (UID). Geben Sie Ordner deshalb nur für einzelne Computer oder das eigene Netz frei, und sorgen Sie für gleiche Kennungen auf allen Computern. \ui{Stammzugriff zulassen} macht root auf dem Client auch hier zu root.
+\end{achtung}
+
+\subsection*{Schattenkopien (ab 2003)}\label{sec:schattenkopien}
+Schattenkopien halten den Inhalt freigegebener Ordner zu festen Zeiten fest. Benutzer holen gelöschte oder überschriebene Dateien damit selbst zurück: im Explorer Rechtsklick auf Datei oder Ordner, \ui{Eigenschaften}, Register \ui{Vorherige Versionen}. Windows 2000 und XP brauchen dafür den \emph{Shadow Copy Client} von Microsoft.
+\begin{enumerate}
+\item Versionsschalter auf \prog{tools=srv03} oder höher stellen (Abschnitt~\ref{sec:edition}).
+\item Rechtsklick auf \ui{Freigegebene Ordner}, \ui{Schattenkopien konfigurieren...}. Dasselbe Register steht in \prog{diskmgmt} in den Eigenschaften eines Volumes.
+\item Volume wählen, unter \ui{Einstellungen...} Zeitplan, Höchstzahl und freien Mindestplatz festlegen. Vorgabe: Montag bis Freitag um 7 und 12 Uhr, höchstens 64 Kopien, 10\,\% frei.
+\item \ui{Aktivieren}. Die erste Kopie entsteht sofort. Verbundene Clients sehen sie nach dem Neuverbinden.
+\end{enumerate}
+\shot[0.6]{schattenkopien}{Schattenkopien eines Volumes}
+Das Volume muss btrfs verwenden oder in einem LVM-Thin-Pool liegen. Bei ext4 oder XFS direkt auf einer Partition geht es nicht; das Programm nennt dann den Grund.
+\begin{achtung}
+Schattenkopien ersetzen keine Sicherung (Kapitel~\ref{ch:sicherung}): Sie liegen auf demselben Volume. \ui{Deaktivieren} löscht alle Kopien des Volumes. LVM ist noch nicht auf echter Hardware erprobt.
+\end{achtung}
+
+\subsection*{Remote-VSS für Backupsoftware (FSRVP)}
+Im Schattenkopien-Dialog öffnet \ui{Remote-VSS (FSRVP)...} die Verwaltung für Snapper-Freigaben. Auf einem eigenständigen Samba-Dateiserver oder AD-Mitglied (nicht dem DC) die Pakete \prog{snapper} und \prog{samba-vfs-modules} installieren. Die Freigabe muss exakt einem Btrfs-Untervolume oder ext4/XFS-Thin-LV-Mountpunkt entsprechen.
+\begin{enumerate}
+\item Freigabe wählen und ggf. eine Snapper-Konfiguration mit eindeutigem Namen anlegen. Anders als bei den Zeitplan-Schattenkopien wird hier kein anderer Snapshot-VFS gleichzeitig verwendet.
+\item \ui{FSRVP aktivieren}. Die GUI ergänzt \prog{snapper} in den VFS-Modulen und die Samba-Registry-Einstellungen; \prog{testparm} prüft die Konfiguration. Vorhandene fremde Snapshot-VFS und nicht aktive Registry-Einstellungen werden nicht überschrieben.
+\item Das Backupkonto (ggf. zusätzlich das AD-Computerkonto von DiskShadow) gezielt mit Samba-Backuprechten und Snapper \prog{ALLOW\_USERS}/\prog{ALLOW\_GROUPS} sowie bei Bedarf \prog{SYNC\_ACL=yes} berechtigen. Keine automatische Rechtevergabe. Samba bei Bedarf im Wartungsfenster neu starten.
+\item Mit Windows-Backupsoftware bzw. DiskShadow Snapshot anfordern, lesen und freigeben; mit \prog{snapper list} kontrollieren. Deaktivieren lässt Snapper-Konfiguration und Snapshots bestehen.
+\end{enumerate}
+Dies unterstützt SMB-Remote-Snapshots, nicht den vollständigen lokalen Windows-VSS-Dienst oder Anwendungs-Writer. Keine garantierte anwendungsübergreifende Konsistenz. Reale Windows-/FSRVP-Tests stehen noch aus; Snapper-Platzverbrauch separat überwachen.
+
+% ---------------------------------------------------------------------
+\section{SMB-Einstellungen (Computerverwaltung)}\label{sec:smb}
+\steckbrief{Verschlüsselt Freigaben, sperrt alte Clients aus und richtet den ausfallsicheren Dateiserver ein.}{\menuweg{Computerverwaltung}, dann \ui{Freigegebene Ordner\then SMB-Einstellungen...}}{compmgmt --smb-settings}{ab \prog{tools=srv12}}{Samba; für den Cluster Samba 4.25, CTDB, OCFS2}
+\shot[0.85]{smbfreigaben}{Verschlüsselung je Freigabe}
+Ab \prog{tools=srv12}: in der Computerverwaltung \ui{Freigegebene Ordner} markieren und \ui{SMB-Einstellungen...} wählen, oder dasselbe im Kontextmenü einer Freigabe.
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Einstellung} & \textbf{Wo}}
+Verschlüsselung & Für alle Freigaben unter \ui{Einstellungen ändern...}, für eine einzelne unter \ui{Freigaben}. \ui{Immer} weist Clients ohne SMB 3 ab. \\\addlinespace
+Nur SMB 3.0 und neuer & \ui{Einstellungen ändern...}. Sperrt Windows 7, Server 2008 R2 und älter aus. \\\addlinespace
+SMB-Multichannel & \ui{Einstellungen ändern...}. Nutzt mehrere Netzwerkverbindungen gleichzeitig. \\
+\end{tab}
+Auf einem einzelnen Server wird Samba für jede Änderung kurz beendet; vorher fragt das Programm nach. Auf einem Domänencontroller sind die Einstellungen gesperrt.
+
+\textbf{Testen:} Am Windows-Client zeigt \prog{Get-SmbConnection} (PowerShell) das Protokoll in der Spalte \emph{Dialect}, \prog{Get-SmbConnection | select ShareName,Encrypted} die Verschlüsselung. Am Server nennt \prog{sudo smbstatus} beides.
+
+\subsection*{Samba 4.25}
+\ui{Samba 4.25 installieren...} holt die Fassung aus den Backports von Debian 13. Vorher sichert das Programm Konfiguration und Datenbanken nach \file{/var/backups/ice2k-samba}. Offene Dateien werden geschlossen. Nötig ist sie für den Dateiservercluster und zum Anheben der Funktionsebene.
+
+\subsection*{Dateiservercluster}
+Der Zweig \ui{Dateiservercluster} ist in Abschnitt~\ref{sec:smbcluster} beschrieben.
+
+% ---------------------------------------------------------------------
+\section{Datenträgerverwaltung (diskmgmt)}\label{sec:diskmgmt}
+\steckbrief{Festplatten einrichten: partitionieren, formatieren, vergrößern, spiegeln; Speicher aus dem Netz anbinden.}{\menuweg{Computerverwaltung}, dann \ui{Datenspeicher\then Datenträgerverwaltung}}{diskmgmt}{alle Versionen; Speicherreplikat ab \prog{srv16}}{parted, LVM, open-iscsi, multipath, nvme-cli}
+\begin{firma}{die Datenplatte ist voll}
+Fatmas Zeichnungen füllen die Platte. Der Server ist ein virtueller Computer, Sie vergrößern seine Festplatte im Hyper-V-Manager. Danach zeigt die Datenträgerverwaltung hinter dem Volume \ui{Nicht zugeordnet}. Rechtsklick auf das Volume, \ui{Partition erweitern...}, fertig, im laufenden Betrieb.
+\end{firma}
+Oben steht die Liste der Volumes, unten jede Festplatte als Balken. Rechtsklick zeigt, was an der Stelle möglich ist.
+\begin{longtab}{L{44mm}L{104mm}}{\textbf{Begriff} & \textbf{Bedeutung}}
+Basisdatenträger & Platte mit Partitionen, der einfache Fall \\
+Dynamischer Datenträger & Platte unter LVM. Volumes dürfen über mehrere Platten gehen und sich im Betrieb ändern. \\
+Einfach, übergreifend & Volume auf einer oder mehreren Platten hintereinander \\
+Stripeset & schneller, aber fällt eine Platte aus, ist alles weg \\
+Gespiegelt (RAID 1) & alles doppelt, übersteht den Ausfall einer Platte \\
+RAID-5 & mindestens drei Platten, übersteht den Ausfall einer \\
+\end{longtab}
+An die Stelle von Laufwerkbuchstaben tritt der Ordner, unter dem das Laufwerk eingehängt wird, etwa \file{/srv/daten}. Er kommt in \file{/etc/fstab}.
+
+\subsection*{Neue Festplatte einrichten}
+\begin{enumerate}
+\item \ui{Vorgang\then Festplatten neu einlesen}. Die neue Platte erscheint unten.
+\item Rechtsklick auf die Platte\then \ui{Signatur schreiben}. \textbf{Das löscht ihren Inhalt.}
+\item Rechtsklick auf \ui{Nicht zugeordnet}\then \ui{Partition erstellen...}: Größe, Ordner, Dateisystem. \emph{ext4} ist die sichere Wahl, \emph{btrfs} brauchen Sie für Schattenkopien.
+\item \textbf{Testen:} \prog{df -h /srv/daten} zeigt Größe und Platz. Einmal neu starten und noch einmal prüfen.
+\end{enumerate}
+
+\subsection*{Alle Befehle}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\multicolumn{2}{@{}l}{\textbf{Partitionen}} \\
+\ui{Partition erstellen...}, \ui{Logisches Laufwerk erstellen...} & neuer Abschnitt. Logische Laufwerke gibt es nur bei alten Platten (MBR). \\
+\ui{Formatieren...} & Dateisystem neu anlegen, \textbf{löscht alles} \\
+\ui{Partition erweitern...}, \ui{Partition verkleinern...} & Größe ändern; Verkleinern geht nicht bei XFS \\
+\ui{Laufwerkbuchstaben und -pfad ändern...} & anderer Ordner \\
+\ui{Partition als aktiv markieren} & Startpartition bei MBR-Platten \\
+\ui{Partition löschen...} & \textbf{löscht alles} \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Dynamische Datenträger}} \\
+\ui{In dynamische Festplatte umwandeln...} & Platte unter LVM stellen; zurück geht es nur mit leerer Platte \\
+\ui{Datenträger erstellen...}, \ui{Datenträger erweitern...} & Volume der oben genannten Arten anlegen oder vergrößern \\
+\ui{Spiegelung hinzufügen...}, \ui{entfernen...}, \ui{aufteilen...} & zweite Kopie anlegen, wegwerfen oder zu einem eigenen Volume machen \\
+\ui{Spiegelung erneut synchronisieren...}, \ui{Parität erneut erzeugen} & nach einem Fehler abgleichen \\
+\ui{Datenträger reparieren...} & ausgefallene Platte durch eine neue ersetzen \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Eigenschaften eines Volumes}} \\
+Register \ui{Allgemein}, \ui{Tools}, \ui{Hardware} & Belegung, \ui{Jetzt prüfen...} (Dateisystem), Gerät \\
+Register \ui{Schattenkopien} & wie in der Computerverwaltung (Abschnitt~\ref{sec:schattenkopien}) \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Menü Vorgang, wenn nichts markiert ist}} \\
+\ui{iSCSI-Initiator...}, \ui{MPIO...}, \ui{SAN-Datenträger...}, \ui{NVMe over Fabrics...} & Speicher aus dem Netz, siehe unten \\
+\ui{Speicherreplikat...} & Spiegel auf einem zweiten Server (Abschnitt~\ref{sec:replikat}) \\
+\end{longtab}
+\begin{achtung}
+Vor jeder Änderung zeigt das Programm die Befehle, die es ausführen wird. Lesen Sie diese Vorschau. Gelöschte oder formatierte Datenträger lassen sich nicht wiederherstellen. Die LVM-Befehle sind noch nicht auf echter Hardware erprobt.
+\end{achtung}
+
+\subsection*{iSCSI-Initiator}
+\shot[0.55]{iscsi}{Eigenschaften von iSCSI-Initiator}
+Öffnen Sie \ui{Vorgang\then iSCSI-Initiator...}, ohne dass ein Datenträger markiert ist. Das Fenster entspricht dem von Windows Server 2008 R2.
+\begin{enumerate}
+\item Geben Sie den Initiatornamen aus dem Register \ui{Konfiguration} auf dem Speicher frei.
+\item Unter \ui{Ziele} die Adresse des Speichers eintragen und \ui{Schnell verbinden...}. Bietet er mehrere Ziele an, wählen Sie eines aus und klicken auf \ui{Verbinden}.
+\item CHAP, einen bestimmten Adapter oder ein bestimmtes Portal stellen Sie beim Verbinden unter \ui{Erweitert...} ein. \ui{Multipfad aktivieren} verbindet über alle Portale.
+\end{enumerate}
+Ziele unter \ui{Bevorzugte Ziele} verbindet der Server nach jedem Neustart wieder. Einträge in \file{/etc/fstab} brauchen dafür die Option \prog{\_netdev}. \ui{Trennen} geht erst, wenn nichts mehr vom Ziel verwendet wird.
+
+\subsection*{MPIO, SAN-Datenträger und NVMe over Fabrics}
+\ui{MPIO...} zeigt Geräte mit mehreren Pfaden und den Zustand jedes Pfads; eingerichtet wird das in \file{/etc/multipath.conf}. \ui{SAN-Datenträger...} listet alles, was über Fibre Channel, iSCSI oder NVMe angeschlossen ist. \ui{NVMe over Fabrics...} sucht und verbindet Subsysteme über TCP oder RDMA, ohne Anmeldung und Verschlüsselung und nur bis zum nächsten Neustart.
+\begin{achtung}
+Datenträger aus dem SAN lassen sich in der Datenträgerverwaltung nicht partitionieren oder formatieren, weil andere Server sie ebenfalls verwenden können. Verbinden Sie nur, was für diesen Server freigegeben ist. Mit echten Zielen ist dieser Teil noch nicht getestet.
+\end{achtung}
+
+% ---------------------------------------------------------------------
+\section{Ressourcen-Manager für Dateiserver (fsrm)}\label{sec:fsrm}
+\steckbrief{Begrenzt den Speicherplatz von Ordnern, hält Dateitypen fern und berichtet, was die Platte füllt.}{\menuweg{Ressourcen-Manager für Dateiserver}}{fsrm}{ab \prog{tools=srv03r2}}{btrfs, ext4, XFS, Samba}
+\begin{firma}{Urlaubsfilme auf dem Firmenserver}
+Die Sicherung dauert plötzlich doppelt so lange. Ein Speicherbericht zeigt 80\,GB Filme in einem Basisordner. Ab jetzt hat jeder Basisordner 10\,GB, und Filme lassen sich dort nicht mehr speichern.
+\end{firma}
+\shot[0.8]{fsrm}{Ressourcen-Manager für Dateiserver}
+\begin{longtab}{L{46mm}L{102mm}}{\textbf{Eintrag im Baum} & \textbf{Befehle}}
+\ui{Kontingente} & \ui{Kontingent erstellen...}, \ui{Eigenes Kontingent erstellen...} (für einen Unterordner mit abweichender Grenze), \ui{Jetzt messen} \\\addlinespace
+\ui{Kontingentvorlagen} & \ui{Kontingentvorlage erstellen...}. Eine geänderte Vorlage kann alle daraus erstellten Kontingente mitändern. \\\addlinespace
+\ui{Dateiprüfungen} & \ui{Dateiprüfung erstellen...} \\\addlinespace
+\ui{Dateiprüfungsvorlagen}, \ui{Dateigruppen} & welche Dateitypen zusammengehören, etwa \emph{Audio- und Videodateien} \\\addlinespace
+\ui{Speicherberichteverwaltung} & \ui{Neuen Bericht planen...}, \ui{Bericht jetzt erstellen}, \ui{Letzten Bericht anzeigen} \\\addlinespace
+oberster Eintrag & \ui{Optionen konfigurieren...}: E-Mail-Adresse für Meldungen \\
+\end{longtab}
+\subsection*{Kontingente}
+\begin{enumerate}
+\item Rechtsklick auf \ui{Kontingente}, \ui{Kontingent erstellen...}.
+\item Ordner angeben. \ui{Vorlage automatisch auf Unterordner anwenden} gibt jedem Unterordner sein eigenes Kontingent, auch künftigen. Das passt für Basisordner.
+\item Vorlage wählen oder Grenze und Schwellenwerte selbst festlegen.
+\end{enumerate}
+Eine \emph{harte} Grenze lässt sich nicht überschreiten, eine \emph{weiche} meldet nur. Harte Grenzen gehen je nach Dateisystem so:
+\begin{tab}{L{25mm}L{123mm}}{\textbf{Dateisystem} & \textbf{Voraussetzung}}
+btrfs & Der Ordner ist ein eigenes Untervolume. Einen leeren Ordner wandelt das Programm um, einen gefüllten nicht. \\
+XFS & Volume mit der Option \prog{prjquota} in \file{/etc/fstab} einhängen, Paket \prog{quota} \\
+ext4 & zusätzlich bei ausgehängtem Volume einmal \prog{tune2fs -O project,quota -Q prjquota} \\
+\end{tab}
+Geht es nicht, nennt das Programm den Grund und bietet eine weiche Grenze an. Schattenkopien (Abschnitt~\ref{sec:schattenkopien}) enthalten einen Ordner nicht, der ein eigenes btrfs-Untervolume ist.
+\subsection*{Dateiprüfungen}
+Eine \emph{aktive} Prüfung weist Dateitypen ab, etwa \prog{*.mp3} oder \prog{*.exe}. Sie wirkt über Samba und deshalb nur für ganze Freigaben. Eine \emph{passive} Prüfung erlaubt das Speichern und meldet neue Dateien.
+\begin{achtung}
+Dateien, die beim Einschalten schon da sind, blendet Samba aus: Benutzer sehen und öffnen sie über die Freigabe nicht mehr, bis die Prüfung wieder gelöscht ist. Das Programm zählt sie vorher und fragt nach. Geprüft wird nur der Dateiname. Eine umbenannte Datei fällt nicht auf.
+\end{achtung}
+\subsection*{Speicherberichte}
+\ui{Neuen Bericht planen...} erstellt einen Auftrag: Ordner, Berichte, Wochentage und Uhrzeit. \ui{Bericht jetzt erstellen} öffnet das Ergebnis im Browser. Die Berichte liegen unter \file{/var/lib/ice2k/fsrm/berichte}.
+\subsection*{Benachrichtigungen}
+Meldungen stehen in der Ereignisanzeige (Quelle \prog{ice2k-fsrm}). Für E-Mail tragen Sie am obersten Knoten unter \ui{Optionen konfigurieren...} die Adresse ein. Gemessen wird alle zehn Minuten.
+
+
+\subsection*{Am Client und Test}
+Benutzer sehen die Grenze als Größe des Netzlaufwerks. Ist es voll, meldet Windows \emph{Nicht genügend Speicherplatz}. Testen Sie mit einem kleinen Kontingent (50\,MB) und einer größeren Datei, die Dateiprüfung mit einer leeren Datei \file{test.mp3}.
+
+% ---------------------------------------------------------------------
+\section{Verteiltes Dateisystem (dfs)}\label{sec:dfs}
+\steckbrief{Fasst Freigaben mehrerer Server unter einem Namen zusammen und gleicht Ordner zwischen Servern ab.}{\menuweg{Verteiltes Dateisystem (DFS)}}{dfs}{alle Versionen}{Samba, Active Directory, Syncthing}
+\begin{firma}{Kiel arbeitet langsam}
+Die Außenstelle öffnet jede Zeichnung über die Leitung. Ein Server in Kiel bekommt eine Kopie des Ordners, beide gleichen sich ab. Alle verwenden weiter \prog{\textbackslash\textbackslash firma.example\textbackslash daten\textbackslash zeichnungen}.
+\end{firma}
+Zwei Funktionen, die Sie einzeln oder zusammen verwenden: Der \textbf{Namensraum} gibt Freigaben eine feste Adresse. Zieht eine um, ändern Sie nur das Ziel; die Benutzer merken nichts. Die \textbf{Replikation} hält Kopien auf gleichem Stand.
+\subsection*{Stamm und Verknüpfungen}
+\begin{enumerate}
+\item \ui{Neuen DFS-Stamm...} wählen. Auf einem Domänencontroller ist \ui{Domänen-DFS-Stamm} die richtige Wahl: Er ist unter dem Domänennamen erreichbar, etwa \prog{\textbackslash\textbackslash firma.example\textbackslash daten}. Ein \ui{Eigenständiger DFS-Stamm} hängt an einem Server.
+\item Gibt es mehrere Domänencontroller, den Stamm unter \ui{Stammreplikate...} auf \emph{allen} einrichten. Clients landen über den Domänennamen auf irgendeinem davon.
+\item \ui{Neue DFS-Verknüpfung...} ergänzt ein Ziel wie \prog{\textbackslash\textbackslash srv2\textbackslash daten}, \ui{Neues Replikat...} ein zweites mit demselben Inhalt.
+\end{enumerate}
+Änderungen kommen über das Active Directory auf den anderen Domänencontrollern an, meist nach wenigen Minuten. Für Wartungsarbeiten schaltet ein Rechtsklick ein Ziel offline.
+\subsection*{Inhalte replizieren}
+\shot[0.8]{dfsrepl}{Eine Replikationsgruppe mit zwei Mitgliedern}
+\begin{enumerate}
+\item Rechtsklick auf \ui{Replikation}, \ui{Neue Replikationsgruppe...}.
+\item Ordner auf diesem Server angeben und unter \ui{Hinzufügen...} die übrigen Server mit ihrem Ordner. Das Programm verbindet sich über SSH und installiert bei Bedarf \prog{syncthing}.
+\item In der Firewall TCP-Port 22000 zwischen den Mitgliedern öffnen.
+\end{enumerate}
+Der Abgleich läuft in alle Richtungen und nimmt Besitzer, Rechte und ACLs mit. Ändern zwei Benutzer dieselbe Datei auf verschiedenen Servern, gewinnt die neuere Fassung; die andere bleibt mit \prog{sync-conflict} im Namen liegen. Gelöschte und überschriebene Dateien liegen 30 Tage in \file{.stversions}.
+\begin{achtung}
+Benutzerkennungen müssen auf allen Mitgliedern gleich sein, sonst gehören Dateien drüben dem falschen Konto. Bei Domänenmitgliedern sorgt dafür dieselbe \prog{idmap}-Einstellung. Replikation ist keine Sicherung: Eine Löschung kommt überall an.
+\end{achtung}
+
+\subsection*{Alle Befehle}
+\begin{longtab}{L{60mm}L{88mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Neuen DFS-Stamm...}, \ui{DFS-Stamm löschen} & Namensraum anlegen, entfernen (Verknüpfungen auf der Platte bleiben) \\
+\ui{Stammreplikate...} & welche Domänencontroller den Stamm anbieten \\
+\ui{Neue DFS-Verknüpfung...}, \ui{DFS-Verknüpfung entfernen} & Ordner im Namensraum, der auf eine Freigabe zeigt \\
+\ui{Neues Replikat...}, \ui{Replikat entfernen} & weiteres Ziel für dieselbe Verknüpfung \\
+\ui{Replikat offline/online schalten} & Ziel für Wartungsarbeiten herausnehmen \\
+\ui{Neue Replikationsgruppe...}, \ui{Replikationsgruppe löschen} & Abgleich einrichten, beenden; Dateien bleiben überall \\
+\ui{Neues Mitglied...}, \ui{Mitglied entfernen} & weiterer Server im Abgleich \\
+\end{longtab}
+
+\subsection*{Client und Test}
+Am Client ist nichts einzurichten. \prog{\textbackslash\textbackslash firma.example\textbackslash daten} im Explorer öffnen. \ui{Eigenschaften} des Ordners, Register \ui{DFS}, zeigt den Server, den Windows gerade benutzt; \prog{dfsutil /pktinfo} ebenso. Replikation: Datei auf einem Server anlegen und auf dem anderen nachsehen.
+
+% ---------------------------------------------------------------------
+\section{Druckserver (printmgr)}\label{sec:printmgr}
+\steckbrief{Richtet Drucker ein, gibt sie im Netz frei und zeigt, was in der Warteschlange steht.}{\menuweg{Drucker}}{printmgr}{alle Versionen; ab \prog{srv03r2} als \emph{Druckverwaltung}}{CUPS, Samba}
+\begin{firma}{ein Drucker, fünf Computer}
+Der Drucker im Flur kann selbst ins Netz. Trotzdem druckt er über den Server: Dann sehen Sie alle Aufträge an einer Stelle, bestimmen, wer drucken darf, und richten ihn auf allen Computern auf einmal ein.
+\end{firma}
+\shot{printmgr}{Der Ordner \ui{Drucker} mit den Eigenschaften eines Druckers}
+Die Einrichtung Schritt für Schritt samt Verteilung an alle Computer steht in Kapitel~\ref{ch:drucker}.
+
+\subsection*{Drucker einrichten}
+\begin{enumerate}
+\item \ui{Neuer Drucker} doppelt anklicken.
+\item Anschluss wählen: ein gefundenes Gerät oder einen neuen TCP/IP-Anschluss.
+\begin{tab}{L{30mm}L{108mm}}{\textbf{Protokoll} & \textbf{Wann}}
+IPP, IPPS & neuere Geräte; meldet auch Papier und Toner zurück \\
+RAW (9100) & fast alle Netzwerkdrucker, einfach und schnell \\
+LPR & ältere Geräte und Druckserver \\
+\end{tab}
+\item Hersteller und Modell wählen. Neuere Netzwerkdrucker brauchen keinen eigenen Treiber: Protokoll IPP, dann \ui{Generic} und \ui{IPP Everywhere}.
+\item Namen vergeben. Er darf keine Leerzeichen enthalten, der Freigabename schon.
+\item Auf Wunsch freigeben und eine Testseite drucken.
+\end{enumerate}
+
+\subsection*{Alle Befehle}
+\begin{longtab}{L{60mm}L{88mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\multicolumn{2}{@{}l}{\textbf{Am Drucker}} \\
+\ui{Öffnen} & Warteschlange zeigen \\
+\ui{Als Standarddrucker definieren} & Vorgabe auf diesem Server \\
+\ui{Druckeinstellungen...} & Papier, Duplex, Farbe, Fach als Vorgabe \\
+\ui{Drucker anhalten}, \ui{Druckvorgang fortsetzen} & Aufträge sammeln sich, etwa beim Papierwechsel \\
+\ui{Keine neuen Aufträge annehmen} & vor dem Austausch eines Geräts \\
+\ui{Alle Druckaufträge abbrechen} & leert die Warteschlange \\
+\ui{Testseite drucken} & prüft den Weg vom Server zum Gerät \\
+\ui{Freigabe...} & Name im Netz, zusätzlich über IPP \\
+\ui{Umbenennen}, \ui{Löschen} & nur bei leerer Warteschlange \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Eigenschaften, Register}} \\
+\ui{Allgemein}, \ui{Freigabe}, \ui{Anschlüsse} & Standort, Name im Netz, Verbindung zum Gerät \\
+\ui{Erweitert} & Treiber, Trennseiten, Verhalten bei Fehlern \\
+\ui{Sicherheitseinstellungen} & wer drucken darf \\
+\ui{Geräteeinstellungen} & zusätzliche Papierfächer, Duplexeinheit \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{An einem Auftrag}} \\
+\ui{Anhalten}, \ui{Fortsetzen}, \ui{Neu starten}, \ui{Abbrechen} & einzelnen Auftrag steuern \\
+\ui{Eigenschaften...} & Besitzer, Größe, \textbf{Priorität}: eiligen Auftrag vorziehen \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Am Server}} \\
+\ui{Servereigenschaften} & Formulare, Anschlüsse, Treiber, Optionen von CUPS \\
+\end{longtab}
+Die \ui{Druckverwaltung} ab 2003 R2 zeigt zusätzlich Filter: alle Drucker, nicht bereite, solche mit Aufträgen.
+
+\subsection*{Freigaben und Rechte}
+Windows-Clients verbinden sich mit \prog{\textbackslash\textbackslash srv2\textbackslash Freigabename} und verwenden ihren eigenen Druckertreiber. Gibt Samba bisher über \prog{[printers]} alle Drucker frei, schaltet das Programm das nach Rückfrage ab. Danach geben Sie jeden Drucker einzeln frei.
+
+Zusätzlich lässt sich ein Drucker über IPP freigeben, etwa für Linux und macOS. Dafür öffnet sich der TCP-Anschluss 631.
+
+Unter \ui{Sicherheitseinstellungen} legen Sie fest, wer drucken darf. Gruppen beginnen mit \prog{@}, Domänenkonten stehen ohne Domäne. Über IPP nennt der Client seinen Benutzernamen selbst; dort ist die Beschränkung kein verlässlicher Schutz.
+
+\subsection*{Client und Test}
+\begin{longtab}{L{30mm}L{118mm}}{\textbf{Gerät} & \textbf{So geht es}}
+Windows & Treiber des Herstellers installieren, dann \prog{\textbackslash\textbackslash srv2} im Explorer öffnen und den Drucker doppelt anklicken \\
+Linux & findet den Drucker selbst, wenn er über IPP freigegeben ist: \prog{lpstat -e}. Sonst \prog{lpadmin -p Drucker1 -E -v ipp://srv2/printers/Drucker1 -m everywhere}. \\
+Mac & \ui{Systemeinstellungen\then Drucker\then Hinzufügen}, Protokoll IPP, Adresse \prog{srv2}, Warteliste \prog{printers/Drucker1} \\
+\end{longtab}
+Testen Sie immer von innen nach außen: erst die Testseite am Server, dann einen Auftrag vom Client. Bleibt er stehen, nennt die Statusleiste der Warteschlange oft den Grund.

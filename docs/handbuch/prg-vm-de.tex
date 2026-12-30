@@ -1,0 +1,116 @@
+% prg-vm-de.tex -- Teil III, Virtuelle Computer
+\chapter{Virtuelle Computer}\label{ch:hyperv}
+\section{Hyper-V-Manager (hvmgr)}\label{sec:hvmgr}
+\steckbrief{Betreibt mehrere Computer als Programme auf einem Server, jeder mit eigenem Betriebssystem.}{\menuweg{Hyper-V-Manager}}{hvmgr}{alle Versionen}{QEMU/KVM mit libvirt, oder Proxmox VE}
+\begin{firma}{ein Gerät, vier Server}
+Nach dem Umzug steht nur noch ein großer Server im Schrank. Darauf laufen \prog{srv1} bis \prog{srv4} als virtuelle Computer. Jeder hat eine Aufgabe, jeder lässt sich einzeln neu starten, sichern und auf ein anderes Gerät verschieben.
+\end{firma}
+\shot[0.85]{hyperv}{Hyper-V-Manager mit dem Verbindungsfenster eines virtuellen Computers}
+Windows Server bringt den Hyper-V-Manager seit 2008 mit; hier gibt es ihn in jeder Version. Die virtuellen Computer laufen mit QEMU/KVM. Der Prozessor muss Virtualisierung unterstützen, und im BIOS muss sie eingeschaltet sein. Ohne sie wird alles sehr langsam; der Assistent warnt dann.
+
+Links stehen mehrere Server nebeneinander. Klicken Sie \ui{Hyper-V-Manager} an und wählen Sie rechts \ui{Verbindung mit dem Server herstellen...}. Fehlt die Virtualisierung auf einem Server, bietet das Programm die Installation an.
+
+\subsection*{Virtuellen Computer anlegen}
+\begin{enumerate}
+\item Rechts \ui{Neu\then Virtueller Computer...}.
+\item Namen, Arbeitsspeicher, Netzwerk und Größe der Festplatte angeben. Die Datei wächst mit dem Inhalt.
+\item Unter \ui{Installationsoptionen} die ISO-Datei des Betriebssystems wählen.
+\item Fertig stellen, starten, dann \ui{Verbinden...}.
+\end{enumerate}
+\ui{Generation 2} startet mit UEFI, auf Wunsch mit sicherem Start. Nehmen Sie sie für Windows ab 8 (64 Bit) und aktuelle Linux-Distributionen, sonst Generation 1. Windows 11 braucht außerdem das TPM aus \ui{Einstellungen\then Sicherheit}. Die Generation lässt sich später nicht ändern.
+\begin{hinweis}
+Für Windows als Gast haken Sie \ui{Ältere Netzwerkkarte verwenden} an, oder Sie installieren im Gast die Treiber der CD \emph{virtio-win}. Stellen Sie außerdem unter \ui{Einstellungen\then Integrationsdienste} die Uhr auf Ortszeit.
+\end{hinweis}
+
+\subsection*{Netzwerke}
+\ui{Manager für virtuelle Netzwerke...} kennt diese Arten:
+\begin{tab}{L{26mm}L{124mm}}{\textbf{Art} & \textbf{Verbindet}}
+Extern & die virtuellen Computer mit Ihrem Netz. Sollen sie auch den Server selbst erreichen, brauchen Sie auf ihm eine Bridge. \\
+Intern & virtuelle Computer und den Server miteinander \\
+Privat & nur die virtuellen Computer untereinander \\
+NAT (Zusatz) & wie intern, dazu Zugang nach außen über die Adresse des Servers \\
+\end{tab}
+Beim Starten eines virtuellen Computers startet das Programm sein Netzwerk mit. Läuft auf dem Server schon ein DHCP-Server, etwa Kea aus \prog{dhcpmgr}, richtet das Programm für die virtuellen Computer von selbst einen zweiten, getrennten ein. Er bedient nur dieses eine Netzwerk; die Bereiche in \prog{dhcpmgr} bleiben unberührt. Er braucht das Paket \prog{kea-dhcp4-server} und läuft als Dienst \prog{ice2k-vmdhcp-virbr0}.
+
+\subsection*{Snapshots}
+\ui{Snapshot} hält den ganzen Computer fest, auch im Betrieb. \ui{Wiederherstellen...} kehrt zum letzten zurück, \ui{Anwenden...} zu einem beliebigen. Mit \prog{tools=srv12r2} oder höher heißen sie \ui{Prüfpunkte}.
+\begin{achtung}
+Ein Snapshot ist keine Sicherung: Er liegt in derselben Datei wie die Festplatte. Löschen Sie ihn, wenn Sie ihn nicht mehr brauchen, denn er kostet Platz und Geschwindigkeit.
+\end{achtung}
+
+\subsection*{Arbeitsspeicher und Verhalten beim Herunterfahren}
+Mit \ui{Dynamischer Arbeitsspeicher} teilt der Server jedem Gast laufend so viel zu, wie er braucht, zwischen \ui{Minimaler RAM} und \ui{Maximaler RAM}. Unter \ui{Automatische Stoppaktion} legen Sie fest, was mit dem Gast geschieht, wenn der Server herunterfährt. Beides erledigt der Dienst \prog{ice2k-hvhost}, auch ohne dieses Programm.
+
+\subsection*{Bildschirm und Ton}
+\ui{Verbinden...} öffnet den Bildschirm. \ui{Strg+Alt+Untbr} schaltet das Vollbild ein und aus; am oberen Rand erscheint dort eine Leiste. Den Ton hören Sie nur mit SPICE: Schalten Sie den Computer aus und wählen Sie \ui{Einstellungen\then Anzeige und Ton}. Auf dem Server ist dafür unter Debian das Paket \prog{qemu-system-modules-spice} nötig.
+
+\subsection*{Auf einen anderen Server verschieben}\label{sec:verschieben}
+\shot[0.7]{hvmove}{Ziel und Art des Verschiebens}
+Verbinden Sie den Hyper-V-Manager mit beiden Servern, markieren Sie den virtuellen Computer und wählen Sie \ui{Verschieben...}, bei Proxmox \ui{Auf anderen Server verschieben...}.
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Weg} & \textbf{Was geschieht}}
+QEMU/KVM nach QEMU/KVM & auf Wunsch ohne Unterbrechung (Livemigration). Die Server müssen sich direkt erreichen (TCP 49152 bis 49215), ähnliche Prozessoren und gleich benannte Netzwerke haben. \\
+QEMU/KVM nach Proxmox und zurück & der Computer fährt herunter, wird kopiert und startet am Ziel. Die Server müssen sich nicht kennen, die Daten laufen verschlüsselt durch dieses Programm. \\
+\end{tab}
+Das Original bleibt ausgeschaltet erhalten, solange Sie nicht \ui{Original samt Festplatten löschen} anhaken. Starten Sie es nicht zusammen mit der Kopie. Snapshots wandern beim Kopieren nicht mit.
+\begin{achtung}
+Eine Livemigration überträgt den Arbeitsspeicher unverschlüsselt. Verwenden Sie sie nur in einem Netz, dem Sie vertrauen. Ist im Gast BitLocker mit TPM eingerichtet, brauchen Sie nach dem Wechsel zwischen QEMU/KVM und Proxmox den Wiederherstellungsschlüssel.
+\end{achtung}
+
+\subsection*{Klonen}
+\ui{Klonen...} legt auf demselben Server eine vollständige, unabhängige Kopie an, bei QEMU/KVM und bei Proxmox. Sie geben den Namen an und wohin die Festplatten kommen, bei Proxmox auch die Nummer. Das Original darf dabei laufen; die Kopie hat dann den Stand, als wäre es in diesem Moment ausgeschaltet worden. Für Datenbanken fahren Sie es besser vorher herunter. Unter Proxmox muss ein Computer mit TPM zum Klonen aus sein.
+
+Die Kopie hat eine eigene Kennung und eigene MAC-Adressen, bleibt ausgeschaltet und startet nicht automatisch. Snapshots werden nicht übernommen.
+\begin{achtung}
+Im Betriebssystem der Kopie sind Computername und feste IP-Adressen noch dieselben. Ändern Sie sie, bevor beide zugleich im Netz sind: Trennen Sie die Kopie dazu in den \ui{Einstellungen} erst vom Netzwerk. Klonen Sie keinen Domänencontroller, um einen zweiten zu bekommen.
+\end{achtung}
+
+\subsection*{Replikation}
+\ui{Replikation...} hält auf einem zweiten Server eine Kopie, die regelmäßig abgeglichen wird, auch im laufenden Betrieb. Fällt der erste Server aus, starten Sie auf dem zweiten \ui{<Name> (Replikat)}. Verloren geht, was seit dem letzten Abgleich geschrieben wurde. \ui{Geplantes Failover...} fährt den Computer herunter, gleicht ein letztes Mal ab und startet ihn drüben.
+\begin{itemize}
+\item Beide Server brauchen \prog{rsync}. Der erste meldet sich am zweiten mit einem eigenen Schlüssel als root an; dort muss SSH das erlauben (\prog{PermitRootLogin prohibit-password}).
+\item Solange das Replikat läuft, wird es nicht überschrieben. Der Abgleich meldet dann einen Fehler.
+\item Zwischen Proxmox-Knoten übernimmt das Proxmox selbst, aber nur für Festplatten auf ZFS.
+\end{itemize}
+
+\subsection*{Festplatten, Export}
+\ui{Datenträger bearbeiten...} komprimiert, vergrößert und wandelt um, auch von und nach VHDX und VMDK. \ui{Exportieren...} kopiert einen ausgeschalteten Computer in einen Ordner, \ui{Virtuellen Computer importieren...} holt ihn zurück oder auf einen anderen Server.
+
+\subsection*{Proxmox}
+Verbinden Sie sich mit einem Proxmox-Knoten, zeigt die Liste alle virtuellen Computer des Clusters. Fast alles geht von hier aus: neue Computer, Einstellungen, Bildschirm, Starten, Snapshots, Verschieben und Löschen. Beim \ui{Löschen...} entfernt Proxmox auch die Festplatten. Durchgereichte Geräte und Hochverfügbarkeit richten Sie in der Oberfläche von Proxmox ein.
+\shot[0.7]{hvpve}{Einstellungen eines virtuellen Computers auf Proxmox}
+\begin{achtung}
+Einstellungen, Assistent, Bildschirm und Verschieben sind bisher nur an einem nachgestellten Proxmox geprüft. Probieren Sie sie zuerst mit einem unwichtigen Computer.
+\end{achtung}
+
+\ui{Im Cluster verschieben...} bringt einen virtuellen Computer auf einen anderen Knoten, laufende ohne Unterbrechung (Livemigration). Liegen die Festplatten auf lokalem Speicher, werden sie mit kopiert. Derselbe Assistent verschiebt nur die Festplatten auf einen anderen Speicher, das geht auch mit einem einzelnen Knoten. Vorher muss ein ISO-Abbild auf lokalem Speicher aus dem CD-Laufwerk heraus. Computer, die Proxmox als hochverfügbar verwaltet, verschiebt es selbst; den Fortschritt zeigt dann nur seine Oberfläche.
+
+\subsection*{Alle Befehle}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\multicolumn{2}{@{}l}{\textbf{Am Server}} \\
+\ui{Neu\then Virtueller Computer...}, \ui{Festplatte...} & anlegen \\
+\ui{Virtuellen Computer importieren...} & exportierten Computer aufnehmen \\
+\ui{Hyper-V-Einstellungen...} & Ordner für Computer und Festplatten \\
+\ui{Manager für virtuelle Netzwerke...} & Netzwerke, siehe oben \\
+\ui{Datenträger bearbeiten...}, \ui{Datenträger überprüfen...} & Festplattendatei verkleinern, vergrößern, umwandeln, ansehen \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Am virtuellen Computer}} \\
+\ui{Verbinden...} & Bildschirm öffnen \\
+\ui{Starten}, \ui{Herunterfahren...} & Herunterfahren bittet das Betriebssystem, sich zu beenden \\
+\ui{Ausschalten...}, \ui{Zurücksetzen...} & wie Stecker ziehen und Reset-Taste \\
+\ui{Speichern}, \ui{Anhalten}, \ui{Fortsetzen} & Zustand auf die Platte schreiben, einfrieren, weiterlaufen lassen \\
+\ui{Einstellungen...} & Arbeitsspeicher, Prozessoren, Festplatten, Netzwerk, Sicherheit, Start und Stopp \\
+\ui{Snapshot}, \ui{Wiederherstellen...}, \ui{Anwenden...} & Stand festhalten und zurückkehren \\
+\ui{Klonen...}, \ui{Exportieren...}, \ui{Verschieben...}, \ui{Replikation...} & kopieren, auslagern, umziehen, zweite Kopie pflegen \\
+\ui{Umbenennen...}, \ui{Löschen...} & Bei QEMU/KVM bleiben die Festplatten beim Löschen erhalten, bei Proxmox nicht. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Im Verbindungsfenster}} \\
+\ui{STRG+ALT+ENTF} & zur Anmeldung an Windows \\
+\ui{DVD einlegen...}, \ui{DVD auswerfen} & ISO-Datei wechseln \\
+\ui{Text aus Zwischenablage eingeben} & tippt langen Text, etwa ein Kennwort \\
+\ui{Bildschirm aufzeichnen}, \ui{Vollbild} & Bild speichern, ganzer Bildschirm \\
+\end{longtab}
+
+\subsection*{Testen}
+\begin{enumerate}
+\item Der virtuelle Computer bekommt eine Adresse aus Ihrem Netz (\prog{ipconfig}), wenn er am externen Netzwerk hängt.
+\item Server neu starten: Kommen die Computer mit \ui{Automatische Startaktion} von selbst wieder?
+\item Snapshot anlegen, eine Datei löschen, \ui{Wiederherstellen...}: Ist sie wieder da?
+\end{enumerate}
