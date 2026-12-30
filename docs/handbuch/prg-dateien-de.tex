@@ -159,6 +159,9 @@ An die Stelle von Laufwerkbuchstaben tritt der Ordner, unter dem das Laufwerk ei
 \ui{Datenträger erstellen...}, \ui{Datenträger erweitern...} & Volume der oben genannten Arten anlegen oder vergrößern \\
 \ui{Spiegelung hinzufügen...}, \ui{entfernen...}, \ui{aufteilen...} & zweite Kopie anlegen, wegwerfen oder zu einem eigenen Volume machen \\
 \ui{Spiegelung erneut synchronisieren...}, \ui{Parität erneut erzeugen} & nach einem Fehler abgleichen \\
+\ui{Logisches Laufwerk erweitern...}, \ui{verkleinern...}, \ui{löschen...} & dasselbe für Laufwerke in einer erweiterten Partition \\
+\ui{Erweiterte Partition löschen...} & erst möglich, wenn kein Laufwerk mehr darin liegt \\
+\ui{In eine Basisfestplatte zurückkonvertieren} & nur bei leeren dynamischen Festplatten \\
 \ui{Datenträger reparieren...} & ausgefallene Platte durch eine neue ersetzen \\\addlinespace
 \multicolumn{2}{@{}l}{\textbf{Eigenschaften eines Volumes}} \\
 Register \ui{Allgemein}, \ui{Tools}, \ui{Hardware} & Belegung, \ui{Jetzt prüfen...} (Dateisystem), Gerät \\
@@ -198,7 +201,7 @@ Die Sicherung dauert plötzlich doppelt so lange. Ein Speicherbericht zeigt 80\,
 \ui{Kontingente} & \ui{Kontingent erstellen...}, \ui{Eigenes Kontingent erstellen...} (für einen Unterordner mit abweichender Grenze), \ui{Jetzt messen} \\\addlinespace
 \ui{Kontingentvorlagen} & \ui{Kontingentvorlage erstellen...}. Eine geänderte Vorlage kann alle daraus erstellten Kontingente mitändern. \\\addlinespace
 \ui{Dateiprüfungen} & \ui{Dateiprüfung erstellen...} \\\addlinespace
-\ui{Dateiprüfungsvorlagen}, \ui{Dateigruppen} & welche Dateitypen zusammengehören, etwa \emph{Audio- und Videodateien} \\\addlinespace
+\ui{Dateiprüfungsvorlagen}, \ui{Dateigruppen} & \ui{Dateiprüfungsvorlage erstellen...}, \ui{Dateigruppe erstellen...}. Eine Gruppe sagt, welche Dateitypen zusammengehören, etwa \emph{Audio- und Videodateien} \\\addlinespace
 \ui{Speicherberichteverwaltung} & \ui{Neuen Bericht planen...}, \ui{Bericht jetzt erstellen}, \ui{Letzten Bericht anzeigen} \\\addlinespace
 oberster Eintrag & \ui{Optionen konfigurieren...}: E-Mail-Adresse für Meldungen \\
 \end{longtab}
@@ -311,6 +314,7 @@ LPR & ältere Geräte und Druckserver \\
 \ui{Geräteeinstellungen} & zusätzliche Papierfächer, Duplexeinheit \\\addlinespace
 \multicolumn{2}{@{}l}{\textbf{An einem Auftrag}} \\
 \ui{Anhalten}, \ui{Fortsetzen}, \ui{Neu starten}, \ui{Abbrechen} & einzelnen Auftrag steuern \\
+\ui{Als Standard definieren} & Drucker, den Programme auf \emph{diesem Server} vorschlagen. Für die Clients ändert das nichts. \\
 \ui{Eigenschaften...} & Besitzer, Größe, \textbf{Priorität}: eiligen Auftrag vorziehen \\\addlinespace
 \multicolumn{2}{@{}l}{\textbf{Am Server}} \\
 \ui{Servereigenschaften} & Formulare, Anschlüsse, Treiber, Optionen von CUPS \\

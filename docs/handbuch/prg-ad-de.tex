@@ -43,7 +43,7 @@ Rufen Sie \prog{dcpromo} auf dem Domänencontroller erneut auf. Es bietet dann a
 \end{itemize}
 \subsection*{Beitreten}
 \begin{enumerate}
-\item \prog{dcpromo} starten, \ui{Bestehender Domäne beitreten...}. Ab \prog{tools=srv03} steht das auf der Seite mit dem Typ des Domänencontrollers, sonst auf der ersten.
+\item \prog{dcpromo} starten, \ui{Zusätzlicher Domänencontroller...} auf der ersten Seite. Ab \prog{tools=srv03} heißt die Auswahl \ui{Zusätzlicher Domänencontroller für eine bestehende Domäne}.
 \item Domäne, Konto und Kennwort eines Domänenadministrators eingeben. Den Server, von dem kopiert wird, schlägt der Assistent vor.
 \item Er prüft alle Angaben, bevor er etwas ändert, kopiert dann das Verzeichnis und richtet DNS und Kerberos ein.
 \item Neu starten.
@@ -74,7 +74,7 @@ In Kiel steht der Server in keinem abgeschlossenen Raum. Würde ein normaler Dom
 \textbf{Voraussetzungen:} \prog{tools=srv08} oder höher, Funktionsebenen von Domäne und Gesamtstruktur mindestens 2008, ein erreichbarer schreibbarer Domänencontroller, funktionierendes DNS, gleiche Uhrzeit.
 \begin{enumerate}
 \item Den Standort in \prog{dssite} anlegen (Abschnitt~\ref{sec:dssite}).
-\item In \prog{dcpromo} \ui{Bestehender Domäne beitreten...}. Auf der Seite mit dem Quell-DC \ui{Schreibgeschützter Domänencontroller (RODC)} ankreuzen und den Standort angeben. Der Assistent prüft alles vor dem Beitritt.
+\item In \prog{dcpromo} \ui{Zusätzlicher Domänencontroller...}. Auf der Seite mit dem Quell-DC \ui{Schreibgeschützter Domänencontroller (RODC)} ankreuzen und den Standort angeben. Der Assistent prüft alles vor dem Beitritt.
 \item Mit \prog{sysvolmgr} den RODC als Empfänger des PDC-Emulators einrichten (Abschnitt~\ref{sec:sysvolsync}).
 \item Auf dem schreibbaren Domänencontroller festlegen, wessen Kennwörter er speichern darf (Abschnitt~\ref{sec:prp}).
 \end{enumerate}
@@ -179,6 +179,7 @@ Eine Abfrage findet Objekte in der ganzen Domäne, egal in welcher Organisations
 \item \ui{Gespeicherte Abfragen} wählen, \ui{Vorgang\then Neu\then Abfrage}, Namen eingeben.
 \item \ui{Abfrage definieren...}: zum Beispiel auf \ui{Benutzer} \ui{Deaktivierte Konten} ankreuzen oder \ui{Tage seit letzter Anmeldung} auf 90 stellen. \ui{Benutzerdefinierte Suche} nimmt eine LDAP-Abfrage an.
 \item \ui{Abfragestamm} bei Bedarf auf eine Organisationseinheit einschränken, \ui{OK}.
+\item Mit \ui{Abfragedefinition exportieren...} und \ui{Abfragedefinition importieren...} geben Sie eine Abfrage an andere Administratoren weiter.
 \end{enumerate}
 Im Ergebnis arbeiten Sie wie in jedem Container: Kontextmenü, Eigenschaften, Löschen. Konten, an denen sich noch nie jemand angemeldet hat, erscheinen bei \ui{Tage seit letzter Anmeldung} nicht.
 
@@ -444,6 +445,7 @@ privacyIDEA prüft den Code, Windows weiter das Kennwort. Bisher ist das nur fü
 \item \ui{Windows-Anmeldung\then privacyIDEA-Server\then privacyIDEA einrichten...}. Das Bauen dauert. Danach in der Weboberfläche Active Directory über LDAPS, einen eigenen Bereich und Token einrichten.
 \item \ui{privacyIDEA-Server angeben...} und \ui{privacyIDEA prüfen...} mit drei Testkonten. Das Ergebnis gilt 15 Minuten.
 \item \ui{Profil zur Wiederherstellung speichern...} und auf dem Testcomputer ohne Netz ausprobieren.
+\item Dieselbe Seite liefert \ui{Anmeldeanbieter herunterladen}, \ui{Profil zum Testen speichern...} für den Testcomputer und zuletzt \ui{Profil zum Erzwingen speichern...}. Erzwingen Sie erst, wenn jeder Anmeldeweg mit dem Testprofil geklappt hat.
 \item Anmeldeanbieter installieren, Profil zum Testen einspielen. Oder \ui{Startskript erstellen...} und in \prog{gpmc} als Startskript eintragen, verknüpft nur mit einer Test-OU.
 \item Anmelden, Sperren, Remotedesktop, falscher Code und Ausfall des Servers testen. Erst dann das Profil zum Erzwingen.
 \end{enumerate}

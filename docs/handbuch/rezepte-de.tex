@@ -33,7 +33,7 @@ sudo install -d -o 'FIRMA\nbrandt' -m 700 /srv/daten/benutzer/nbrandt
 \begin{enumerate}
 \item Vergewissern Sie sich, dass es wirklich diese Person ist. Rufen Sie zurück.
 \item \prog{dsadmin}, Rechtsklick\then \ui{Kennwort zurücksetzen...}, Startkennwort vergeben, Wechsel bei der nächsten Anmeldung verlangen.
-\item Meldet Windows \emph{Das Konto ist gesperrt}: \ui{Eigenschaften\then Konto}, Sperre aufheben.
+\item Meldet Windows \emph{Das Konto ist gesperrt}: \ui{Eigenschaften\then Konto}, Haken bei \ui{Konto ist gesperrt} entfernen.
 \item Sperrt es sich immer wieder, probiert ein Gerät das alte Kennwort: Handy mit Mail, verbundenes Netzlaufwerk, geplante Aufgabe.
 \end{enumerate}
 
@@ -54,7 +54,26 @@ sudo setfacl -m 'g:FIRMA\Buchhaltung:rwx,g:FIRMA\Buchhaltung-Lesen:r-x' \
 \end{enumerate}
 
 \rezept{Clara soll Kennwörter zurücksetzen dürfen, sonst nichts}
-Rechte an einer OU vergeben Sie mit \prog{dsadmin}: Eigenschaften der OU, \ui{Sicherheit}, \ui{Erweitert...}. Fügen Sie eine Gruppe \prog{Kennworthilfe} hinzu, nicht Clara direkt, und erlauben Sie nur \emph{Kennwort zurücksetzen} für Benutzerobjekte. \textbf{Test:} Clara setzt ein Kennwort im Vertrieb zurück (klappt) und legt einen Benutzer an (muss scheitern).
+Dafür gibt es noch keinen Assistenten, aber einen Befehl. Er gibt einer Gruppe genau dieses Recht für eine OU.
+\begin{enumerate}
+\item In \prog{dsadmin} die Gruppe \prog{Kennworthilfe} anlegen und Clara aufnehmen.
+\item Auf dem Domänencontroller:
+\begin{lstlisting}
+SID=$(sudo samba-tool group show Kennworthilfe \
+      --attributes=objectSid | sed -n 's/^objectSid: //p')
+U=bf967aba-0de6-11d0-a285-00aa003049e2
+sudo samba-tool dsacl set \
+  --objectdn="OU=Vertrieb,OU=Benutzer,OU=Firma,DC=firma,DC=example" \
+  --sddl="(OA;CIIO;CR;00299570-246d-11d0-a768-00aa006e0529;$U;$SID)(OA;CIIO;WP;bf967a0a-0de6-11d0-a285-00aa003049e2;$U;$SID)"
+\end{lstlisting}
+Das erste Recht setzt Kennwörter zurück, das zweite verlangt die Änderung bei der nächsten Anmeldung.
+\item Clara benutzt auf ihrem Windows-Computer die Microsoft-Verwaltungstools (RSAT), oder unter Linux:
+\begin{lstlisting}
+samba-tool user setpassword elang -H ldap://srv1.firma.example -U cberg
+\end{lstlisting}
+\item \textbf{Test:} Ein Kennwort im Vertrieb zurücksetzen klappt. Bei einem Konto in \prog{Verwaltung} kommt \emph{insufficient access rights}.
+\end{enumerate}
+Geprüft an einer Testdomäne mit Samba 4.19.
 
 \rezept{Alle Konten finden, die niemand mehr benutzt}
 \begin{enumerate}
