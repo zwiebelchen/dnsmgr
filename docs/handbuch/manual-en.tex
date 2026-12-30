@@ -1067,29 +1067,38 @@ Name not found & Check the DNS record (section DNS). \\
 % =====================================================================
 \chapter{Virtual machines}\label{ch:hyperv}
 
-\section{SMB3 and file server HA (Computer Management)}
-From Server 2012 select the SMB3/file HA role service or open SMB3 settings under Shared Folders in local Computer Management. Not an AD domain controller. Status shows version, effective multichannel, encryption, CA, shares, CTDB/public IPs and OCFS2 mounts.
-\begin{warnbox}{CTDB on OCFS2/O2CB is blocked}
-CTDB holds its cluster lock with POSIX locks (\prog{fcntl}). With the O2CB stack, OCFS2 honours them on the local node only. Partitioned nodes could therefore hold the lock at the same time and write to the same files. The program and Admin Center do not configure O2CB, CTDB or dependent continuous availability and do not start CTDB; status, preview and stop still work. Steps 3 to 5 apply only with the \prog{pcmk} cluster stack (Pacemaker with DLM), which ice2k does not set up yet. Until then, use Pacemaker with a single active node for highly available shares.
-\end{warnbox}
-\begin{enumerate}
-\item Samba 4.25 with CTDB, Winbind and VFS from configured Debian 13 backports: review exact APT plan and matching versions, confirm maintenance. No automatic source additions or DC upgrade. Packages may start services.
-\item Global multichannel and encryption, optional minimum SMB3, per-share encryption. Leave minimum unchanged unless selected. With services stopped, preview/validate testparm effective parameters and keep protected backup; atomic replacement. Includes/registry/inheritance are not edited.
-\item Experimental CA only on 4.25+ with actual \texttt{persistent handles} and \texttt{continuous availability}; dedicated SMB-exclusive subdirectory of verified OCFS2 mount/UUID, no NFS/POSIX writers. Disable kernel oplocks, kernel share modes and posix locking, enable durable handles. Higher latency; CA can be disabled but locking is not silently reverted. No production guarantee.
-\item Preview O2CB/CTDB configuration (nodes/private IPs, separate public IP network, VIPs, mount/UUID). Write new membership/register with prepared kernel. No formatting or automatic mounting of LUNs; test heartbeat/self-fencing and cross-node lock coherence first.
-\item Configure CTDB on existing identical OCFS2 mount, shared lock, identical member SID/idmap/shares, no competing VIP owners. Only new/pristine package config, backups. Systemd mount guard checks UUID and filesystem for CTDB/smbd; disable independent autostart. Start CTDB deliberately, verify all nodes/IPs, enable Samba event. No automatic distribution; inspect partial failures before retrying.
-\end{enumerate}
-Real SAN, Windows, Samba 4.25, CTDB/OCFS2 and persistent handles tests are outstanding. Details: \file{common/haops/SMB.md}, \file{docs/ha-plan-en.md}.
+\section{SMB settings (Computer Management)}
+\shot[0.85]{smbfreigaben}{Encryption per share}
+From \prog{tools=srv12}: select \ui{Freigegebene Ordner} \en{Shared Folders} in Computer Management and choose \ui{SMB-Einstellungen...} \en{SMB settings}, or use a share's context menu.
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Setting} & \textbf{Where}}
+Encryption & For all shares under \ui{Einstellungen ändern...} \en{Change settings}, for one share under \ui{Freigaben} \en{Shares}. \ui{Immer} \en{Always} refuses clients without SMB 3. \\\addlinespace
+SMB 3.0 and newer only & \ui{Einstellungen ändern...}. Locks out Windows 7, Server 2008 R2 and older. \\\addlinespace
+SMB Multichannel & \ui{Einstellungen ändern...}. Uses several network connections at once. \\
+\end{tab}
+Samba is stopped briefly for each change, after a confirmation. The settings are locked on domain controllers.
 
-\section{Storage replication (Disk Management)}
-From Server 2016 select Storage Replica or open Disk Management under Storage in local Computer Management and choose Storage Replica. DRBD status separates kernel and utilities versions, role, disk, quorum, replication and out-of-sync. Install Debian utilities after reviewing APT plan. DRBD 9 kernel module 9.0.18 or newer required, no automatic DKMS/source changes; older modules inventory-only.
+\subsection*{File server cluster}
+The \ui{Dateiservercluster} branch shows the status and a preview of the configuration for CTDB on OCFS2.
+\begin{warnbox}{Setup and start are blocked}
+CTDB uses a lock file to prevent two separated nodes from writing at once. With O2CB, OCFS2 honours this kind of lock (\prog{fcntl}) on the local node only, so it does not protect anything. The branch is enabled only with the \prog{pcmk} cluster stack, which ice2k does not set up yet. The same applies to continuous availability. Until then, use a failover cluster with one active node for highly available shares.
+\end{warnbox}
+See \file{common/haops/SMB.md} for details.
+
+\section{Storage Replica (Disk Management)}
+\shot[0.85]{speicherreplikat}{A replica with second server and witness}
+From \prog{tools=srv16}, \ui{Speicherreplikat...} \en{Storage Replica} in Disk Management continuously mirrors a logical volume to a second server (DRBD 9). Only one server can use the volume at a time.
+
+\textbf{Requirements:} the DRBD 9.0.18 or newer kernel module (Debian contains 8.4 only), two servers with an empty LVM volume of exactly the same size on their own disks, a third server as witness and a dedicated network.
 \begin{enumerate}
-\item Three independent nodes: two identical fresh local LVs and diskless tiebreaker (or three local LVs). No shared SAN LUN or existing data. Exact hostnames, private IPs, same minor, port and LV size in bytes; secure replication network. Stop and disable independent DRBD service.
-\item Preview validates drbdadm configuration and local LV (size, signatures, mounts, holders, swap). Write identical new configuration on every node. Protocol C, single-primary, majority quorum, no auto-promote, I/O errors on quorum/data loss.
-\item Create metadata on verified empty local LV after typing resource name; skip diskless. Start Secondary. No forced initial synchronization, promotion or split-brain repair; administrator explicitly selects authoritative data per LINBIT guide. After verified sync with no workloads, stop all Secondaries.
-\item Prepare three matching clean online cluster members, quorum and active tested STONITH. Create disabled promotable DRBD clone with max one primary. DRBD and Corosync quorum are separate. Filesystem, mount/service chain and activation are not automated yet.
+\item On all three servers \ui{Replikat erstellen...} \en{Create replica} with identical details.
+\item On the two servers with a volume \ui{Metadaten anlegen...} \en{Create metadata}. Volumes that already contain data are refused.
+\item On all three servers \ui{Starten...} \en{Start}.
+\item Trigger the initial synchronization yourself with \prog{drbdadm}. Only you know which server has the correct data.
+\item Then \ui{Beenden...} \en{Stop} everywhere and once \ui{In den Failovercluster aufnehmen...} \en{Add to failover cluster}. Set up file system, service and address in the cluster.
 \end{enumerate}
-No automatic dual-primary or GFS2. Live acceptance on three nodes, network partitions, fencing and data integrity before production; see common/haops/DRBD.md.
+\begin{warnbox}{Not yet tested on real servers}
+Test initial synchronization, network failure and node failure before storing data on it. A replica does not replace a backup. See \file{common/haops/DRBD.md} for details.
+\end{warnbox}
 
 \section{Failover Cluster Manager (clustermgr)}
 \shot[0.85]{clusterdienste}{Failover Cluster Manager with services and applications}
