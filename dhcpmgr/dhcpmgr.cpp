@@ -365,6 +365,9 @@ static std::vector<ScopeInfo> parseScopes(const json::value& conf) {
 	std::vector<ScopeInfo> scopes;
 	if (!isValidConfig(conf)) return scopes;
 	const auto& subnets = conf.as_object().at("Dhcp4").as_object().at("subnet4").as_array();
+	// Ohne eigenen Wert gilt der des Servers, sonst die Vorgabe von Kea.
+	long inherited = 7200;
+	if (auto* vl = conf.as_object().at("Dhcp4").as_object().if_contains("valid-lifetime")) inherited = vl->to_number<int64_t>();
 
 	for (auto& sv : subnets) {
 		if (!sv.is_object()) continue;
@@ -391,6 +394,7 @@ static std::vector<ScopeInfo> parseScopes(const json::value& conf) {
 			}
 		}
 		if (sc.name.empty()) sc.name = sc.subnetCidr;
+		sc.validLifetime = inherited;
 		if (auto* vl = so.if_contains("valid-lifetime")) sc.validLifetime = vl->to_number<int64_t>();
 
 		if (auto* pools = so.if_contains("pools")) {
@@ -1201,7 +1205,7 @@ void DhcpManager::loadScopes() {
 	// "Serveroptionen" -- gleichrangig neben den Bereichen, fuer globale
 	// Optionen (Dhcp4-Ebene, oberhalb aller Bereiche), genau wie im Original.
 	serverOptions.clear();
-	long globalLease = 86400;
+	long globalLease = 7200;
 	if (isValidConfig(conf)) {
 		auto& dhcp4 = conf.as_object().at("Dhcp4").as_object();
 		if (auto* vl = dhcp4.if_contains("valid-lifetime")) globalLease = vl->to_number<int64_t>();

@@ -3597,7 +3597,7 @@ public:
 		new FXLabel(row, "&Land/Region:", NULL, LAYOUT_CENTER_Y | LAYOUT_FIX_WIDTH | JUSTIFY_LEFT, 0,0,130,0);
 		countryBox = new FXListBox(row, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LISTBOX_NORMAL);
 		origCountry = ldifFirst(rec, "c");
-		countryBox->appendItem("");
+		countryBox->appendItem(" "); // leer wäre die Liste nur wenige Pixel hoch
 		int sel = 0;
 		const auto& countries = countryList();
 		for (size_t i = 0; i < countries.size(); i++) {
@@ -9980,7 +9980,7 @@ public:
 		FXHorizontalFrame* row = new FXHorizontalFrame(page, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
 		new FXLabel(row, "&Land/Region:", NULL, LAYOUT_CENTER_Y | LAYOUT_FIX_WIDTH | JUSTIFY_LEFT, 0,0,140,0);
 		countryBox = new FXListBox(row, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LISTBOX_NORMAL);
-		countryBox->appendItem("");
+		countryBox->appendItem(" "); // leer wäre die Liste nur wenige Pixel hoch
 		int sel = 0;
 		const auto& countries = countryList();
 		for (size_t i = 0; i < countries.size(); i++) {
