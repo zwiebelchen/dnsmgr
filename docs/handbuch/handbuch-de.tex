@@ -29,7 +29,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \prog{dcpromo} & Assistent zum Installieren von Active Directory & Samba \\
 \prog{dsadmin} & Active Directory-Benutzer und -Computer & Samba, LDAP \\
 \prog{domadmin} & Active Directory-Domänen und -Vertrauensstellungen & Samba \\
-\prog{ipamgr} & Linux-Identitätsverwaltung (Zusatz), OTP-Pilot & FreeIPA, Python/Tk \\
+\prog{ipamgr} & Linux-Identitätsverwaltung (Zusatz) & FreeIPA, Podman \\
 \prog{adfs} & AD FS, Verbunddienste (R2) & Keycloak, privacyIDEA \\
 \prog{dssite} & Active Directory-Standorte und -Dienste & Samba \\
 \prog{secpol} & Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) & Gruppenrichtlinien \\
@@ -521,37 +521,46 @@ Erzwingen Sie den Faktor, ohne die Wiederherstellung getestet zu haben, kommt be
 \end{achtung}
 
 \section{Linux-Identitätsverwaltung (ipamgr)}
-FreeIPA ergänzt Samba AD durch einen separaten Linux-Realm mit LDAP, Kerberos, HBAC-Anmelderechten, sudo-Regeln, DNS, CA und OTP. Es ersetzt nicht den Windows-Domänencontroller. Ein eigenes Paket \prog{ice2k-ipamgr} steht unter Verwaltung und im Server-Manager bereit.
+\shot[0.85]{ipamgr}{Benutzer einer FreeIPA-Domäne}
+FreeIPA ist eine eigene Domäne für Linux-Computer mit Benutzern, Gruppen, Anmelderechten und sudo-Regeln. Windows-Computer bleiben im Active Directory. \prog{ipamgr} hat kein Vorbild in Windows.
+
+\subsection*{Anmelden}
+Der Computer muss zur FreeIPA-Domäne gehören (\prog{ipa-client-install}). Starten Sie \prog{ipamgr} als normaler Benutzer und wählen Sie \ui{Anmelden...}. Haben Sie schon ein Kerberos-Ticket, verwendet das Programm es von selbst.
+
+\subsection*{Benutzer und Gruppen}
+\ui{Neuer Benutzer...} legt ein Konto ohne Kennwort an; vergeben Sie es in der Webverwaltung. Mitglieder einer Gruppe ändern Sie nach dem Markieren der Gruppe. Computer, Anmelderechte und sudo-Regeln zeigt das Programm nur an. Löschen geht nur in der Webverwaltung.
+
+\subsection*{Einmalkennwörter}
 \begin{enumerate}
-\item Einen unterstützten FreeIPA-Server separat bereitstellen, z.\,B. \texttt{ipa.example.org} neben AD \texttt{ad.example.org}. DNS-Auflösung, Zeitdienst, TLS-CA, Firewall und Sicherung prüfen. Einen dedizierten IPA-Client bzw. Verwaltungsrechner nach Herstelleranleitung einbinden. Debian 13 stellt die Client- und API-Pakete bereit. Nie einen bestehenden AD-DC oder AD-Mitgliedsserver unkontrolliert umkonfigurieren. Der lokale Container-Assistent kann den Server ausdrücklich einrichten; kein automatischer Domänenbeitritt.
-\item Mit \prog{kinit ipaoperator@IPA.EXAMPLE.ORG} (eigenes natives IPA-Verwaltungskonto verwenden) ein Kerberos-Ticket beziehen und mit \prog{klist} prüfen. \prog{ipamgr --lang de} als normaler Benutzer starten, nicht als root. Verbinden; Server, Realm und Kontoname kontrollieren. Der native IPA-RPC-Client verwendet die konfigurierte CA und das vorhandene Ticket, keine Kennwörter oder OTP-Geheimnisse werden gespeichert.
-\item Benutzer und Gruppen suchen, native Konten ohne Initialkennwort anlegen (Kennwort separat mit IPA-Werkzeugen setzen), Gruppen anlegen und Mitgliedschaften ändern. Hosts, HBAC, sudo-Regeln und bestehende Trusts sind zunächst lesende Übersichten. Trust-Anlage und Server-Einrichtung erfolgen mit dem separaten Assistenten; Client-Einrichtung und erweiterte Konfiguration mit nativen IPA-Werkzeugen; die Schaltfläche für die Webverwaltung öffnet das IPA-Portal.
-\item Im Register OTP einen nativen Testbenutzer wählen. \ui{OTP vorbereiten} erlaubt Kennwort und OTP parallel; das Kennwort allein funktioniert zunächst weiterhin. Als betroffener Benutzer Token im IPA-Portal registrieren und Anmeldung mit beiden Faktoren an einem OTP-fähigen Client prüfen. Zweiten, unabhängigen Administrator und Wiederherstellung testen.
-\item Erst dann \ui{OTP verpflichtend} wählen, Benutzername und geprüfte OTP-Anmeldung sowie separaten Recovery-Zugang bestätigen. Der Helfer verlangt einen aktiven sichtbaren Token, prüft die Benutzer-Authentifizierungstypen, schließt den aktuellen Administrator und bekannte eingebaute privilegierte Konten/Gruppen aus und setzt für das Pilotkonto nur den Authentifizierungstyp OTP. Neu Kerberos-Ticket, PAM-Anmeldung und Passwort-allein-Ablehnung prüfen. LDAP-Simple-Binds getrennt testen (globale LDAP-OTP-Erzwingung wird nicht verändert); bestehende Sitzungen/Tickets können bestehen bleiben.
+\item Benutzer doppelklicken, dann \ui{Einmalkennwort erlauben...}. Das Kennwort allein genügt noch.
+\item Der Benutzer registriert sein Token in der Webverwaltung und meldet sich zum Test mit Kennwort und angehängtem Code an.
+\item \ui{Einmalkennwort verlangen...}, wenn der Test klappt und ein anderer Administrator das Konto wiederherstellen kann.
+\end{enumerate}
+\begin{hinweis}
+Einmalkennwörter gelten nur für FreeIPA-Konten, nicht für Benutzer aus dem Active Directory und nicht für die Windows-Anmeldung.
+\end{hinweis}
+
+\subsection*{FreeIPA-Server einrichten}
+\ui{FreeIPA-Server\then FreeIPA einrichten...} startet FreeIPA in einem Podman-Container auf diesem Computer.
+\begin{enumerate}
+\item Voraussetzungen: eigene IP-Adresse des Servers, DNS-Name mit A- und PTR-Eintrag, abgeglichene Uhr. Die IPA-Domäne darf sich nicht mit der AD-Domäne überschneiden, etwa \prog{ipa.firma.example} neben \prog{ad.firma.example}.
+\item Kennwörter für \prog{admin} und das Verzeichnis festlegen und das zweite gut aufbewahren.
+\item Nach einigen Minuten steht der Status auf \ui{Bereit}. \ui{CA-Zertifikat speichern...} und auf den Clients als vertrauenswürdig einrichten.
+\end{enumerate}
+Sichern Sie \file{/var/lib/ice2k/identity/freeipa} bei beendetem Dienst.
+
+\subsection*{Vertrauensstellung mit Active Directory}
+\shot[0.85]{ipatrust}{Die Schritte zur Vertrauensstellung}
+Danach können sich Benutzer aus dem Active Directory (Samba) an Linux-Computern der FreeIPA-Domäne anmelden, nicht umgekehrt. Verwenden Sie einen eigenen FreeIPA-Server, nicht den Container.
+\begin{enumerate}
+\item Namensauflösung in beide Richtungen, gleiche Uhrzeit, Firewall, geprüfte SSH-Hostschlüssel und Sicherungen vorbereiten.
+\item \ui{Vertrauensstellungen\then Vertrauensstellung einrichten\then Server angeben...}
+\item Die acht Schritte der Reihe nach ausführen. Das Programm zeigt die Befehle, dann laufen sie in einem Terminal. Kennwörter geben Sie nur dort ein.
+\item In der Webverwaltung externe Gruppen und Anmelderechte einrichten. Mit einem erlaubten und einem unerlaubten Benutzer testen.
 \end{enumerate}
 \begin{achtung}
-FreeIPA-OTP gilt nicht automatisch für AD-Benutzer einer vertrauten Gesamtstruktur. Keycloak kann für LDAPS-föderierte AD-Benutzer bei OIDC-/SAML-Anwendungen OTP oder WebAuthn erzwingen; das schützt keine unabhängigen AD/Kerberos-, SMB- oder Windows-Anmeldungen. Kennwort plus OTP funktioniert bei OTP-fähigen IPA-Anmeldeverfahren. Die direkte Windows-Kerberos-Integration ist upstream nicht unterstützt; native IPA-Anmeldung mit beiden Faktoren und Ablehnung ohne OTP auf einem isolierten Windows-Client prüfen. Kein Nachweis für Samba-AD-Domänenanmeldung; Smartcards bleiben ausgeschlossen. \prog{ipamgr} verändert weder AD noch PAM oder Keycloak. Unit-Tests mit nachgebildeter IPA-API vorhanden, echte IPA-, Rechte-, OTP- und Trust-Tests stehen aus.
+Bricht ein Schritt ab, sehen Sie beide Seiten an, bevor Sie ihn wiederholen. Rückgängig gemacht wird nichts. Server, Einmalkennwörter und Vertrauensstellung sind noch nicht mit echten Systemen getestet.
 \end{achtung}
-
-\subsection{Lokalen FreeIPA-Container einrichten}
-Im Server-Manager nach Rolleninstallation oder in \prog{ipamgr} \ui{Lokalen IPA-Server einrichten} wählen. \ui{Laufzeit prüfen / installieren} prüft Podman und fragt vor APT-Installation aus den Debian-Quellen nach. Der offizielle FreeIPA-Container (AlmaLinux 9 als Vorgabe) läuft mit Podman und systemd-Quadlet, ohne globale Docker-Änderungen.
-\begin{enumerate}
-\item Dedizierte vorhandene IPv4-Adresse, FQDN mit A/PTR, separate IPA-Domäne neben AD und synchronisierte Hostzeit vorbereiten. Der Assistent prüft Auflösung, IP, NTP und Portkonflikte.
-\item Admin- und Directory-Manager-Kennwort verdeckt eingeben, eigenes DNS und optionalen Forwarder wählen. Installation bestätigen; Image-Digest, privater persistenter Datenordner und Dienst werden eingerichtet.
-\item Status prüfen, bis ipactl bereit ist; Bootstrap-Optionen werden dann entfernt. CA exportieren und vertrauen, Webverwaltung öffnen; native OTP-Konten einrichten und MFA testen.
-\end{enumerate}
-Der Dienst ist für Systemstart vorgesehen; Start/Stopp benötigen Bestätigung. Daten geschützt bei gestopptem Container sichern. Keine automatische Änderung an Host-DNS, Firewall, Samba, PAM, SSSD oder Domänenmitgliedschaft. Nur internes Netz; AD-Trust-RPC-/SMB-Ports sind nicht Bestandteil dieser Basisinstallation. Der bestehende SSH-Trust-Assistent bleibt separat. Keine automatische Löschung, Aktualisierung oder Überschreibung bei Teilfehlern. Details in \file{ipamgr/README.md}; reale Container- und Windows-Tests stehen aus.
-
-\subsection{FreeIPA-Installations- und Trust-Assistent}
-Über \ui{Einrichtung / Trust} einen dedizierten, noch nicht eingebundenen RPM-Server und den Samba-AD-DC der Gesamtstruktur-Stammdomäne angeben (Samba 4.25 als Testbasis). Getrennte DNS-Domänen und FQDNs, geprüfte SSH-Hostschlüssel in known\_hosts, SSH-Konto mit sudo, NTP, A/PTR- und SRV-Einträge, Sicherungen und Wartungsfenster sind erforderlich. Keine Einrichtung auf einem vorhandenen AD-DC. Jede Änderung verlangt aktuelle Befehlsvorschau und Eingabe des Ziel-FQDN. Im sichtbaren SSH-Terminal werden Kennwörter ausschließlich von den nativen Programmen abgefragt.
-\begin{enumerate}
-\item Neuen IPA-Host prüfen; IPA-Server mit \prog{dnf} und \prog{ipa-server-install} interaktiv installieren, optional mit eigenem DNS. Client-Beitritt nicht automatisch.
-\item IPA-Trust-Dienst vorbereiten: \prog{ipa-adtrust-install} nach Installation der Trust-Pakete. Ausgabe und erforderliche DNS-Einträge prüfen.
-\item DNS-Weiterleitungen/Delegation in beide Richtungen und Firewall gezielt manuell konfigurieren; DNS auf IPA und dem Samba-Root-DC prüfen. Zeit, NetBIOS-Namen, ID-Ranges und Konnektivität separat prüfen.
-\item Einseitigen Forest-Trust vom Samba-Root-DC erstellen: Richtung incoming aus AD-Sicht, IPA vertraut AD. Native Samba-Trust-Anlage auf beiden Seiten mit IPA-Administratorkonto. Kein Zugriff für IPA-Konten auf AD durch diesen Trust.
-\item Wenn nötig Trust-Domänen separat abrufen. Trust, ID-Ranges und Benutzerauflösung prüfen; tatsächliche Linux-Anmeldung mit zugelassenem Testbenutzer und Ablehnung unberechtigter Benutzer testen. Externe Gruppen und HBAC bewusst konfigurieren. Keine pauschale Freigabe.
-\end{enumerate}
-Der Assistent setzt keine Firewall-/DNS-Regeln und führt keinen automatischen Rollback aus; bei Teilfehlern beide Seiten prüfen. Samba-initiierte Trusts sind in FreeIPA dokumentiert, die konkrete Samba-4.25/IPA-Kombination muss im Labor validiert werden. Weitere Einzelheiten in \file{ipamgr/README.md}.
 
 \section{Standorte und Replikation (dssite)}
 \prog{dssite} verwaltet Standorte, Subnetze und die Kosten von Standortverknüpfungen. Unter \ui{NTDS Settings} eines Servers starten Sie mit \ui{Jetzt replizieren} den Abgleich und mit \ui{Topologie prüfen} die Neuberechnung der Verbindungen.
