@@ -48,6 +48,7 @@ class Manager(tk.Tk):
         self.inv = None
         self.busy = False
         self.active_wizard = None
+        self.ipam_window = None
         self.pending = queue.Queue()
         self.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -161,6 +162,8 @@ class Manager(tk.Tk):
             self.tabs.select(inventory)
         if args.wizard:
             self.after(150, self.open_when_ready)
+        if args.page == "ipam":
+            self.after(150, self.open_ipam)
 
     def label(self, item):
         idx = VERSIONS.index(self.edition)
@@ -176,7 +179,7 @@ class Manager(tk.Tk):
         return item.en if self.en else item.de
 
     def close(self):
-        if self.busy or (self.active_wizard and self.active_wizard.busy):
+        if self.busy or (self.active_wizard and self.active_wizard.busy) or (self.ipam_window and self.ipam_window.winfo_exists() and self.ipam_window.busy):
             messagebox.showinfo(self.title(), self.tr("Bitte den laufenden Vorgang abwarten.", "Please wait for the current operation."), parent=self)
         else:
             self.destroy()
@@ -223,6 +226,9 @@ class Manager(tk.Tk):
                            command=lambda: self.wizard("add", "feature")).pack(side="left", padx=3)
             ttk.Button(parent, text=t("Entfernen …", "Remove …"),
                        command=lambda: self.wizard("remove", "all")).pack(side="left", padx=3)
+        if idx >= VERSIONS.index("srv12"):
+            ttk.Button(self.overview_actions, text=t("IP-Adressverwaltung …","IP address management …"),
+                       command=self.open_ipam).pack(side="left",padx=3)
         if self.inv:
             self.summary()
 
@@ -349,7 +355,19 @@ class Manager(tk.Tk):
         except (OSError,RuntimeError,subprocess.TimeoutExpired) as e:
             messagebox.showerror(self.title(),str(e),parent=self)
 
+    def open_ipam(self):
+        if not BY_ID["ipam"].visible(self.edition):
+            messagebox.showinfo(self.title(),self.tr("IPAM steht ab Profil 2012 zur Verfügung.","IPAM is available from the 2012 profile."),parent=self)
+            return
+        if self.ipam_window and self.ipam_window.winfo_exists():
+            self.ipam_window.lift()
+            return
+        from ipamui import IPAM
+        self.ipam_window=IPAM(self)
+
     def launch(self, program, *args):
+        if program=="servermgr" and "--ipam" in args:
+            return self.open_ipam()
         if program == "ice2k-wac-setup":
             return self.open_wac("--containers" in args,"--jit" in args,"--migration" in args)
         path = shutil.which(program)
@@ -366,7 +384,7 @@ class Manager(tk.Tk):
         sel = self.tree.selection()
         item = BY_ID.get(sel[0]) if sel else None
         if item and item.tool and item.mode != "external":
-            args = {"smb3": ("--smb-settings",), "replica": ("--storage-replica",), "containers": ("--containers",), "jit": ("--jit",), "migration": ("--migration",)}.get(item.id, ())
+            args = {"smb3": ("--smb-settings",), "replica": ("--storage-replica",), "containers": ("--containers",), "jit": ("--jit",), "migration": ("--migration",), "ipam": ("--ipam",)}.get(item.id, ())
             self.launch(item.tool, *args)
 
     def wizard(self, action, scope):
@@ -573,7 +591,7 @@ class Wizard(tk.Toplevel):
             seen = set()
             for ident in self.plan.setups:
                 item = BY_ID[ident]
-                args = {"smb3": ("--smb-settings",), "replica": ("--storage-replica",), "containers": ("--containers",), "jit": ("--jit",), "migration": ("--migration",)}.get(ident, ())
+                args = {"smb3": ("--smb-settings",), "replica": ("--storage-replica",), "containers": ("--containers",), "jit": ("--jit",), "migration": ("--migration",), "ipam": ("--ipam",)}.get(ident, ())
                 key = (item.tool, args)
                 if item.tool and key not in seen:
                     seen.add(key)
@@ -625,6 +643,7 @@ def main():
     group.add_argument("--features", dest="page", action="store_const", const="feature")
     group.add_argument("--initial", dest="page", action="store_const", const="initial")
     group.add_argument("--all", dest="page", action="store_const", const="all")
+    group.add_argument("--ipam", dest="page", action="store_const", const="ipam")
     parser.add_argument("--wizard", action="store_true", help="open selection immediately")
     args = parser.parse_args()
     if os.geteuid() == 0:

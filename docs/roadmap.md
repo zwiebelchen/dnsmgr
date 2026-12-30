@@ -96,7 +96,7 @@ vorgezogen und ausdrücklich dokumentiert.
 
 | Nr. | Arbeitspaket |
 |---:|---|
-| 21 | IPAM (DNS/DHCP integrieren) |
+| 21 | IPAM (DNS/DHCP integrieren) – im Server-Manager: IPv4/v6, Kea-/DNS-Inventar, manuelle Adressen, CSV und Prüfhinweise; echte Integrationstests offen |
 | 22 | DHCP HA und IPv6; IPv4-Ping-Check und HA-Pilot (Kea 3.x, Hot-Standby/Load-Balancing, gegenseitiges TLS, lokale Einrichtung und Wartung) implementiert; echter Zwei-Knoten-Test offen; IPv6-Zweig mit Kea-Installation, Scopes/PD, DUID, Optionen und Dienststeuerung implementiert, Praxisprüfung offen |
 | 23 | Mehrserver-Servermanager |
 | 24 | Speicherpools und Tiering |

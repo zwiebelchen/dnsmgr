@@ -306,9 +306,9 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		make -C "$ROOT/servermgr" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
 		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=servermgr >/dev/null
 		install -D -m 644 "$ROOT/servermgr/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, apt, dpkg" "$recommends" all
+		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, apt, dpkg, bind9-dnsutils, openssh-client" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " Versionsabhängiger Rollenkatalog, Paketstatus, geprüfte APT-Pläne." >> "$stage/DEBIAN/control"
+		echo " Versionsabhängiger Rollenkatalog, Paketstatus, geprüfte APT-Pläne, IPAM." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = ipamgr ]; then
 		pkg=ice2k-ipamgr
 		debarch=all

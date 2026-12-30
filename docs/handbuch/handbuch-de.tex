@@ -25,7 +25,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \begin{longtab}{L{25mm}L{67mm}L{58mm}}{\textbf{Befehl} & \textbf{Programm} & \textbf{Unterbau}}
 \prog{srvcfg} & Konfiguration des Servers, ab 2003 Serververwaltung & startet die übrigen Programme \\
 \prog{clustermgr} & Failover-Cluster (Pilot) & Pacemaker, Corosync, PCS \\
-\prog{servermgr} & Server-Manager, Rollen und Features & APT, dpkg, systemd; Fachprogramme \\
+\prog{servermgr} & Server-Manager, Rollen, Features und IPAM & APT, dpkg, systemd; Kea/DNS/SQLite \\
 \prog{dcpromo} & Assistent zum Installieren von Active Directory & Samba \\
 \prog{dsadmin} & Active Directory-Benutzer und -Computer & Samba, LDAP \\
 \prog{domadmin} & Active Directory-Domänen und -Vertrauensstellungen & Samba \\
@@ -249,6 +249,18 @@ Mit \prog{tools=srv03} erscheint stattdessen die \ui{Serververwaltung} (Abbildun
 
 Die Rolleninstallation ist lokal, noch nicht für andere Rechner oder Offline-Images verfügbar. Es werden keine Netzwerkadressen, Domänen, Speicher oder Freigaben automatisch umkonfiguriert. Für die Funktionsprofile und genaue Beschränkungen siehe auch \prog{servermgr/README.md}.
 
+
+
+\subsection{IP-Adressverwaltung (IPAM) ab Server 2012}
+Im vorhandenen \prog{servermgr} (Profil 2012 oder neuer) unter Übersicht beziehungsweise Rollen und Features \ui{IP-Adressverwaltung} öffnen. Kein neues Paket. Das lokale Administrationskonto führt eine eigene IPv4/IPv6-Inventardatenbank; DNS und DHCP werden lesend integriert.
+\begin{enumerate}
+\item \ui{Datenquellen}: lokales Kea auswählen oder hinzufügen und \ui{Auswahl aktualisieren}. Nach Bestätigung ggf. Root-Autorisierung. Bei vorhandenem UNIX-Kontrollsocket unter \file{/run/kea} wird die laufende Konfiguration gelesen; mit vorhandenem lease\_cmds-Hook werden v4/v6-Leases seitenweise gelesen. Sonst Konfigurationsdatei und ungefähre Memfile-Historie (nicht Live-Leases). Fehlende/externe Daten, Grenzen und Fehler sind erkennbar. Keine automatische Einrichtung des Hooks/Sockets, keine Dienständerung.
+\item \ui{Kea per SSH}: weitere Server als Benutzer@Host[:Port] aufnehmen. Auf dem Ziel \prog{ice2k-servermgr} installiert, vorhandener SSH-Schlüssel/Agent, geprüfter Hostschlüssel und autorisiertes sudo -n für den festen Lesehelfer (bzw. bewusst root-SSH). Keine automatische Einrichtung von SSH oder sudo, keine Kennwörter gespeichert.
+\item \ui{DNS-Zone}: explizite Server-IP und autorisierte Forward-/Reverse-Zone für AXFR (A, AAAA, PTR); keine automatische Freigabe. Ohne AXFR (z.B. Samba AD) \ui{DNS-Adresse} für PTR und anschließende A-/AAAA-Abfrage, zusätzlicher Hostname optional. Keine Netzwerksuche. Daten nach 15 Minuten als veraltet behandeln; Fehler behalten die letzte Beobachtung.
+\item \ui{Adressräume}: CIDR, Bezeichnung, Standort, VLAN und Notizen dokumentieren oder Kea-Bereiche übernehmen. Pools/PD-Präfixe und beobachtete aktive Leases je Quelle relativ zur Poolkapazität anzeigen. Unvollständige Daten und HA-Partner getrennt betrachten; selbst Live-Daten sind nicht atomar.
+\item \ui{IP-Adressen}: statische/geplante/dokumentiert ausgeschlossene IPs erfassen, vorhandene DNS- und DHCP-Beobachtungen filtern. Prüfhinweise zu abweichenden DHCP-Kennungen, manuellen Adressen im DHCP-Pool oder PTR-/Forward-Diskrepanzen. Über \ui{Unbeobachtete Kandidaten} erste IPs außerhalb bekannter Pools und Beobachtungen vorschlagen, niemals als frei ansehen. Vor Zuteilung unabhängig prüfen. Tatsächliche DNS-Einträge und DHCP-Reservierungen nur in den vorhandenen Fachprogrammen ändern. CSV-Export aller Treffer.
+\end{enumerate}
+Datenbank privat pro Administrationskonto, normalerweise \file{.local/share/ice2k/ipam/inventory.sqlite3}; bei geschlossener Ansicht sichern. Keine gemeinsam genutzte Mehrbenutzer-Datenbank, keine getrennten VRFs mit überlappenden Adressen. Keine automatische Reservierung, Exklusion, Konfliktbehebung oder Änderungen an Kea/BIND/Samba DNS. Maximal 50.000 Lease-Beobachtungen je Adressfamilie und Quelle; bei Überschreitung unvollständig. Echte Kea-/DNS-/SSH- und Desktop-Tests stehen noch aus. Details in \file{servermgr/README.md}.
 
 \input{netz-de}
 

@@ -39,3 +39,12 @@ No automatic linking or GPO filter enforcement. Smart cards deferred; no claim t
 The agreed numbered sequence is unchanged.
 
 Next round: item 22 begins with native IPv4 ping-check in DHCP Management (Kea 3.x; live acceptance pending), and native DHCPv4 HA pilot (hot-standby/load-balancing, mutual TLS, per-host staged setup and maintenance), both live acceptance pending. DHCPv6 base scopes, prefix delegation, DUID reservations, options and guarded service setup are implemented in dhcpmgr; real client validation remains open. AD recovery wizard in ntbackup restores native Samba domain archives to an isolated directory; live cutover and recovery lab test pending.
+
+
+Item 21: integrated Server Manager IPAM (2012+ profile) implemented:
+IPv4/IPv6 address spaces, local/SSH Kea snapshots including paged live
+leases or explicitly approximate file history, authorized DNS AXFR or
+targeted PTR/forward queries, documented static/planned/excluded addresses,
+per-source pool usage, review flags and CSV. No changes to DNS/DHCP, no
+automatic allocation, private per-operator database rather than shared
+multi-user/VRF IPAM. Live Kea/DNS/SSH and desktop tests pending.
