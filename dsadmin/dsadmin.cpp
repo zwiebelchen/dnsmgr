@@ -2255,7 +2255,7 @@ static std::vector<LdapChildInfo> ldapListChildren(const FXString& containerFull
 		ci.dn = ldifFirst(rec, "dn");
 		if (ci.dn.empty()) return;
 		ci.description = ldifFirst(rec, "description");
-		try { ci.groupType = std::stol(ldifFirst(rec, "groupType")); } catch (...) {}
+		try { ci.groupType = (long)(uint32_t)std::stol(ldifFirst(rec, "groupType")); } catch (...) {}   // ohne Vorzeichen, sonst stünde Bit 40 immer
 		if (!ldifFirst(rec, "msDS-AzLDAPQuery").empty()) ci.groupType |= GROUP_DYNAMIC;
 		ci.advancedOnly = lowerCopy(ldifFirst(rec, "showInAdvancedViewOnly")) == "true";
 		ci.disabled = (strtoul(ldifFirst(rec, "userAccountControl").c_str(), NULL, 10) & 0x2) != 0;
@@ -3200,6 +3200,7 @@ FXIMPLEMENT(ImEnableDialog, FXDialogBox, ImEnableDialogMap, ARRAYNUMBER(ImEnable
 
 #include "exgeneral.h"
 #include "unixpanel.h"
+#include "../common/ui/tabrows.h"
 
 class UserPropertiesDialog : public FXDialogBox {
 	FXDECLARE(UserPropertiesDialog)
@@ -3272,9 +3273,7 @@ public:
 	       ID_ADDR_NEW, ID_ADDR_EDIT, ID_ADDR_REMOVE, ID_ADDR_PRIMARY, ID_IM_ENABLE, ID_IM_DISABLE, ID_IM_PROPS };
 
 	UserPropertiesDialog(FXWindow* owner, const DomainInfo& domain_, const DirObject& obj)
-		// 740 statt 540: mit den drei Exchange-Reitern passen
-		// sonst nicht alle Reiter in eine Zeile.
-		: FXDialogBox(owner, "Eigenschaften von " + obj.name, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,740,540),
+		: FXDialogBox(owner, "Eigenschaften von " + obj.name, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,600,590),
 		  domain(domain_), accountName(obj.accountName) {
 		userFullDN = obj.dn.empty() ? domain.baseDN : obj.dn + "," + domain.baseDN;
 
@@ -3292,7 +3291,7 @@ public:
 		primaryDn = origPrimaryDn;
 
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 6,6,6,6, 0,6);
-		FXTabBook* tabs = new FXTabBook(main, NULL, 0, TABBOOK_NORMAL | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		FXTabBook* tabs = new TabRows(main);
 
 		// Reiterfolge wie im Original: Allgemein, Adresse, Konto, Profil,
 		// Rufnummern, Organisation, Mitglied von.

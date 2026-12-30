@@ -23,7 +23,7 @@ inline void show(FXWindow* owner, const DomainInfo& domain, const DirObject& obj
 
 	Dlg d(owner, "Eigenschaften von " + obj.name);
 	FXHorizontalFrame* buttons = d.buttons();
-	FXTabBook* tabs = new FXTabBook(&d, NULL, 0, TABBOOK_NORMAL | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
+	FXTabBook* tabs = new TabRows(&d);
 	auto page = [&](const char* t) { new FXTabItem(tabs, t, NULL, TAB_TOP_NORMAL, 0,0,0,0, 8,8,2,2); return new FXVerticalFrame(tabs, FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10, 0,6); };
 	auto shown = [&](FXComposite* p, const char* t, const std::string& x) { FXTextField* f = propLabeledField(p, t, 210); f->setText(x.c_str()); f->setEditable(FALSE); f->setBackColor(f->getApp()->getBaseColor()); return f; };
 
