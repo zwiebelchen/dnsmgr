@@ -68,12 +68,12 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|ipamgr|rdgateway|servermgr|clustermgr|smbmgr|drbdmgr|sysvol) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|ipamgr|rdgateway|clustermgr|smbmgr|drbdmgr|sysvol) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
 fi
-if selected_has dhcpmgr || selected_has hvmgr || selected_has cli; then
+if selected_has servermgr || selected_has dhcpmgr || selected_has hvmgr || selected_has cli; then
 	[ -e /usr/include/boost/json.hpp ] || need libboost-json-dev
 fi
 if selected_has hvmgr; then
@@ -300,15 +300,6 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, apt, dpkg, iproute2" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
 		echo " Pilot für Clusterstatus, Knotenanlage, Standby und deaktivierte VIP-Ressourcen." >> "$stage/DEBIAN/control"
-	elif [ "$prog" = servermgr ]; then
-		pkg=ice2k-servermgr
-		debarch=all
-		make -C "$ROOT/servermgr" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
-		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=servermgr >/dev/null
-		install -D -m 644 "$ROOT/servermgr/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, apt, dpkg, bind9-dnsutils, openssh-client" "$recommends" all
-		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " Versionsabhängiger Rollenkatalog, Paketstatus, geprüfte APT-Pläne, IPAM." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = ipamgr ]; then
 		pkg=ice2k-ipamgr
 		debarch=all
@@ -412,6 +403,13 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		if [ "$prog" = dhcpmgr ]; then
 			install -D -m 755 "$ROOT/dhcpmgr/keaops.py" "$stage/usr/lib/ice2k/dhcpmgr-keaops"
 		fi
+		# WORKERLIB: Oberfläche in FOX, die Arbeit machen Python-Worker unter
+		# /usr/lib/ice2k (common/mmc3/worker.h)
+		workerdeps=
+		case "$prog" in
+			servermgr) workerdeps="python3, apt, dpkg, iproute2, bind9-dnsutils, openssh-client" ;;
+		esac
+		[ -z "$workerdeps" ] || make -C "$ROOT/$prog" -s install-lib DESTDIR="$stage" PREFIX=/usr >/dev/null
 		if [ "$prog" = perfmon ]; then
 			# Dienst für Protokolle und Warnungen
 			install -D -m 755 "$ROOT/perfmon/perflogd" "$stage/usr/lib/ice2k/perflogd"
@@ -429,6 +427,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 			strip --strip-unneeded "$stage/usr/bin/exsetup" 2>/dev/null || true
 		fi
 		deps=$(shlibdeps "$stage")
+		[ -z "$workerdeps" ] || deps="${deps:+$deps, }$workerdeps"
         case "$prog" in
             dhcpmgr) deps="${deps:+$deps, }python3, apt, dpkg, openssl" ;;
             compmgmt|diskmgmt) deps="${deps:+$deps, }ice2k-cli (>= $VERSION), python3-tk" ;;

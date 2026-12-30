@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Server Initial Setup
-Name[de]=Aufgaben der Server-Erstkonfiguration
+Name=Initial Configuration Tasks
+Name[de]=Aufgaben der Erstkonfiguration
 Comment=Inspect local server and open configuration tools
 Comment[de]=Lokalen Server prüfen und Konfigurationsprogramme öffnen
 Exec=servermgr --initial

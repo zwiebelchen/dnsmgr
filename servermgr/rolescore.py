@@ -127,12 +127,12 @@ def can_select(item, action):
 
 def plan(version, ids, inv, action="add"):
     if version not in VERSIONS or action not in ("add", "remove"):
-        raise PlanError("Invalid edition/action")
+        raise PlanError("Ungültige Version oder Aktion.")
     allowed = {i.id for i in visible(version)}
     if not ids or not set(ids) <= allowed:
-        raise PlanError("Select items available in this edition.")
+        raise PlanError("Wählen Sie mindestens eine Komponente aus, die es in dieser Version gibt.")
     if not inv.packages_ok or not inv.apt:
-        raise PlanError("Debian package inventory or APT unavailable.")
+        raise PlanError("Der Paketbestand oder APT ist nicht verfügbar.")
     selected = set(ids)
     if action == "add":
         for ident in list(selected):
@@ -143,13 +143,13 @@ def plan(version, ids, inv, action="add"):
     chosen = [i for i in ITEMS if i.id in selected]
     for item in chosen:
         if not can_select(item, action):
-            raise PlanError("Not changed by this manager; use the documented administration procedure: " + item.en)
+            raise PlanError("Diese Komponente lässt sich hier nicht ändern: " + item.de)
         if action == "remove":
             if item.id in DECOMMISSION:
                 setups.append(item.id)
                 continue
             if not item.removable or not item.manager:
-                raise PlanError("Decommission in the dedicated console; automatic removal blocked: " + item.en)
+                raise PlanError("Diese Rolle wird in ihrem eigenen Programm zurückgebaut, nicht hier: " + item.de)
             # Never remove other role tools or daemon packages, never purge.
             if item.manager in inv.packages:
                 packages.add(item.manager)
@@ -163,7 +163,7 @@ def plan(version, ids, inv, action="add"):
         if item.manager and item.tool not in inv.tools and item.manager not in inv.packages:
             packages.add(item.manager)
     if action == "remove" and not packages and not setups:
-        raise PlanError("No removable management packages installed.")
+        raise PlanError("Es ist kein Paket installiert, das sich hier entfernen lässt.")
     return Plan(action, tuple(i.id for i in chosen), tuple(sorted(packages)), tuple(setups))
 
 def simulation_args(p):
@@ -179,13 +179,13 @@ def changes(output):
 
 def verify_simulation(p, rc, output):
     if rc != 0:
-        raise PlanError("APT simulation failed:\n" + output)
+        raise PlanError("APT kann die Änderung nicht ausführen:\n" + output)
     removed = {line.split()[1].split(":")[0] for line in changes(output) if line.startswith(("Remv ", "Purg "))}
     if p.action == "add" and removed:
-        raise PlanError("APT would remove packages; installation blocked.")
+        raise PlanError("APT würde dafür andere Pakete entfernen. Die Installation wird nicht ausgeführt.")
     if p.action == "remove":
         if removed != set(p.packages) or any(line.startswith(("Inst ", "Purg ", "Conf ")) for line in changes(output)):
-            raise PlanError("Removal would affect additional packages or dependencies; blocked.\n" + output)
+            raise PlanError("Das Entfernen würde weitere Pakete betreffen und wird nicht ausgeführt.\n" + output)
     return changes(output)
 
 def apply_args(p):
@@ -202,7 +202,7 @@ def apply_args(p):
 def simulate(p, runner=run):
     args = simulation_args(p)
     if not args:
-        return (), "No package changes; open the dedicated configuration/decommissioning console."
+        return (), "Keine Pakete zu ändern. Die Einrichtung erfolgt im jeweiligen Programm."
     rc, output = runner(args, timeout=120)
     return verify_simulation(p, rc, output), output
 
@@ -211,11 +211,11 @@ def elevated_args(p, which=shutil.which):
     if not args:
         return []
     if os.geteuid() == 0:
-        raise PlanError("Run the GUI as a normal user, not root.")
+        raise PlanError("Starten Sie das Programm als normaler Benutzer, nicht als root.")
     auth = which("i2ksudo")
     if not auth:
-        raise PlanError("i2ksudo is required for package changes; no password is collected here.")
+        raise PlanError("i2ksudo fehlt; ohne es lassen sich keine Pakete ändern.")
     cmd = which(args[0])
     if not cmd:
-        raise PlanError("Missing package command.")
+        raise PlanError("Das Paketprogramm fehlt.")
     return [auth, "/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", cmd, *args[1:]]

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Server Manager – Roles and Features
-Name[de]=Server-Manager – Rollen und Features
+Name=Server Manager
+Name[de]=Server-Manager
 Comment=Inspect and prepare local server roles and features
 Comment[de]=Lokale Serverrollen und Features prüfen und einrichten
 Exec=servermgr

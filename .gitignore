@@ -19,6 +19,12 @@ diskmgmt/diskmgmt
 domadmin/domadmin
 secpol/secpol
 gpmc/gpmc
+servermgr/servermgr
+clustermgr/clustermgr
+rdgateway/rdgateway
+adfs/adfs
+ipamgr/ipamgr
+sysvol/sysvolmgr
 srvcfg/srvcfg
 rras/rras
 eventvwr/eventvwr

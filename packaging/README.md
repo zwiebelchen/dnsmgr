@@ -120,6 +120,6 @@ Pakete nach `/usr/bin`. Alte Kopien in `/usr/local/bin` gehen im
 
 ### Server-Manager
 
-`packaging/build-debs.sh servermgr` baut `ice2k-servermgr` (architecture all, Python/Tk) mit zwei Menüeinträgen für den Server-Manager und die Erstkonfiguration. Das srvcfg-Paket empfiehlt servermgr; ab dem Profil srv08 wird er beim Start von srvcfg geöffnet, sofern installiert. Das Paket selbst installiert keine Serverrollen.
+`packaging/build-debs.sh servermgr` baut `ice2k-servermgr` (FOX, Worker in Python) mit zwei Menüeinträgen für den Server-Manager und die Erstkonfiguration. Das srvcfg-Paket empfiehlt servermgr; ab dem Profil srv08 wird er beim Start von srvcfg geöffnet, sofern installiert. Das Paket selbst installiert keine Serverrollen.
 
 `packaging/build-debs.sh sysvol` baut `ice2k-sysvol` (architecture all, Python/Tk) mit `sysvolctl`, `sysvolmgr`, Service und Timer. `dcpromo` und `dssite` empfehlen das Paket. Installation aktiviert weder Timer noch SSH-Export; die Einrichtung erfolgt ausdrücklich auf Quelle und Empfänger (siehe `sysvol/README.md`).

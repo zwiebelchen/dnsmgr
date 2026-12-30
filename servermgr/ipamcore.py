@@ -34,7 +34,7 @@ def network(value):
     try:
         return ip.ip_network(value.strip(), strict=True)
     except (AttributeError, ValueError):
-        raise Error("Enter a canonical IPv4/IPv6 CIDR network.") from None
+        raise Error("Geben Sie ein Netz in CIDR-Schreibweise ein, z.B. 192.168.1.0/24.") from None
 
 
 def address(value):
@@ -43,7 +43,7 @@ def address(value):
             raise ValueError()
         return ip.ip_network(value, strict=True) if "/" in value else ip.ip_address(value)
     except (TypeError, ValueError):
-        raise Error("Invalid IPv4/IPv6 address or prefix.") from None
+        raise Error("Die IP-Adresse oder das Präfix ist ungültig.") from None
 
 
 def bounds(value):
@@ -70,7 +70,7 @@ def pool_range(value, version):
         n = network(value)
         a,b = n.network_address,n.broadcast_address
     if a.version != version or b.version != version or int(a)>int(b):
-        raise Error("Invalid Kea pool.")
+        raise Error("Ein Adresspool in Kea ist ungültig.")
     return [str(a),str(b)]
 
 
@@ -79,10 +79,10 @@ def read_regular(path, cap=MAX_FILE):
     with os.fdopen(fd,"rb") as f:
         info = os.fstat(f.fileno())
         if not stat.S_ISREG(info.st_mode):
-            raise Error("Expected regular file.")
+            raise Error("Es wurde eine gewöhnliche Datei erwartet.")
         raw = f.read(cap+1)
         if len(raw)>cap:
-            raise Error("Input exceeds inventory limit.")
+            raise Error("Die Datei ist für die Bestandsaufnahme zu groß.")
         return raw
 
 
@@ -90,7 +90,7 @@ def unique(pairs):
     out = {}
     for k,v in pairs:
         if k in out:
-            raise Error("Duplicate JSON key.")
+            raise Error("Die JSON-Datei enthält einen Schlüssel doppelt.")
         out[k]=v
     return out
 
@@ -106,7 +106,7 @@ def parse_kea(raw, version):
             raise ValueError()
         return d
     except (KeyError,ValueError,TypeError):
-        raise Error("Kea configuration is not self-contained JSON; check includes/control socket.") from None
+        raise Error("Die Kea-Konfiguration ist kein eigenständiges JSON (eingebundene Dateien oder Kontrollsocket prüfen).") from None
 
 
 def ident(d,version):
@@ -129,7 +129,7 @@ def extract_config(d, version):
             for value in values:
                 a = address(value)
                 if a.version != version:
-                    raise Error("Reservation has wrong address family.")
+                    raise Error("Eine Reservierung passt nicht zur Adressfamilie.")
                 records.append(record(str(a),"reservation",r.get("hostname"),ident(r,version),"configured",subnet=sid))
 
     reservations(d.get("reservations",[]),"global")
@@ -139,7 +139,7 @@ def extract_config(d, version):
     for s,shared in all_subnets:
         n=network(s["subnet"])
         if n.version != version:
-            raise Error("Scope has wrong address family.")
+            raise Error("Ein Bereich passt nicht zur Adressfamilie.")
         sid=clean(s.get("id"),40)
         pools=[pool_range(p["pool"],version) for p in s.get("pools",[])]
         pd=[]
@@ -148,18 +148,18 @@ def extract_config(d, version):
                 prefix=network(str(p["prefix"])+"/"+str(p["prefix-len"]))
                 length=int(p["delegated-len"])
                 if prefix.version!=6 or not prefix.prefixlen<=length<=128:
-                    raise Error("Invalid IPv6 delegated prefix pool.")
+                    raise Error("Ein Pool für die Präfixdelegation ist ungültig.")
                 pd.append({"prefix":str(prefix),"delegated":length})
         scopes.append({"cidr":str(n),"id":sid,"shared":shared,"pools":pools,"pd":pd})
         reservations(s.get("reservations",[]),sid)
     if d.get("hosts-database") or d.get("hosts-databases"):
-        warnings.append("External host reservation database not enumerated.")
+        warnings.append("Reservierungen aus einer externen Datenbank sind nicht enthalten.")
     if d.get("config-control"):
-        warnings.append("External configuration backend may contain additional data.")
+        warnings.append("Eine externe Konfigurationsdatenbank kann weitere Daten enthalten.")
     if any(s.get("reservations-in-subnet") is False for s,_ in all_subnets):
-        warnings.append("Configured reservations may be disabled by reservation policy.")
+        warnings.append("Reservierungen können durch die Richtlinie des Servers abgeschaltet sein.")
     if len(scopes)>10000 or len(records)>MAX_ROWS:
-        raise Error("Configuration inventory exceeds limit.")
+        raise Error("Die Konfiguration ist für die Bestandsaufnahme zu groß.")
     return scopes,records,warnings
 
 
@@ -167,16 +167,16 @@ def control_path(d):
     entries=d.get("control-sockets",[d.get("control-socket")])
     paths=[s.get("socket-name") for s in entries if isinstance(s,dict) and s.get("socket-type")=="unix"]
     if len(paths)!=1 or not isinstance(paths[0],str):
-        raise Error("No unique local UNIX control socket.")
+        raise Error("Kea hat keinen eindeutigen lokalen Kontrollsocket.")
     p=Path(paths[0]).resolve()
     if not p.is_relative_to("/run/kea") or not stat.S_ISSOCK(p.stat().st_mode):
-        raise Error("Kea control socket must be under /run/kea.")
+        raise Error("Der Kontrollsocket von Kea muss unter /run/kea liegen.")
     return p
 
 
 def command(path, name, args=None):
     if name not in ("config-get","lease4-get-page","lease6-get-page"):
-        raise Error("Only read-only Kea commands are supported.")
+        raise Error("Es sind nur lesende Kea-Befehle zugelassen.")
     request={"command":name}
     if args is not None:
         request["arguments"]=args
@@ -204,14 +204,14 @@ def command(path, name, args=None):
                 break
             if reply.get("result")==0 or (name.startswith("lease") and reply.get("result")==3):
                 return reply
-            raise Error("Kea rejected "+name+"; check active control socket and lease_cmds hook.")
-    raise Error("Invalid, oversized or incomplete Kea response.")
+            raise Error("Kea hat "+name+" abgelehnt. Prüfen Sie den Kontrollsocket und das Modul lease_cmds.")
+    raise Error("Die Antwort von Kea ist ungültig, zu groß oder unvollständig.")
 
 
 def lease_record(d, version, now, history=False):
     a=address(d["ip-address"])
     if a.version!=version:
-        raise Error("Lease returned wrong address family.")
+        raise Error("Ein Lease passt nicht zur Adressfamilie.")
     lease_type=d.get("type","IA_NA")
     value=str(a)
     if version==6 and lease_type in ("IA_PD",2,"2"):
@@ -238,7 +238,7 @@ def paged_leases(path, version, now, call=command):
         if reply.get("result")==3 and not page:
             return rows,True
         if not isinstance(page,list) or len(page)>500 or args.get("count",len(page))!=len(page):
-            raise Error("Invalid Kea lease page.")
+            raise Error("Kea hat eine ungültige Lease-Liste geliefert.")
         for raw in page:
             row=lease_record(raw,version,now)
             if row:
@@ -260,10 +260,10 @@ def paged_leases(path, version, now, call=command):
 def history_leases(d, version, now):
     db=d.get("lease-database",{})
     if db.get("type","memfile")!="memfile" or db.get("persist",True) is False:
-        raise Error("No persisted memfile; lease API required.")
+        raise Error("Kea speichert keine Lease-Datei; dafür ist die Lease-Schnittstelle nötig.")
     p=Path(db.get("name","/var/lib/kea/kea-leases"+str(version)+".csv"))
     if not p.is_absolute() or not p.resolve().is_relative_to("/var/lib/kea") or p.is_symlink():
-        raise Error("Memfile outside /var/lib/kea is not read.")
+        raise Error("Lease-Dateien außerhalb von /var/lib/kea werden nicht gelesen.")
     seen={}
     total=0
     files=0
@@ -275,13 +275,13 @@ def history_leases(d, version, now):
         files+=1
         total+=len(raw)
         if total>MAX_FILE:
-            raise Error("Memfile history exceeds limit.")
+            raise Error("Die Lease-Datei ist zu groß.")
         for r in csv.DictReader(raw.decode("utf-8").splitlines()):
             # Latest record wins, including deletion (valid_lifetime=0).
             # Concurrent LFC means this is never an authoritative snapshot.
             a=str(address(r["address"]))
             if "/" in a:
-                raise Error("Invalid memfile address.")
+                raise Error("Die Lease-Datei enthält eine ungültige Adresse.")
             lt=r.get("lease_type","0")
             pl=r.get("prefix_len","128")
             key=(a,lt,pl) if version==6 else (a,)
@@ -291,9 +291,9 @@ def history_leases(d, version, now):
                 "hostname":r.get("hostname"),"hw-address":r.get("hwaddr"),
                 "duid":r.get("duid"),"client-id":r.get("client_id")}
             if len(seen)>MAX_ROWS:
-                raise Error("Memfile history exceeds row limit.")
+                raise Error("Die Lease-Datei enthält zu viele Einträge.")
     if not files:
-        raise Error("No readable memfile history.")
+        raise Error("Es gibt keine lesbare Lease-Datei.")
     return [x for x in (lease_record(r,version,now,True) for r in seen.values()) if x]
 
 
@@ -305,41 +305,41 @@ def collect_family(version, now):
         result["config"]="absent"
         return result
     except (OSError,ValueError):
-        result["warnings"].append("Cannot read local Kea config; no data inferred.")
+        result["warnings"].append("Die lokale Kea-Konfiguration ist nicht lesbar.")
         return result
     path=None
     try:
         path=control_path(d)
         live=command(path,"config-get")["arguments"]["Dhcp"+str(version)]
         if not isinstance(live,dict):
-            raise Error("Invalid live configuration.")
+            raise Error("Die laufende Konfiguration ist ungültig.")
         d=live
         result["config"]="live"
     except (OSError,ValueError,KeyError,TypeError):
         result["config"]="file"
-        result["warnings"].append("Configuration read from disk, running state not verified.")
+        result["warnings"].append("Die Konfiguration stammt aus der Datei; ob der Dienst sie verwendet, ist nicht geprüft.")
     try:
         result["scopes"],result["records"],warnings=extract_config(d,version)
         result["warnings"].extend(warnings)
     except (ValueError,KeyError,TypeError,AttributeError):
         result["config"]="unavailable"
-        result["warnings"].append("Unsupported scope/reservation format.")
+        result["warnings"].append("Bereiche oder Reservierungen haben ein nicht unterstütztes Format.")
     if path:
         try:
             rows,complete=paged_leases(path,version,now)
             result["records"].extend(rows)
             result["leases"]="live" if complete else "partial"
             if not complete:
-                result["warnings"].append("Lease enumeration limited or cursor repeated; incomplete.")
+                result["warnings"].append("Die Lease-Liste ist unvollständig.")
             return result
         except (OSError,ValueError,KeyError,TypeError,AttributeError):
-            result["warnings"].append("Live lease API unavailable; lease_cmds hook or socket missing.")
+            result["warnings"].append("Aktuelle Leases sind nicht abrufbar; das Modul lease_cmds oder der Kontrollsocket fehlt.")
     try:
         result["records"].extend(history_leases(d,version,now))
         result["leases"]="history"
-        result["warnings"].append("Memfile history is approximate, particularly during lease-file cleanup.")
+        result["warnings"].append("Der Verlauf aus der Lease-Datei ist nur ungefähr.")
     except (OSError,ValueError,KeyError,TypeError,AttributeError):
-        result["warnings"].append("No readable lease data; not evidence of no leases.")
+        result["warnings"].append("Leases sind nicht lesbar; es kann trotzdem welche geben.")
     return result
 
 
@@ -352,14 +352,14 @@ def kea_snapshot():
 def dns_name(value):
     name=value.strip().lower().rstrip(".")
     if len(name)>253 or not re.fullmatch(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*",name):
-        raise Error("Enter a DNS name (ASCII / IDNA).")
+        raise Error("Geben Sie einen DNS-Namen ein.")
     return name+"."
 
 
 def dns_server(value):
     obj=address(value.strip())
     if "/" in str(obj) or obj.is_multicast or obj.is_unspecified:
-        raise Error("Enter a unicast DNS server IP.")
+        raise Error("Geben Sie die IP-Adresse eines DNS-Servers ein.")
     return str(obj)
 
 
@@ -376,17 +376,17 @@ def run_command(args, timeout=30):
             while True:
                 left=deadline-time.monotonic()
                 if left<=0 or not sel.select(left):
-                    raise Error("Command timed out: "+Path(args[0]).name)
+                    raise Error("Zeitüberschreitung bei: "+Path(args[0]).name)
                 chunk=os.read(proc.stdout.fileno(),65536)
                 if not chunk:break
                 raw.extend(chunk)
                 if len(raw)>MAX_REPLY:
-                    raise Error("Command exceeded inventory limit: "+Path(args[0]).name)
+                    raise Error("Zu viel Ausgabe von: "+Path(args[0]).name)
         if proc.wait(timeout=max(.01,deadline-time.monotonic())):
-            raise Error("Command refused or failed: "+Path(args[0]).name)
+            raise Error("Fehlgeschlagen oder abgelehnt: "+Path(args[0]).name)
         return raw.decode("utf-8",errors="replace")
     except (OSError,subprocess.TimeoutExpired):
-        raise Error("Command unavailable or timed out: "+Path(args[0]).name) from None
+        raise Error("Nicht vorhanden oder Zeitüberschreitung: "+Path(args[0]).name) from None
     finally:
         if proc is not None:
             if proc.poll() is None:
@@ -397,7 +397,7 @@ def run_command(args, timeout=30):
 
 def dig(server,name,typ,runner=run_command):
     if typ not in ("A","AAAA","PTR","AXFR"):
-        raise Error("Unsupported DNS query.")
+        raise Error("Diese DNS-Abfrage wird nicht unterstützt.")
     server=dns_server(server)
     name=dns_name(name)
     return runner(["/usr/bin/dig","-r","@"+server,name,typ,"+tcp","+time=5","+tries=1",
@@ -408,7 +408,7 @@ def dns_record(owner, typ, data):
     if typ in ("A","AAAA"):
         a=ip.ip_address(data)
         if a.version!=(4 if typ=="A" else 6):
-            raise Error("Wrong DNS address family.")
+            raise Error("Ein DNS-Eintrag passt nicht zur Adressfamilie.")
         return record(str(a),"dns-"+typ.lower(),owner.rstrip("."),state="observed")
     if typ=="PTR":
         n=owner.lower().rstrip(".")
@@ -417,10 +417,10 @@ def dns_record(owner, typ, data):
         elif n.endswith(".ip6.arpa"):
             digits=n[:-9].split(".")
             if len(digits)!=32 or any(not re.fullmatch("[0-9a-f]",x) for x in digits):
-                raise Error("Unsupported IPv6 reverse owner.")
+                raise Error("Ein IPv6-Reverseeintrag wird nicht unterstützt.")
             a=ip.IPv6Address(int("".join(reversed(digits)),16))
         else:
-            raise Error("PTR owner not a full reverse address.")
+            raise Error("Ein PTR-Eintrag hat keine vollständige Reverse-Adresse.")
         return record(str(a),"dns-ptr",data.rstrip("."),state="observed")
     return None
 
@@ -429,7 +429,7 @@ def parse_dns(text, zone=None):
     lines=[]
     statuses=re.findall(r"status:\s*([A-Z]+)",text)
     if statuses and any(s not in ("NOERROR","NXDOMAIN") for s in statuses):
-        raise Error("DNS request refused or failed.")
+        raise Error("Die DNS-Abfrage wurde abgelehnt oder ist fehlgeschlagen.")
     for line in text.splitlines():
         if line.startswith(";") or not line.strip():
             continue
@@ -440,9 +440,9 @@ def parse_dns(text, zone=None):
         # A successful AXFR starts and ends with the same zone SOA, not
         # merely a few transferred records. Reject failed/partial transfers.
         if len(lines)<2 or lines[0]!=lines[-1] or lines[0][:2]!=(dns_name(zone),"SOA"):
-            raise Error("AXFR refused or incomplete; use targeted DNS queries.")
+            raise Error("Die Zonenübertragung wurde abgelehnt oder ist unvollständig. Fragen Sie einzelne Adressen ab.")
     elif not statuses:
-        raise Error("DNS reply status unavailable.")
+        raise Error("Der DNS-Server hat keinen Status geliefert.")
     out=[]
     for owner,typ,data in lines:
         if typ not in ("A","AAAA","PTR"):
@@ -455,7 +455,7 @@ def parse_dns(text, zone=None):
         if r:
             out.append(r)
         if len(out)>MAX_ROWS:
-            raise Error("DNS inventory exceeds row limit.")
+            raise Error("Die Zone enthält zu viele Einträge.")
     return out,statuses
 
 
@@ -473,16 +473,16 @@ def dns_snapshot(source, runner=run_command):
         if source.get("extra"):
             names.add(source["extra"])
         if len(names)>10:
-            raise Error("Too many PTR targets; review DNS configuration.")
+            raise Error("Zu viele PTR-Ziele; prüfen Sie die DNS-Konfiguration.")
         for name in sorted(names):
             try:
                 for typ in ("A","AAAA"):
                     rows,_=parse_dns(dig(srv,name,typ,runner))
                     records.extend(rows)
             except Error:
-                warnings.append("Forward lookup unavailable for "+clean(name))
+                warnings.append("Keine Vorwärtsauflösung für "+clean(name))
         if not records:
-            warnings.append("No DNS observations; this does not prove availability.")
+            warnings.append("Keine DNS-Einträge gefunden; die Adresse kann trotzdem belegt sein.")
     return {"time":now,"families":[],"records":records,"warnings":warnings}
 
 
@@ -493,12 +493,12 @@ def source_config(kind,target="",param="",extra=""):
         # Strict, explicit SSH user and DNS name or IPv4, port optional.
         m=re.fullmatch(r"([a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63})@([a-zA-Z0-9][a-zA-Z0-9.-]{0,252})(?::([0-9]{1,5}))?",target.strip())
         if not m or not 1<=int(m[3] or 22)<=65535:
-            raise Error("Enter SSH user@host[:port] (DNS name or IPv4).")
+            raise Error("Geben Sie den Server als benutzer@rechner oder benutzer@rechner:anschluss ein.")
         host=m[2].lower()
         target=m[1]+"@"+host+":"+str(int(m[3] or 22))
         return {"id":kind+":"+target,"kind":kind,"target":target,"param":"","extra":""}
     if kind not in ("dns-zone","dns-ip"):
-        raise Error("Unknown source type.")
+        raise Error("Unbekannte Art der Quelle.")
     target=dns_server(target)
     if kind=="dns-zone":
         param=dns_name(param)
@@ -506,7 +506,7 @@ def source_config(kind,target="",param="",extra=""):
     else:
         obj=address(param.strip())
         if "/" in str(obj):
-            raise Error("Enter one IP address.")
+            raise Error("Geben Sie eine einzelne IP-Adresse ein.")
         param=str(obj)
         extra=dns_name(extra) if extra.strip() else ""
     return {"id":kind+":"+target+":"+param,"kind":kind,"target":target,"param":param,"extra":extra}
@@ -517,7 +517,7 @@ def refresh_source(source, local_worker=None, runner=run_command):
         return dns_snapshot(source,runner)
     if source["kind"]=="kea-local":
         if local_worker is None:
-            raise Error("Install servermgr before reading local Kea data.")
+            raise Error("Für lokale Kea-Daten muss ice2k-servermgr installiert sein.")
         return local_worker()
     target,port=source["target"].rsplit(":",1)
     # No password stored, no auto host-key acceptance, no port forwarding.
@@ -532,19 +532,19 @@ def refresh_source(source, local_worker=None, runner=run_command):
 def validate_snapshot(data):
     """Normalize external observations; only a bounded, known schema is saved."""
     if not isinstance(data,dict):
-        raise Error("Invalid observation response.")
+        raise Error("Die Antwort der Quelle ist ungültig.")
     families=data.get("families",[])
     if not isinstance(families,list) or len(families)>2:
-        raise Error("Invalid family response.")
+        raise Error("Die Antwort der Quelle ist ungültig (Adressfamilie).")
     result={"time":int(time.time()),"families":[],"records":[],"warnings":[]}
 
     def safe_rows(rows):
         if not isinstance(rows,list) or len(rows)>2*MAX_ROWS:
-            raise Error("Too many observations.")
+            raise Error("Die Quelle liefert zu viele Einträge.")
         result=[]
         for r in rows:
             if r["kind"] not in ("reservation","lease","lease-history","dns-a","dns-aaaa","dns-ptr"):
-                raise Error("Unknown observation type.")
+                raise Error("Die Quelle liefert eine unbekannte Art von Eintrag.")
             result.append(record(r["address"],r["kind"],r.get("hostname"),r.get("identity"),
                                  r.get("state"),r.get("expires"),r.get("subnet"),r.get("note")))
         return result
@@ -555,22 +555,22 @@ def validate_snapshot(data):
     for f in families:
         version=int(f["version"])
         if version not in (4,6) or version in versions or f["config"] not in ("live","file","absent","unavailable") or f["leases"] not in ("live","history","partial","unavailable"):
-            raise Error("Invalid Kea family status.")
+            raise Error("Ungültiger Status von Kea.")
         versions.add(version)
         scopes=[]
         if len(f["scopes"])>10000:
-            raise Error("Too many scopes.")
+            raise Error("Die Quelle liefert zu viele Bereiche.")
         for s in f["scopes"]:
             n=network(s["cidr"])
             if n.version!=version:
-                raise Error("Wrong scope family.")
+                raise Error("Ein Bereich passt nicht zur Adressfamilie.")
             pools=[pool_range(a+" - "+b,version) for a,b in s["pools"]]
             pd=[]
             for p in s["pd"]:
                 prefix=network(p["prefix"])
                 length=int(p["delegated"])
                 if version!=6 or prefix.version!=6 or not prefix.prefixlen<=length<=128:
-                    raise Error("Invalid delegated pool.")
+                    raise Error("Ein Pool für die Präfixdelegation ist ungültig.")
                 pd.append({"prefix":str(prefix),"delegated":length})
             scopes.append({"cidr":str(n),"id":clean(s["id"],40),"shared":clean(s["shared"]),
                            "pools":pools,"pd":pd})
@@ -584,7 +584,7 @@ def db_path():
     root=Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"ice2k"/"ipam"
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     if root.is_symlink() or root.stat().st_uid!=os.getuid() or root.stat().st_mode & 0o077:
-        raise Error("IPAM directory must be private and user-owned.")
+        raise Error("Der IPAM-Ordner muss Ihnen gehören und darf für andere nicht zugänglich sein.")
     return root/"inventory.sqlite3"
 
 
@@ -595,7 +595,7 @@ class Store:
         try:
             info=os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode & 0o077:
-                raise Error("IPAM database must be a private user-owned regular file.")
+                raise Error("Die IPAM-Datenbank muss Ihnen gehören und darf für andere nicht zugänglich sein.")
         finally:
             os.close(fd)
         self.db=sqlite3.connect(path,timeout=10)
@@ -626,11 +626,11 @@ class Store:
     def save_network(self,cidr,label="",site="",vlan="",note="",*,replace=False):
         cidr=str(network(cidr))
         if vlan and (not vlan.isdecimal() or not 1<=int(vlan)<=4094):
-            raise Error("VLAN must be 1–4094 or empty.")
+            raise Error("Die VLAN-Nummer muss zwischen 1 und 4094 liegen oder leer sein.")
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             if not replace and self.db.execute("SELECT 1 FROM networks WHERE cidr=?",(cidr,)).fetchone():
-                raise Error("Network already documented; use Edit.")
+                raise Error("Dieses Netz ist schon eingetragen. Verwenden Sie \"Eigenschaften\".")
             self.db.execute("""INSERT INTO networks VALUES (?,?,?,?,?) ON CONFLICT(cidr) DO UPDATE SET
                 label=excluded.label,site=excluded.site,vlan=excluded.vlan,note=excluded.note""",
                 (cidr,clean(label),clean(site),str(int(vlan)) if vlan else "",clean(note,500)))
@@ -638,7 +638,7 @@ class Store:
     def delete_network(self,cidr):
         with self.db:
             if self.db.execute("SELECT 1 FROM manual WHERE cidr=?",(cidr,)).fetchone():
-                raise Error("Remove or reassign documented addresses before deleting this network.")
+                raise Error("In diesem Netz sind noch Adressen eingetragen. Entfernen Sie diese zuerst.")
             self.db.execute("DELETE FROM networks WHERE cidr=?",(cidr,))
 
     def import_scopes(self,scopes):
@@ -657,19 +657,19 @@ class Store:
         n=network(cidr)
         a=address(value.strip())
         if "/" in str(a) or a.version!=n.version or a not in n:
-            raise Error("Enter a single address inside the selected network.")
+            raise Error("Geben Sie eine einzelne Adresse aus dem gewählten Netz ein.")
         if n.version==4 and n.prefixlen<=30 and a in (n.network_address,n.broadcast_address):
-            raise Error("Network and broadcast address cannot be assigned.")
+            raise Error("Netz- und Broadcastadresse lassen sich nicht vergeben.")
         if kind not in ("static","planned","excluded"):
-            raise Error("Select static, planned or documented exclusion.")
+            raise Error("Wählen Sie die Art der Adresse aus.")
         if hostname.strip():
             hostname=dns_name(hostname).rstrip(".")
         if not self.db.execute("SELECT 1 FROM networks WHERE cidr=?",(str(n),)).fetchone():
-            raise Error("Create/import this network first.")
+            raise Error("Legen Sie zuerst das Netz an.")
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             if not replace and self.db.execute("SELECT 1 FROM manual WHERE address=?",(str(a),)).fetchone():
-                raise Error("Address already documented; use Edit.")
+                raise Error("Diese Adresse ist schon eingetragen. Verwenden Sie \"Eigenschaften\".")
             self.db.execute("""INSERT INTO manual VALUES (?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET
                 cidr=excluded.cidr,kind=excluded.kind,hostname=excluded.hostname,
                 identity=excluded.identity,note=excluded.note""",

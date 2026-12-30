@@ -55,7 +55,7 @@ Nachschlagen:
 | [`secpol/`](secpol/README.md) | Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) | wie `dsadmin` (GPO-Sicherheitseinstellungen) | drei Konsolen über `--local`, `--domain`, `--dc` |
 | [`services/`](services/README.md) | Dienste | systemd | auflisten, starten/beenden, Starttyp, Konto, Wiederherstellung, Abhängigkeiten |
 | [`srvcfg/`](srvcfg/README.md) | Konfiguration des Servers | Zustand aus smb.conf, systemd und `/etc/ice2k` | bis 2003 Startseite und Assistent; ab 2008 Weiterleitung an servermgr |
-| [`servermgr/`](servermgr/README.md) | Rollen- und Featureverwaltung / Server-Manager | APT, dpkg, systemd, vorhandene Fachprogramme | Versionen 2000 bis 2025, Rollendienste, Mehrfachauswahl, Paketvorschau, Bestätigung und Ergebnis, Erstkonfiguration |
+| [`servermgr/`](servermgr/README.md) | Server-Manager (ab 2008) | APT, dpkg, systemd, vorhandene Fachprogramme | Aufbau und Symbole aus `ServerManager.msc` (2008 R2): Übersicht, Rollen, Features, Diagnose, Konfiguration, Speicher; Assistenten "Rollen hinzufügen"/"Features hinzufügen" mit Paketvorschau, Aufgaben der Erstkonfiguration, IP-Adressverwaltung (IPAM) ab 2012 |
 | [`termsvc/`](termsvc/README.md) | Terminaldienstekonfiguration | xrdp, PAM/winbind | Terminaldienste einrichten |
 | [`tsadmin/`](tsadmin/README.md) | Terminaldiensteverwaltung | xrdp, logind, weston-rail | Sitzungen anzeigen, trennen, abmelden, Nachrichten senden |
 
@@ -312,6 +312,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/ui/`](common/ui/) | Meldungsfenster mit deutscher Beschriftung ("Ja", "Nein", "Abbrechen") samt eigenen Symbolen -- Ersatz für `FXMessageBox`, dessen Knöpfe fest englisch sind | alle |
 | [`common/ui/dlg.h`](common/ui/dlg.h), `wizard2k.h`, `certdlg.h`, `hours.h` | Dialoge mit Schaltflächen, Tastatur und Fehlermeldung, Assistent im Stil von Windows 2000, Zertifikatauswahl, Stundenraster | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard08.h`](common/ui/wizard08.h) | Assistent im Stil von Server 2008: Schritte links, "Fertig stellen" jederzeit | `hvmgr` |
+| [`common/mmc3/`](common/mmc3/) | Konsole im Aufbau der MMC 3.0 (ab Server 2008): Baum, Liste oder Übersichtsseite, Bereich "Aktionen"; Abfragen und Berichte (`mmc3.h`), Aufruf der Python-Worker über JSON, auch auf einem anderen Server (`worker.h`), Symbole aus den DLLs von 2008 R2 | `servermgr` |
 | [`common/remote/`](common/remote/) | Anderen Server verwalten: Befehle, Dateien und Root-Rechte über SSH (`remote.h`, GUI-frei), Computerauswahl und Kennwortfragen (`connect.h`), mit Test (`test_remote`) | alle Konsolen außer AD und Exchange |
 | [`common/sysrun/`](common/sysrun/) | Befehle als Benutzer oder root ausführen | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard03.h`](common/ui/wizard03.h) | Bausteine für Fenster und Assistenten im Stil von Server 2003: Kopfleiste, Verweise, Überschriften, laufender Balken | `srvcfg`, `dcpromo` |
@@ -351,6 +352,8 @@ Wo es geht, sind Beschriftungen, Meldungen, Dialogaufbau und Symbole
 wortgleich aus den Ressourcen der deutschen Windows-2000-Server-DLLs
 (SP4) übernommen -- etwa `dsprop.dll`, `mprsnap.dll`, `dmdskres.dll`,
 `certmmc.dll`, `dfsgui.dll`, `domadmin.dll`, `els.dll`, `srvwiz.dll`, `exadmin.dll` (Exchange 2000).
+Für die Programme ab Server 2008 stammen sie aus Windows Server 2008 R2
+(`ServerManager.msc`, `CluAdmin.msc`, `dhcpsnap.dll` und weitere).
 Die jeweilige README eines Programms nennt, was woher stammt, und wo
 eigene Beschriftungen stehen, weil die passende Datei nicht vorlag. Die
 DLLs selbst liegen **nicht** im Repository; übernommen sind nur einzelne
@@ -372,7 +375,7 @@ cd secpol && make && ./secpol --domain
 cd gpmc && make && ./gpmc
 cd rras && make && ./rras
 cd srvcfg && make && ./srvcfg
-# separat: cd servermgr && make && python3 servermgr.py
+cd servermgr && make && ./servermgr
 cd eventvwr && make && ./eventvwr
 cd dfs && make && ./dfs
 cd fsrm && make && ./fsrm
@@ -400,7 +403,7 @@ Werkzeuge seines Backends; die wichtigsten Pakete:
 |---|---|
 | ipamgr | `python3`, `python3-tk`, `python3-ipalib`, `python3-ipaclient`, `python3-gssapi`, `krb5-user`; separat: eingerichteter FreeIPA-Server und Client |
 | adfs | `python3`, `python3-tk`, `ca-certificates`; separat: Keycloak mit PostgreSQL |
-| servermgr | `python3`, `python3-tk`, `apt`, `dpkg`; Änderungen via i2ksudo |
+| servermgr | `python3`, `apt`, `dpkg`, `bind9-dnsutils` (IPAM); Änderungen über i2ksudo |
 | dsadmin, secpol, gpmc, domadmin, dssite, dcpromo | `samba`, `ldb-tools`, `ldap-utils` |
 | dnsmgr | `bind9`, `bind9-utils` |
 | dhcpmgr | `kea-dhcp4-server` |
