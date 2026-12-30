@@ -42,6 +42,7 @@
 #include <algorithm>
 #include "../common/ui/msgbox.h"
 #include "../common/ui/wizard03.h"
+#include "../common/ui/wizard2k.h"
 #include "../common/edition/edition.h"
 
 FXApp* app;
@@ -849,7 +850,7 @@ static bool provisionDomain(const FXString& dnsName, const FXString& netbios, co
 	if (runAsRoot({"test","!","-e","/var/lib/samba/private/sam.ldb"})!=0 ||
 	    runAsRoot({"test","!","-e","/var/lib/samba/ice2k-replica-join"})!=0 ||
 	    runAsRoot({"test","!","-e",DEMOTE_MARKER})!=0) {
-		errorMsg = "Lokale AD-Daten oder Beitrittsmarker vorhanden. Keine neue Domäne provisionieren.";
+		errorMsg = "Auf diesem Server liegen noch Daten einer früheren Domäne. Setzen Sie ihn neu auf.";
 		return false;
 	}
 	fixHostsForDC(dnsName, log);
@@ -1143,15 +1144,15 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	    runAsRoot({"test","!","-e",JOIN_MARKER}) != 0 ||
 	    runAsRoot({"test","!","-e",DEMOTE_MARKER}) != 0 ||
 	    runAsRoot({"test","!","-e",FXString(SMB_CONF)+BACKUP_SUFFIX}) != 0)
-		return fail("Lokale AD-Daten oder alte Sicherungen vorhanden. Keinen weiteren Beitritt durchführen.");
+		return fail("Auf diesem Server liegen noch Daten einer früheren Domäne oder eines abgebrochenen Beitritts\n(/var/lib/samba/private/sam.ldb, /var/lib/samba/ice2k-replica-join, smb.conf-Sicherung). Setzen Sie ihn neu auf.");
 	std::string out;
 	if (runAsRootCaptured({"testparm","-s","--parameter-name=server role"},out) != 0 ||
 	    !ice2kjoin::containsLine(out,"standalone server"))
-		return fail("Nur ein eigenständiger, noch nicht in eine Domäne eingebundener Server ist zulässig.");
+		return fail("Dieser Server gehört schon zu einer Domäne. Der Beitritt geht nur mit einem eigenständigen Server.");
 	if (isServiceActive("samba-ad-dc")) return fail("Der AD-Dienst läuft bereits.");
 	auto self=ipv4Addresses(host+"."+dom), remote=ipv4Addresses(dc);
 	if (self.empty() || !std::all_of(self.begin(),self.end(),ownIPv4))
-		return fail("Eigener FQDN muss auf eine echte lokale statische IPv4-Adresse zeigen (nicht Loopback).");
+		return fail("Der vollständige Name dieses Servers muss auf seine feste IPv4-Adresse zeigen, nicht auf 127.0.0.1.\nPrüfen Sie /etc/hosts und DNS.");
 	// A source with libvirt/Docker also publishes 192.168.122.1 or similar;
 	// that address may exist here as well. Only the others identify it.
 	const auto unusable=[](const std::string& a){return a.compare(0,4,"127.")==0 || ownIPv4(a);};
@@ -1168,7 +1169,7 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	    ice2kjoin::lower(ice2kjoin::infoValue(out,"Domain"))!=ice2kjoin::lower(dom) ||
 	    ice2kjoin::lower(ice2kjoin::infoValue(out,"DC name"))!=ice2kjoin::lower(dc)) {
 		log += out+"\n";
-		return fail("Quell-DC konnte nicht als Server der angegebenen Domäne bestätigt werden.");
+		return fail("Der Quelldomänencontroller antwortet nicht, oder er gehört nicht zu dieser Domäne.");
 	}
 	log += out+"\n";
 	// An authenticated, successful list is required to rule out reusing
@@ -1176,9 +1177,9 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	out.clear();
 	if (captureJoinCommand({"timeout","90","samba-tool","computer","list","-H","ldap://"+dc,
 	    "-U",ice2kad::qualifiedAccount(user,dom),"-A",auth.path()},out)!=0)
-		return fail("Kontenprüfung am Quell-DC fehlgeschlagen (DNS, Zeit und Berechtigungen prüfen).");
+		return fail("Die Anmeldung am Quelldomänencontroller ist fehlgeschlagen. Prüfen Sie Benutzername, Kennwort, DNS und Uhrzeit.");
 	if (!ice2kjoin::accountExists(out, dc.substr(0,dc.find('.'))) || ice2kjoin::accountExists(out,host))
-		return fail("Computername bereits in AD vorhanden oder Quell-DC-Konto fehlt in der Liste. Einen eindeutigen Namen verwenden.");
+		return fail("In der Domäne gibt es schon ein Computerkonto mit dem Namen dieses Servers. Benennen Sie den Server um.");
 
 	out.clear();
 	if (captureJoinCommand({"timeout","90","samba-tool","domain","level","show","-H","ldap://"+dc,
@@ -1197,11 +1198,11 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 			"--attributes=dNSHostName,userAccountControl","-H","ldap://"+dc,
 			"--use-kerberos=required","-U",qualified,"-A",auth.path()},out)!=0 ||
 		    !ice2kjoin::writableSource(out,dc))
-			return fail("RODC benötigt einen authentifiziert bestätigten schreibbaren Quell-DC (Kerberos).");
+			return fail("Ein RODC braucht als Quelle einen schreibbaren Domänencontroller, der sich mit Kerberos ansprechen lässt.");
 		out.clear();
 		if (captureJoinCommand({"timeout","90","samba-tool","domain","level","show","-H","ldap://"+dc,
 			"--use-kerberos=required","-U",qualified,"-A",auth.path()},out)!=0 || !ice2kjoin::rodcLevels(out))
-			return fail("RODC-Assistent benötigt Gesamtstruktur, Domäne und DCs ab Funktionsebene 2008; keine automatische Anhebung.");
+			return fail("Für einen RODC müssen Gesamtstruktur und Domäne mindestens die Funktionsebene Windows Server 2008 haben.\nHeraufstufen lassen sie sich mit domadmin.");
 		log += out+"\n";
 	}
 
@@ -1210,14 +1211,14 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 		if (captureJoinCommand({"timeout","90","samba-tool","sites","list","-H","ldap://"+dc,
 			"--use-kerberos=required","-U",ice2kad::qualifiedAccount(user,dom),"-A",auth.path()},out)!=0 ||
 		    !ice2kjoin::containsLine(out,site.text()))
-			return fail("AD-Standort ist auf dem Quell-DC nicht eindeutig vorhanden oder nicht lesbar.");
+			return fail("Den angegebenen Standort gibt es in der Domäne nicht.");
 	}
 
 	// The root-owned marker is also an atomic guard against simultaneous
 	// join attempts. Keep it even on errors to prevent blind retries.
 	if (runAsRoot({"mkdir","-m","700",JOIN_MARKER})!=0 ||
 	    !writeFileAsRoot(FXString(JOIN_MARKER)+"/details",std::string(rodc?"RODC of ":"Replica of ")+dom+" via "+dc+"\n"))
-		return fail("Beitrittsmarker konnte nicht exklusiv angelegt werden.");
+		return fail("Es läuft schon ein Beitritt, oder /var/lib/samba ist nicht beschreibbar.");
 	log += "Sichere lokale Samba-Konfiguration und stoppe klassische Samba-Dienste...\n";
 	if (runAsRoot({"cp","-a","--",SMB_CONF,FXString(SMB_CONF)+BACKUP_SUFFIX})!=0)
 		return fail("smb.conf konnte nicht gesichert werden.");
@@ -1234,11 +1235,11 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	int rc=captureJoinCommand(args,out);
 	log += out+"\n";
 	if (rc!=0)
-		return fail("Beitritt fehlgeschlagen. Daten und Sicherung bleiben erhalten; AD-Metadaten am Quell-DC prüfen. Nicht erneut beitreten oder löschen.");
+		return fail("Der Beitritt ist fehlgeschlagen. Der Grund steht im Protokoll. Entfernen Sie auf dem Quelldomänencontroller\nein eventuell angelegtes Konto dieses Servers, und setzen Sie diesen Server vor dem nächsten Versuch neu auf.");
 	DomainState state=detectDomainState();
 	if (!state.isProvisioned || ice2kjoin::lower(state.realm.text())!=ice2kjoin::lower(dom) ||
 	    state.dcRole!=(rodc?ice2kdc::ReadOnly:ice2kdc::Writable))
-		return fail("Samba-Beitritt meldet Erfolg, aber lokale AD-Konfiguration ist nicht eindeutig.");
+		return fail("Samba hat den Beitritt gemeldet, die lokale Konfiguration passt aber nicht dazu. Der Grund steht im Protokoll.");
 	if (win2k) {
 		out.clear();
 		if (runAsRootCaptured({"timeout","60","/usr/bin/python3","-Es","-c",COMPLETE_NTDS},out)!=0)
@@ -1267,7 +1268,7 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 			out.clear();
 			if (runAsRootCaptured({"testparm","-s",FXString("--section-name=")+section,"--parameter-name=read only"},out)!=0 ||
 			    !ice2kjoin::containsLine(out,"yes"))
-				return fail("SYSVOL/NETLOGON nicht nachweislich schreibgeschützt. AD-Dienst bleibt aus.");
+				return fail("SYSVOL und NETLOGON ließen sich nicht schreibgeschützt einrichten. Der AD-Dienst bleibt beendet.");
 		}
 		log+="RODC bestätigt. SYSVOL und NETLOGON sind schreibgeschützt; keine lokale Domänenanmeldung eingerichtet.\n";
 	} else enableDomainLogon(state.workgroup,log);
@@ -1284,7 +1285,7 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	// Keep the known-working upstream AD resolver until replication/DNS
 	// has been verified explicitly by the administrator.
 	if (!g_servicesRunning || !g_servicesEnabled)
-		return fail("DC beigetreten, jedoch Dienste nicht vollständig bereit. Protokoll prüfen.");
+		return fail("Der Server ist beigetreten, aber nicht alle Dienste laufen. Der Grund steht im Protokoll.");
 	// Samba legt die Replikationsverbindungen erst einige Sekunden nach dem
 	// Start an, und der andere DC stellt erst Kerberos-Tickets für diesen aus,
 	// wenn er dessen Dienstnamen (SPNs) kennt -- die kommen mit der Replikation.
@@ -1302,12 +1303,12 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	}
 	log+=out+"\n";
 	if (rc!=0 || !ice2kjoin::hasInboundReplication(out))
-		return fail("DC beigetreten, aber kein eingehender Replikationspartner nachweisbar.");
+		return fail("Der Server ist beigetreten, empfängt aber noch keine Replikation.");
 	out.clear();
 	rc=runAsRootCaptured({"timeout","90","samba-tool","drs","showrepl","--summary"},out);
 	log+=out+"\n";
 	if (rc!=0 || out.find("[ALL GOOD]")==std::string::npos)
-		return fail("DC beigetreten, aber Replikationsdiagnose meldet Fehler; nach Abschluss erneut prüfen.");
+		return fail("Der Server ist beigetreten, die Replikation meldet aber Fehler. Prüfen Sie sie mit \"samba-tool drs showrepl\".");
 	out.clear();
 	rc=runAsRootCaptured({"timeout","90","samba-tool","dbcheck"},out);
 	log+=out+"\n";
@@ -1389,7 +1390,7 @@ static bool singleDcRemovalAllowed() {
 static bool migrateToModernAd(const FXString& dnsName, std::string& log, FXString& errorMsg) {
 	if (localDcRole()!=ice2kdc::Writable) { errorMsg="Nur auf einem nachweislich schreibbaren DC zulässig."; return false; }
 	if (runAsRoot({"test","!","-e",DEMOTE_MARKER})!=0) {
-		errorMsg="Herabstufungsmarker vorhanden. Keine Migration oder Provisionierung vor manueller Prüfung."; return false;
+		errorMsg="Eine frühere Herabstufung wurde nicht abgeschlossen. Klären Sie sie zuerst."; return false;
 	}
 	log += "Hebe Funktions-/Gesamtstrukturebene auf 2003 an...\n";
 	std::string out;
@@ -1538,7 +1539,7 @@ static bool demoteReplica(const FXString& partner, const FXString& account, cons
 	if (!checkOnly) { args.push_back("--confirm-host"); args.push_back(host); args.push_back("--verified-backup-and-sysvol"); }
 	int rc=runAsRootCaptured(args,log);
 	if (rc!=0) {
-		errorMsg="Herabstufung oder Prüfung fehlgeschlagen. Protokoll prüfen; bei Herabstufungsmarker Alt-DC isolieren und nicht erneut starten.";
+		errorMsg="Die Herabstufung ist nicht möglich oder wurde abgebrochen. Der Grund steht im Protokoll.";
 		return false;
 	}
 	return true;
@@ -1677,6 +1678,7 @@ private:
 	wiz03::Header* header = NULL;
 	FXText* diagText = NULL;
 	FXRadioButton* rbDiag[3] = { NULL, NULL, NULL };
+	FXRadioButton* rbType[2] = { NULL, NULL };
 	int diagRuns = 0;
 	FXTextField* pathFields[3] = { NULL, NULL, NULL };
 	void build03();
@@ -1692,7 +1694,7 @@ protected:
 public:
 	enum {
 		ID_BACK = FXMainWindow::ID_LAST, ID_NEXT, ID_CANCEL, ID_FINISH, ID_MIGRATE, ID_REMOVE_AD,
-		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_CHECKIP, ID_FIXED, ID_JOIN, ID_SYSVOL, ID_DEMOTE, ID_DEAD
+		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_CHECKIP, ID_FIXED, ID_JOIN, ID_SYSVOL, ID_DEAD
 	};
 
 	long onJoin(FXObject*, FXSelector, void*);
@@ -1705,7 +1707,7 @@ public:
 	long onCancelBtn(FXObject*, FXSelector, void*);
 	long onFinish(FXObject*, FXSelector, void*);
 	long onMigrate(FXObject*, FXSelector, void*);
-	long onRemoveAD(FXObject*, FXSelector, void*);
+	long removeLast();
 	long onPollTimer(FXObject*, FXSelector, void*);
 	long onCheckIp(FXObject*, FXSelector, void*);
 	bool ipChecked = false;
@@ -1727,14 +1729,13 @@ FXDEFMAP(DcPromoWizard) DcPromoWizardMap[] = {
 	FXMAPFUNC(SEL_CLOSE, 0, DcPromoWizard::onWindowClose),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_JOIN, DcPromoWizard::onJoin),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_SYSVOL, DcPromoWizard::onSysvol),
-	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_DEMOTE, DcPromoWizard::onDemote),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_DEAD, DcPromoWizard::onDead),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_BACK, DcPromoWizard::onBack),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_NEXT, DcPromoWizard::onNext),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_CANCEL, DcPromoWizard::onCancelBtn),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_FINISH, DcPromoWizard::onFinish),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_MIGRATE, DcPromoWizard::onMigrate),
-	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_REMOVE_AD, DcPromoWizard::onRemoveAD),
+	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_REMOVE_AD, DcPromoWizard::onDemote),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_DNSCHOICE_WIN2K, DcPromoWizard::onDnsChoice),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_DNSCHOICE_MODERN, DcPromoWizard::onDnsChoice),
 	FXMAPFUNC(SEL_CHANGED, DcPromoWizard::ID_DNSNAME_CHANGED, DcPromoWizard::onDnsNameChanged),
@@ -1771,7 +1772,6 @@ DcPromoWizard::DcPromoWizard(FXApp* a)
 		btnRemoveAD = new FXButton(p, "&Active Directory entfernen...", NULL, this, ID_REMOVE_AD,
 		                           BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
 		new FXButton(p, "SYSVOL verwalten...", NULL, this, ID_SYSVOL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
-		new FXButton(p, "Zusätzlichen DC herabstufen...", NULL, this, ID_DEMOTE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
 		new FXButton(p, "Ausgefallenen DC austragen...", NULL, this, ID_DEAD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
 	}
 
@@ -1788,7 +1788,7 @@ DcPromoWizard::DcPromoWizard(FXApp* a)
 			"Soll der Server ein zusätzlicher Domänencontroller einer\n"
 			"vorhandenen Domäne werden, wählen Sie stattdessen:",
 			NULL, JUSTIFY_LEFT);
-		new FXButton(p, "Bestehender Domäne beitreten...", NULL, this, ID_JOIN, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
+		new FXButton(p, "&Zusätzlicher Domänencontroller...", NULL, this, ID_JOIN, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
 	}
 
 	// --- PAGE_DOMAINDATA ---
@@ -1906,8 +1906,7 @@ void DcPromoWizard::build03() {
 	btnMigrate = new FXButton(p, "Windows-2000-Kompatib&ilität aufheben...", NULL, this, ID_MIGRATE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,70,250,23, 2,2,1,1);
 	btnRemoveAD = new FXButton(p, "&Active Directory entfernen...", NULL, this, ID_REMOVE_AD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,101,250,23, 2,2,1,1);
 	new FXButton(p, "SYSVOL verwalten...", NULL, this, ID_SYSVOL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,132,250,23, 2,2,1,1);
-	new FXButton(p, "Zusätzlichen DC herabstufen...", NULL, this, ID_DEMOTE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,163,250,23, 2,2,1,1);
-	new FXButton(p, "Ausgefallenen DC austragen...", NULL, this, ID_DEAD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,194,250,23, 2,2,1,1);
+	new FXButton(p, "Ausgefallenen DC austragen...", NULL, this, ID_DEAD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,163,250,23, 2,2,1,1);
 
 	p = pg[PAGE03_COMPAT];
 	text(p, "Domänencontroller, auf denen Windows Server 2003 ausgeführt wird, implementieren\nSicherheitseinstellungen, die für die sicherere Kommunikation zwischen Clients und\nanderen Servern mit diesen Domänencontrollern erforderlich sind.", 44, 12, face);
@@ -1917,11 +1916,10 @@ void DcPromoWizard::build03() {
 
 	p = pg[PAGE03_DCTYPE];
 	text(p, "Soll dieser Server zu einem Domänencontroller für eine neue Domäne oder zu einem\nzusätzlichen Domänencontroller für eine bestehende Domäne werden?", 44, 12, face);
-	radio(p, "D&omänencontroller für eine neue Domäne", 45, 44, true, true);
+	rbType[0] = radio(p, "D&omänencontroller für eine neue Domäne", 45, 44, true, true);
 	text(p, "Wählen Sie diese Option, um eine neue untergeordnete Domäne, eine neue\nDomänenstruktur oder eine neue Domänengesamtstruktur zu erstellen. Dieser Server\nwird der primäre Domänencontroller der neuen Domäne werden.", 62, 64, face);
-	new FXButton(p, "Bestehender Domäne beitreten...", NULL, this, ID_JOIN,
-		BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 45, 120, 310, 28);
-	text(p, "Zusätzlichen DC mit AD-Replikation einrichten (SYSVOL danach).", 45, 156, face);
+	rbType[1] = radio(p, "&Zusätzlicher Domänencontroller für eine bestehende Domäne", 45, 118, false, true);
+	text(p, "Dieser Server kopiert Active Directory von einem vorhandenen Domänencontroller.\nLokale Linux-Benutzer bleiben bestehen, Freigaben werden nicht übernommen.", 62, 138, face);
 
 	p = pg[PAGE03_DOMAINTYPE];
 	text(p, "Folgenden Domänentyp erstellen:", 44, 12, face);
@@ -2025,6 +2023,7 @@ void DcPromoWizard::build03() {
 long DcPromoWizard::onFixedChoice(FXObject* sender, FXSelector, void*) {
 	bool diag = false;
 	for (auto r : rbDiag) if (r == sender) diag = true;
+	if (sender == rbType[0] || sender == rbType[1]) { for (auto r : rbType) r->setCheck(r == sender); return 1; }
 	if (diag) for (auto r : rbDiag) r->setCheck(r == sender);
 	else ((FXRadioButton*)sender)->setCheck(TRUE);
 	return 1;
@@ -2108,19 +2107,16 @@ void DcPromoWizard::gotoPage(int page) {
 				"Hinweise zu SYSVOL stehen im Protokoll auf der vorigen Seite.");
 		} else if (wasDemotion) {
 			finishLabel->setText(demotionCheck ?
-				"Vorprüfung abgeschlossen. Keine Herabstufung ausgeführt.\n\n"
-				"Das Protokoll enthält den geprüften Partner und die Partitionen.\n"
-				"Für die tatsächliche Herabstufung Assistent erneut öffnen." :
-				"Reguläre Herabstufung abgeschlossen. Die Domäne besteht weiter.\n\n"
-				"Der alte AD-Datenbestand bleibt geschützt erhalten.\n"
-				"Lokale Samba- und DNS-Dienste bleiben bis zur Prüfung aus.\n"
-				"Nicht die alte AD-Datenbank starten oder zurückkopieren.\n"
-				"Partner-DC, DNS, SYSVOL, lokale Anmeldung und Dienste prüfen.");
+				"Die Herabstufung ist möglich. Es wurde nichts geändert.\n\n"
+				"Zum Herabstufen starten Sie den Assistenten erneut." :
+				"Active Directory wurde von diesem Server entfernt. Die Domäne besteht weiter.\n\n"
+				"Samba und DNS sind auf diesem Server abgeschaltet. Die alten Daten liegen unter\n"
+				"/var/lib/samba/ice2k-demotion und dürfen nicht wieder in Betrieb gehen.");
 		} else if (wasJoin) {
-			finishLabel->setText("AD-Beitritt abgeschlossen; Dienste laufen.\n\n"
-				"Vor produktivem Einsatz: SYSVOL über die Statusseite einrichten,\n"
-				"Replikation, DNS und Kerberos prüfen.\n"
-				"Der bisherige AD-DNS-Resolver bleibt zunächst konfiguriert.");
+			finishLabel->setText("Dieser Server ist jetzt Domänencontroller.\n\n"
+				"Richten Sie als Nächstes die SYSVOL-Replikation ein. Starten Sie dazu den Assistenten\n"
+				"erneut, und wählen Sie \"SYSVOL verwalten...\". Bis dahin fehlen hier Gruppenrichtlinien\n"
+				"und Anmeldeskripts.");
 		} else if (wasRemoval) {
 			finishLabel->setText(
 				"Active Directory wurde entfernt.\n\n"
@@ -2379,6 +2375,7 @@ void DcPromoWizard::showSummary() {
 long DcPromoWizard::onNext03() {
 	const int cur = switcher->getCurrent();
 	if (cur == PAGE_WELCOME && !checkHostName()) return 1;
+	if (cur == PAGE03_DCTYPE && rbType[1]->getCheck()) return onJoin(NULL, 0, NULL);
 	if (cur == PAGE03_DNSNAME && !checkDnsName()) return 1;
 	if (cur == PAGE03_NETBIOS && !checkNetbios()) return 1;
 	if (cur == PAGE03_PASSWORD && !checkPassword()) return 1;
@@ -2477,45 +2474,77 @@ long DcPromoWizard::onJoin(FXObject*, FXSelector, void*) {
 	if (domainState.isProvisioned || worker) return 1;
 	if (!g_haveRoot) { ice2kui::error(this,MBOX_OK,"Zusätzlicher Domänencontroller","Ohne Root-Rechte kann nichts eingerichtet werden."); return 1; }
 	if (!checkHostName()) return 1;
-	FXDialogBox dialog(this,"Zusätzlichen Domänencontroller einrichten",DECOR_TITLE|DECOR_BORDER|DECOR_CLOSE,0,0,570,0);
-	FXVerticalFrame* body = new FXVerticalFrame(&dialog,LAYOUT_FILL_X|LAYOUT_FILL_Y,0,0,0,0,16,16,16,16,0,8);
-	new FXLabel(body,"Bestehende AD-Domäne – zusätzlicher Replikat-DC",nullptr,JUSTIFY_LEFT);
-	FXCheckButton* rodc=nullptr;
-	if (ice2kedition::tools()>=ice2kedition::Srv08) rodc=new FXCheckButton(body,"Schreibgeschützter Domänencontroller (RODC)");
-	new FXLabel(body,"Voraussetzungen: frischer eigenständiger Server, statische IP, eigener FQDN,\n"
-		"AD-DNS zum Quell-DC, synchronisierte Uhr und Sicherung.\n"
-		"Bestehende Dateifreigaben werden nicht übernommen. SYSVOL anschließend über die Statusseite einrichten.",nullptr,JUSTIFY_LEFT);
-	FXMatrix* fields=new FXMatrix(body,2,MATRIX_BY_COLUMNS|LAYOUT_FILL_X);
-	auto field=[&](const char* label,const char* initial,FXuint opts=0){
-		new FXLabel(fields,label,nullptr,JUSTIFY_LEFT);
-		auto* f=new FXTextField(fields,34,nullptr,0,FRAME_SUNKEN|LAYOUT_FILL_X|opts);
-		f->setText(initial); return f;
+	using namespace ice2kui;
+	// Seiten und Texte nach dem Assistenten aus Windows Server 2003 und 2008
+	const bool has08 = ice2kedition::tools() >= ice2kedition::Srv08;
+	Wizard w(this, getTitle(), resico_srv03_mark, resico_srv03_head);
+	w.pending = true;
+	auto line = [](FXComposite* p, const char* t, const char* v, FXuint o = 0) {
+		FXHorizontalFrame* r = row(p);
+		label(r, t, 150);
+		FXTextField* f = field(r, v, 34);
+		if (o) f->setTextStyle(f->getTextStyle() | o);
+		return f;
 	};
-	auto* domain=field("DNS-Domäne:","");
-	auto* source=field("Vorhandener DC (FQDN):","");
-	auto* account=field("Domänenadministrator:","Administrator");
-	auto* password=field("Kennwort:","",TEXTFIELD_PASSWD);
-	FXTextField* site=nullptr;
-	if (rodc) site=field("AD-Standort (optional):","");
-	FXHorizontalFrame* buttons=new FXHorizontalFrame(body,LAYOUT_FILL_X|PACK_UNIFORM_WIDTH);
-	new FXFrame(buttons,LAYOUT_FILL_X);
-	new FXButton(buttons,"Beitritt starten",nullptr,&dialog,FXDialogBox::ID_ACCEPT,BUTTON_NORMAL|BUTTON_DEFAULT);
-	new FXButton(buttons,"Abbrechen",nullptr,&dialog,FXDialogBox::ID_CANCEL,BUTTON_NORMAL);
-	if (!dialog.execute(PLACEMENT_OWNER)) return 1;
-	FXString dom=domain->getText().trim().lower(), dc=source->getText().trim().lower(), user=account->getText().trim(), pw=password->getText();
-	password->setText("");
-	const bool readOnly=rodc && rodc->getCheck();
-	FXString adSite=site?site->getText().trim():FXString("");
-	if (!ice2kjoin::validSite(adSite.text()) || !ice2kjoin::validTarget(dom.text(),dc.text(),shortHostName()) ||
-	    !ice2kad::validAccount(user.text()) || !ice2kad::validSecret(pw.text())) {
-		ice2kui::error(this,MBOX_OK,"Angaben prüfen","Bitte gültige DNS-Namen, einen eindeutigen Rechnernamen, ein Konto und Kennwort angeben.");
-		return 1;
+	FXVerticalFrame* p = w.inner("Netzwerkanmeldeinformationen", "Geben Sie einen Netzwerkbenutzernamen und ein Kennwort an.");
+	text(p, "Geben Sie den Benutzernamen, das Kennwort und die Benutzerdomäne des\nNetzwerkkontos ein, das Sie für diesen Vorgang verwenden möchten.");
+	FXTextField* account = line(p, "&Benutzername:", "Administrator");
+	FXTextField* password = line(p, "&Kennwort:", "", TEXTFIELD_PASSWD);
+	FXTextField* domain = line(p, "&Domäne:", "");
+	text(p, "Das Konto muss Mitglied der Domänen-Admins sein. Geben Sie den DNS-Namen der\nDomäne ein, zum Beispiel firma.example.");
+	w.leave([&] {
+		if (!ice2kad::validAccount(account->getText().trim().text()) || !ice2kad::validSecret(password->getText().text())) return w.fail("Geben Sie Benutzername und Kennwort eines Domänenadministrators ein.");
+		if (domain->getText().trim().find('.') < 0) return w.fail("Geben Sie den vollständigen DNS-Namen der Domäne ein, zum Beispiel firma.example.");
+		return true;
+	}, password);
+
+	p = w.inner("Zusätzlicher Domänencontroller", "Geben Sie an, von welchem Domänencontroller die Daten kommen.");
+	text(p, "Dieser Server kopiert Active Directory von einem vorhandenen Domänencontroller.\nEr muss ihn über DNS finden: Tragen Sie dessen Adresse vorher als DNS-Server ein.");
+	FXTextField* source = line(p, "&Quelldomänencontroller:", "");
+	FXTextField* site = has08 ? line(p, "&Standort:", "") : nullptr;
+	text(p, has08 ? "Lassen Sie den Standort leer, wenn die Domäne nur einen hat." : " ");
+	w.entering([&] {
+		// Vorschlag: der erste Domänencontroller aus dem SRV-Eintrag
+		if (!source->getText().empty()) return;
+		std::string out;
+		getApp()->beginWaitCursor();
+		runAsRootCaptured({ "timeout", "8", "host", "-t", "SRV", FXString("_ldap._tcp.dc._msdcs.") + domain->getText().trim() }, out);
+		getApp()->endWaitCursor();
+		std::istringstream in(out);
+		for (std::string l; std::getline(in, l); ) if (l.find("has SRV record") != std::string::npos) { std::string h = l.substr(l.rfind(' ') + 1); if (!h.empty() && h.back() == '.') h.pop_back(); source->setText(h.c_str()); break; }
+	});
+	w.leave([&] {
+		if (!ice2kjoin::validTarget(domain->getText().trim().lower().text(), source->getText().trim().lower().text(), shortHostName())) return w.fail("Geben Sie den vollständigen Namen eines Domänencontrollers dieser Domäne ein, zum Beispiel dc1.firma.example. Dieser Server muss anders heißen.");
+		if (site && !ice2kjoin::validSite(site->getText().trim().text())) return w.fail("Der Standortname ist ungültig.");
+		return true;
+	}, source);
+
+	FXCheckButton* rodc = nullptr;
+	if (has08) {
+		p = w.inner("Weitere Optionen für den Domänencontroller", "Wählen Sie weitere Optionen für diesen Domänencontroller.");
+		for (const char* t : { "DNS-Server", "Globaler Katalog" }) { FXCheckButton* c = new FXCheckButton(p, t); c->setCheck(TRUE); c->disable(); }
+		rodc = new FXCheckButton(p, "&Schreibgeschützter Domänencontroller (RODC)");
+		text(p, "Ein RODC eignet sich für Standorte, an denen der Server nicht sicher steht. Er nimmt\nkeine Änderungen an und speichert nur die Kennwörter, die Sie zulassen. Die\nFunktionsebenen müssen mindestens Windows Server 2008 sein.\n\n"
+		        "DNS-Server und globaler Katalog gehören bei Samba immer dazu.");
 	}
-	if (ice2kui::question(this,MBOX_YES_NO,"DC-Beitritt bestätigen",
-	    "Dieser Server wird ein %s DC von %s.\n"
-	    "Der Quell-DC ist %s. SYSVOL ist noch separat zu synchronisieren.\n"
-	    "Nur in einem vorbereiteten Test-/Wartungsfenster fortfahren.",
-	    readOnly?"schreibgeschützter (RODC)":"schreibbarer",dom.text(),dc.text())!=MBOX_CLICKED_YES) return 1;
+
+	p = w.inner("Zusammenfassung", "Stellen Sie sicher, dass die gewählten Optionen richtig sind.");
+	FXLabel* sum = text(p, " ");
+	w.entering([&] {
+		sum->setText(FXString("Dieser Server wird als ") + (rodc && rodc->getCheck() ? "schreibgeschützter" : "zusätzlicher") + " Domänencontroller für die Domäne\n\"" + domain->getText().trim().lower() + "\" konfiguriert.\n\n"
+			"Quelldomänencontroller: " + source->getText().trim().lower() + (site && !site->getText().trim().empty() ? "\nStandort: " + site->getText().trim() : FXString("")) + "\n\n"
+			"Freigaben, die es auf diesem Server schon gibt, werden nicht übernommen.\n"
+			"Gruppenrichtlinien und Anmeldeskripts (SYSVOL) richten Sie danach mit\n\"SYSVOL verwalten...\" ein.\n\n"
+			"Klicken Sie auf \"Fertig stellen\", um den Vorgang zu starten.");
+	});
+	hide();
+	const bool go = w.execute(PLACEMENT_SCREEN);
+	show(PLACEMENT_SCREEN);
+	if (!go) return 1;
+	FXString dom = domain->getText().trim().lower(), dc = source->getText().trim().lower(), user = account->getText().trim(), pw = password->getText();
+	password->setText("");
+	const bool readOnly = rodc && rodc->getCheck();
+	const FXString adSite = site ? site->getText().trim() : FXString("");
 	std::vector<FXString> missing=findMissingPackages();
 	if (!missing.empty()) {
 		FXString list; for (const auto& pkg:missing) list+=pkg+"\n";
@@ -2585,24 +2614,10 @@ long DcPromoWizard::onMigrate(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
-long DcPromoWizard::onRemoveAD(FXObject*, FXSelector, void*) {
-	if (!g_haveRoot) {
-		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann Active Directory nicht entfernt werden.");
-		return 1;
-	}
+// Der letzte Domänencontroller: die Domäne wird gelöscht
+long DcPromoWizard::removeLast() {
 	if (!singleDcRemovalAllowed()) {
-		ice2kui::error(this,MBOX_OK,"Entfernen gesperrt",
-			"Ein Einzel-DC ist nicht sicher nachweisbar. Verwenden Sie „Zusätzlichen DC herabstufen...“. Kein lokales Löschen.");
-		return 1;
-	}
-	if (ice2kui::question(this, MBOX_YES_NO, "Active Directory entfernen",
-	        "Die lokal als Einzel-DC erkannte Domäne \"%s\" wird komplett entfernt.\n"
-	        "Nur fortfahren, wenn definitiv keine anderen DCs existieren.\n"
-	        "ALLE Domänenkonten, -gruppen und -einstellungen gehen dabei verloren.\n\n"
-	        "Der Server wird danach wieder zu einem eigenständigen Server mit lokaler\n"
-	        "Benutzerverwaltung (wie vor der Installation von Active Directory).\n\n"
-	        "Dieser Schritt lässt sich nicht rückgängig machen. Fortfahren?",
-	        domainState.realm.text()) != MBOX_CLICKED_YES) {
+		ice2kui::error(this, MBOX_OK, "Active Directory entfernen", "Es ließ sich nicht sicher feststellen, ob es weitere Domänencontroller gibt. Es wurde nichts geändert.");
 		return 1;
 	}
 	migrating = false; // steuert nur den Beschreibungstext auf der Zusammenfassungs-/Protokollseite
@@ -2675,62 +2690,80 @@ long DcPromoWizard::onDead(FXObject*, FXSelector, void*) {
 }
 
 long DcPromoWizard::onDemote(FXObject*, FXSelector, void*) {
-	if (!g_haveRoot || !domainState.isProvisioned || worker) return 1;
-	if (localDcRole()!=ice2kdc::Writable) {
-		ice2kui::error(this,MBOX_OK,"Herabstufung gesperrt","RODC/unklarer DC-Typ: Dieser Assistent unterstützt ausschließlich schreibbare DCs."); return 1;
+	using namespace ice2kui;
+	const char* T = "Active Directory entfernen";
+	if (!domainState.isProvisioned || worker) return 1;
+	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, T, "Ohne Root-Rechte kann Active Directory nicht entfernt werden."); return 1; }
+	if (localDcRole() != ice2kdc::Writable) {
+		ice2kui::error(this, MBOX_OK, T, "Dieser Server ist ein schreibgeschützter Domänencontroller (RODC). Der Assistent kann ihn nicht herabstufen.\n\n"
+			"Schalten Sie ihn ab, und tragen Sie ihn auf einem anderen Domänencontroller mit \"Ausgefallenen DC austragen...\" aus."); return 1;
 	}
-	if (runAsRoot({"test","!","-e",DEMOTE_MARKER})!=0) {
-		ice2kui::error(this,MBOX_OK,"Herabstufung gesperrt","Ein Herabstufungsmarker ist vorhanden. Protokoll und Handbuch prüfen; nicht wiederholen.");
+	if (runAsRoot({"test","!","-e",DEMOTE_MARKER}) != 0) {
+		ice2kui::error(this, MBOX_OK, T, "Eine frühere Herabstufung wurde nicht abgeschlossen. Einzelheiten stehen in %s.", DEMOTE_MARKER);
 		return 1;
 	}
-	FXString dom=domainState.realm.lower();
-	std::string own=ice2kjoin::lower(shortHostName())+"."+std::string(dom.text());
-	FXDialogBox dialog(this,"Zusätzlichen Domänencontroller herabstufen",DECOR_TITLE|DECOR_BORDER|DECOR_CLOSE,0,0,640,0);
-	FXVerticalFrame* body=new FXVerticalFrame(&dialog,LAYOUT_FILL_X|LAYOUT_FILL_Y,0,0,0,0,16,16,16,16,0,8);
-	new FXLabel(body,"Reguläre Online-Herabstufung – die Domäne bleibt erhalten.",nullptr,JUSTIFY_LEFT);
-	new FXLabel(body,("Lokaler DC: "+own+"\n"
-		"Nur mit dcpromo zusätzlich beigetretene BIND9-DLZ-DCs.\n"
-		"FSMO-Rollen zuerst übertragen; DNS auf den verbleibenden DC einstellen.\n"
-		"SYSVOL-Automatik und Quellfreigabe vorher deaktivieren.\n"
-		"Lokale Samba-/DNS-Dienste bleiben danach bis zur Prüfung abgeschaltet.").c_str(),nullptr,JUSTIFY_LEFT);
-	FXMatrix* fields=new FXMatrix(body,2,MATRIX_BY_COLUMNS|LAYOUT_FILL_X);
-	auto field=[&](const char* label,const char* initial,FXuint opts=0){
-		new FXLabel(fields,label,nullptr,JUSTIFY_LEFT);
-		auto* f=new FXTextField(fields,36,nullptr,0,FRAME_SUNKEN|LAYOUT_FILL_X|opts);
-		f->setText(initial);return f;
-	};
-	auto* partner=field("Verbleibender DC (FQDN):","");
-	auto* account=field("Domänenadministrator:","Administrator");
-	auto* password=field("Kennwort:","",TEXTFIELD_PASSWD);
-	auto* confirmHost=field("Eigener FQDN (nur Herabstufung):","");
-	auto* preview=new FXCheckButton(body,"Nur prüfen – keine Herabstufung",nullptr,0,CHECKBUTTON_NORMAL|JUSTIFY_LEFT);
-	preview->setCheck(TRUE);
-	auto* attest=new FXCheckButton(body,"Geprüfte externe AD-Sicherung, SYSVOL/DNS am Partner und lokale Anmeldung bestätigt",nullptr,0,CHECKBUTTON_NORMAL|JUSTIFY_LEFT);
-	FXHorizontalFrame* buttons=new FXHorizontalFrame(body,LAYOUT_FILL_X|PACK_UNIFORM_WIDTH);
-	new FXFrame(buttons,LAYOUT_FILL_X);
-	new FXButton(buttons,"Weiter",nullptr,&dialog,FXDialogBox::ID_ACCEPT,BUTTON_NORMAL|BUTTON_DEFAULT);
-	new FXButton(buttons,"Abbrechen",nullptr,&dialog,FXDialogBox::ID_CANCEL,BUTTON_NORMAL);
-	if (!dialog.execute(PLACEMENT_OWNER)) return 1;
-	FXString dc=partner->getText().trim().lower(), user=account->getText().trim(), pw=password->getText();
+	std::vector<std::pair<std::string,std::string>> dcs;
+	std::string listing;
+	getApp()->beginWaitCursor();
+	const bool listed = listOtherDcs(dcs, listing);
+	getApp()->endWaitCursor();
+	if (!listed) { ice2kui::error(this, MBOX_OK, T, "Die Domänencontroller ließen sich nicht lesen:\n\n%s", listing.c_str()); return 1; }
+
+	const FXString dom = domainState.realm.lower();
+	const std::string own = ice2kjoin::lower(shortHostName()) + "." + std::string(dom.text());
+	Wizard w(this, getTitle(), resico_srv03_mark, resico_srv03_head);
+	w.pending = true;
+	w.outer("Willkommen", "Dieser Computer ist bereits ein Domänencontroller. Mit\ndiesem Assistenten entfernen Sie Active Directory von\ndiesem Server.\n\nKlicken Sie auf \"Weiter\", um den Vorgang fortzusetzen.");
+
+	FXVerticalFrame* p = w.inner(T, "Geben Sie an, ob dieser Server der letzte Domänencontroller in der Domäne ist.");
+	FXCheckButton* last = new FXCheckButton(p, "&Dieser Server ist der letzte Domänencontroller in der Domäne");
+	last->setCheck(dcs.empty());
+	last->disable();                 // steht im Verzeichnis, nicht zur Wahl
+	if (dcs.empty()) text(p, "Mit dem letzten Domänencontroller hört die Domäne auf zu existieren:\n\n"
+		"- Alle Benutzer-, Gruppen- und Computerkonten werden gelöscht.\n- Kein Computer kann sich mehr an der Domäne anmelden.\n- Verschlüsselte Dateien sollten vorher entschlüsselt werden.\n\n"
+		"Dieser Server wird danach ein eigenständiger Server mit lokalen Benutzern.");
+	else {
+		std::string names;
+		for (auto& d : dcs) names += "\n   " + d.first;
+		text(p, ("Die Domäne bleibt bestehen. Ihre Aufgaben übernehmen:" + names + "\n\nVorher müssen erledigt sein:\n"
+			"- Betriebsmasterrollen dieses Servers übertragen (domadmin, dsadmin)\n- Clients und DHCP auf einen anderen DNS-Server umstellen\n- SYSVOL-Replikation auf diesem Server beenden (sysvolmgr)").c_str());
+	}
+	FXListBox* partner = nullptr;
+	FXTextField *account = nullptr, *password = nullptr;
+	if (!dcs.empty()) {
+		p = w.inner("Netzwerkanmeldeinformationen", "Geben Sie einen Netzwerkbenutzernamen und ein Kennwort an.");
+		text(p, "Geben Sie ein Konto mit Domänenadministratorrechten ein.");
+		FXHorizontalFrame* r = row(p); label(r, "&Benutzername:", 150); account = field(r, "Administrator", 34);
+		r = row(p); label(r, "&Kennwort:", 150); password = field(r, "", 34); password->setTextStyle(password->getTextStyle() | TEXTFIELD_PASSWD);
+		r = row(p); label(r, "&Domänencontroller:", 150);
+		partner = new FXListBox(r, NULL, 0, FIELD | LISTBOX_NORMAL | LAYOUT_FILL_X);
+		for (auto& d : dcs) partner->appendItem(d.first.c_str());
+		partner->setNumVisible(std::min<FXint>(8, dcs.size()));
+		text(p, "Über diesen Domänencontroller werden die letzten Änderungen übertragen und die\nEinträge dieses Servers entfernt.");
+		w.leave([&] { return ice2kad::validAccount(account->getText().trim().text()) && ice2kad::validSecret(password->getText().text()) ? true : w.fail("Geben Sie Benutzername und Kennwort eines Domänenadministrators ein."); }, password);
+	}
+	p = w.inner("Zusammenfassung", "Stellen Sie sicher, dass die gewählten Optionen richtig sind.");
+	text(p, dcs.empty() ? "Active Directory wird von diesem Server entfernt.\nDie Domäne \"" + dom + "\" wird gelöscht." :
+		"Active Directory wird von diesem Server entfernt.\nDie Domäne \"" + dom + "\" bleibt bestehen.\n\nSamba und DNS bleiben auf diesem Server danach abgeschaltet.");
+	FXCheckButton* preview = dcs.empty() ? nullptr : new FXCheckButton(p, "&Nur prüfen, ob die Herabstufung möglich ist");
+	FXCheckButton* attest = new FXCheckButton(p, "&Eine Sicherung der Domäne ist vorhanden, und ihre Wiederherstellung ist getestet");
+	text(p, "Klicken Sie auf \"Fertig stellen\", um den Vorgang zu starten.");
+	w.leave([&] {
+		if (preview && preview->getCheck()) return true;
+		if (!attest->getCheck()) return w.fail("Bestätigen Sie, dass eine Sicherung vorhanden ist.");
+		return ice2kui::question(&w, MBOX_YES_NO, T, dcs.empty() ? "Alle Konten der Domäne \"%s\" werden gelöscht. Das lässt sich nicht rückgängig machen.\n\nMöchten Sie die Domäne löschen?"
+			: "Dieser Server ist danach kein Domänencontroller der Domäne \"%s\" mehr.\n\nMöchten Sie Active Directory entfernen?", dom.text()) == MBOX_CLICKED_YES;
+	});
+	hide();
+	const bool go = w.execute(PLACEMENT_SCREEN);
+	show(PLACEMENT_SCREEN);
+	if (!go) return 1;
+	if (dcs.empty()) return removeLast();
+	const FXString dc = dcs[partner->getCurrentItem()].first.c_str(), user = account->getText().trim();
+	FXString pw = password->getText();
 	password->setText("");
-	bool checkOnly=preview->getCheck();
-	if (!ice2kjoin::validTarget(dom.text(),dc.text(),shortHostName()) ||
-	    !ice2kad::validAccount(user.text()) || !ice2kad::validSecret(pw.text())) {
-		ice2kui::error(this,MBOX_OK,"Angaben prüfen","Bitte gültigen anderen DC derselben Domäne, Administratorkonto und Kennwort angeben.");
-		return 1;
-	}
-	FXString typed=confirmHost->getText().trim().lower();
-	if (!checkOnly) {
-		if (!attest->getCheck() || std::string(typed.text())!=own) {
-			ice2kui::error(this,MBOX_OK,"Bestätigung fehlt","Eigenen FQDN exakt eingeben und geprüfte externe Sicherung, Partner-SYSVOL/DNS und lokale Anmeldung bestätigen.");
-			return 1;
-		}
-		if (ice2kui::question(this,MBOX_YES_NO,"Herabstufung bestätigen",
-		    "DC %s wird über %s regulär herabgestuft.\n"
-		    "Die Domäne bleibt erhalten; lokale AD-/DNS-Dienste werden gestoppt.\n"
-		    "Bei Teilfehlern nicht neu starten oder erneut herabstufen. Fortfahren?",
-		    own.c_str(),dc.text())!=MBOX_CLICKED_YES) return 1;
-	}
+	const bool checkOnly = preview->getCheck();
+	const FXString typed = own.c_str();
 	wasDemotion=true; demotionCheck=checkOnly; wasRemoval=false; wasJoin=false; wasDead=false; migrating=false;
 	worker=new ProvisionWorker();
 	worker->isDemotion=true; worker->demotionCheck=checkOnly; worker->sourceDc=dc;
