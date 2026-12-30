@@ -976,7 +976,7 @@ Ohne konfigurierte Rechte bleibt die alte Programmliste für authentifizierte Ko
 
 
 \begin{achtung}
-Die Richtlinie beschränkt den Start veröffentlichter RemoteApps, nicht sämtliche Betriebssystemzugriffe. Programme mit Shell-, Makro- oder Startfunktionen sind entsprechend abzusichern. Web Access und Feed nur mit vertrauenswürdigem HTTPS-Zertifikat und über das eigene Netz oder VPN betreiben (Kapitel~\ref{ch:vpn}); eine eigene Bremse gegen Kennwortraten ist noch nicht implementiert.
+Die Richtlinie beschränkt den Start veröffentlichter RemoteApps, nicht sämtliche Betriebssystemzugriffe. Programme mit Shell-, Makro- oder Startfunktionen sind entsprechend abzusichern. Web Access und Feed nur mit vertrauenswürdigem HTTPS-Zertifikat und über das eigene Netz oder VPN betreiben (Kapitel~\ref{ch:vpn}). Nach fünf falschen Kennwörtern für denselben Benutzernamen von derselben Adresse lehnt der Server weitere Versuche fünf Minuten lang ab, bei 30 von einer Adresse für alle Benutzernamen. Die Meldung lautet \ui{Zu viele Fehlversuche}. Was bei \prog{mstsc} schon die Anmeldung auf Netzwerkebene (NLA) abweist, zählt nicht mit; dafür dient die Kontosperrungsrichtlinie der Domäne.
 \end{achtung}
 
 \subsubsection*{Arbeiten im Browser}

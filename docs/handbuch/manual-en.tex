@@ -976,7 +976,7 @@ Without configured permissions, the legacy program list remains available to aut
 
 
 \begin{achtung}
-The policy controls launching published RemoteApps, not all operating-system access. Secure programs that expose shells, macros or other program-launching features accordingly. Use Web Access and the feed only with a trusted HTTPS certificate and within the private network or VPN (chapter~\ref{ch:vpn}); dedicated password-guessing throttling is not implemented yet.
+The policy controls launching published RemoteApps, not all operating-system access. Secure programs that expose shells, macros or other program-launching features accordingly. Use Web Access and the feed only with a trusted HTTPS certificate and within the private network or VPN (chapter~\ref{ch:vpn}). After five wrong passwords for the same user name from the same address the server refuses further attempts for five minutes; after 30 from one address this applies to all user names. The message is \ui{Zu viele Fehlversuche} \en{Too many attempts}. Attempts that \prog{mstsc} already loses at network level authentication (NLA) are not counted; use the account lockout policy of the domain for these.
 \end{achtung}
 
 \subsubsection*{Working in the browser}

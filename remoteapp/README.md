@@ -95,8 +95,15 @@ es sei denn, sie haben eigene Rechte. Ohne Richtlinie bleibt die alte App-Freiga
 für authentifizierte Konten erhalten. Die Oberfläche prüft den Broker und die
 aktive Web-Version, validiert die Datei und ersetzt sie atomar. In der aktiven
 Anwendungsrichtlinie sind RAIL-Aliase statt ausführbarer Pfade erforderlich.
-NSS-Cache und bereits laufende Sitzungen beachten. Kein OS-Sandboxing oder
-Schutz gegen Kennwortraten; HTTPS und eigenes Netz/VPN verwenden.
+NSS-Cache und bereits laufende Sitzungen beachten. Kein OS-Sandboxing;
+HTTPS und eigenes Netz/VPN verwenden.
+
+Gegen Kennwortraten lehnt der Broker nach 5 falschen Kennwörtern je Benutzername
+und Client-Adresse (30 je Adresse) weitere Versuche 5 Minuten lang ab. Das gilt
+für Web Access, Feed und RDP ohne NLA; was NLA selbst abweist, zählt nicht mit
+(dafür die Kontosperrungsrichtlinie der Domäne). Ein Neustart des Brokers hebt
+die Sperre auf. Steht vor Web Access noch ein Proxy auf einem anderen Rechner,
+braucht `weston-rail-web` dessen Adresse mit `--trusted-proxy`.
 
 ## Groups and permissions (EN)
 
@@ -144,7 +151,14 @@ authenticated access. The manager validates the policy before publishing it.
 With application policy active, use RAIL aliases, not raw executable paths.
 Membership changes follow the NSS cache; existing sessions need separate logoff.
 This is a publication ACL, not OS application sandboxing. Use trusted TLS and
-private network/VPN; password-guessing throttling is not implemented.
+private network/VPN.
+
+After 5 wrong passwords per user name and client address (30 per address) the
+broker refuses further attempts for 5 minutes. This covers Web Access, the feed
+and RDP without NLA; attempts rejected by NLA itself are not counted (use the
+domain account lockout policy). Restarting the broker clears the block. If a
+proxy on another host is in front of Web Access, pass its address to
+`weston-rail-web` with `--trusted-proxy`.
 
 Configuration example (same file for all services):
 
@@ -194,7 +208,10 @@ host, not a replacement for the existing RAIL broker or direct RDP path.
   eigenem Zertifikat gehört dort `2` hin
 - Kennwörter für den Arbeitsbereich (`weston-rail-passwd`) und der Port von
   `weston-rail-feed`
-- Bremse gegen Kennwortraten; positive Web-Tests mit AD- und lokalem Konto sowie Gruppenentzug im Portal erfolgt; direkter unberechtigter Start und vollständige Windows-Client-Integration noch offen
+- `guacd` läuft als root und schreibt in das Home des Benutzers (Laufwerk im
+  Browser); besser je Sitzung unter dem Konto des Benutzers
+- Vollständige Integration mit Windows-Clients ist noch ungeprüft. Ein direkter
+  unberechtigter RAIL-Start wurde mit `xfreerdp` geprüft und abgelehnt
 
 Geprüft: Bau und Aktualisierung des Sitzungshosts über die Oberfläche (unter
 Ubuntu 24.04), Port, Programme, RDP-Datei, Veröffentlichen des Web Access mit
