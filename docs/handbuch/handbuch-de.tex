@@ -1005,6 +1005,9 @@ Name nicht gefunden & DNS-Eintrag prüfen (Abschnitt DNS). \\
 
 \section{SMB3 und Dateiserver-HA (Computerverwaltung)}
 Ab Server 2012 den Rollendienst SMB3/Dateiserver-HA auswählen, oder lokal in der Computerverwaltung unter Freigegebene Ordner die SMB3-Einstellungen öffnen. Kein AD-Domänencontroller. Status zeigt Samba-Version, effektive Multichannel-, Verschlüsselungs- und CA-Einstellungen, Freigaben, CTDB/Public-IP und OCFS2-Mounts.
+\begin{warnbox}{CTDB auf OCFS2/O2CB ist gesperrt}
+CTDB hält seinen Cluster-Lock mit POSIX-Sperren (\prog{fcntl}). OCFS2 gibt sie mit dem Stack O2CB nur auf dem eigenen Knoten weiter. Getrennte Knoten könnten den Lock dadurch gleichzeitig halten und dieselben Dateien beschreiben. Deshalb richten Programm und Admin Center weder O2CB noch CTDB noch die davon abhängige Continuous Availability ein und starten CTDB nicht; Status, Vorschau und Beenden gehen weiter. Die Punkte 3 bis 5 gelten erst mit dem Cluster-Stack \prog{pcmk} (Pacemaker mit DLM), den ice2k noch nicht einrichtet. Für hochverfügbare Freigaben bietet sich bis dahin Pacemaker mit einem einzigen aktiven Knoten an.
+\end{warnbox}
 \begin{enumerate}
 \item Samba 4.25 aus konfigurierten Debian-13-Backports samt CTDB, Winbind und VFS: APT-Plan und gleiche Version prüfen, Wartungsfenster bestätigen. Keine Quellen automatisch hinzufügen, keine DC-Upgrades. Pakete können Dienste starten.
 \item Globale Multichannel- und Verschlüsselungseinstellungen, optional SMB3 als Mindestprotokoll; Verschlüsselung pro Freigabe. Ohne Auswahl keine Änderung des Minimums. Bei gestoppten Diensten testparm-Vorschau, Prüfung effektiver Werte, root-geschützte Sicherung und atomare Dateierneuerung. Includes/Registry/Vererbung bleiben unberührt.

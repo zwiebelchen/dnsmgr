@@ -1005,6 +1005,9 @@ Name not found & Check the DNS record (section DNS). \\
 
 \section{SMB3 and file server HA (Computer Management)}
 From Server 2012 select the SMB3/file HA role service or open SMB3 settings under Shared Folders in local Computer Management. Not an AD domain controller. Status shows version, effective multichannel, encryption, CA, shares, CTDB/public IPs and OCFS2 mounts.
+\begin{warnbox}{CTDB on OCFS2/O2CB is blocked}
+CTDB holds its cluster lock with POSIX locks (\prog{fcntl}). With the O2CB stack, OCFS2 honours them on the local node only. Partitioned nodes could therefore hold the lock at the same time and write to the same files. The program and Admin Center do not configure O2CB, CTDB or dependent continuous availability and do not start CTDB; status, preview and stop still work. Steps 3 to 5 apply only with the \prog{pcmk} cluster stack (Pacemaker with DLM), which ice2k does not set up yet. Until then, use Pacemaker with a single active node for highly available shares.
+\end{warnbox}
 \begin{enumerate}
 \item Samba 4.25 with CTDB, Winbind and VFS from configured Debian 13 backports: review exact APT plan and matching versions, confirm maintenance. No automatic source additions or DC upgrade. Packages may start services.
 \item Global multichannel and encryption, optional minimum SMB3, per-share encryption. Leave minimum unchanged unless selected. With services stopped, preview/validate testparm effective parameters and keep protected backup; atomic replacement. Includes/registry/inheritance are not edited.
