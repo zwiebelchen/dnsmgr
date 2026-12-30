@@ -20,7 +20,23 @@ class Tests(unittest.TestCase):
         self.assertEqual(core.CA_OPTIONS["continuous availability"],"yes")
         for key in ("kernel oplocks","kernel share modes","posix locking"):self.assertEqual(core.CA_OPTIONS[key],"no")
         with patch("smb_core.ensure_file_server"),patch("smb_core.samba_version",return_value=(4,24,0)):
-            with self.assertRaises(core.Error):core.ca_changes({})
+            with patch("smb_core.lock_stack",return_value="pcmk"):
+                with self.assertRaisesRegex(core.Error,"4.25"):core.ca_changes({})
+    def test_o2cb_blocked(self):
+        # Kein Schreibzugriff, bevor die Sperre greift; Stoppen bleibt möglich
+        for stack in ("o2cb",None):
+            with patch("smb_core.lock_stack",return_value=stack),patch("smb_core.run") as run,patch("smb_core.write_new") as new,patch("smb_core.atomic_replace") as rep:
+                for f in (core.configure_ctdb,core.write_o2cb,core.register_o2cb,core.ca_changes):
+                    with self.assertRaisesRegex(core.Error,"Split-Brain"):f({})
+                run.assert_not_called();new.assert_not_called();rep.assert_not_called()
+    def test_managed_ctdb_start_blocked_stop_allowed(self):
+        with tempfile.TemporaryDirectory() as d:
+            st=Path(d)/"s.json";st.write_text('{"mount":"/m","uuid":"x"}')
+            with patch("smb_core.ensure_file_server"),patch("smb_core.trusted_file"),patch("smb_core.STATE",st),patch("smb_core.lock_stack",return_value="o2cb"),patch("smb_core.status",return_value={}),patch("smb_core.run") as run:
+                for a in ("start","samba"):
+                    with self.assertRaisesRegex(core.Error,"Split-Brain"):core.ctdb_action(a,{"confirm":True,"cluster_verified":True})
+                run.assert_not_called()
+                core.ctdb_action("stop",{"confirm":True});self.assertEqual(run.call_count,2)
     def test_mount_guard(self):
         with tempfile.TemporaryDirectory() as d:
             with patch("smb_core.run",return_value=type("P",(),{"returncode":0,"stdout":'{"filesystems":[{"target":"/","fstype":"ext4","uuid":"abc"}]}'})()):

@@ -68,13 +68,14 @@
     haViews.smb=function(S){
         return workerPage(S,"smb","SMB3 und Dateiserver-HA","ice2k-cli",d=>{
             const actions=d.managed_ctdb===true ? h("div",{class:"commands"},
-                button("CTDB starten",()=>guarded(S,"smb","start",S.label,"CTDB lokal starten","Identischer Cluster, korrekter OCFS2-Mount und VIP-Eigentum geprüft.")),
+                d.locks_safe===true ? button("CTDB starten",()=>guarded(S,"smb","start",S.label,"CTDB lokal starten","Identischer Cluster, korrekter OCFS2-Mount und VIP-Eigentum geprüft.")) : null,
                 button("Lokales SMB/CTDB stoppen",()=>guarded(S,"smb","stop",S.label,"Lokales SMB/CTDB stoppen","Andere Knoten, aktive Clients und verfügbare Freigaben geprüft."))) :
                 h("p",{class:"note"},"Keine vom Assistenten verwaltete CTDB-Konfiguration: nur Status.");
+            const locks=d.locks_safe===false ? h("p",{class:"error"},String(d.lock_reason||"")) : null;
             return [facts([["Samba-Version",arr(d.version).join(".")||null],["Serverrolle",d.role],["Continuous Availability","Experimentell"]]),
                 ...section("SMB-Einstellungen",facts(Object.entries(d.settings||{}))),
                 ...section("Freigaben",table(["Name","Pfad","Verschlüsselung","CA"],arr(d.shares).map(x=>[x.share,x.path,x.encryption,x.ca]))),
-                ...section("Dienste",facts(Object.entries(d.services||{}))),actions,
+                ...section("Dienste",facts(Object.entries(d.services||{}))),actions,locks,
                 ...section("CTDB-Status",block(d.ctdb_status)),...section("CTDB Public IPs",block(d.ctdb_ips)),
                 ...section("OCFS2",table(["Mountpoint","Quelle","Dateisystem","UUID"],arr(d.ocfs2).map(x=>[x.target,x.source,x.fstype,x.uuid]))),
                 ...section("O2CB",block(d.o2cb))];

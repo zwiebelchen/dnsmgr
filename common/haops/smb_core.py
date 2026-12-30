@@ -96,6 +96,21 @@ def mounts():
     try:return json.loads(p.stdout).get("filesystems",[]) if p.returncode==0 else []
     except ValueError:return []
 
+def lock_stack():
+    """Aktiver Cluster-Stack von OCFS2: "o2cb", "pcmk" oder None (Modul nicht geladen)."""
+    p=Path("/sys/fs/ocfs2/cluster_stack")
+    try:return p.read_text().strip() or None
+    except OSError:return None
+
+LOCK_REASON=("Gesperrt: OCFS2 mit O2CB kennt POSIX-Sperren (fcntl) nur auf dem eigenen Knoten. "
+             "Der Cluster-Lock von CTDB schützt damit nicht vor Split-Brain, Datenverlust ist möglich. "
+             "Nötig ist ein Cluster-Stack mit DLM (OCFS2-Stack \"pcmk\").")
+
+def ensure_cluster_locks():
+    # flock() ist unter O2CB clusterweit, fcntl() nicht. CTDB sperrt die
+    # Datei hinter "cluster lock" mit fcntl().
+    if lock_stack()!="pcmk":raise Error(LOCK_REASON)
+
 def exact_mount(path,uuid):
     p=safe_path(path)
     if not p.is_dir() or p.resolve()!=p or not re.fullmatch(r"[0-9a-fA-F-]{32,36}",uuid):
@@ -126,6 +141,7 @@ def status():
             "ocfs2":mounts(),"o2cb":output(["o2cb","list-clusters"]) if installed("ocfs2-tools") else "Not installed",
             "ctdb_status":output(["ctdb","status"]) if installed("ctdb") else "Not installed",
             "ctdb_ips":output(["ctdb","ip","-v"]) if installed("ctdb") else "Not installed",
+            "lock_stack":lock_stack(),"locks_safe":lock_stack()=="pcmk","lock_reason":"" if lock_stack()=="pcmk" else LOCK_REASON,
             "managed_ctdb":STATE.is_file() and not STATE.is_symlink(),
             "persistent_handles_experimental":True}
 
@@ -195,6 +211,7 @@ def prepare_changes(changes):
     return {"hash":digest(old),"changes":changes},new
 
 def ca_changes(data):
+    ensure_cluster_locks()
     ensure_file_server()
     v=samba_version()
     if not v or v<(4,25,0) or testparam("persistent handles") is None:
@@ -253,6 +270,7 @@ def cluster_plan(data):
             "ctdb.conf":f"[cluster]\n\tcluster lock = {mount}/.ice2k-ctdb-lock\n",
             "mount":str(mount),"uuid":data["uuid"],"names":names,"private":[str(a) for a in ips],"public":[str(a.ip) for a in public]}
 def write_o2cb(data):
+    ensure_cluster_locks()
     require_stopped()
     if not installed("ocfs2-tools") or unit("o2cb")=="active" or data.get("confirm") is not True:
         raise Error("Need installed O2CB, stopped services and explicit confirmation.")
@@ -263,6 +281,7 @@ def write_o2cb(data):
     return status()
 
 def register_o2cb(data):
+    ensure_cluster_locks()
     require_stopped()
     cluster=safe_name(data["cluster"],16)
     if not installed("ocfs2-tools") or not O2CB.is_file() or O2CB.is_symlink() or data.get("confirm") is not True:
@@ -279,6 +298,7 @@ def register_o2cb(data):
     return status()
 
 def configure_ctdb(data):
+    ensure_cluster_locks()
     require_stopped()
     if not all(installed(p) for p in ("ctdb","ocfs2-tools")):
         raise Error("Install matching Samba/CTDB and OCFS2 tools.")
@@ -335,6 +355,7 @@ def ctdb_action(action,data):
         raise Error("Only assistant-managed CTDB after confirmation.")
     trusted_file(STATE);state=json.loads(STATE.read_text())
     if action in ("start","samba"):
+        ensure_cluster_locks()
         exact_mount(state["mount"],state["uuid"])
         if str(testparam("clustering")).lower()!="yes":raise Error("Samba clustering not configured.")
     if action=="start":
