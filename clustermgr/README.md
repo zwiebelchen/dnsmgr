@@ -1,31 +1,53 @@
-# Failover cluster management / Failover-Clusterverwaltung
+# Failovercluster-Manager
 
-Native desktop manager for Server 2008 and newer. Package
-`ice2k-clustermgr`; choose the feature in Server Manager or open the management
-menu. The GUI is not a cluster engine: Debian 13 Pacemaker 3, Corosync and
-PCS 0.12 handle membership and placement independently of the GUI.
+Nachbau des Failovercluster-Managers aus Windows Server 2008 R2
+(`CluAdmin.msc`) in C++/FOX. Symbole und Titel stammen aus der deutschen
+`CluAdmin.msc`; die Texte der Seiten und Assistenten sind dem Original
+nachempfunden, weil dessen .NET-Dateien nicht vorlagen. Den Cluster selbst
+betreiben Pacemaker, Corosync und PCS, auch wenn das Fenster zu ist.
+
+    make && sudo make install
+    clustermgr
+    clustermgr --computer=admin@srv2   # auf dem anderen Server muss das Paket installiert sein
+
+| Zweig | Inhalt |
+|---|---|
+| Startseite | Konfiguration überprüfen, Cluster erstellen, diesen Server als Zeugen einrichten |
+| Dienste und Anwendungen | Clusteradressen und Dienste (Apache, nginx, HAProxy, Caddy), online/offline, Abhängigkeiten |
+| Knoten | Status, Anhalten und Fortsetzen (Pacemaker-Standby) |
+| Quorum | Stimmen, Zeuge (QNetd, bei zwei Knoten nötig) |
+| Fencing | IPMI-Kennwort, Geräte, Test mit echtem Neustart |
+| Clusterfähiges Aktualisieren | ab `tools=srv12`: Knoten leeren, Updates, Neustart, wieder aufnehmen |
+| Clusterereignisse | Warnungen und Fehler der letzten 24 Stunden aus dem Journal |
+| Gemeinsame Adresse (Zusatz) | Keepalived für zwei unabhängige Server, ohne Cluster |
+
+`clustermgr.cpp` ist die Oberfläche, `worker.py` nimmt Anfragen als JSON
+entgegen und läuft als root, `core.py` prüft jede Änderung noch einmal selbst.
+`make test` prüft den Kern. Die Oberfläche ist mit nachgebildetem
+Clusterstatus durchgespielt; ein echter Mehrknoten-Test steht aus.
+The user interface is German, like the other consoles.
 
 ## Setup / Einrichtung
 
-1. On two to sixteen fresh, dedicated hosts install the console. Check
-   status and choose Install prerequisites. APT installs only missing
+1. On two to sixteen fresh, dedicated hosts install the console. Choose
+   Cluster erstellen; it offers to install missing packages. APT installs only missing
    Pacemaker, Corosync, PCS, CLI and resource-agent packages after explicit
    approval. Packages may start services. The pilot refuses existing Corosync
    configuration or non-inactive cluster services, including a distro-created
    configuration; no automatic removal or overwrite.
 2. Ensure unique DNS names, IPv4, time synchronization, isolated trusted
    cluster and administrator networks and firewall rules (including PCS on
-   TCP 2224). On each node use Prepare node to set the same strong hacluster
+   TCP 2224). On each node run Cluster erstellen > Diesen Knoten vorbereiten to set the same strong hacluster
    password and start/enable pcsd. Do not expose pcsd publicly. No password in
    command arguments or displayed output. PCS peer authentication uses its
    native mechanism; this is not independently verified node identity.
-3. On one node choose Create cluster, enter name and all prepared node DNS
+3. On one node run Cluster erstellen > Cluster aus vorbereiteten Knoten erstellen, enter name and all prepared node DNS
    names (including the local machine). Confirm and enter the shared
    hacluster password. PCS authenticates nodes, creates the cluster and
    starts/enables it. No --force, no resource creation or policy bypass.
    Errors require checking actual status before retrying.
 4. Inspect the nodes, resources, quorum, STONITH and registered fence agents.
-   Use the Quorum/Fencing page described below; real fencing tests are required.
+   Use Quorum and Fencing described below; real fencing tests are required.
    Standby/unstandby and creation of a **disabled** IPaddr2 IPv4 VIP require
    quorum, safe quorum policy, visible healthy active fence device and the
    operator explicitly confirming that actual fencing was tested. Verify
@@ -102,7 +124,7 @@ profiles and deeper events/storage/network diagnostics remain separate.
 ## Rollierende Knotenwartung (DE)
 
 Im vorhandenen Failover-Clustermanager ab Server-Manager-Profil 2012 unter
-**Rollierende Updates**: jeweils lokal auf genau einem Knoten arbeiten.
+**Clusterfähiges Aktualisieren**: jeweils lokal auf genau einem Knoten arbeiten.
 Vorher getestetes Fencing, unabhängigen Zeugen bei zwei Datenknoten, Sicherung,
 Kapazität, Replikation und separate HA-Dienste (CTDB/OCFS2, DRBD, Keepalived,
 Kea, AD etc.) überprüfen; diese werden nicht automatisch drainiert. In einem
@@ -133,7 +155,7 @@ untersuchen. Live-Tests von APT, Reboot, Fencing und Anwendungsfailover offen.
 ## Rolling node maintenance (EN)
 
 In the existing Failover Cluster Manager from Server Manager profile 2012,
-select **Rolling updates**. Work locally on exactly one node at a time.
+select **Clusterfähiges Aktualisieren**. Work locally on exactly one node at a time.
 Verify tested fencing, independent witness for two-node clusters, backups,
 capacity, replication and separate HA services (CTDB/OCFS2, DRBD, Keepalived,
 Kea, AD etc.); they are not automatically drained. Test package and mixed

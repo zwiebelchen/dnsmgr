@@ -6,7 +6,7 @@ import core
 
 def main():
     if os.geteuid()!=0:
-        raise core.Error("Administrator authorization required.")
+        raise core.Error("Dafür sind Root-Rechte nötig.")
     data=json.load(sys.stdin)
     action=data["action"]; params=data.get("data") or {}
     if action=="status": return core.status()
@@ -27,7 +27,7 @@ def main():
     if action=="vrrp-create": return core.create_vrrp(params)
     if action in ("vrrp-start","vrrp-stop"): return core.vrrp_action(action.split("-")[1],params)
     if action.startswith("rolling-"): return core.rolling_action(action,params)
-    raise core.Error("Unknown action.")
+    raise core.Error("Unbekannter Vorgang.")
 if __name__=="__main__":
     try: print(json.dumps({"ok":True,"result":main()}))
     except (ValueError,KeyError,OSError) as exc:

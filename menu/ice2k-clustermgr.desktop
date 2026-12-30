@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Failover Cluster Management
-Name[de]=Failover-Clusterverwaltung
+Name=Failover Cluster Manager
+Name[de]=Failovercluster-Manager
 Comment=Manage Pacemaker and Corosync clusters
 Comment[de]=Pacemaker- und Corosync-Cluster verwalten
 Exec=clustermgr

@@ -1,14 +1,42 @@
-PREFIX ?= /usr/local
+.PHONY: all test clean install install-lib uninstall
+
+CC = g++
+CPPFLAGS = -Wall -c -O2 -std=c++17 `fox-config --cflags` -MMD -MP
+LDFLAGS = `fox-config --libs`
 PYTHON ?= python3
-.PHONY: all test install uninstall
-all:
-	$(PYTHON) -m py_compile core.py worker.py clustermgr.py
+PREFIX ?= /usr/local
+
+ICONS = res/*.png ../common/mmc3/icons/*.png
+SOURCES = clustermgr.cpp ../common/mmc3/mmc3.cpp ../common/mmc3/worker.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
+OBJECTS = $(SOURCES:.cpp=.o)
+WORKER = core.py worker.py
+EXECUTABLE = clustermgr
+
+all: $(EXECUTABLE)
+
+$(OBJECTS): res/foxres.h Makefile
+
+res/foxres.h: $(wildcard $(ICONS))
+	reswrap -s -p resico_ -z -d -o res/foxres.h $(ICONS)
+
+$(EXECUTABLE): $(OBJECTS)
+	$(CC) $(OBJECTS) -o $@ $(LDFLAGS) -pthread
+
 test:
 	$(PYTHON) -m unittest -v
-install:
-	install -d "$(DESTDIR)$(PREFIX)/lib/ice2k/clustermgr" "$(DESTDIR)$(PREFIX)/bin"
-	install -m 644 core.py worker.py clustermgr.py "$(DESTDIR)$(PREFIX)/lib/ice2k/clustermgr/"
-	printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -E "$(PREFIX)/lib/ice2k/clustermgr/clustermgr.py" "$$@"' > "$(DESTDIR)$(PREFIX)/bin/clustermgr"
-	chmod 755 "$(DESTDIR)$(PREFIX)/bin/clustermgr"
+
+clean:
+	rm -rf res/foxres.h $(OBJECTS) $(OBJECTS:.o=.d) $(EXECUTABLE) __pycache__
+
+install-lib:
+	install -d "$(DESTDIR)$(PREFIX)/lib/ice2k/clustermgr"
+	install -m 644 $(WORKER) "$(DESTDIR)$(PREFIX)/lib/ice2k/clustermgr/"
+
+install: install-lib
+	install -D -m 755 $(EXECUTABLE) "$(DESTDIR)$(PREFIX)/bin/$(EXECUTABLE)"
+
 uninstall:
-	rm -f "$(DESTDIR)$(PREFIX)/bin/clustermgr" "$(DESTDIR)$(PREFIX)/lib/ice2k/clustermgr/core.py" "$(DESTDIR)$(PREFIX)/lib/ice2k/clustermgr/worker.py" "$(DESTDIR)$(PREFIX)/lib/ice2k/clustermgr/clustermgr.py"
+	rm -f "$(DESTDIR)$(PREFIX)/bin/$(EXECUTABLE)"
+	rm -rf "$(DESTDIR)$(PREFIX)/lib/ice2k/clustermgr"
+
+-include $(OBJECTS:.o=.d)

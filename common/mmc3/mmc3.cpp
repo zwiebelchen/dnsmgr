@@ -72,7 +72,7 @@ void Fields::build(FXComposite* parent, const std::vector<Field>& fields, int la
 		FXWindow* w;
 		if (f.kind == Field::CHECK) {
 			new FXFrame(m, FRAME_NONE, 0,0,0,0, 0,0,0,0);
-			FXCheckButton* c = new FXCheckButton(m, wrap(f.label, 330), NULL, 0, CHECKBUTTON_NORMAL | JUSTIFY_LEFT);
+			FXCheckButton* c = new FXCheckButton(m, wrap(f.label, 420), NULL, 0, CHECKBUTTON_NORMAL | JUSTIFY_LEFT);
 			c->setCheck(!f.value.empty());
 			items.push_back({ f, c });
 			continue;
@@ -138,7 +138,7 @@ bool form(FXWindow* owner, const std::string& title, const std::string& intro, c
 	});
 	if (!intro.empty()) ice2kui::text(&d, wrap(intro, 500));
 	f.build(&d, fields);
-	for (auto& x : fields) if (x.kind == Field::TEXT || x.kind == Field::SECRET || x.kind == Field::FILE) { d.focus(f.widget(x.key)); break; }
+	for (auto& x : fields) if (x.kind == Field::TEXT || x.kind == Field::SECRET || x.kind == Field::FILE || x.kind == Field::CHECK) { d.focus(f.widget(x.key)); break; }
 	return d.execute(PLACEMENT_OWNER);
 }
 bool ask(FXWindow* o, const std::string& t, const std::string& q) { return ice2kui::question(o, MBOX_YES_NO, t.c_str(), "%s", wrap(q, 480).text()) == MBOX_CLICKED_YES; }
@@ -245,9 +245,9 @@ Window::Window(FXApp* a, const FXString& title, const unsigned char* icon32, con
 	state = new FXLabel(this, " ", NULL, FRAME_SUNKEN | LAYOUT_SIDE_BOTTOM | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
 
 	FXSplitter* sp = new FXSplitter(this, SPLITTER_HORIZONTAL | SPLITTER_TRACKING | LAYOUT_FILL_X | LAYOUT_FILL_Y);
-	FXPacker* tf = new FXPacker(sp, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_Y, 0,0,210,0, 0,0,0,0);
+	FXPacker* tf = new FXPacker(sp, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_Y, 0,0,240,0, 0,0,0,0);
 	tree = new FXTreeList(tf, this, ID_TREE, TREELIST_BROWSESELECT | TREELIST_SHOWS_LINES | TREELIST_SHOWS_BOXES | TREELIST_ROOT_BOXES | LAYOUT_FILL_X | LAYOUT_FILL_Y);
-	middle = new FXSwitcher(sp, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,w - 210 - 220 - 12,0, 0,0,0,0);
+	middle = new FXSwitcher(sp, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,w - 240 - 220 - 12,0, 0,0,0,0);
 
 	// 0: Liste, darunter Einzelheiten
 	FXVerticalFrame* lf = new FXVerticalFrame(middle, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,0);

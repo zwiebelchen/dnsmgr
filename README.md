@@ -22,7 +22,7 @@ Nachschlagen:
 
 | Ordner | Dienst | Backend | Umfang |
 |---|---|---|---|
-| [`clustermgr/`](clustermgr/README.md) | Failover-Cluster (ab 2008) | Pacemaker / Corosync / PCS | Pilot: APT-Assistent, Knoten/Cluster, Quorum/Fencing-Inventar, Standby, deaktivierte VIP; Dienstprofile und weitere HA-Schritte dokumentiert |
+| [`clustermgr/`](clustermgr/README.md) | Failovercluster-Manager (ab 2008) | Pacemaker, Corosync, PCS | Aufbau und Symbole aus `CluAdmin.msc` (2008 R2): Konfigurationsüberprüfung, Clustererstellung, Dienste und Clusteradressen, Knoten anhalten, Quorum mit Zeugen, IPMI-Fencing, clusterfähiges Aktualisieren ab 2012, Ereignisse; Zusatz: gemeinsame Adresse mit Keepalived. Praxistest mit echten Knoten offen |
 | [`certsrv/`](certsrv/README.md) | Zertifizierungsstelle | openssl-CA unter `/etc/ice2k/ca` | einrichten, Zertifikate ausstellen und sperren, Sperrliste |
 | [`compmgmt/`](compmgmt/README.md) | Computerverwaltung | Linux-Benutzer/-Gruppen, Samba, systemd-Journal, Datenträger, systemd | Ereignisanzeige, Lokale Benutzer und Gruppen, Freigegebene Ordner, Datenträgerverwaltung, Dienste -- Ansichten aus `common/`; DHCP, DNS, Routing und RAS als Zweige, die die eigenen Programme öffnen; Symbole wie im Original; ab 2012 SMB3 im Zweig Freigegebene Ordner (CTDB auf OCFS2/O2CB [gesperrt](common/haops/SMB.md)) |
 | [`dcpromo/`](dcpromo/README.md) | Active Directory installieren | Samba als AD-Domänencontroller | neue Domäne (Windows-2000-kompatibel oder BIND9-DLZ), Migration zwischen beiden; ab 2003 zusätzlicher schreibbarer DC (SYSVOL über sysvolmgr einrichten), ab 2008 RODC-Beitritt (Samba, PRP in dsadmin; Live-Abnahme offen) |
@@ -312,7 +312,7 @@ gemeinsam benutzen, statt ihn doppelt zu pflegen:
 | [`common/ui/`](common/ui/) | Meldungsfenster mit deutscher Beschriftung ("Ja", "Nein", "Abbrechen") samt eigenen Symbolen -- Ersatz für `FXMessageBox`, dessen Knöpfe fest englisch sind | alle |
 | [`common/ui/dlg.h`](common/ui/dlg.h), `wizard2k.h`, `certdlg.h`, `hours.h` | Dialoge mit Schaltflächen, Tastatur und Fehlermeldung, Assistent im Stil von Windows 2000, Zertifikatauswahl, Stundenraster | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard08.h`](common/ui/wizard08.h) | Assistent im Stil von Server 2008: Schritte links, "Fertig stellen" jederzeit | `hvmgr` |
-| [`common/mmc3/`](common/mmc3/) | Konsole im Aufbau der MMC 3.0 (ab Server 2008): Baum, Liste oder Übersichtsseite, Bereich "Aktionen"; Abfragen und Berichte (`mmc3.h`), Aufruf der Python-Worker über JSON, auch auf einem anderen Server (`worker.h`), Symbole aus den DLLs von 2008 R2 | `servermgr` |
+| [`common/mmc3/`](common/mmc3/) | Konsole im Aufbau der MMC 3.0 (ab Server 2008): Baum, Liste oder Übersichtsseite, Bereich "Aktionen"; Abfragen und Berichte (`mmc3.h`), Aufruf der Python-Worker über JSON, auch auf einem anderen Server (`worker.h`), Symbole aus den DLLs von 2008 R2 | `servermgr`, `clustermgr` |
 | [`common/remote/`](common/remote/) | Anderen Server verwalten: Befehle, Dateien und Root-Rechte über SSH (`remote.h`, GUI-frei), Computerauswahl und Kennwortfragen (`connect.h`), mit Test (`test_remote`) | alle Konsolen außer AD und Exchange |
 | [`common/sysrun/`](common/sysrun/) | Befehle als Benutzer oder root ausführen | `inetmgr`, `ias`, `printmgr` |
 | [`common/ui/wizard03.h`](common/ui/wizard03.h) | Bausteine für Fenster und Assistenten im Stil von Server 2003: Kopfleiste, Verweise, Überschriften, laufender Balken | `srvcfg`, `dcpromo` |
