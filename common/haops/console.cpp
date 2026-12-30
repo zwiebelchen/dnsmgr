@@ -5,6 +5,7 @@
 #include "../mmc3/worker.h"
 #include "../remote/connect.h"
 #include "../ui/wizard08.h"
+#include "smbwizard.h"
 
 #include <cstring>
 
@@ -50,22 +51,21 @@ class Smb {
 	static constexpr const char* TITLE = "SMB-Einstellungen";
 	mmc3::Window& w;
 	json::value data;
-	mmc3::Values plan;                    // Angaben für den Dateiservercluster
-	int shares;
+	int shares, haNode = 0;
 
 	void take(const json::value& v) { data = v; w.status("Samba " + (str(data, "version").empty() ? "nicht installiert" : version()) + "   |   Dienst: " + service(str(get(data, "services"), "smbd"))); }
 	std::string version() const { std::string o; for (auto& x : arr(data, "version")) o += (o.empty() ? "" : ".") + str(x); return o; }
 	bool running(const char* s) const { return str(get(data, "services"), s) == "active"; }
 	bool newer(int minor) const { const json::array& v = arr(data, "version"); return v.size() == 3 && (v[0].to_number<int>() > 4 || (v[0].to_number<int>() == 4 && v[1].to_number<int>() >= minor)); }
 	std::string setting(const char* k) const { return str(get(data, "settings"), k); }
-	bool safe() const { return yes(data, "locks_safe"); }
+	const json::value& ha() const { return get(data, "ha"); }
+	bool clustered() const { return yes(ha(), "managed"); }
 
 	void change(json::object d) {
 		worker::Reply p = worker::call(&w, "Die Änderung wird geprüft...", SMB, "preview", d, TITLE);
 		if (!p.ok) return;
 		const bool on = running("smbd");
-		if (running("ctdb")) { mmc3::fail(&w, TITLE, "Dieser Server gehört zu einem laufenden Dateiservercluster. Beenden Sie zuerst Samba und CTDB auf allen Knoten, und ändern Sie die Einstellung überall gleich."); return; }
-		if (on && !mmc3::ask(&w, TITLE, "Samba muss für die Änderung kurz beendet werden. Offene Dateien auf den Freigaben werden dabei geschlossen.\n\nMöchten Sie fortfahren?")) return;
+		if (on && !running("ctdb") && !mmc3::ask(&w, TITLE, "Samba muss für die Änderung kurz beendet werden. Offene Dateien auf den Freigaben werden dabei geschlossen.\n\nMöchten Sie fortfahren?")) return;
 		d["hash"] = get(p.v, "hash");
 		d["maintenance"] = true;
 		d["restart"] = on;
@@ -96,7 +96,21 @@ class Smb {
 			                { "min", "Nur SMB 3.0 und neuer zulassen (ab Windows 8 und Server 2012)", m.compare(0, 4, "SMB3") == 0 ? "1" : "", Field::CHECK } }, v)) return;
 			json::object d = { { "multichannel", v["multichannel"] }, { "encryption", v["encryption"] }, { "min_protocol", v["min"].empty() ? "" : "SMB3_00" } };
 			change(d);
-		}, !str(data, "role").empty() }, { "Samba 4.25 &installieren...", [this] { packages(w, TITLE, SMB, { { "group", "samba" } }, [this](const json::value& v) { take(v); w.show(); }); }, !newer(25) } };
+		}, !str(data, "role").empty() }, { "Samba 4.25 &installieren...", [this] { upgrade(); }, !newer(25) && !clustered() } };
+	}
+	void upgrade() {
+		worker::Reply p = worker::call(&w, "Die Pakete werden gesucht...", SMB, "upgrade-plan", {}, TITLE);
+		if (!p.ok) return;
+		std::string t = "Samba: " + str(p.v, "from") + "  ->  " + str(p.v, "to") + "\n\n";
+		for (auto& n : arr(p.v, "notes")) t += "- " + str(n) + "\n";
+		t += "\nPakete:\n";
+		std::istringstream in(str(p.v, "plan"));
+		for (std::string l; std::getline(in, l); ) if (l.compare(0, 5, "Inst ") == 0) t += l.substr(5) + "\n";
+		if (!mmc3::report(&w, "Samba 4.25 installieren", "Samba aus trixie-backports. Offene Dateien werden geschlossen. Konfiguration und Datenbanken werden vorher nach /var/backups/ice2k-samba gesichert, entfallene Einstellungen in der smb.conf auskommentiert.", t, "&Installieren")) return;
+		worker::Reply r = worker::call(&w, "Samba 4.25 wird installiert...", SMB, "upgrade", { { "hash", get(p.v, "hash") } }, TITLE);
+		if (r.ok) mmc3::tell(&w, TITLE, "Samba 4.25 ist installiert." + (arr(r.v, "changed").empty() ? std::string() : "\n\nIn der smb.conf auskommentiert: " + worker::joined(r.v, "changed")) + "\n\nSicherung: " + str(r.v, "backup"));
+		w.reload();
+		w.show();
 	}
 	void list() {
 		w.table("Freigaben", { { "Freigabe", 100 }, { "Pfad", 140 }, { "Verschlüsselung", 160 }, { "Kontinuierlich verfügbar", 120 } }, "Neue Freigaben und Berechtigungen legen Sie in der Computerverwaltung unter \"Freigegebene Ordner\" an.");
@@ -104,71 +118,80 @@ class Smb {
 		w.rowName = [this](int r) { return str(arr(data, "shares")[r], "share"); };
 		w.rowActs = [this](int r) -> mmc3::Acts {
 			const json::value s = arr(data, "shares")[r];
-			const std::string n = str(s, "share"), ca = onoff(str(s, "ca"));
+			const std::string n = str(s, "share");
+			const bool ca = onoff(str(s, "ca")) == "Ein";
 			return { { "&Verschlüsselung...", [this, n, s] { mmc3::Values v; if (mmc3::form(&w, "Verschlüsselung", "Freigabe: " + n, { { "e", "Datenzugriff &verschlüsseln:", str(s, "encryption"), Field::CHOICE, ENCRYPT } }, v)) change({ { "share", n }, { "encryption", v["e"] } }); } },
-			         { "&Kontinuierliche Verfügbarkeit...", [this, n, ca] { if (ca == "Ein") { if (mmc3::ask(&w, TITLE, "Möchten Sie die kontinuierliche Verfügbarkeit für \"" + n + "\" ausschalten? Die Einstellungen für Dateisperren bleiben.")) change({ { "share", n }, { "ca_disable", true } }); } else enableCa(n); }, ca == "Ein" || (newer(25) && safe()) } };
+			         { ca ? "&Kontinuierliche Verfügbarkeit ausschalten..." : "&Kontinuierliche Verfügbarkeit einschalten...", [this, n, ca] { available(n, !ca); }, clustered() } };
 		};
 	}
-	void enableCa(const std::string& n) {
-		mmc3::Values v;
-		if (!mmc3::form(&w, "Kontinuierliche Verfügbarkeit", "Offene Dateien von \"" + n + "\" überstehen damit den Ausfall eines Knotens. In Samba ist das noch ein Versuch; schreiben wird langsamer.",
-		                { { "mount", "&Ordner des OCFS2-Dateisystems:", plan.count("mount") ? plan["mount"] : "/srv/cluster" }, { "uuid", "&UUID des Dateisystems:", plan["uuid"] },
-		                  { "a", "Auf die Dateien wird nur über SMB zugegriffen, nicht über NFS oder lokale Programme.", "", Field::CHECK }, { "b", "Alle Knoten sind gleich eingerichtet.", "", Field::CHECK } }, v,
-		                [](const mmc3::Values& x) -> std::string { return x.at("a").empty() || x.at("b").empty() ? "Bestätigen Sie beide Punkte." : ""; })) return;
-		change({ { "share", n }, { "ca", true }, { "exclusive", true }, { "all_nodes", true }, { "mount", v["mount"] }, { "uuid", v["uuid"] } });
+	void available(const std::string& n, bool on) {
+		if (!mmc3::ask(&w, TITLE, on ? "Offene Dateien von \"" + n + "\" überstehen damit den Ausfall eines Servers. Schreiben wird langsamer, weil alles sofort auf dem Datenträger landet. Auf die Dateien darf nur noch über SMB zugegriffen werden, nicht über NFS oder lokale Programme.\n\nVerbundene Clients müssen die Freigabe danach neu verbinden.\n\nMöchten Sie fortfahren?"
+		                             : "Offene Dateien von \"" + n + "\" gehen dann beim Ausfall eines Servers verloren.\n\nMöchten Sie die kontinuierliche Verfügbarkeit ausschalten?")) return;
+		haRun("Die Freigabe wird geändert...", "share", { { "share", n }, { "off", !on } });
 	}
 
 	// --- Dateiservercluster (CTDB) ---
-	void cluster() {
-		w.page("Dateiservercluster", "Mehrere Server bieten dieselben Freigaben von einem gemeinsamen Dateisystem an (CTDB und OCFS2).", ha_smb32);
-		FXVerticalFrame* s = w.section("Status", clusterActs());
-		w.lines(s, { { "Eingerichtet:", yes(data, "managed_ctdb") ? "Ja" : "Nein" }, { "CTDB:", service(str(get(data, "services"), "ctdb")) }, { "Sperrverfahren:", str(data, "lock_stack").empty() ? "OCFS2 ist nicht geladen" : str(data, "lock_stack") } });
-		if (!safe()) w.note(s, str(data, "lock_reason"), true);
-		if (yes(data, "managed_ctdb")) w.output(w.section("CTDB"), str(data, "ctdb_status") + "\n\n" + str(data, "ctdb_ips"), 180);
-	}
-	bool ask(json::object& o) {
-		auto d = [&](const char* k, const char* v) { return plan.count(k) ? plan[k] : std::string(v); };
-		mmc3::Values v;
-		if (!mmc3::form(&w, "Dateiservercluster", "Die Angaben müssen auf allen Knoten gleich sein.",
-		                { { "cluster", "&Clustername:", d("cluster", "filesha") }, { "nodes", "&Knoten, je Zeile Name,private Adresse:", d("nodes", "files1,192.168.10.11\nfiles2,192.168.10.12"), Field::LINES }, { "public", "&Adressen für Clients mit Präfix:", d("public", "192.168.20.21/24\n192.168.20.22/24"), Field::LINES },
-		                  { "interface", "&Netzwerkverbindung zu den Clients:", d("interface", "eth1") }, { "mount", "&Ordner des OCFS2-Dateisystems:", d("mount", "/srv/cluster") }, { "uuid", "&UUID des Dateisystems:", d("uuid", "") } }, v)) return false;
-		plan = v;
-		o = worker::object(v);
-		return true;
-	}
-	void step(const std::string& action, const std::string& question, json::object extra) {
-		json::object o;
-		if (!ask(o)) return;
-		worker::Reply p = worker::call(&w, "Die Angaben werden geprüft...", SMB, "cluster-plan", o, TITLE);
-		if (!p.ok) return;
-		std::string t;
-		for (const char* k : { "cluster.conf", "nodes", "public_addresses", "ctdb.conf" }) t += std::string("--- ") + k + "\n" + str(p.v, k) + "\n";
-		if (!mmc3::report(&w, "Konfiguration", question, t, action.empty() ? NULL : "&Schreiben") || action.empty()) return;
-		for (auto& x : extra) o[x.key()] = x.value();
-		run("Die Konfiguration wird geschrieben...", action, o);
-	}
-	void run(const std::string& busy, const std::string& action, const json::object& o) {
-		worker::Reply r = worker::call(&w, busy, SMB, action, o, TITLE);
-		if (r.ok) take(r.v);
+	void haRun(const std::string& busy, const std::string& action, const json::object& o = {}) {
+		worker::call(&w, busy, SMB, action, o, TITLE);
+		w.reload();
 		w.show();
 	}
+	void cluster() {
+		w.page("Dateiservercluster", "Mehrere Server bieten dieselben Freigaben von einem gemeinsamen Datenträger an. Fällt einer aus, übernehmen die anderen, und offene Dateien bleiben offen.", ha_smb32);
+		FXVerticalFrame* s = w.section("Status", clusterActs());
+		if (!clustered()) { w.note(s, "Auf diesem Server ist kein Dateiservercluster eingerichtet. Der Assistent richtet alle Server von hier aus ein, auf Wunsch samt Samba 4.25 aus den Backports."); return; }
+		const json::value& h = ha();
+		const json::value& p = get(h, "plan");
+		w.lines(s, { { "Name für Clients:", "\\\\" + str(p, "netbios") }, { "Ordner:", str(p, "mount") + (yes(h, "mounted") ? "" : " (nicht eingehängt)") }, { "CTDB:", service(str(h, "ctdb")) }, { "Sofortige Meldung an Clients:", service(str(h, "witness")) }, { "Ausfall erkennen nach:", "etwa " + str(h, "seconds") + " Sekunden" } });
+		for (auto& x : arr(h, "warnings")) w.note(s, str(x), true);
+		for (auto& n : arr(h, "nodes")) w.lines(w.section(str(n, "name") + (yes(n, "this") ? " (dieser Server)" : "")), { { "Status:", str(n, "state") }, { "Adresse:", str(n, "address") }, { "Zuständig für:", arr(n, "ips").empty() ? "Keine Clientadresse" : worker::joined(n, "ips") }, { "Samba:", str(n, "version") } });
+	}
+	void haShares() {
+		w.table("Freigaben im Cluster", { { "Freigabe", 120 }, { "Pfad", 220 }, { "Kontinuierlich verfügbar", 150 } }, "Nur kontinuierlich verfügbare Freigaben überstehen einen Ausfall mit offenen Dateien. Änderungen an der smb.conf gelangen von selbst auf alle Server.");
+		for (auto& s : arr(ha(), "shares")) w.row({ str(s, "share"), str(s, "path"), yes(s, "ca") ? "Ja" : yes(s, "inside") ? "Nein" : "Nein, liegt nicht auf dem gemeinsamen Datenträger" }, ha_smb16);
+		w.rowName = [this](int r) { return str(arr(ha(), "shares")[r], "share"); };
+		w.rowActs = [this](int r) -> mmc3::Acts {
+			const json::value s = arr(ha(), "shares")[r];
+			const std::string n = str(s, "share");
+			const bool ca = yes(s, "ca");
+			return { { ca ? "Kontinuierliche Verfügbarkeit &ausschalten..." : "Kontinuierliche Verfügbarkeit &einschalten...", [this, n, ca] { available(n, !ca); }, ca || yes(s, "inside") } };
+		};
+	}
+	mmc3::Acts haShareActs() {
+		return { { "&Neue Freigabe...", [this] {
+			mmc3::Values v;
+			if (!mmc3::form(&w, "Neue Freigabe im Cluster", "Der Ordner entsteht unter " + str(get(ha(), "plan"), "mount") + ". Die Freigabe ist sofort kontinuierlich verfügbar.", { { "share", "&Name der Freigabe:" }, { "group", "&Gruppe mit Zugriff:" } }, v, [](const mmc3::Values& x) -> std::string { return x.at("share").empty() || x.at("group").empty() ? "Geben Sie Name und Gruppe an." : ""; })) return;
+			haRun("Die Freigabe wird angelegt...", "share", { { "share", v["share"] }, { "group", v["group"] }, { "create", true } });
+		} } };
+	}
+	void haClients() {
+		w.table("Verbundene Clients", { { "Client", 160 }, { "Benutzer", 160 }, { "Protokoll", 90 }, { "Übersteht einen Ausfall", 180 } }, "Clients, die gerade mit einem Server des Clusters verbunden sind.");
+		worker::Reply r = worker::call(&w, "Die Verbindungen werden gelesen...", SMB, "clients", {}, TITLE);
+		for (auto& c : arr(r.v, "clients")) w.row({ str(c, "client"), str(c, "user"), str(c, "dialect"), yes(c, "able") ? "Ja, auf passenden Freigaben" : "Nein, zu alt" }, ha_smb16);
+	}
 	mmc3::Acts clusterActs() {
-		const bool ok = safe(), m = yes(data, "managed_ctdb"), on = running("ctdb");
-		const json::object yes2 = { { "confirm", true }, { "cluster_verified", true } };
-		return { { "Konfiguration &anzeigen...", [this] { step("", "Diese Dateien würde der Assistent schreiben:", {}); } },
-		         { "OCFS2-&Werkzeuge installieren...", [this] { packages(w, TITLE, SMB, { { "group", "ocfs2" } }, [this](const json::value& v) { take(v); w.show(); }); }, str(get(data, "packages"), "ocfs2-tools").empty() },
-		         { "CTDB &einrichten...", [this] { step("ctdb", "Voraussetzung: OCFS2 ist auf allen Knoten eingehängt, die Dateisperren zwischen den Knoten sind getestet, alle gehören zur selben Domäne, und Samba ist überall beendet.", { { "all_nodes", true }, { "lock_tested", true } }); }, ok && !m },
-		         { "CTDB &starten...", [this, yes2] { if (mmc3::ask(&w, TITLE, "Möchten Sie CTDB auf diesem Knoten starten?")) run("CTDB wird gestartet...", "start", yes2); }, ok && m && !on },
-		         { "&Freigaben im Cluster einschalten...", [this, yes2] { if (mmc3::ask(&w, TITLE, "Laufen alle Knoten fehlerfrei? CTDB startet danach Samba auf diesem Knoten.")) run("Samba wird eingeschaltet...", "samba", yes2); }, ok && m && on },
-		         { "Samba und CTDB &beenden...", [this, yes2] { if (mmc3::ask(&w, TITLE, "Möchten Sie Samba und CTDB auf diesem Knoten beenden? Verbindungen wechseln auf andere Knoten oder werden getrennt.")) run("Samba und CTDB werden beendet...", "stop", yes2); }, m && on } };
+		const bool m = clustered(), on = running("ctdb");
+		bool here = true;
+		for (auto& n : arr(ha(), "nodes")) if (yes(n, "this")) here = str(n, "state").find("Wartung") == std::string::npos;
+		if (!m) return { { "Dateiservercluster &einrichten...", [this] { haops::ClusterWizard z(&w, mmc3::pngIcon(ha_smb32)); if (z.execute(PLACEMENT_OWNER)) mmc3::tell(&w, TITLE, "Der Dateiservercluster läuft. Legen Sie jetzt unter \"Freigaben im Cluster\" die Freigaben an, und testen Sie den Ausfall jedes Servers."); w.reload(); w.show(); } } };
+		return { { "&Wartung beginnen...", [this] { if (mmc3::ask(&w, TITLE, "Dieser Server gibt seine Adressen an die anderen ab. Clients wechseln mit offenen Dateien dorthin. Danach können Sie ihn aktualisieren oder neu starten.\n\nMöchten Sie die Wartung beginnen?")) haRun("Die Clients werden verlagert...", "drain"); }, on && here },
+		         { "Wartung &beenden", [this] { haRun("Der Server wird wieder aufgenommen...", "resume"); }, on && !here },
+		         { "Cluster &starten", [this] { haRun("CTDB wird gestartet...", "ha-start"); }, !on },
+		         { "Cluster &anhalten...", [this] { if (mmc3::ask(&w, TITLE, "Möchten Sie den Cluster auf diesem Server beenden? Läuft ein anderer Server, übernimmt er die Clients. Sonst sind die Freigaben nicht mehr erreichbar.")) haRun("CTDB wird beendet...", "ha-stop"); }, on },
+		         { "Konfiguration jetzt a&bgleichen", [this] { haRun("Die smb.conf wird abgeglichen...", "sync"); }, on } };
 	}
 
 public:
 	Smb(mmc3::Window& win, const std::string& share) : w(win) {
 		const int root = w.add(0, TITLE, ha_smb16, [this] { server(); }, [this] { return serverActs(); });
 		shares = w.add(root, "Freigaben", ha_folder_list, [this] { list(); }, nullptr);
-		w.add(root, "Dateiservercluster", ha_servers, [this] { cluster(); }, [this] { return clusterActs(); });
-		w.reload = [this] { worker::Reply r = worker::call(&w, "Die Einstellungen werden gelesen...", SMB, "status", {}, TITLE); take(r.v); };
+		const int c = w.add(root, "Dateiservercluster", ha_servers, [this] { cluster(); }, [this] { return clusterActs(); });
+		w.reload = [this, c] { worker::Reply r = worker::call(&w, "Die Einstellungen werden gelesen...", SMB, "status", {}, TITLE); take(r.v);
+			if (clustered() == (haNode != 0)) return;
+			w.clear(c);
+			haNode = 0;
+			if (clustered()) { haNode = w.add(c, "Freigaben im Cluster", ha_folder_list, [this] { haShares(); }, [this] { return haShareActs(); }); w.add(c, "Verbundene Clients", ha_smb16, [this] { haClients(); }); w.expand(c); }
+		};
 		if (!share.empty()) w.choose(shares);
 	}
 };
