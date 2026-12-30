@@ -108,6 +108,7 @@ inline bool connectTo(FXWindow* owner, FXApp* app, const std::string& target) {
 		ok = connect(target, self(), [&] { app->runModalWhileEvents(&wait); return !cancelled; }, error);
 		wait.hide();
 	}
+	error.erase(std::remove(error.begin(), error.end(), '\r'), error.end());      // ssh beendet Zeilen mit CR LF
 	if (!ok) {
 		if (!cancelled && !error.empty()) ice2kui::error(w, MBOX_OK, "Verbindung mit anderem Computer", "Die Verbindung mit \"%s\" konnte nicht hergestellt werden.\n\n%s", target.c_str(), error.c_str());
 		return false;

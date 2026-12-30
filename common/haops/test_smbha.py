@@ -29,7 +29,7 @@ class Plan(unittest.TestCase):
             self.assertEqual((s["threshold"] - 1) * 2, s["seconds"])
             self.assertLessEqual(s["seconds"], 60)            # länger halten Clients die Dateien nicht
             self.assertLess(s["seconds"] + 15, 120)           # CTDB bricht den Sperrhelfer nach 120 s ab
-            self.assertLess(s["keepalive"] * 5, s["seconds"])
+            self.assertLess(s["keepalive"] * s["limit"], s["seconds"])
     def test_refused(self):
         bad = ({"cluster": "a b"}, {"nodes": GOOD["nodes"][:1]}, {"nodes": [GOOD["nodes"][0]] * 2}, {"public": ["192.168.10.11/24"]}, {"public": ["192.168.10.255/24"]}, {"public": []},
                {"interface": "eth0;sh"}, {"device": "/dev/../etc/passwd"}, {"mount": "/srv"}, {"mount": "/etc/x"}, {"netbios": "files1"}, {"netbios": "X" * 16}, {"speed": "x"})
@@ -37,6 +37,29 @@ class Plan(unittest.TestCase):
             with self.subTest(b), self.assertRaises(ha.Error): ha.make_plan(GOOD | b)
     def test_mount_unit(self):
         self.assertEqual(ha.mount_unit("/srv/my-disk"), "srv-my\\x2ddisk.mount")
+
+class Boot(unittest.TestCase):
+    """Startreihenfolge: Netz, O2CB, Datenträger, CTDB"""
+    def test_order(self):
+        f = ha.files(ha.make_plan(GOOD))
+        self.assertIn("After=network-online.target", f["/etc/systemd/system/o2cb.service.d/90-ice2k.conf"])
+        self.assertIn("x-systemd.requires=o2cb.service", ha.fstab_line(GOOD, "u"))
+        self.assertIn("After=srv-cluster.mount o2cb.service", f["/etc/systemd/system/ctdb.service.d/90-ice2k.conf"])
+    def test_hotplug(self):
+        with tempfile.TemporaryDirectory() as d:
+            i = Path(d) / "interfaces"; i.write_text("auto lo\nallow-hotplug ens18\nallow-hotplug ens19\niface ens18 inet dhcp\n")
+            with patch("smbha.INTERFACES", i), patch("smbha.links", return_value=[{"name": "ens18", "addresses": ["10.0.0.1/24"]}]), patch("smbha.unit", return_value="inactive"), patch("smbha.put", lambda p, t: p.write_text(t)): ha.wait_for_network("10.0.0.1")
+            self.assertEqual(i.read_text(), "auto lo\nauto ens18\nallow-hotplug ens19\niface ens18 inet dhcp\n")
+    def test_pidfile(self):
+        def run(a, **k): return subprocess.CompletedProcess(a, 0, "/run/samba/ctdb/ctdbd.pid\n" if a[1] == "pidfile" else "[Service]\nPIDFile=" + self.unit + "\n", "")
+        with patch("smbha.run", run), patch("smbha.os.access", return_value=True):
+            self.unit = "/run/ctdb/ctdbd.pid"; self.assertIn("PIDFile=/run/samba/ctdb/ctdbd.pid\nRuntimeDirectory=samba/ctdb", ha.pidfile())
+            self.unit = "/run/samba/ctdb/ctdbd.pid"; self.assertEqual(ha.pidfile(), "")
+    def test_existing(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); (d / "cluster.conf").write_text("cluster:\n\theartbeat_mode = local\n\tnode_count = 2\n\tname = smbcluster\n\nnode:\n\tnumber = 0\n\tname = fileserver-node01\n"); (d / "public_addresses").write_text("192.168.40.249/24 ens18\n")
+            with patch("smbha.O2CB", d / "cluster.conf"), patch("smbha.CTDB", d), patch("smbha.SMB", d / "none"), patch("smbha.run", return_value=subprocess.CompletedProcess([], 0, "/srv/smb-cluster\n", "")):
+                self.assertEqual(ha.existing(), {"cluster": "smbcluster", "public": ["192.168.40.249/24"], "interface": "ens18", "mount": "/srv/smb-cluster"})
 
 class Disk(unittest.TestCase):
     def test_format_needs_confirmation(self):

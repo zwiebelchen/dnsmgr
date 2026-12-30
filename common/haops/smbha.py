@@ -45,10 +45,12 @@ PACKAGES = ("samba", "samba-common-bin", "winbind", "ctdb", "ethtool", "psmisc")
 MINIMUM = (4, 25, 0)
 
 # Erkennungszeit: O2CB (Herzschlag auf der Platte, Netz) und CTDB
+# Die Zeit muss länger sein als ein Pfadwechsel im SAN, sonst schließt O2CB gesunde Knoten aus.
 SPEED = {
-    "fast":   {"threshold": 8,  "idle": 10000, "keepalive": 1, "seconds": 14},
-    "normal": {"threshold": 16, "idle": 15000, "keepalive": 2, "seconds": 30},
-    "slow":   {"threshold": 31, "idle": 30000, "keepalive": 5, "seconds": 60},
+    "instant": {"threshold": 3, "idle": 5000, "keepalive": 1, "limit": 3, "seconds": 4},
+    "fast":   {"threshold": 8,  "idle": 10000, "keepalive": 1, "limit": 5, "seconds": 14},
+    "normal": {"threshold": 16, "idle": 15000, "keepalive": 2, "limit": 5, "seconds": 30},
+    "slow":   {"threshold": 31, "idle": 30000, "keepalive": 5, "limit": 5, "seconds": 60},
 }
 EVENTS = ("00.ctdb", "01.reclock", "05.system", "10.interface")
 SERVICES = ("47.samba-dcerpcd", "50.samba")      # erst nach dem Beitritt zur Domäne
@@ -213,11 +215,11 @@ def make_plan(d):
 
 def files(p):
     s = SPEED[p["speed"]]
-    block = f"cluster:\n\tnode_count = {len(p['nodes'])}\n\tname = {p['cluster']}\n\n"
+    block = f"cluster:\n\theartbeat_mode = local\n\tnode_count = {len(p['nodes'])}\n\tname = {p['cluster']}\n\n"
     for i, n in enumerate(p["nodes"]):
         block += f"node:\n\tip_port = 7777\n\tip_address = {n['address']}\n\tnumber = {i}\n\tname = {n['name']}\n\tcluster = {p['cluster']}\n\n"
     unit_name = mount_unit(p["mount"])
-    guard = (f"# Von ice2k angelegt: ohne den gemeinsamen Datenträger nicht starten\n[Unit]\nRequiresMountsFor={p['mount']}\nBindsTo={unit_name}\nAfter={unit_name}\n")
+    guard = (f"# Von ice2k angelegt: ohne den gemeinsamen Datenträger nicht starten\n[Unit]\nRequiresMountsFor={p['mount']}\nBindsTo={unit_name}\nAfter={unit_name} o2cb.service\n")
     return {
         str(O2CB): block,
         str(O2DEFAULT): ("# Von ice2k angelegt. Auf allen Knoten gleich.\nO2CB_ENABLED=true\nO2CB_STACK=o2cb\n"
@@ -227,8 +229,10 @@ def files(p):
         str(CTDB / "nodes"): "".join(n["address"] + "\n" for n in p["nodes"]),
         str(CTDB / "public_addresses"): "".join(f"{a} {p['interface']}\n" for a in p["public"]),
         str(CTDB / "ctdb.conf"): f"# Von ice2k angelegt. Auf allen Knoten gleich.\n[logging]\n\tlocation = syslog\n[cluster]\n\tcluster lock = !{HELPER} {p['mount']}/{SHARED}/ctdb.lock {s['seconds'] + 15}\n",
-        str(CTDB / "ctdb.tunables"): f"# Von ice2k angelegt: Ausfall eines Knotens nach {s['keepalive'] * 5} Sekunden erkennen\nKeepaliveInterval={s['keepalive']}\nKeepaliveLimit=5\nRecoveryBanPeriod=60\n",
-        str(SYSTEMD / "ctdb.service.d/90-ice2k.conf"): guard,
+        str(CTDB / "ctdb.tunables"): f"# Von ice2k angelegt: Ausfall eines Knotens nach {s['keepalive'] * s['limit']} Sekunden erkennen\nKeepaliveInterval={s['keepalive']}\nKeepaliveLimit={s['limit']}\nRecoveryBanPeriod=60\n",
+        str(SYSTEMD / "ctdb.service.d/90-ice2k.conf"): guard + pidfile(),
+        # O2CB braucht beim Systemstart die Adresse des Knotens
+        str(SYSTEMD / "o2cb.service.d/90-ice2k.conf"): "# Von ice2k angelegt\n[Unit]\nWants=network-online.target\nAfter=network-online.target\n",
         str(SYSTEMD / "smbd.service.d/90-ice2k.conf"): guard,
         str(SYSTEMD / "samba-dcerpcd.service"): ("# Von ice2k angelegt: RPC-Dienste samt Witness für den Dateiservercluster. CTDB startet ihn.\n"
                          "[Unit]\nDescription=Samba RPC-Dienste\nAfter=network.target ctdb.service\n\n[Service]\nType=simple\n"
@@ -238,6 +242,16 @@ def files(p):
         str(SYSTEMD / "ice2k-smbha.service"): "# Von ice2k angelegt\n[Unit]\nDescription=smb.conf im Dateiservercluster abgleichen\nAfter=ctdb.service\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/python3 -I /usr/lib/ice2k/haops/smb_worker.py --sync\n",
         str(SYSTEMD / "ice2k-smbha.timer"): "# Von ice2k angelegt\n[Unit]\nDescription=smb.conf im Dateiservercluster abgleichen\n\n[Timer]\nOnBootSec=1min\nOnUnitActiveSec=30s\nAccuracySec=5s\n\n[Install]\nWantedBy=timers.target\n",
     }
+
+def pidfile():
+    """CTDB 4.25 legt seine PID-Datei unter /run/samba/ctdb ab. Steht in der Dienstdatei des Pakets
+    noch der alte Ort, wartet systemd vergeblich und bricht den Start ab."""
+    tool = next((x for x in ("/usr/libexec/ctdb/ctdb-path", "/usr/lib/x86_64-linux-gnu/ctdb/ctdb-path", "/usr/lib/ctdb/ctdb-path") if os.access(x, os.X_OK)), None)
+    if not tool: return ""
+    want = run([tool, "pidfile", "ctdbd"], check=False).stdout.strip().replace("/var/run/", "/run/")
+    m = re.search(r"^PIDFile=(\S+)", run(["systemctl", "cat", "ctdb.service"], check=False).stdout.split("90-ice2k.conf")[0], re.M)
+    if not want.startswith("/run/") or not m or m[1].replace("/var/run/", "/run/") == want: return ""
+    return f"\n[Service]\nPIDFile={want}\nRuntimeDirectory={Path(want).parent.relative_to('/run')}\nRuntimeDirectoryPreserve=yes\n"
 
 def dcerpcd():
     for p in ("/usr/libexec/samba/samba-dcerpcd", "/usr/lib/x86_64-linux-gnu/samba/samba-dcerpcd", "/usr/sbin/samba-dcerpcd"):
@@ -249,7 +263,7 @@ def mount_unit(path):
     out = "".join(c if re.match(r"[A-Za-z0-9:_.]", c) else "\\x%02x" % ord(c) if c != "/" else "-" for c in path.strip("/"))
     return ("\\x2e" + out[1:] if out.startswith(".") else out) + ".mount"
 
-def fstab_line(p, uuid): return f"UUID={uuid} {p['mount']} ocfs2 _netdev,defaults,noatime 0 0"
+def fstab_line(p, uuid): return f"UUID={uuid} {p['mount']} ocfs2 _netdev,defaults,noatime,x-systemd.requires=o2cb.service,x-systemd.after=o2cb.service 0 0"
 
 def global_changes(p):
     return {"global": {"clustering": "yes", "netbios name": p["netbios"], "persistent handles": "yes", "persistent handles durability": p["durability"],
@@ -304,13 +318,25 @@ def links():
 
 def kernel_has(module): return Path("/sys/module/" + module).is_dir() or run(["modprobe", "-n", module], check=False).returncode == 0
 
+def existing():
+    """Angaben eines schon von Hand eingerichteten Clusters, als Vorgabe für den Assistenten"""
+    out = {}
+    def read(p): return p.read_text() if p.is_file() else ""
+    m = re.search(r"^cluster:.*?^\s*name\s*=\s*(\S+)", read(O2CB), re.M | re.S)
+    if m: out["cluster"] = m[1]
+    rows = [l.split() for l in read(CTDB / "public_addresses").splitlines() if l.strip() and not l.lstrip().startswith("#")]
+    if rows: out["public"] = [x[0] for x in rows]; out["interface"] = rows[0][1] if len(rows[0]) > 1 else ""
+    r = run(["findmnt", "-n", "-t", "ocfs2", "-o", "TARGET"], check=False).stdout.split()
+    if r: out["mount"] = r[0]
+    if out and SMB.is_file() and installed("samba"): out["netbios"] = smb.testparam("netbios name") or ""
+    return out
+
 def inspect(_=None):
     role = smb.testparam("server role") if SMB.exists() and installed("samba") else None
     return {"host": hostname(), "version": smb.samba_version(), "role": role, "disks": disks(), "links": links(), "ocfs2": kernel_has("ocfs2"),
             "dc": unit("samba-ad-dc") == "active", "managed": STATE.is_file(), "codename": codename(),
             "security": (smb.testparam("security") or "") if role else "", "workgroup": (smb.testparam("workgroup") or "") if role else "",
-            "users": users(), "time": time.time(), "o2cb": O2CB.read_text() if O2CB.is_file() else "",
-            "smbconf": digest(SMB.read_text()) if SMB.is_file() else "", "public": [a for l in links() for a in l["addresses"]]}
+            "users": users(), "time": time.time(),             "smbconf": digest(SMB.read_text()) if SMB.is_file() else "", "existing": existing(), "public": [a for l in links() for a in l["addresses"]]}
 
 def check(d):
     """Alles, was vor dem Schreiben feststehen muss. Liefert eine Liste von Hindernissen."""
@@ -329,6 +355,8 @@ def check(d):
     if not Path(p["device"]).exists(): bad.append(f"Den Datenträger {p['device']} gibt es hier nicht. Er muss auf allen Servern verbunden sein.")
     if not Path(HELPER).is_file(): bad.append("Das Paket ice2k-cli ist hier nicht installiert oder zu alt.")
     if run(["getent", "hosts", hostname()], check=False).stdout.startswith(("127.", "::1")): bad.append(f"Der Name {hostname()} zeigt in /etc/hosts auf 127.0.x.1. Tragen Sie dort die Adresse {me[0]['address'] if me else 'dieses Servers'} ein.")
+    old = existing()
+    if old.get("cluster") and (Path("/sys/kernel/config/cluster") / old["cluster"]).is_dir() and old["cluster"] != p["cluster"]: bad.append(f"Hier läuft schon der OCFS2-Cluster \"{old['cluster']}\". Verwenden Sie diesen Namen, oder beenden Sie ihn zuerst.")
     if SMB.is_file():
         try: smb.read_sections(SMB.read_text())
         except Error as e: bad.append(str(e))
@@ -341,7 +369,7 @@ def check(d):
     for a in p["public"]:
         ip = a.split("/")[0]
         if ip in own and unit("ctdb") != "active": bad.append(f"Die Clientadresse {ip} ist auf diesem Server fest eingetragen. Entfernen Sie sie dort; CTDB vergibt sie selbst.")
-        elif unit("ctdb") != "active" and run(["ping", "-c1", "-W1", ip], check=False).returncode == 0: bad.append(f"Die Clientadresse {ip} wird schon verwendet.")
+        elif unit("ctdb") != "active" and a not in old.get("public", []) and run(["ping", "-c1", "-W1", ip], check=False).returncode == 0: bad.append(f"Die Clientadresse {ip} wird schon verwendet.")
     return {"problems": bad, "host": hostname(), "time": time.time()}
 
 # ---------------------------------------------------------------------
@@ -361,16 +389,33 @@ def storage(d):
     """O2CB einrichten und starten (auf jedem Knoten)."""
     p = make_plan(d); f = files(p)
     require(check(d))
-    for k in (O2CB, O2DEFAULT, SYSCTL): put(k, f[str(k)])
+    for k in (O2CB, O2DEFAULT, SYSCTL, SYSTEMD / "o2cb.service.d/90-ice2k.conf"): put(k, f[str(k)])
+    wait_for_network(next(n["address"] for n in p["nodes"] if n["name"].lower() == hostname().lower()))
     run(["sysctl", "-p", str(SYSCTL)], check=False)
     # Zeiten gelten erst beim Anmelden des Clusters. Ist er schon aktiv, nur prüfen.
     active = Path("/sys/kernel/config/cluster") / p["cluster"]
-    run(["systemctl", "enable", "o2cb.service", "ocfs2.service"], check=False)
+    run(["systemctl", "daemon-reload"])
+    run(["systemctl", "enable", "o2cb.service"], check=False)
+    # Eingehängt wird über /etc/fstab. ocfs2.service würde dasselbe noch einmal tun und
+    # beim Systemstart mit systemd um die Wette laufen.
+    run(["systemctl", "disable", "ocfs2.service"], check=False)
     if not (active.is_dir() and any((active / "node").iterdir())): run(["systemctl", "restart", "o2cb.service"], timeout=120)
     if not active.is_dir(): raise Error("O2CB hat den Cluster nicht angemeldet. Näheres steht in der Ereignisanzeige unter o2cb.")
     beat = active / "heartbeat/dead_threshold"
     if beat.is_file() and beat.read_text().strip() != str(SPEED[p["speed"]]["threshold"]): raise Error("Die Erkennungszeit gilt noch nicht. Starten Sie diesen Server neu, und wiederholen Sie den Schritt.")
     return {"host": hostname()}
+
+INTERFACES = Path("/etc/network/interfaces")
+def wait_for_network(address):
+    """network-online.target soll wirklich auf die Adresse des Knotens warten."""
+    name = next((l["name"] for l in links() if address in [a.split("/")[0] for a in l["addresses"]]), "")
+    # "allow-hotplug" startet nebenher, und niemand wartet darauf
+    if name and INTERFACES.is_file():
+        old = INTERFACES.read_text()
+        new = re.sub(r"^(\s*)allow-hotplug(\s+" + re.escape(name) + r")\s*$", r"\1auto\2", old, flags=re.M)
+        if new != old: put(INTERFACES, new)
+    for u, service in (("networking", "ifupdown-wait-online"), ("NetworkManager", "NetworkManager-wait-online"), ("systemd-networkd", "systemd-networkd-wait-online")):
+        if unit(u) == "active": run(["systemctl", "enable", service + ".service"], check=False)
 
 def require(result):
     if result["problems"]: raise Error("\n".join(result["problems"]))

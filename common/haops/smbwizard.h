@@ -130,7 +130,7 @@ class ClusterWizard : public ice2kui::Wizard08 {
 			disk->appendItem(ice2kui::fx(worker::str(d, "name") + "\t" + size(d) + "\t" + (fs.empty() ? "Leer" : fs == "ocfs2" ? "OCFS2 (wird übernommen)" : "Enthält Daten: " + fs) + "\t" + worker::str(d, "path")));
 		}
 		if (!disks.empty()) disk->selectRow(0);
-		notes->setText(mmc3::wrap(disks.empty() ? "Kein Datenträger ist auf allen Servern sichtbar. Verbinden Sie dieselbe SAN-LUN mit allen Servern (in Proxmox: gemeinsam genutzter Datenträger mit Seriennummer), und drücken Sie \"Neu einlesen\"." : "Aufgeführt sind nur Datenträger, die alle Server sehen.", 480));
+		notes->setText(mmc3::wrap(disks.empty() ? "Kein Datenträger ist auf allen Servern sichtbar. Verbinden Sie dieselbe SAN-LUN mit allen Servern (in Proxmox als Datenträger im Format raw, nicht qcow2, mit derselben Seriennummer), und drücken Sie \"Neu einlesen\"." : "Aufgeführt sind nur Datenträger, die alle Server sehen.", 480));
 	}
 	bool leaveStorage() {
 		const int r = disk->currentRow();
@@ -235,6 +235,12 @@ public:
 			if (nodes[0].info.is_object()) return true;
 			if (!inspect(0) || !chooseAddress(0)) { nodes[0].info = nullptr; return false; }
 			fill();
+			// Ist schon ein Cluster von Hand eingerichtet, dessen Angaben vorschlagen
+			const boost::json::value& e = worker::get(nodes[0].info, "existing");
+			if (!worker::str(e, "cluster").empty()) failure.set("cluster", worker::str(e, "cluster"));
+			for (const char* k : { "netbios", "interface" }) if (!worker::str(e, k).empty()) clients.set(k, worker::str(e, k));
+			if (!worker::arr(e, "public").empty()) clients.set("public", worker::joined(e, "public", "\n"));
+			if (!worker::str(e, "mount").empty()) storage.set("mount", worker::str(e, "mount"));
 			return true;
 		});
 
@@ -265,12 +271,23 @@ public:
 		p = page("Zugriff für Clients");
 		text(p, mmc3::wrap("Unter diesem Namen und diesen Adressen erreichen Clients den Dateiserver. CTDB verteilt die Adressen auf die Server, die gerade laufen. Tragen Sie im DNS alle Adressen unter dem Namen ein; in einer Domäne macht das der Assistent.", 500));
 		clients.build(p, { { "netbios", "&Name des Dateiservers:", "DATEIEN" }, { "public", "&Adressen mit Präfix, je Zeile eine:", "", Field::LINES }, { "interface", "Netzwerk&verbindung:", "" } });
-		entering([this] { if (clients.get("interface").empty()) { auto& l = worker::arr(nodes[0].info, "links"); if (!l.empty()) clients.set("interface", worker::str(l[l.size() - 1], "name")); } });
+		// Vorschlag: das Netz, in dem die Server sich nicht gegenseitig prüfen
+		entering([this] {
+			if (!clients.get("interface").empty()) return;
+			std::string own, other;
+			for (auto& l : worker::arr(nodes[0].info, "links")) {
+				bool here = false;
+				for (auto& a : worker::arr(l, "addresses")) here |= worker::str(a).find(nodes[0].address + "/") == 0;
+				if (here) own = worker::str(l, "name");
+				else if (other.empty() && !worker::arr(l, "addresses").empty()) other = worker::str(l, "name");
+			}
+			clients.set("interface", other.empty() ? own : other);
+		});
 		leave([this] { return clients.get("netbios").empty() || words(clients.get("public")).empty() || clients.get("interface").empty() ? stop("Füllen Sie alle Felder aus.") : true; });
 
 		p = page("Verhalten bei einem Ausfall");
 		failure.build(p, { { "cluster", "Name des &Clusters (intern):", "dateien" },
-		                   { "speed", "&Ausfall erkennen nach:", "normal", Field::CHOICE, { { "fast", "etwa 14 Sekunden" }, { "normal", "etwa 30 Sekunden (empfohlen)" }, { "slow", "etwa 60 Sekunden" } } },
+		                   { "speed", "&Ausfall erkennen nach:", "normal", Field::CHOICE, { { "instant", "etwa 4 Sekunden (nur ohne Multipath)" }, { "fast", "etwa 14 Sekunden" }, { "normal", "etwa 30 Sekunden (empfohlen)" }, { "slow", "etwa 60 Sekunden" } } },
 		                   { "durability", "Offene Dateien ü&berstehen:", "full_outage", Field::CHOICE, { { "full_outage", "auch den Ausfall aller Server" }, { "partial_outage", "den Ausfall einzelner Server (schneller)" } } } });
 		text(p, mmc3::wrap("Die Zeit gilt für einen Absturz oder Stromausfall. Erst danach ist sicher, dass der alte Server nicht mehr schreibt, und die anderen dürfen weitermachen. Bei geplanter Wartung dauert der Wechsel nur ein bis zwei Sekunden.\n\nDie Zeit muss länger sein als ein Pfadwechsel im SAN: Ein Server, der den Datenträger so lange nicht erreicht, startet sich selbst neu. Nach 60 Sekunden geben Windows-Clients offene Dateien auf; bei \"60 Sekunden\" kann das knapp werden.", 500));
 
