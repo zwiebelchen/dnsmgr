@@ -920,8 +920,7 @@ Auf einem schreibbaren DC, ab Profil 2008 und Domänenfunktionsebene
 2008: Computerkonto des RODC öffnen, Registerkarte
 **Kennwortreplikationsrichtlinie**; "Erweitert..." mit Richtlinienverwendung
 und Richtlinienergebnis (nach `dsadmin.dll`, `computerprops.h` und
-`rodcpanel.h`). direkte Erlaubnis- und
-Verweigerungs-DNs anzeigen oder einen einzelnen Eintrag hinzufügen /
+`rodcpanel.h`). Die Liste zeigt die direkten Einträge; einzelne lassen sich hinzufügen oder
 entfernen (sAMAccountName, Computer mit Dollarzeichen). Direkte neue
 Erlaubnis ausschließlich für normale Benutzer/Computer der eigenen
 Domäne mit nachweisbarem Gruppentoken, ohne privilegierte Standardgruppen,

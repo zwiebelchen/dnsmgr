@@ -118,7 +118,7 @@ class PingTests(unittest.TestCase):
                 name.write_bytes(data)
                 return name
             with patch.object(k, "CONF", conf), patch.object(k, "write_temp", side_effect=write), patch.object(k, "read_config", return_value=(b"old", self.config(), None)), patch.object(k, "installed_and_running", return_value=True), patch.object(k, "backup", return_value="backup"), patch.object(k, "run", side_effect=[Mock(), k.Error("restart error"), Mock(returncode=0)]):
-                with self.assertRaisesRegex(k.Error, "restored"):
+                with self.assertRaisesRegex(k.Error, "wiederhergestellt"):
                     k.apply_config(b"old", self.config(), None)
                 self.assertEqual(conf.read_bytes(), b"old")
 

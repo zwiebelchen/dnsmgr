@@ -39,7 +39,7 @@ def run(args, timeout=60, check=True):
         raise Error(f"{args[0]}: {e}") from e
     if check and p.returncode:
         # Output of Kea config tests may contain secrets; do not dump it.
-        raise Error(f"{args[0]} failed (exit {p.returncode}); check service journal.")
+        raise Error(f"Der Befehl {args[0]} ist fehlgeschlagen (Code {p.returncode}). Einzelheiten stehen im Systemprotokoll.")
     return p
 
 
@@ -51,7 +51,7 @@ def unique(pairs):
     obj = {}
     for key, value in pairs:
         if key in obj:
-            raise Error(f"Duplicate JSON key: {key}")
+            raise Error(f"Der Eintrag {key} steht doppelt in der Kea-Konfiguration.")
         obj[key] = value
     return obj
 
@@ -65,9 +65,9 @@ def parse(raw, family="Dhcp4"):
     try:
         result = json.loads(s, object_pairs_hook=unique)
     except (ValueError, UnicodeError) as e:
-        raise Error("Configuration is not a self-contained unambiguous JSON document.") from e
+        raise Error("Die Kea-Konfiguration ist kein gültiges JSON, oder sie bindet andere Dateien ein.") from e
     if not isinstance(result, dict) or not isinstance(result.get(family), dict):
-        raise Error(f"{family} object missing.")
+        raise Error(f"In der Konfiguration fehlt der Abschnitt {family}.")
     return result
 
 
@@ -76,10 +76,10 @@ def read_config():
     with os.fdopen(fd, "rb") as file:
         info = os.fstat(file.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0:
-            raise Error("Configuration must be a regular root-owned file.")
+            raise Error("Die Kea-Konfiguration muss eine normale Datei sein, die root gehört.")
         raw = file.read(16 * 1024 * 1024 + 1)
         if len(raw) > 16 * 1024 * 1024:
-            raise Error("Configuration too large.")
+            raise Error("Die Kea-Konfiguration ist zu groß.")
     return raw, parse(raw, FAMILY), info
 
 
@@ -87,10 +87,10 @@ def hooks(dhcp, name):
     entries = dhcp.get("hooks-libraries", [])
     if not isinstance(entries, list) or any(not isinstance(x, dict) or
                                             not isinstance(x.get("library"), str) for x in entries):
-        raise Error("Unsupported hooks-libraries syntax.")
+        raise Error("Die Liste der Kea-Module hat ein unbekanntes Format.")
     matches = [x for x in entries if pathlib.Path(x["library"]).name == name]
     if len(matches) > 1:
-        raise Error(f"Multiple instances of {name}.")
+        raise Error(f"Das Kea-Modul {name} ist mehrfach eingetragen.")
     return entries, matches[0] if matches else None
 
 
@@ -127,7 +127,7 @@ def ping_state(config, path, v, raw):
     _, h = hooks(d, PING)
     p = h.get("parameters", {}) if h else {}
     if not isinstance(p, dict):
-        raise Error("Unsupported ping-check parameters.")
+        raise Error("Die Einstellungen zur Konflikterkennung haben ein unbekanntes Format.")
     return {"version": v, "library": path or "", "loaded": h is not None,
             "enabled": p.get("enable-ping-check", True) if h else False,
             "requests": p.get("min-ping-requests", 1),
@@ -137,28 +137,28 @@ def ping_state(config, path, v, raw):
 
 def configure_ping(config, path, enabled, requests, timeout):
     if not isinstance(enabled, bool) or type(requests) is not int or type(timeout) is not int:
-        raise Error("Invalid ping settings.")
+        raise Error("Ungültige Einstellungen für die Konflikterkennung.")
     if not 1 <= requests <= 5 or not 50 <= timeout <= 2000:
-        raise Error("Use 1–5 requests and 50–2000 ms timeout.")
+        raise Error("Geben Sie 1 bis 5 Versuche und eine Wartezeit von 50 bis 2000 Millisekunden ein.")
     d = config["Dhcp4"]
     # Subnet overrides take precedence. Disabling globally does not disable
     # their explicit on-switch; refuse ambiguous global changes.
     if not enabled and overrides(d):
-        raise Error("Subnet ping-check overrides exist; review them before disabling globally.")
+        raise Error("Einzelne Bereiche haben eigene Einstellungen zur Konflikterkennung. Entfernen Sie diese zuerst aus der Kea-Konfiguration.")
     entries, h = hooks(d, PING)
     if not h:
         if not enabled:
             return False
         if not path:
-            raise Error("Ping-check hook unavailable.")
+            raise Error("Das Kea-Modul zur Konflikterkennung fehlt.")
         h = {"library": path, "parameters": {}}
         entries.append(h)
         d["hooks-libraries"] = entries
     elif enabled and pathlib.Path(h["library"]).is_absolute() and h["library"] != path:
-        raise Error("Existing ping-check library is not the installed Debian hook.")
+        raise Error("Kea lädt ein anderes Modul zur Konflikterkennung als das installierte.")
     p = h.setdefault("parameters", {})
     if not isinstance(p, dict):
-        raise Error("Unsupported ping-check parameters.")
+        raise Error("Die Einstellungen zur Konflikterkennung haben ein unbekanntes Format.")
     p.update({"enable-ping-check": enabled, "min-ping-requests": requests,
               "reply-timeout": timeout})
     return True
@@ -171,7 +171,7 @@ def lock():
     with os.fdopen(fd, "r+b") as f:
         st = os.fstat(f.fileno())
         if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
-            raise Error("Unsafe DHCP worker lock file.")
+            raise Error("Die Sperrdatei des DHCP-Managers ist nicht vertrauenswürdig.")
         os.fchmod(f.fileno(), 0o600)
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
@@ -204,7 +204,7 @@ def backup(raw):
     BACKUPS.mkdir(mode=0o700, parents=True, exist_ok=True)
     st = BACKUPS.lstat()
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != 0 or stat.S_IMODE(st.st_mode) != 0o700:
-        raise Error("Backup directory must be root-owned 0700.")
+        raise Error("Der Sicherungsordner muss root gehören und die Rechte 0700 haben.")
     fd, filename = tempfile.mkstemp(prefix=CONF.stem + "-" + time.strftime("%Y%m%d-") + "-", suffix=".conf", dir=BACKUPS)
     with os.fdopen(fd, "wb") as f:
         f.write(raw)
@@ -217,7 +217,7 @@ def backup(raw):
 def installed_and_running():
     state = run(["systemctl", "is-active", UNIT], check=False).stdout.strip()
     if state not in ("active", "inactive", "failed"):
-        raise Error("Cannot determine DHCP service state.")
+        raise Error("Der Zustand des DHCP-Dienstes ließ sich nicht feststellen.")
     return state == "active"
 
 
@@ -228,10 +228,10 @@ def apply_config(raw, config, info, require_stopped=False):
         # -T validates actual hook loading and parameters, unlike plain -t.
         run([BIN, "-T", str(candidate)])
         if read_config()[0] != raw:
-            raise Error("Configuration changed; reopen the dialog.")
+            raise Error("Die Konfiguration wurde inzwischen geändert. Wiederholen Sie den Vorgang.")
         active = installed_and_running()
         if require_stopped and active:
-            raise Error("Stop the DHCP service before staging the HA configuration.")
+            raise Error("Beenden Sie zuerst den DHCP-Dienst.")
         saved = backup(raw)
         os.replace(candidate, CONF)
         fsync_dir(CONF.parent)
@@ -239,14 +239,14 @@ def apply_config(raw, config, info, require_stopped=False):
             try:
                 run(["systemctl", "restart", UNIT])
                 if not installed_and_running():
-                    raise Error("DHCP did not become active.")
+                    raise Error("Der DHCP-Dienst ist nicht gestartet.")
             except Error as e:
                 rollback = write_temp(raw, info)
                 os.replace(rollback, CONF)
                 fsync_dir(CONF.parent)
                 recovered = run(["systemctl", "restart", UNIT], check=False).returncode == 0
-                raise Error(f"Restart failed; restored configuration. Old service restart "
-                            f"{'succeeded' if recovered else 'FAILED'}. Backup: {saved}") from e
+                raise Error(f"Der Dienst startet mit der neuen Konfiguration nicht. Die alte wurde wiederhergestellt; der Neustart damit "
+                            f"{'ist gelungen' if recovered else 'ist auch fehlgeschlagen'}. Sicherung: {saved}") from e
         return {"backup": saved, "restarted": active}
     finally:
         candidate.unlink(missing_ok=True)
@@ -259,13 +259,13 @@ LEASE_CMDS = "libdhcp_lease_cmds.so"
 def pair_names(primary, secondary):
     if primary == secondary or not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}", n)
                                        for n in (primary, secondary)):
-        raise Error("Distinct primary and partner names required (letters, digits, hyphens, underscores).")
+        raise Error("Die beiden Server brauchen verschiedene Namen aus Buchstaben ohne Umlaute, Ziffern, Binde- und Unterstrichen.")
 
 
 def address(value):
     a = ipaddress.IPv4Address(value)
     if a.is_loopback or a.is_unspecified or a.is_multicast or a.is_link_local or a.is_reserved:
-        raise Error("Use a unicast IPv4 address on the HA network.")
+        raise Error("Geben Sie eine gültige IPv4-Adresse für jeden Server ein.")
     return str(a)
 
 
@@ -277,7 +277,7 @@ def split_pools(d, primary, secondary):
         network = ipaddress.IPv4Network(subnet["subnet"], strict=True)
         for pool in subnet.get("pools", []):
             if any(k not in ("pool", "option-data", "user-context") for k in pool):
-                raise Error("Load balancing requires simple unclassified pools without IDs.")
+                raise Error("Lastenausgleich geht nur mit einfachen Adresspools ohne Clientklassen.")
             value = pool["pool"]
             if "-" in value:
                 a, b = [ipaddress.IPv4Address(x.strip()) for x in value.split("-", 1)]
@@ -285,7 +285,7 @@ def split_pools(d, primary, secondary):
                 net = ipaddress.IPv4Network(value, strict=True)
                 a, b = net.network_address, net.broadcast_address
             if a not in network or b not in network or int(b) <= int(a):
-                raise Error("Each load-balancing pool needs at least two valid addresses.")
+                raise Error("Für den Lastenausgleich braucht jeder Adresspool mindestens zwei Adressen.")
             mid = ipaddress.IPv4Address((int(a) + int(b)) // 2)
             for name, lo, hi in [(primary, a, mid),
                                  (secondary, ipaddress.IPv4Address(int(mid) + 1), b)]:
@@ -303,23 +303,23 @@ def simple_ha_config(config):
     # configurations. Advanced shared networks, DB backends, custom
     # classifications or multiple HA relationships require a tailored plan.
     if d.get("shared-networks") or d.get("config-control") or d.get("hosts-database") or d.get("hosts-databases") or d.get("client-classes"):
-        raise Error("Advanced shared-networks/database/classifications require manual HA design.")
+        raise Error("Geteilte Netze, externe Datenbanken und Clientklassen lassen sich hier nicht mit Failover verbinden.")
     db = d.get("lease-database", {})
     if db.get("type") != "memfile" or db.get("persist", True) is not True:
-        raise Error("Only persistent local memfile lease databases are supported.")
+        raise Error("Failover geht nur mit einer lokalen Memfile-Leasedatenbank.")
     if not d.get("subnet4"):
-        raise Error("Configure IPv4 scopes first.")
+        raise Error("Legen Sie zuerst einen IPv4-Bereich an.")
     ids = set()
     for sub in d["subnet4"]:
         sid = sub.get("id")
         if type(sid) is not int or sid <= 0 or sid in ids:
-            raise Error("Each scope must have an explicit, unique positive ID.")
+            raise Error("Jeder Bereich braucht eine eigene Kennung.")
         ids.add(sid)
         if sub.get("client-class") or sub.get("client-classes") or sub.get("require-client-classes") or sub.get("evaluate-additional-classes"):
-            raise Error("Scope client classes need a manual HA plan.")
+            raise Error("Bereiche mit Clientklassen lassen sich hier nicht mit Failover verbinden.")
         for pool in sub.get("pools", []):
             if any(k in pool for k in ("client-class", "client-classes", "require-client-classes", "evaluate-additional-classes")):
-                raise Error("Existing pool classification needs a manual HA plan.")
+                raise Error("Adresspools mit Clientklassen lassen sich hier nicht mit Failover verbinden.")
     return d
 
 
@@ -349,20 +349,20 @@ def tls_files(ca, cert, key, local):
     for value in (ca, cert, key):
         p = pathlib.Path(value)
         if not p.is_absolute() or not p.resolve().is_relative_to("/etc/kea") or not p.is_file():
-            raise Error("Select existing CA, certificate and key files under /etc/kea.")
+            raise Error("Zertifikate und Schlüssel müssen unter /etc/kea liegen.")
         info = p.stat()
         if info.st_uid != 0 or info.st_mode & 0o022:
-            raise Error("TLS files must be root-owned and not group/world writable.")
+            raise Error("Zertifikate und Schlüssel müssen root gehören und dürfen für andere nicht beschreibbar sein.")
         files.append(str(p.resolve()))
     ca, cert, key = files
     if pathlib.Path(key).stat().st_mode & 0o007:
-        raise Error("Private key must not be accessible to other users.")
+        raise Error("Den privaten Schlüssel darf nur root lesen können.")
     run(["openssl", "verify", "-CAfile", ca, "-purpose", "sslserver", "-verify_ip", local, cert])
     run(["openssl", "verify", "-CAfile", ca, "-purpose", "sslclient", cert])
     cp = run(["openssl", "x509", "-in", cert, "-noout", "-pubkey"]).stdout
     kp = run(["openssl", "pkey", "-in", key, "-passin", "pass:", "-pubout"]).stdout
     if cp != kp:
-        raise Error("TLS certificate and key do not match.")
+        raise Error("Zertifikat und Schlüssel gehören nicht zusammen.")
     return ca, cert, key
 
 
@@ -371,18 +371,18 @@ def configure_ha(config, ha_path, lease_path, primary, secondary, ip1, ip2,
     pair_names(primary, secondary)
     ip1, ip2 = address(ip1), address(ip2)
     if ip1 == ip2 or not 1024 <= port <= 65535:
-        raise Error("Use distinct peer IPs and a dedicated TCP port 1024–65535.")
+        raise Error("Die Server brauchen verschiedene Adressen und einen TCP-Port von 1024 bis 65535.")
     if role not in ("primary", "partner") or mode not in ("hot-standby", "load-balancing"):
-        raise Error("Invalid HA role or mode.")
+        raise Error("Unbekannte Failoverrolle oder unbekannter Modus.")
     d = simple_ha_config(config)
     entries, existing = hooks(d, HA)
     if existing:
-        raise Error("Existing HA relationship: inspect only, not overwritten.")
+        raise Error("Es gibt schon eine Failoverbeziehung. Sie wird nicht überschrieben.")
     if not ha_path or not lease_path:
-        raise Error("Debian Kea HA/lease command hooks missing.")
+        raise Error("Die Kea-Module für Failover fehlen.")
     # Only understood hooks can be composed safely in this pilot.
     if any(pathlib.Path(e["library"]).name not in (PING, LEASE_CMDS) for e in entries):
-        raise Error("Existing custom hooks require a separate HA integration plan.")
+        raise Error("Kea lädt weitere Module. Failover lässt sich hier deshalb nicht einrichten.")
     if mode == "load-balancing":
         split_pools(d, primary, secondary)
     name = primary if role == "primary" else secondary
@@ -415,20 +415,20 @@ def control_path(d):
     paths = [s.get("socket-name") for s in sockets if isinstance(s, dict)
              and s.get("socket-type") == "unix"]
     if len(paths) != 1 or not isinstance(paths[0], str):
-        raise Error("A single local UNIX control socket is required.")
+        raise Error("Kea braucht genau einen lokalen UNIX-Steuersocket.")
     p = pathlib.Path(paths[0]).resolve()
     if not p.is_relative_to("/run/kea"):
-        raise Error("Use a UNIX control socket under /run/kea.")
+        raise Error("Der Steuersocket muss unter /run/kea liegen.")
     return p
 
 
 def local_command(d, command):
     # Not a generic command proxy. Only the fixed read/maintenance actions.
     if command not in ("status-get", "ha-maintenance-start", "ha-maintenance-cancel"):
-        raise Error("Unsupported DHCP control command.")
+        raise Error("Unbekannter Kea-Befehl.")
     p = control_path(d)
     if not stat.S_ISSOCK(p.stat().st_mode):
-        raise Error("Kea control socket unavailable.")
+        raise Error("Der Steuersocket von Kea ist nicht erreichbar.")
     data = b""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         conn.settimeout(15)
@@ -446,9 +446,9 @@ def local_command(d, command):
             if isinstance(reply, list) and len(reply) == 1:
                 reply = reply[0]
             if not isinstance(reply, dict) or reply.get("result") != 0:
-                raise Error(f"Kea rejected {command}; check HA state and service journal.")
+                raise Error(f"Kea hat den Befehl {command} abgelehnt. Prüfen Sie den Failoverzustand und das Systemprotokoll.")
             return reply
-    raise Error("Incomplete, invalid or oversized Kea response.")
+    raise Error("Kea hat unvollständig geantwortet.")
 
 
 def ha_status(d):
@@ -475,26 +475,26 @@ def ha_status(d):
 def maintenance(d, cancel=False):
     state = ha_status(d)
     if state.get("relationships") != 1 or len(state.get("peers", [])) != 2 or len(state.get("runtime", [])) != 1:
-        raise Error("Exactly one reachable HA relationship is required.")
+        raise Error("Es muss genau eine Failoverbeziehung geben, und der Partner muss erreichbar sein.")
     runtime = state["runtime"][0]
     local = runtime["ha-servers"]["local"]
     partner = runtime["ha-servers"]["remote"]
     # Require known, current healthy peer information; don't force partner-down.
     if (not partner.get("in-touch") or partner.get("communication-interrupted") is not False or
             type(partner.get("age")) not in (int, float) or not 0 <= partner["age"] <= 60):
-        raise Error("Partner isn't in confirmed communication.")
+        raise Error("Der Partner antwortet nicht.")
     current = local.get("state")
     peer = partner.get("last-state")
     if cancel:
         if current != "partner-in-maintenance" or peer != "in-maintenance":
-            raise Error("Expected partner-in-maintenance/in-maintenance state.")
+            raise Error("Der Partner ist nicht im Wartungszustand.")
     elif current not in ("load-balancing", "hot-standby") or peer != current:
-        raise Error("Both peers must be in the same normal HA state.")
+        raise Error("Beide Server müssen im normalen Failoverzustand sein.")
     local_command(d, "ha-maintenance-cancel" if cancel else "ha-maintenance-start")
     fresh = ha_status(d)
     if not cancel:
         if len(fresh.get("runtime", [])) != 1 or fresh["runtime"][0].get("ha-servers", {}).get("local", {}).get("state") != "partner-in-maintenance":
-            raise Error("Maintenance state not verified; do not stop the partner.")
+            raise Error("Der Wartungszustand ließ sich nicht bestätigen. Beenden Sie den Partner nicht.")
     return fresh
 
 
@@ -503,15 +503,15 @@ def secondary_empty(d):
     name = d["lease-database"].get("name", "/var/lib/kea/kea-leases4.csv")
     p = pathlib.Path(name)
     if not p.is_absolute() or not p.resolve().is_relative_to("/var/lib/kea"):
-        raise Error("Use a local Kea memfile under /var/lib/kea.")
+        raise Error("Die Leasedatei muss unter /var/lib/kea liegen.")
     for candidate in p.parent.glob(p.name + "*"):
         if not candidate.is_file():
             continue
         if candidate.name not in (p.name, p.name + ".1", p.name + ".2"):
-            raise Error("Unexpected memfile artifact on partner; review before joining.")
+            raise Error("Neben der Leasedatei des Partners liegen unbekannte Dateien. Prüfen Sie den Ordner /var/lib/kea.")
         with candidate.open(newline="") as f:
             if any(row and row[0] != "address" for row in csv.reader(f)):
-                raise Error("Partner lease database is not empty. No lease files are deleted.")
+                raise Error("Die Leasedatenbank des Partners ist nicht leer. Es wurde nichts gelöscht.")
     return True
 
 
@@ -523,7 +523,7 @@ def apt_plan():
     # Keep all installed Kea components coherent during a backports upgrade.
     raw, config, _ = read_config()
     if hooks(config["Dhcp4"], "libdhcp_ha.so")[1]:
-        raise Error("Kea HA configured: do not upgrade a member via this assistant.")
+        raise Error("Dieser Server hat einen Failoverpartner. Aktualisieren Sie Kea deshalb von Hand.")
     names = ["kea-common", "kea-dhcp4-server"]
     for package in KEA_PACKAGES[2:]:
         p = run(["dpkg-query", "-W", "-f=${db:Status-Status}", package], check=False)
@@ -533,10 +533,10 @@ def apt_plan():
             "trixie-backports", "install", *names]
     result = run([args[0], "-s", *args[1:]], timeout=90)
     if re.search(r"^Remv ", result.stdout, re.M):
-        raise Error("APT would remove packages.")
+        raise Error("Die Installation würde andere Pakete entfernen.")
     # Require explicit 3.x candidate, not an unrelated version or a no-op.
     if not re.search(r"^Inst kea-common(?: \[[^\]]+\])? \(3\.", result.stdout, re.M):
-        raise Error("No suitable Kea 3.x backports upgrade found. Check configured APT sources.")
+        raise Error("Kea 3 ist in den eingerichteten Paketquellen nicht verfügbar. Es steht in Debian 13 Backports.")
     return args, result.stdout, digest((digest(raw) + "\n" + result.stdout).encode())
 
 
@@ -546,7 +546,7 @@ def v6_network(value):
             or net.overlaps(ipaddress.IPv6Network("fe80::/10"))
             or net.overlaps(ipaddress.IPv6Network("::/128"))
             or net.overlaps(ipaddress.IPv6Network("::1/128"))):
-        raise Error("Use a non-link-local IPv6 unicast prefix.")
+        raise Error("Das eingegebene Präfix ist ungültig.")
     return net
 
 
@@ -555,16 +555,16 @@ def v6_simple(d):
     # classification, or shared networks. Preserve unrelated JSON fields.
     if any(d.get(key) for key in ("shared-networks", "hooks-libraries", "config-control",
                                   "hosts-database", "hosts-databases", "client-classes")):
-        raise Error("Advanced DHCPv6 configuration: read-only in this assistant.")
+        raise Error("Diese Konfiguration enthält Einstellungen, die der DHCP-Manager nicht kennt. Sie lässt sich nur ansehen.")
     db = d.get("lease-database", {})
     if db.get("type", "memfile") != "memfile" or db.get("persist", True) is not True:
-        raise Error("A persistent local memfile database is required.")
+        raise Error("Die Leasedatenbank muss eine lokale Memfile-Datei sein.")
     scopes = d.setdefault("subnet6", [])
     ids = set()
     for sub in scopes:
         sid = sub.get("id")
         if type(sid) is not int or sid <= 0 or sid in ids:
-            raise Error("Existing scopes must have unique positive IDs.")
+            raise Error("Jeder vorhandene Bereich braucht eine eigene Kennung.")
         ids.add(sid)
     return scopes
 
@@ -573,42 +573,42 @@ def v6_add(d, prefix, first, last, pd, delegated, dns, search, lifetime):
     scopes = v6_simple(d)
     net = v6_network(prefix)
     if any(net.overlaps(ipaddress.IPv6Network(s["subnet"])) for s in scopes):
-        raise Error("Subnet overlaps an existing scope.")
+        raise Error("Der Bereich überschneidet sich mit einem vorhandenen.")
     if bool(first) != bool(last) or (not first and not pd):
-        raise Error("Enter both address pool limits, and/or a delegated prefix pool.")
+        raise Error("Geben Sie Start- und Endadresse ein oder einen Präfixpool.")
     sid = max((s["id"] for s in scopes), default=0) + 1
     if sid > 4294967294:
-        raise Error("No available subnet ID.")
+        raise Error("Es ist keine Bereichskennung mehr frei.")
     sub = {"id": sid, "subnet": str(net)}
     seconds = int(lifetime)
     if not 60 <= seconds <= 31536000:
-        raise Error("Valid lifetime: 60–31536000 seconds.")
+        raise Error("Die Gültigkeitsdauer muss zwischen einer Minute und 365 Tagen liegen.")
     sub.update({"valid-lifetime": seconds, "preferred-lifetime": seconds // 2,
                 "renew-timer": seconds // 4, "rebind-timer": seconds * 2 // 5})
     if first:
         a, b = ipaddress.IPv6Address(first), ipaddress.IPv6Address(last)
         if a not in net or b not in net or a > b or a == net.network_address:
-            raise Error("Invalid IPv6 address pool.")
+            raise Error("Start- und Endadresse müssen im Präfix liegen, und die Startadresse muss die kleinere sein.")
         sub["pools"] = [{"pool": f"{a} - {b}"}]
     if pd:
         pool = v6_network(pd)
         length = int(delegated)
         if not pool.prefixlen <= length <= 128:
-            raise Error("Delegated length must be at least the pool prefix length.")
+            raise Error("Die delegierte Präfixlänge darf nicht kleiner sein als die des Präfixpools.")
         if pool.overlaps(net) or any(pool.overlaps(ipaddress.IPv6Network(s["subnet"])) for s in scopes):
-            raise Error("Delegated prefix pool must not overlap a link subnet.")
+            raise Error("Der Präfixpool darf sich nicht mit einem Bereich überschneiden.")
         for s in scopes:
             for p in s.get("pd-pools", []):
                 if pool.overlaps(ipaddress.IPv6Network(f'{p["prefix"]}/{p["prefix-len"]}')):
-                    raise Error("Overlapping delegated prefix pools.")
+                    raise Error("Der Präfixpool überschneidet sich mit einem vorhandenen.")
         sub["pd-pools"] = [{"prefix": str(pool.network_address), "prefix-len": pool.prefixlen,
                             "delegated-len": length}]
     elif delegated:
-        raise Error("Delegated length without a prefix pool.")
+        raise Error("Geben Sie zur delegierten Präfixlänge auch einen Präfixpool ein.")
     for s in scopes:
         for p in s.get("pd-pools", []):
             if net.overlaps(ipaddress.IPv6Network(f'{p["prefix"]}/{p["prefix-len"]}')):
-                raise Error("Link subnet overlaps an existing delegated prefix pool.")
+                raise Error("Der Bereich überschneidet sich mit einem vorhandenen Präfixpool.")
     opts = v6_options(dns, search)
     if opts:
         sub["option-data"] = opts
@@ -620,13 +620,13 @@ def v6_options(dns, search):
     if dns:
         servers = [ipaddress.IPv6Address(x.strip()) for x in dns.split(",")]
         if any(a.is_unspecified or a.is_multicast or a.is_loopback for a in servers):
-            raise Error("Invalid DNS server address.")
+            raise Error("Die Adresse eines DNS-Servers ist ungültig.")
         opts.append({"name": "dns-servers", "data": ", ".join(map(str, servers))})
     if search:
         names = [x.strip().rstrip(".") for x in search.split(",")]
         if any(len(n) > 253 or not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", l)
                                         for l in n.split(".")) for n in names):
-            raise Error("Invalid DNS search domain.")
+            raise Error("Eine DNS-Suchdomäne ist ungültig.")
         opts.append({"name": "domain-search", "data": ", ".join(names)})
     return opts
 
@@ -638,20 +638,20 @@ def v6_scope(d, sid):
 def v6_edit_options(d, sid, dns, search, lifetime):
     sub = v6_scope(d, sid)
     if sub is None:
-        raise Error("Scope not found.")
+        raise Error("Den Bereich gibt es nicht mehr.")
     seconds = int(lifetime)
     if not 60 <= seconds <= 31536000:
-        raise Error("Valid lifetime: 60–31536000 seconds.")
+        raise Error("Die Gültigkeitsdauer muss zwischen einer Minute und 365 Tagen liegen.")
     opts = v6_options(dns, search)
     names = {"dns-servers", "domain-search"}
     existing = sub.get("option-data", [])
     for o in existing:
         if (o.get("code") in (23, 24) and o.get("name") not in names
                 and o.get("space", "dhcp6") == "dhcp6"):
-            raise Error("Numeric DNS option definitions require manual review.")
+            raise Error("Die DNS-Optionen dieses Bereichs sind mit Nummern statt Namen eingetragen und lassen sich hier nicht ändern.")
         if o.get("name") in names and (o.get("space", "dhcp6") != "dhcp6" or
                                       set(o) - {"name", "data", "space"}):
-            raise Error("Custom DNS option flags require manual review.")
+            raise Error("Die DNS-Optionen dieses Bereichs enthalten Zusätze, die der DHCP-Manager nicht kennt.")
     sub["option-data"] = [o for o in existing if o.get("name") not in names] + opts
     sub.update({"valid-lifetime": seconds, "preferred-lifetime": seconds // 2,
                 "renew-timer": seconds // 4, "rebind-timer": seconds * 2 // 5})
@@ -660,13 +660,13 @@ def v6_edit_options(d, sid, dns, search, lifetime):
 def v6_reserve(d, sid, duid, address):
     sub = v6_scope(d, sid)
     if sub is None:
-        raise Error("Scope not found.")
+        raise Error("Den Bereich gibt es nicht mehr.")
     if not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){2,127}[0-9a-fA-F]{2}", duid):
-        raise Error("Enter a hex DUID separated by colons (3–128 bytes).")
+        raise Error("Geben Sie die DUID hexadezimal mit Doppelpunkten ein, zum Beispiel 00:01:00:01:2a:3b:4c:5d.")
     addr = ipaddress.IPv6Address(address)
     net = ipaddress.IPv6Network(sub["subnet"])
     if addr not in net or addr == net.network_address:
-        raise Error("Reservation address must be in the scope.")
+        raise Error("Die Adresse muss im Präfix des Bereichs liegen.")
     # Keep reservations outside pools; avoids taking an existing dynamic lease.
     for p in sub.get("pools", []):
         v = p["pool"]
@@ -676,14 +676,14 @@ def v6_reserve(d, sid, duid, address):
         else:
             inside = addr in ipaddress.IPv6Network(v)
         if inside:
-            raise Error("Use a reservation address outside the dynamic pool.")
+            raise Error("Die Adresse darf nicht im Adresspool liegen.")
     for s in v6_simple(d):
         for r in s.get("reservations", []):
             if (s is sub and r.get("duid", "").lower() == duid.lower()) or any(
                     ipaddress.IPv6Address(a) == addr for a in r.get("ip-addresses", [])):
-                raise Error("DUID or address already reserved.")
+                raise Error("Für diese DUID oder Adresse gibt es schon eine Reservierung.")
     if d.get("reservations"):
-        raise Error("Global reservations require manual review.")
+        raise Error("Es gibt Reservierungen, die für alle Bereiche gelten. Neue lassen sich deshalb nicht anlegen.")
     sub.setdefault("reservations", []).append({"duid": duid.lower(), "ip-addresses": [str(addr)]})
 
 
@@ -692,7 +692,7 @@ def v6_interfaces(d, value):
     names = [x.strip() for x in value.split(",")]
     actual = {i["ifname"] for i in json.loads(run(["ip", "-j", "link", "show"]).stdout)}
     if not names or len(set(names)) != len(names) or any(x == "lo" or x not in actual for x in names):
-        raise Error("Enter explicit existing interface names, comma-separated (no wildcard).")
+        raise Error("Wählen Sie mindestens eine vorhandene Netzwerkkarte aus.")
     d.setdefault("interfaces-config", {})["interfaces"] = names
 
 
@@ -701,7 +701,7 @@ def v6_memfile(d):
     db = d.get("lease-database", {})
     p = pathlib.Path(db.get("name", "/var/lib/kea/kea-leases6.csv"))
     if not p.is_absolute() or not p.resolve().is_relative_to("/var/lib/kea"):
-        raise Error("Custom memfile location outside /var/lib/kea is not supported.")
+        raise Error("Die Leasedatei muss unter /var/lib/kea liegen.")
     return p
 
 
@@ -709,10 +709,10 @@ def v6_memfile_empty(d):
     p = v6_memfile(d)
     for candidate in p.parent.glob(p.name + "*"):
         if candidate.name not in (p.name, p.name + ".1", p.name + ".2") or candidate.is_symlink() or not candidate.is_file():
-            raise Error("Unexpected lease artifact; review before deleting scopes.")
+            raise Error("Neben der Leasedatei liegen unbekannte Dateien. Prüfen Sie den Ordner /var/lib/kea.")
         with candidate.open(newline="") as f:
             if any(row and row[0] != "address" for row in csv.reader(f)):
-                raise Error("Lease history exists; scope deletion/reservation removal blocked.")
+                raise Error("In der Leasedatei stehen noch Einträge. Löschen ist erst möglich, wenn sie leer ist.")
 
 
 def v6_history(d):
@@ -726,7 +726,7 @@ def v6_history(d):
     with os.fdopen(fd, newline="") as f:
         info = os.fstat(f.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size > 32 * 1024 * 1024:
-            raise Error("Current memfile exceeds the display limit or is not a regular file.")
+            raise Error("Die Leasedatei ist zu groß für die Anzeige oder keine normale Datei.")
         reader = csv.DictReader(f)
         records = deque(({k: row.get(k, "") for k in ("address", "duid", "subnet_id", "lease_type",
                                                         "prefix_len", "expire", "valid_lifetime", "state")}
@@ -742,34 +742,34 @@ def v6_installed():
 
 def v6_install_plan():
     if v6_installed():
-        raise Error("DHCPv6 already installed.")
+        raise Error("DHCPv6 ist bereits installiert.")
     p = run(["dpkg-query", "-W", "-f=${Version}", "kea-common"], check=False)
     package = "kea-dhcp6-server" + ("=" + p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else "")
     args = ["apt-get", "--no-remove", "--no-install-recommends", "install", package]
     preview = run([args[0], "-s", *args[1:]], timeout=90).stdout
     if re.search(r"^Remv |^Inst \S+ \[", preview, re.M) or not re.search(r"^Inst kea-dhcp6-server(?: |:)", preview, re.M):
-        raise Error("APT would remove or upgrade installed packages, or DHCPv6 is unavailable.")
+        raise Error("Das Paket für DHCPv6 ist nicht verfügbar, oder die Installation würde andere Pakete ändern.")
     return args, preview, digest(preview.encode())
 
 
 def v6_install(token):
     args, _, current = v6_install_plan()
     if current != token:
-        raise Error("APT plan changed; reopen preview.")
+        raise Error("Die Paketliste hat sich geändert. Wiederholen Sie die Installation.")
     # Do not let package installation start a factory/sample configuration.
     mask = pathlib.Path("/etc/systemd/system") / UNIT
     if mask.exists() or mask.is_symlink():
-        raise Error("Existing local unit/mask: review before installation.")
+        raise Error("Für den DHCPv6-Dienst gibt es schon eine eigene systemd-Datei. Prüfen Sie sie vor der Installation.")
     run(["systemctl", "mask", UNIT])
     try:
         run([args[0], "-y", *args[1:]], timeout=900)
         run(["systemctl", "disable", UNIT])
         run(["systemctl", "unmask", UNIT])
     except Error as e:
-        raise Error("Installation incomplete: check APT and the service mask before retrying.") from e
+        raise Error("Die Installation wurde nicht abgeschlossen. Prüfen Sie APT und den Zustand des DHCPv6-Dienstes.") from e
     if installed_and_running():
         run(["systemctl", "stop", UNIT])
-        raise Error("Unexpected DHCPv6 start; service stopped. Review configuration.")
+        raise Error("DHCPv6 ist nach der Installation von selbst gestartet und wurde wieder beendet. Prüfen Sie die Konfiguration.")
 
 
 def v6_status():
@@ -787,9 +787,10 @@ def v6_status():
     for shared in d.get("shared-networks", []):
         scopes.extend(shared.get("subnet6", []))
     scopes = [{k: s[k] for k in ("id", "subnet", "pools", "pd-pools", "option-data",
-                                  "reservations", "valid-lifetime") if k in s} for s in scopes]
+                                  "reservations", "valid-lifetime", "preferred-lifetime") if k in s} for s in scopes]
     return {"installed": True, "running": installed_and_running(), "revision": digest(raw),
             "version": version(), "writable": writable,
+            "links": [i["ifname"] for i in json.loads(run(["ip", "-j", "link", "show"]).stdout) if i["ifname"] != "lo"],
             "interfaces": d.get("interfaces-config", {}).get("interfaces", []), "scopes": scopes}
 
 
@@ -811,7 +812,7 @@ def v6_action(action, p):
             return v6_status()
         raw, config, info = read_config()
         if not p or digest(raw) != p[0]:
-            raise Error("Configuration changed; reopen the dialog.")
+            raise Error("Die Konfiguration wurde inzwischen geändert. Wiederholen Sie den Vorgang.")
         d = config["Dhcp6"]
         if action == "v6-service" and len(p) == 2:
             if p[1] == "start":
@@ -819,16 +820,16 @@ def v6_action(action, p):
                 interfaces = d.get("interfaces-config", {}).get("interfaces", [])
                 actual = {i["ifname"] for i in json.loads(run(["ip", "-j", "link", "show"]).stdout)}
                 if not interfaces or any(n == "lo" or n not in actual for n in interfaces) or not d.get("subnet6"):
-                    raise Error("Explicit interfaces and at least one scope required.")
+                    raise Error("Wählen Sie unter \"Bindungen\" eine Netzwerkkarte aus, und legen Sie einen Bereich an.")
                 run([BIN, "-T", str(CONF)])
             elif p[1] != "stop":
-                raise Error("Unsupported service action.")
+                raise Error("Unbekannter Dienstbefehl.")
             run(["systemctl", p[1], UNIT])
             if installed_and_running() != (p[1] == "start"):
-                raise Error("Unexpected service state.")
+                raise Error("Der DHCPv6-Dienst hat den Befehl nicht ausgeführt.")
             return v6_status()
         if installed_and_running():
-            raise Error("Stop DHCPv6 explicitly before editing its configuration.")
+            raise Error("Beenden Sie zuerst den DHCPv6-Dienst.")
         if action == "v6-add" and len(p) == 9:
             v6_add(d, *p[1:])
         elif action == "v6-interfaces" and len(p) == 2:
@@ -840,20 +841,20 @@ def v6_action(action, p):
         elif action == "v6-delete" and len(p) == 2:
             sub = v6_scope(d, p[1])
             if sub is None:
-                raise Error("Scope not found.")
+                raise Error("Den Bereich gibt es nicht mehr.")
             v6_memfile_empty(d)
             d["subnet6"].remove(sub)
         elif action == "v6-unreserve" and len(p) == 3:
             sub = v6_scope(d, p[1])
             if sub is None:
-                raise Error("Scope not found.")
+                raise Error("Den Bereich gibt es nicht mehr.")
             v6_memfile_empty(d)
             r = next((r for r in sub.get("reservations", []) if r.get("duid", "").lower() == p[2].lower()), None)
             if r is None or set(r) != {"duid", "ip-addresses"}:
-                raise Error("Simple DUID reservation not found.")
+                raise Error("Die Reservierung gibt es nicht, oder sie enthält Angaben, die der DHCP-Manager nicht kennt.")
             sub["reservations"].remove(r)
         else:
-            raise Error("Invalid DHCPv6 action.")
+            raise Error("Unbekannter DHCPv6-Vorgang.")
         return {**apply_config(raw, config, info, require_stopped=True), **v6_status()}
 
 
@@ -866,7 +867,7 @@ def main():
     parser.add_argument("parameters", nargs="*")
     ns = parser.parse_args()
     if os.geteuid() != 0:
-        raise Error("Root privileges required.")
+        raise Error("Dafür sind Administratorrechte nötig.")
     p = ns.parameters
     if ns.action.startswith("v6-"):
         return v6_action(ns.action, p)
@@ -889,15 +890,15 @@ def main():
             rev, primary, secondary, ip1, ip2, port, role, mode, auto, ca, cert, key = p
             raw, config, info = read_config()
             if digest(raw) != rev or major(version()) != 3:
-                raise Error("Configuration changed or unsupported Kea version.")
+                raise Error("Die Konfiguration wurde inzwischen geändert, oder diese Kea-Version wird nicht unterstützt.")
             if auto not in ("on", "off"):
-                raise Error("Invalid auto failover setting.")
+                raise Error("Ungültige Einstellung für das automatische Umschalten.")
             if run(["systemctl", "is-active", UNIT], check=False).stdout.strip() != "inactive":
-                raise Error("Both DHCP servers must be deliberately stopped before staging.")
+                raise Error("Beenden Sie zuerst den DHCP-Dienst auf beiden Servern.")
             local = address(ip1 if role == "primary" else ip2)
             addresses = json.loads(run(["ip", "-j", "-4", "addr", "show"]).stdout)
             if not any(a.get("local") == local for i in addresses for a in i.get("addr_info", [])):
-                raise Error("Local HA address is not present on this host.")
+                raise Error("Die angegebene Adresse gehört nicht zu diesem Server.")
             if role == "partner":
                 secondary_empty(simple_ha_config(config))
             ca, cert, key = tls_files(ca, cert, key, local)
@@ -908,24 +909,24 @@ def main():
         if ns.action == "ping-install" and len(p) == 1:
             args, _, token = apt_plan()
             if token != p[0]:
-                raise Error("APT plan or configuration changed; reopen preview.")
+                raise Error("Die Paketliste oder die Konfiguration hat sich geändert. Wiederholen Sie den Vorgang.")
             raw, _, _ = read_config()
             saved = backup(raw)
             run([args[0], "-y", "-o", "Dpkg::Options::=--force-confold", *args[1:]], timeout=900)
             if major(version()) != 3 or not hook_path(PING):
-                raise Error(f"Installed packages do not provide the expected Kea 3.x hook. Backup: {saved}")
+                raise Error(f"Nach der Installation fehlt das erwartete Kea-Modul. Sicherung: {saved}")
             return {"backup": saved}
         if ns.action == "ping-apply" and len(p) == 4 and p[1] in ("on", "off"):
             raw, config, info = read_config()
             if digest(raw) != p[0]:
-                raise Error("Configuration changed; reopen the dialog.")
+                raise Error("Die Konfiguration wurde inzwischen geändert. Wiederholen Sie den Vorgang.")
             path = hook_path(PING)
             if major(version()) != 3 or not path:
-                raise Error("Supported Kea 3.x and packaged ping-check hook required.")
+                raise Error("Dafür ist Kea 3 mit dem Modul zur Konflikterkennung nötig.")
             if configure_ping(config, path, p[1] == "on", int(p[2]), int(p[3])):
                 return apply_config(raw, config, info, require_stopped=hooks(config["Dhcp4"], HA)[1] is not None)
             return {"restarted": False}
-    raise Error("Invalid operation or parameters.")
+    raise Error("Ungültiger Vorgang.")
 
 
 if __name__ == "__main__":
