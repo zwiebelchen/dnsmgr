@@ -44,6 +44,8 @@ class Boot(unittest.TestCase):
         f = ha.files(ha.make_plan(GOOD))
         self.assertIn("After=network-online.target", f["/etc/systemd/system/o2cb.service.d/90-ice2k.conf"])
         self.assertIn("x-systemd.requires=o2cb.service", ha.fstab_line(GOOD, "u"))
+        stop = f["/etc/systemd/system/ctdb.service.d/90-ice2k.conf"]
+        self.assertEqual(stop.count("[Service]"), 1); self.assertIn("ExecStop=\nExecStop=-/bin/sh -c '", stop)
         self.assertIn("After=srv-cluster.mount o2cb.service", f["/etc/systemd/system/ctdb.service.d/90-ice2k.conf"])
     def test_hotplug(self):
         with tempfile.TemporaryDirectory() as d:

@@ -230,7 +230,7 @@ def files(p):
         str(CTDB / "public_addresses"): "".join(f"{a} {p['interface']}\n" for a in p["public"]),
         str(CTDB / "ctdb.conf"): f"# Von ice2k angelegt. Auf allen Knoten gleich.\n[logging]\n\tlocation = syslog\n[cluster]\n\tcluster lock = !{HELPER} {p['mount']}/{SHARED}/ctdb.lock {s['seconds'] + 15}\n",
         str(CTDB / "ctdb.tunables"): f"# Von ice2k angelegt: Ausfall eines Knotens nach {s['keepalive'] * s['limit']} Sekunden erkennen\nKeepaliveInterval={s['keepalive']}\nKeepaliveLimit={s['limit']}\nRecoveryBanPeriod=60\n",
-        str(SYSTEMD / "ctdb.service.d/90-ice2k.conf"): guard + pidfile(),
+        str(SYSTEMD / "ctdb.service.d/90-ice2k.conf"): guard + STOP + pidfile(),
         # O2CB braucht beim Systemstart die Adresse des Knotens
         str(SYSTEMD / "o2cb.service.d/90-ice2k.conf"): "# Von ice2k angelegt\n[Unit]\nWants=network-online.target\nAfter=network-online.target\n",
         str(SYSTEMD / "smbd.service.d/90-ice2k.conf"): guard,
@@ -243,6 +243,12 @@ def files(p):
         str(SYSTEMD / "ice2k-smbha.timer"): "# Von ice2k angelegt\n[Unit]\nDescription=smb.conf im Dateiservercluster abgleichen\n\n[Timer]\nOnBootSec=1min\nOnUnitActiveSec=30s\nAccuracySec=5s\n\n[Install]\nWantedBy=timers.target\n",
     }
 
+# Unter Last überlebt mitunter ein Hilfsprozess von CTDB (ctdb_write_persistent) und hält die
+# Verbindung offen; "ctdb shutdown" wartet dann ewig, obwohl CTDB schon beendet ist. Deshalb auf
+# den Hauptprozess warten. Übriges räumt systemd danach ab.
+STOP_WAIT = "/usr/bin/ctdb shutdown & while kill -0 $MAINPID 2>/dev/null; do sleep 0.2; done"
+STOP = f"\n[Service]\nExecStop=\nExecStop=-/bin/sh -c '{STOP_WAIT}'\n"
+
 def pidfile():
     """CTDB 4.25 legt seine PID-Datei unter /run/samba/ctdb ab. Steht in der Dienstdatei des Pakets
     noch der alte Ort, wartet systemd vergeblich und bricht den Start ab."""
@@ -251,7 +257,7 @@ def pidfile():
     want = run([tool, "pidfile", "ctdbd"], check=False).stdout.strip().replace("/var/run/", "/run/")
     m = re.search(r"^PIDFile=(\S+)", run(["systemctl", "cat", "ctdb.service"], check=False).stdout.split("90-ice2k.conf")[0], re.M)
     if not want.startswith("/run/") or not m or m[1].replace("/var/run/", "/run/") == want: return ""
-    return f"\n[Service]\nPIDFile={want}\nRuntimeDirectory={Path(want).parent.relative_to('/run')}\nRuntimeDirectoryPreserve=yes\n"
+    return f"PIDFile={want}\nRuntimeDirectory={Path(want).parent.relative_to('/run')}\nRuntimeDirectoryPreserve=yes\n"
 
 def dcerpcd():
     for p in ("/usr/libexec/samba/samba-dcerpcd", "/usr/lib/x86_64-linux-gnu/samba/samba-dcerpcd", "/usr/sbin/samba-dcerpcd"):
