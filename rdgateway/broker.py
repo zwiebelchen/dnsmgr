@@ -17,28 +17,28 @@ from core import destinations, issuer_url, port, setting, write_private
 def get_deployment(path):
     path = Path(path).expanduser().resolve()
     if not path.is_dir() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
-        raise ValueError("Use an owner-only deployment directory.")
+        raise ValueError("Der Ordner muss Ihnen gehören und darf für andere nicht zugänglich sein.")
     config = json.loads((path / "rdpgw.yaml").read_text())
     server, security = config["Server"], config["Security"]
     if server["HostSelection"] != "signed" or not config["Caps"]["TokenAuth"]:
-        raise ValueError("Create a new gateway deployment in broker (signed) mode.")
+        raise ValueError("Dieses Gateway wurde ohne Verbindungsbroker angelegt. Legen Sie ein neues mit Farm an.")
     if server["Authentication"] != ["openid"] or security.get("QueryTokenIssuer") != "ice2k-connection-broker":
-        raise ValueError("Unexpected gateway configuration.")
+        raise ValueError("Die Konfiguration des Gateways ist unerwartet.")
     destinations(server["Hosts"])
     if len(security["QueryTokenSigningKey"]) < 32:
-        raise ValueError("Invalid query signing key.")
+        raise ValueError("Der Signaturschlüssel ist ungültig.")
     return path, config
 
 
-def configure(path, bind, listen, client, secret):
+def configure(path, bind, listen, client, secret, failover=False):
     path, gw = get_deployment(path)
     bind = str(ipaddress.IPv4Address(bind))
     listen = port(listen)
     hostname, _, gwport = gw["Server"]["GatewayAddress"].partition(":")
     if listen == int(gwport or 443):
-        raise ValueError("Broker HTTPS port must differ from gateway HTTPS port.")
+        raise ValueError("Der Broker braucht einen anderen Anschluss als das Gateway.")
     if listen < 1024:
-        raise ValueError("Use an unprivileged broker port (1024 or greater).")
+        raise ValueError("Wählen Sie einen Anschluss ab 1024.")
     config = {
         "bind": bind, "port": listen,
         "public_url": f"https://{hostname}:{listen}",
@@ -46,9 +46,10 @@ def configure(path, bind, listen, client, secret):
         "client": setting(client, "broker client ID"),
         "secret": setting(secret, "broker client secret"),
         "cookie_key": secrets.token_hex(32),
+        "failover": bool(failover),
     }
     if config["client"] == gw["OpenId"]["ClientId"]:
-        raise ValueError("Create a separate OIDC client for the broker.")
+        raise ValueError("Der Broker braucht einen eigenen Client im Anmeldedienst, nicht den des Gateways.")
     write_private(path / "broker.json", json.dumps(config, indent=2) + "\n")
     return config["public_url"] + "/callback"
 
@@ -104,7 +105,7 @@ def create_app(path):
             return redirect("/login")
         csrf = session.setdefault("csrf", secrets.token_urlsafe(32))
         return render_template_string(
-            """<!doctype html><html lang="en"><meta charset="utf-8">
+            """<!doctype html><html lang="de"><meta charset="utf-8">
             <title>Remote Desktop Farm</title><h1>Remote Desktop Farm</h1>
             <p>Connect / Verbinden: Resume your assigned session host.</p>
             <form method="post" action="/connect"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -150,7 +151,14 @@ def create_app(path):
     def connect():
         authenticated_post()
         try:
-            target = directory.assign(session["identity"], health(directory.hosts), label=session.get("label", ""))
+            failover = cfg.get("failover") is True
+            ready = health(directory.hosts)
+            if failover and not all(ready.values()):
+                # Eine kurze Störung soll niemanden von seiner Sitzung trennen
+                time.sleep(3)
+                again = health(directory.hosts)
+                ready = {h: ready[h] or again[h] for h in ready}
+            target = directory.assign(session["identity"], ready, label=session.get("label", ""), failover=failover)
         except Unavailable:
             return "Assigned host unavailable. Contact administrator. / Sitzungshost nicht verfügbar.", 503
         return redirect(signed_link(gw["Server"]["GatewayAddress"], target,
@@ -201,12 +209,12 @@ def main():
             directory.drain(args.target, args.action == "drain")
         elif args.action == "release":
             if not args.confirmed_logged_off or not args.identity:
-                raise ValueError("Confirm host session is logged off before releasing its reservation.")
+                raise ValueError("Bestätigen Sie, dass die Sitzung auf dem Host abgemeldet ist.")
             if not directory.release(args.identity):
-                raise ValueError("No matching reservation.")
+                raise ValueError("Diese Zuordnung gibt es nicht.")
         elif args.action == "sessions":
             if not args.ssh_user:
-                raise ValueError("Provide the dedicated read-only SSH account.")
+                raise ValueError("Geben Sie das SSH-Konto an.")
             print(json.dumps(inventory(directory.hosts, args.ssh_user, args.ssh_key), indent=2))
     except (OSError, ValueError, KeyError) as exc:
         parser.exit(1, str(exc) + "\n")

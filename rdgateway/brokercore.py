@@ -30,7 +30,7 @@ def signed_link(gateway, target, key, now=None):
     now = int(time.time() if now is None else now)
     data = {"iss": ISSUER, "sub": target, "iat": now, "exp": now + 300}
     if len(key) < 32:
-        raise ValueError("Invalid signing key.")
+        raise ValueError("Der Signaturschlüssel ist ungültig.")
     body = b64(b'{"alg":"HS256","typ":"JWT"}') + "." + b64(
         json.dumps(data, separators=(",", ":")).encode())
     signature = b64(hmac.new(key.encode(), body.encode(), hashlib.sha256).digest())
@@ -39,7 +39,7 @@ def signed_link(gateway, target, key, now=None):
 
 def identity_key(issuer, subject):
     if not isinstance(subject, str) or not subject or len(subject) > 1024:
-        raise ValueError("Invalid OIDC subject.")
+        raise ValueError("Der Anmeldedienst lieferte keine gültige Kennung.")
     return hashlib.sha256(json.dumps([issuer, subject], separators=(",", ":")).encode()).hexdigest()
 
 
@@ -80,7 +80,7 @@ class Directory:
         db.row_factory = sqlite3.Row
         return db
 
-    def assign(self, identity, ready, now=None, label=""):
+    def assign(self, identity, ready, now=None, label="", failover=False):
         # Display only; authorization and affinity always use issuer + subject.
         label = "".join(c for c in str(label)[:256] if c.isprintable())
         now = int(time.time() if now is None else now)
@@ -90,18 +90,20 @@ class Directory:
                                (identity,)).fetchone()
             if found:
                 target = found["target"]
-                # Never silently move even if the old host is down/removed.
-                if target not in self.hosts or not ready.get(target):
-                    raise Unavailable("Assigned session host unavailable; contact your administrator.")
-                db.execute("UPDATE reservations SET last_request=?, label=? WHERE identity=?", (now, label, identity))
-                return target
+                if target in self.hosts and ready.get(target):
+                    db.execute("UPDATE reservations SET last_request=?, label=? WHERE identity=?", (now, label, identity))
+                    return target
+                # Umziehen nur, wenn der Administrator das erlaubt: Auf dem alten
+                # Host kann noch eine Sitzung mit offenen Dateien liegen.
+                if not failover:
+                    raise Unavailable("Der zugeordnete Sitzungshost ist nicht erreichbar.")
             drains = {r[0] for r in db.execute("SELECT target FROM drained")}
             counts = dict(db.execute("SELECT target, COUNT(*) FROM reservations GROUP BY target"))
             eligible = [h for h in self.hosts if ready.get(h) and h not in drains]
             if not eligible:
-                raise Unavailable("No available session host.")
+                raise Unavailable("Es ist kein Sitzungshost erreichbar.")
             target = min(eligible, key=lambda h: (counts.get(h, 0), h))
-            db.execute("INSERT INTO reservations VALUES (?, ?, ?, ?, ?)", (identity, target, label, now, now))
+            db.execute("INSERT OR REPLACE INTO reservations VALUES (?, ?, ?, ?, ?)", (identity, target, label, now, now))
             return target
 
     def list(self):
@@ -115,7 +117,7 @@ class Directory:
 
     def drain(self, target, enabled):
         if target not in self.hosts:
-            raise ValueError("Target not in farm.")
+            raise ValueError("Dieser Host gehört nicht zur Farm.")
         with self.connect() as db:
             if enabled:
                 db.execute("INSERT OR IGNORE INTO drained VALUES (?)", (target,))
@@ -130,7 +132,7 @@ class Directory:
 def ssh_sessions(target, ssh_user, ssh_key=None):
     """Read-only optional RAIL inventory. Never runs logoff or accepts user commands."""
     if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", ssh_user):
-        raise ValueError("Use a dedicated local SSH account name.")
+        raise ValueError("Geben Sie einen gültigen Namen für das SSH-Konto an.")
     host = target.rsplit(":", 1)[0]
     cmd = ["ssh", "-F", "/dev/null", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
            "-o", "ConnectTimeout=3", "-o", "ClearAllForwardings=yes", "-o", "RequestTTY=no"]
@@ -150,7 +152,7 @@ def ssh_sessions(target, ssh_user, ssh_key=None):
             raise ValueError("Invalid RAIL session inventory.")
         return {"target": target, "sessions": data}
     except (OSError, ValueError, subprocess.SubprocessError):
-        return {"target": target, "error": "inventory unavailable (SSH, sudo, or malformed JSON)"}
+        return {"target": target, "error": "Nicht abrufbar (SSH, sudo oder weston-rail prüfen)"}
 
 
 def inventory(hosts, ssh_user, ssh_key=None):

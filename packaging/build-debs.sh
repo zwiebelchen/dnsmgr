@@ -68,7 +68,7 @@ command -v dpkg-shlibdeps >/dev/null || need dpkg-dev
 # FOX braucht alles außer dem Plymouth-Theme
 needs_fox=0
 if [ -z "$SELECTED" ]; then needs_fox=1; else
-	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|ipamgr|rdgateway|smbmgr|drbdmgr|sysvol) ;; *) needs_fox=1 ;; esac; done
+	for s in $SELECTED; do case "$s" in plymouth|owa|wac|cli|adfs|ipamgr|smbmgr|drbdmgr|sysvol) ;; *) needs_fox=1 ;; esac; done
 fi
 if [ "$needs_fox" = 1 ]; then
 	command -v fox-config >/dev/null && command -v reswrap >/dev/null || need libfox-1.6-dev
@@ -300,15 +300,6 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-ipalib, python3-ipaclient, python3-gssapi, krb5-user, ca-certificates, openssh-client, iproute2" "$recommends" all
 		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
 		echo " FreeIPA-Verwaltung über Kerberos/RPC; lokaler Podman-Assistent und SSH-Assistent für Trust." >> "$stage/DEBIAN/control"
-	elif [ "$prog" = rdgateway ]; then
-		pkg=ice2k-rdgateway
-		debarch=all
-		make -C "$ROOT/rdgateway" -s install DESTDIR="$stage" PREFIX=/usr >/dev/null
-		make -C "$ROOT/menu" -s install DESTDIR="$stage" PREFIX=/usr ONLY=rdgateway >/dev/null
-		install -D -m 644 "$ROOT/rdgateway/README.md" "$stage/usr/share/doc/$pkg/README.md"
-		write_control "$stage" "$pkg" "$desc" "python3, python3-tk, python3-flask, python3-authlib, python3-requests, gunicorn, openssl, ca-certificates, openssh-client" "$recommends" all
-		sed -i '/^ Nachbau/,$d' "$stage/DEBIAN/control"
-		echo " Erstellt private rdpgw-Compose-Installationen und persistente Session-Host-Zuordnungen." >> "$stage/DEBIAN/control"
 	elif [ "$prog" = adfs ]; then
 		pkg=ice2k-adfs
 		debarch=all
@@ -398,6 +389,7 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		# /usr/lib/ice2k (common/mmc3/worker.h)
 		workerdeps=
 		case "$prog" in
+			rdgateway) workerdeps="python3, python3-flask, python3-authlib, python3-requests, gunicorn, openssl, ca-certificates, openssh-client" ;;
 			clustermgr) workerdeps="python3, apt, dpkg, iproute2" ;;
 			servermgr) workerdeps="python3, apt, dpkg, iproute2, bind9-dnsutils, openssh-client" ;;
 		esac

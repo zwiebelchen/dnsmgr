@@ -21,16 +21,16 @@ def hostname(value):
     if not 1 <= len(value) <= 253 or "." not in value or not all(
         NAME.fullmatch(part) for part in value.split(".")
     ):
-        raise ValueError("Use a fully qualified DNS name (FQDN).")
+        raise ValueError("Geben Sie den vollständigen DNS-Namen an, z.B. srv1.firma.example.")
     # Numeric destinations and localhost are deliberately not accepted.
     if value.rsplit(".", 1)[-1].isdigit() or value.endswith(".localhost"):
-        raise ValueError("Use the DNS name in the server certificate.")
+        raise ValueError("Geben Sie den DNS-Namen aus dem Zertifikat des Servers an, keine IP-Adresse.")
     return value
 
 
 def port(value):
     if not re.fullmatch(r"[0-9]{1,5}", str(value), re.ASCII) or not 1 <= int(value) <= 65535:
-        raise ValueError("Invalid TCP port.")
+        raise ValueError("Der Anschluss ist ungültig.")
     return int(value)
 
 
@@ -42,17 +42,17 @@ def destination(value):
 def destinations(values):
     hosts = [destination(value) for value in values if value.strip()]
     if not 1 <= len(hosts) <= MAX_HOSTS or len(set(hosts)) != len(hosts):
-        raise ValueError(f"Specify 1–{MAX_HOSTS} distinct session hosts.")
+        raise ValueError(f"Geben Sie 1 bis {MAX_HOSTS} verschiedene Sitzungshosts an.")
     return hosts
 
 
 def issuer_url(value):
     value = value.strip()
     if any(ord(c) < 33 or ord(c) >= 127 for c in value) or "\\" in value:
-        raise ValueError("Invalid issuer URL.")
+        raise ValueError("Die Adresse des Anmeldedienstes ist ungültig.")
     u = urlsplit(value)
     if u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.fragment:
-        raise ValueError("Issuer must be an HTTPS URL without credentials, query or fragment.")
+        raise ValueError("Die Adresse des Anmeldedienstes muss mit https:// beginnen und darf keine Zugangsdaten oder Zusätze enthalten.")
     hostname(u.hostname)
     if u.port is not None:
         port(u.port)
@@ -61,7 +61,7 @@ def issuer_url(value):
 
 def setting(value, label):
     if not value or len(value) > 1024 or any(ord(c) < 32 or ord(c) == 127 for c in value):
-        raise ValueError("Invalid " + label)
+        raise ValueError("Ungültig: " + label)
     return value
 
 
@@ -73,7 +73,7 @@ def verify_tls(cert, key, name):
     """Check readability, certificate/key pair, name and current expiry."""
     cert, key = Path(cert), Path(key)
     if not cert.is_file() or not key.is_file():
-        raise ValueError("Select existing PEM certificate and private key files.")
+        raise ValueError("Wählen Sie vorhandene Dateien für Zertifikat und Schlüssel (PEM).")
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     # No interactive password prompt, no storing passphrases.
     ctx.load_cert_chain(cert, key, password=lambda: "")
@@ -84,14 +84,14 @@ def verify_tls(cert, key, name):
         )
         # openssl -checkhost may return zero for a hostname mismatch.
         if result.returncode or (flag == "-checkhost" and "does match certificate" not in result.stdout):
-            raise ValueError("Certificate name mismatch or expired certificate.")
+            raise ValueError("Das Zertifikat ist abgelaufen oder gilt nicht für diesen Namen.")
 
 
 def build_config(name, public_port, hosts, issuer, client, secret, alias="", signed=False):
     address = public_address(name, public_port)
     alias = alias.strip()
     if alias and not ALIAS.fullmatch(alias):
-        raise ValueError("Invalid RemoteApp alias.")
+        raise ValueError("Der Name des RemoteApp-Programms ist ungültig.")
     config = {
         "Server": {
             "Authentication": ["openid"],
@@ -129,9 +129,9 @@ def build_config(name, public_port, hosts, issuer, client, secret, alias="", sig
 def build_compose(bind_address, public_port, uid, gid):
     ip = ipaddress.IPv4Address(bind_address)
     if ip.is_multicast or ip.is_link_local:
-        raise ValueError("Choose a local unicast IPv4 address.")
+        raise ValueError("Wählen Sie eine IPv4-Adresse dieses Servers.")
     if uid <= 0 or gid < 0:
-        raise ValueError("Use an unprivileged deployment owner, not root.")
+        raise ValueError("Starten Sie das Programm als normaler Benutzer, nicht als root.")
     return {"name": "ice2k-rdgateway-" + secrets.token_hex(6), "services": {"gateway": {
         "image": IMAGE,
         "user": f"{uid}:{gid}",
@@ -175,13 +175,26 @@ def write_bundle(path, config, defaults, compose, cert, key):
     return path
 
 
+def replace_hosts(path, hosts):
+    """Andere Sitzungshosts für ein vorhandenes Gateway; Schlüssel bleiben gleich."""
+    path = Path(path).expanduser().absolute()
+    file = path / "rdpgw.yaml"
+    config = json.loads(file.read_text())
+    config["Server"]["Hosts"] = destinations(hosts)
+    new = path / ".rdpgw.yaml.new"
+    new.unlink(missing_ok=True)
+    write_private(new, json.dumps(config, indent=2) + "\n")
+    os.replace(new, file)
+    return config["Server"]["Hosts"]
+
+
 def compose_command(path, action):
-    actions = {"start": ["up", "-d"], "stop": ["stop"],
+    actions = {"start": ["up", "-d"], "stop": ["stop"], "restart": ["restart"], "state": ["ps", "--all", "--format", "json"],
                "status": ["ps"], "logs": ["logs", "--tail", "80"]}
     if action not in actions:
-        raise ValueError("Unknown action.")
+        raise ValueError("Unbekannter Vorgang.")
     path = Path(path).expanduser().absolute()
     if not (path / "compose.yaml").is_file() or not (path / "rdpgw.yaml").is_file():
-        raise ValueError("Select a generated deployment directory.")
+        raise ValueError("In diesem Ordner liegt kein RD-Gateway.")
     return ["docker", "compose", "--project-directory", str(path),
             "-f", str(path / "compose.yaml"), *actions[action]]

@@ -1,172 +1,91 @@
-# RD-Gateway (MS-TSGU) — DE / EN
+# Remotedesktopgateway-Manager
 
-## Deutsch
+Nachbau des Remotedesktopgateway-Managers und des
+Remotedesktopverbindungs-Managers aus Windows Server 2008 R2
+(`tsgateway.msc`, `sbmgr.msc`) in C++/FOX. Symbole und Titel stammen aus den
+deutschen .msc-Dateien, die übrigen Texte sind nachempfunden. Das Gateway ist
+[rdpgw v3.2.1](https://github.com/bolkedebruin/rdpgw/releases/tag/v3.2.1) (MS-TSGU)
+in einem Docker-Container, der Verbindungsbroker ein eigener kleiner Dienst.
 
-Separater RemoteApp-Rollendienst mit [rdpgw v3.2.1](https://github.com/bolkedebruin/rdpgw/releases/tag/v3.2.1).
-Native Windows-RDP-Clients tunneln über HTTPS zum internen RDP-/RAIL-Host.
-OIDC (z. B. Keycloak) übernimmt die Gateway-Anmeldung, einschließlich dessen
-MFA. Der RDP-Host bleibt für PAM/NLA, Konten und App-ACL verantwortlich.
-Dies ist kein Windows-Domänenlogin mit MFA und kein Ersatz für die bestehende
-Web-Access-Veröffentlichung.
+    make && sudo make install
+    rdgateway              # als normaler Benutzer mit Docker-Rechten, nicht als root
+    rdgateway --broker     # gleich mit den Farmen
+    rdgateway --computer=benutzer@srv2
 
-1. `ice2k-rdgateway` installieren bzw. `make install`; Docker samt Compose V2
-   separat bereitstellen (`docker compose version`). Docker-Berechtigung ist
-   privilegiert; Console als berechtigter, nicht-root Deployment-Benutzer starten.
-2. Eigenen DNS-Namen und vertrauenswürdiges TLS-Zertifikat (PEM inkl. Kette)
-   samt unverschlüsseltem Schlüssel vorbereiten. Alle Sitzungshosts brauchen
-   ebenfalls ein vom Client akzeptiertes Zertifikat mit passendem DNS-Namen.
-3. Im Keycloak-Realm einen vertraulichen OIDC-Client mit Standard Flow,
-   exakt `https://gateway.example.org/callback` (ggf. Port), den Scopes
-   openid/profile/email einrichten. Direkten Password Grant deaktivieren.
-   Den Zugang zu diesem Client auf die berechtigten Benutzer beschränken
-   (z. B. dedizierter Realm/geeignete Client-Authentifizierungsrichtlinie).
-   Browser-Flow mit TOTP/WebAuthn verpflichtend machen; mit einem nicht
-   berechtigten Benutzer ausdrücklich negativ testen.
-4. Über RemoteApp → RD-Gateway oder `rdgateway --lang de` Hostliste
-   (FQDN:Port, z. B. RAIL auf 3390), HTTPS-Port, Bind-IP, Issuer, Client und
-   Secret, Zertifikat/Schlüssel angeben. Optional einen fest vorgegebenen
-   RemoteApp-Alias eintragen (auf allen ausgewählten Hosts identisch).
-   Standard-Bind-IP 127.0.0.1 für lokale Tests; für externe Clients die
-   gewünschte lokale Adresse wählen. Private CA des IdP zuerst in der
-   Container-Vertrauenskette bereitstellen; aktuell erwartet das Image
-   einen öffentlich vertrauenswürdigen IdP.
-5. Konfiguration in einen **neuen** Ordner erzeugen. Das Verzeichnis und seine
-   Dateien sind privat (0700/0600), enthalten Geheimnisse im Klartext und
-   müssen entsprechend gesichert werden. `Starten` zieht das auf v3.2.1
-   festgelegte Image und startet Compose nach Bestätigung. Docker veröffentlicht
-   ausschließlich den angegebenen TCP-Port. Bestehende Apache-/RAIL-Ports,
-   DNS und Firewall werden nicht verändert. Separater Listener/IP/Port
-   erforderlich; kein beliebiger HTTP-Reverse-Proxy.
-6. In Windows im Browser `https://gateway.example.org/` öffnen,
-   anmelden, Ziel auswählen und heruntergeladene RDP-Datei direkt in mstsc
-   starten. Token ist fünf Minuten gültig und an die Client-IP und Zieladresse
-   gebunden; Datei wie Zugangsdaten behandeln. Erneut herunterladen, wenn
-   abgelaufen. RDP-Host-Authentifizierung bleibt getrennt.
+| Zweig | Inhalt |
+|---|---|
+| RD-Gateway | erstellen, vorhandenes aufnehmen, starten, beenden, Status, Ablauf des Zertifikats |
+| Richtlinien | Wer darf sich verbinden (Anmeldedienst), welche Sitzungshosts sind erreichbar |
+| Überwachung | Protokoll des Containers |
+| Remotedesktopverbindungs-Manager | Verbindungsbroker, Sitzungshosts mit Wartung, Zuordnungen, RemoteApp-Sitzungen |
 
-Die Zielserverliste ist für alle an diesem OIDC-Client berechtigten Benutzer
-gleich. Keine freie Zieleingabe, kein NTLM, keine Smartcard, keine
-Geräteumleitung, keine RDP-Parameter-Overrides. Falsche Host-Zertifikate
-werden mit authentication level:i:1 abgelehnt. Zielhost-ACL/NLA weiterhin
-erforderlich. Firewall muss direkte RDP-Zugriffe von außen sperren und
-Gateway-Egress auf die ausgewählten Hosts/Ports und IdP begrenzen; Docker
-Firewall-Regeln separat kontrollieren. Für Internetbetrieb /metrics
-über kompatiblen Reverse-Proxy sperren (siehe Upstream-Doku); ein
-HTTP-Proxy muss RDG-Methoden/WebSocket und lange Verbindungen unterstützen.
+`rdgateway.cpp` ist die Oberfläche, `worker.py` nimmt Anfragen als JSON
+entgegen, `core.py` legt Gateways an, `broker.py` und `brokercore.py` sind der
+Verbindungsbroker. Die Liste der Gateways steht in `~/.config/ice2k/rdgateways`.
 
-Status/Protokoll/Stop über die Konsole (oder `docker compose` im Ordner).
-Stoppen kann laufende Sitzungen trennen. Neue Konfigurationen in einem
-neuen Ordner erzeugen und vorher alte Instanz stoppen; keine stillen Änderungen
-an laufenden Gateways. Secret/Schlüssel beim erneuten Export neu erzeugt;
-alte RDP-Tokens gelten nicht für die neue Instanz.
+## Gateway einrichten
 
-## English
+1. DNS-Namen und vertrauenswürdiges Zertifikat (PEM mit Kette) samt Schlüssel
+   ohne Kennwort vorbereiten. Auch jeder Sitzungshost braucht ein Zertifikat,
+   das auf seinen Namen lautet und dem die Clients vertrauen.
+2. Im Anmeldedienst (z.B. Keycloak) einen vertraulichen Client anlegen:
+   Standard Flow, Rückadresse genau `https://gateway.firma.example/callback`
+   (gegebenenfalls mit Anschluss), Bereiche openid, profile, email. Direct
+   Access Grants ausschalten, zweiten Faktor verlangen und den Client auf
+   berechtigte Benutzer beschränken. Mit einem unberechtigten Konto gegenprüfen.
+   Der Container erwartet ein öffentlich vertrauenswürdiges Zertifikat des
+   Anmeldedienstes; eine eigene CA muss man ihm gesondert bekannt machen.
+3. `RD-Gateway erstellen...` ausführen. Voreingestellt ist 127.0.0.1; für
+   Clients von außen die passende Adresse des Servers angeben.
+4. `Starten` lädt das Abbild und startet den Container.
+5. Benutzer öffnen `https://gateway.firma.example/`, melden sich an, wählen das
+   Ziel und starten die heruntergeladene RDP-Datei. Sie gilt fünf Minuten, nur
+   für ihre IP-Adresse und dieses Ziel. Am Sitzungshost melden sie sich noch
+   einmal an; dort gelten weiter dessen Rechte.
 
-Install `ice2k-rdgateway` and provide Docker with Compose V2 independently.
-Run the console as a non-root deployment owner allowed to invoke Docker.
-Use a dedicated DNS name and trusted PEM certificate/full chain and private
-key; all internal session hosts also need trusted certificates matching their
-DNS names. Configure a confidential OIDC client in Keycloak, authorization
-code flow, exact https callback (/callback), scopes openid/profile/email,
-restrict admission to authorised users and require MFA in its browser flow.
-Disable direct password grants; independently verify negative access tests.
-Run `rdgateway --lang en` or open it from RemoteApp. Enter the deliberate
-IPv4 binding, HTTPS port, approved session host DNS:port list, IdP credentials,
-and certificates. Optionally select a single published RemoteApp alias shared
-by all hosts. Loopback is the default binding; select a reachable address
-explicitly. The container needs a trusted IdP certificate (private CA requires
-separate container trust configuration).
+Der Ordner enthält Geheimnisse und Schlüssel im Klartext (Rechte 0700/0600);
+sichern Sie ihn entsprechend. Alle berechtigten Benutzer sehen dieselben
+Hosts. NTLM, Smartcards, Geräteumleitung und freie Ziele gibt es nicht.
+Firewall, DNS und Apache ändert das Programm nicht: Sperren Sie direkte
+RDP-Zugriffe von außen, begrenzen Sie ausgehende Verbindungen des Gateways auf
+Sitzungshosts und Anmeldedienst, und beachten Sie die eigenen Regeln von Docker.
+Für den Betrieb im Internet `/metrics` über einen passenden Reverse-Proxy sperren.
+Beenden trennt laufende Verbindungen.
 
-Create a new private deployment directory, review the callback URI and
-start/stop explicitly. The tagged upstream image is started through Compose;
-no host DNS, Apache, PAM, RAIL or firewall configuration is altered. Treat
-the directory as secrets; never commit it. The browser portal at the gateway
-selects a host from the fixed allowlist and issues a five-minute, IP- and
-target-bound RDP token for native mstsc. Do not share RDP files. Download
-a fresh file when expired. The client must also authenticate to the RDP host
-and verify its certificate. No arbitrary destination, NTLM, smartcard, device
-redirection or RDP query overrides; all admitted users share the host list,
-and backend application and OS ACLs remain required.
+## Verbindungsbroker
 
-Restrict inbound access and direct RDP at the firewall; limit gateway egress
-to admitted hosts/ports and the IdP, including Docker forwarding rules.
-Block /metrics for Internet deployments using an RDG-compatible reverse proxy.
-Use a separate IP or port to avoid collisions. Review status and logs in the
-manager. Stop may interrupt active sessions. For changes, stop the old
-deployment and create a fresh directory; new keys invalidate old tokens.
+1. Beim Erstellen des Gateways `Farm` ankreuzen; nachträglich geht das nicht.
+2. Im Anmeldedienst einen **zweiten** vertraulichen Client für dieselben Benutzer
+   anlegen: Rückadresse genau `https://gateway.firma.example:8443/callback`,
+   Standard Flow, PKCE S256, zweiter Faktor.
+3. `Einrichten...` und `Starten`. Der Dienst läuft als Benutzerdienst
+   (`ice2k-rdbroker@.service`) mit dem Zertifikat des Gateways. Damit er ohne
+   Anmeldung startet: `loginctl enable-linger BENUTZER`.
+4. Benutzer öffnen die Adresse des Brokers statt der des Gateways.
 
-## Tests / limitations
+Neue Benutzer kommen auf den erreichbaren Host mit den wenigsten Zuordnungen und
+danach immer wieder auf denselben; dort nimmt der Broker von weston-rail die
+Sitzung wieder auf. Erreichbar heißt nur, dass der Anschluss antwortet.
 
-`make test` exercises validation, TLS key/certificate checks, safe RDP
-template, strict destination allowlist and private, non-overwriting export.
-Native Windows mstsc, RemoteApp, Docker deployment, IdP MFA and failed
-authentication cases need a live lab test. No production service is started
-by the package. Farm mode is described below. This is a functional routing alternative,
-not an implementation of the Microsoft Connection Broker redirection protocol. Upstream documentation:
-[configuration](https://github.com/bolkedebruin/rdpgw/blob/v3.2.1/docs/configuration.md),
-[OIDC](https://github.com/bolkedebruin/rdpgw/blob/v3.2.1/docs/openid-authentication.md),
-[security](https://github.com/bolkedebruin/rdpgw/blob/v3.2.1/docs/security-model.md),
-[reverse proxy](https://github.com/bolkedebruin/rdpgw/blob/v3.2.1/docs/reverse-proxy.md).
+**Ausfall eines Hosts:** Ist der Wechsel erlaubt (Voreinstellung in der
+Oberfläche), prüft der Broker zweimal im Abstand von drei Sekunden und ordnet
+den Benutzer dann einem anderen Host zu. Eine Sitzung, die auf dem alten Host
+noch lebt, ist für ihn nicht mehr erreichbar, auch wenn dieser zurückkommt.
+Ohne die Einstellung wartet der Benutzer auf seinen Host. Früher angelegte
+Broker verhalten sich weiter so, bis `"failover": true` in `broker.json` steht.
+Gateway und Broker selbst sind nicht redundant.
 
-## Connection Broker / Farm (DE)
+`RemoteApp-Sitzungen anzeigen...` fragt die Hosts über SSH ab. Legen Sie dafür auf
+jedem Host ein eigenes Konto mit Schlüssel an und erlauben Sie nur diesen Befehl
+(`visudo -f /etc/sudoers.d/railmon`), dazu geprüfte Host-Schlüssel in `known_hosts`:
 
-Der Broker verteilt neue Benutzer nach der Anzahl persistenter Reservierungen
-auf erreichbare Hosts (TCP-Probe), und schickt denselben OIDC-Benutzer später
-immer wieder zum gleichen Host. Der lokale Weston-RAIL-Broker übernimmt
-dort die echte Wiederverbindung mit der bestehenden Benutzer-Sitzung.
-Die Datenbank speichert den Hash aus OIDC-Issuer und Subject, einen rein
-informativen Anzeigenamen, Ziel und Zeitpunkte; keine AD-Kennwörter oder
-OIDC-Tokens. Ein einzelnes Gateway/Broker-Paar ist eine Farm, kein HA-Cluster.
+    railmon ALL=(root) NOPASSWD: /usr/local/bin/weston-rail-sessions --json
 
-1. Bei der Erzeugung eines **neuen** Gateway-Ordners die Option Farm /
-   Connection Broker aktivieren. Dann ist nur die signierte Zielauswahl
-   erlaubt. Private Schlüssel für Host- und Gateway-Tokens bleiben im Ordner.
-   Gateway wie oben starten. Das Docker-Bundle setzt einen rootful Docker-Daemon
-   mit dem unprivilegierten Benutzer im Container voraus (rootless UID-Mapping
-   und private Bind-Mount-ACL sind separat zu prüfen).
-2. In Keycloak einen **zweiten** vertraulichen Client (z. B. rd-broker) mit
-   exakt `https://gateway.example.org:8443/callback` anlegen; Standard Flow,
-   PKCE S256, openid/profile und verpflichtende MFA. Beide Clients müssen
-   dieselbe berechtigte Nutzerpopulation haben. Auch bestehende SSO-Sitzungen
-   und MFA-Ausnahmen negativ testen. Der Broker validiert den ID-Token mit
-   Authlib; der Gateway authentifiziert sich unabhängig über OIDC.
-3. In der Konsole **Connection Broker...** öffnen, IP, Port (z. B. 8443)
-   und die zweite Client-ID/Secret eingeben. Die Broker-Konfiguration erzeugen,
-   anschließend starten (systemd-Benutzerdienst, Gunicorn über TLS).
-   Das vorhandene Gateway-Zertifikat wird verwendet, derselbe DNS-Name,
-   anderer Port. Benutzer öffnen jetzt die Broker-URL und klicken
-   Verbinden; rdpgw erhält einen signierten, auf genau einen Zielhost
-   beschränkten Link, prüft zusätzlich seine eigene OIDC-Anmeldung und liefert
-   die native RDP-Datei. Der Link gilt fünf Minuten und ist kein Login-Token;
-   er ist nicht an den Portal-Subject gebunden, daher kein per-user Gateway-RAP.
-   Der Zielhost kontrolliert die separate RDP-Anmeldung und App-Berechtigungen.
-4. Über Reservierungen / Hoststatus die Zuordnung anzeigen. Wartungsmodus
-   nimmt einen Host aus neuen Zuweisungen heraus; bestehende bleiben.
-   Ist ein früher zugewiesener Host nicht erreichbar, wird kein anderer
-   Host stillschweigend gewählt. Erst nach echter Abmeldung auf dem Host
-   die Reservierung explizit freigeben. Direkte RDP-Zugriffe außerhalb des
-   Brokers und bestehende Sitzungen vor Einrichtung können nicht automatisch
-   zugeordnet werden. Kein Live-Session-Transfer, keine Microsoft
-   Client-Redirection und kein automatisches Farm-HA.
-5. Für echte Sitzungsinventare (RAIL-Sitzungen / SSH) auf allen RAIL-Hosts
-   ein dediziertes SSH-Konto und öffentlichen Schlüssel sowie geprüfte
-   known_hosts des Deployment-Benutzers vorbereiten. Nur
-   `sudo -n /usr/local/bin/weston-rail-sessions --json` freigeben
-   (genauer Pfad auf dem Host prüfen). Beispiel-Sudoers-Regel über
-   `visudo -f /etc/sudoers.d/railmon`:
-   `railmon ALL=(root) NOPASSWD: /usr/local/bin/weston-rail-sessions --json`.
-   Kein allgemeines sudo, kein Logoff-Recht. Weitere Härtung: SSH-Key über
-   forced command auf exakt diesen Befehl einschränken und Forwarding
-   verbieten. Inventory-Abfrage ist read-only, zeigt die echten verbundenen/
-   getrennten RAIL-Sitzungen; nicht erreichbare oder nicht parsebare Hosts
-   sind "unavailable", nicht "leer". Der Anzeigename in der Reservierung
-   ist kein verifizierter NSS-Kontoname; administrativ abgleichen.
-   XRDP/Windows-Sitzungsinventar ist nicht integriert.
-6. Optional dauerhaften Benutzer-Dienst aktivieren:
-   `systemctl --user daemon-reload`, dann
-   `systemctl --user enable --now "$(systemd-escape --path --template=ice2k-rdbroker@.service /absoluter/deployment/pfad)"`.
-   Für Start vor Anmeldung ggf. bewusst Linger des Deployment-Kontos aktivieren.
-   SQLite-Datei und Konfiguration geschützt sichern. Neuaufbau erzeugt eine
-   neue Farm/Schlüssel; kein automatischer Import oder Replikation.
+Ein nicht erreichbarer Host erscheint als Fehler, nicht als leer. Der Name in
+einer Zuordnung kommt vom Anmeldedienst und muss nicht das Konto auf dem Host sein.
+Der signierte Link zum Ziel gilt fünf Minuten und ersetzt keine Anmeldung; er ist
+nicht an den Benutzer gebunden. Das Microsoft-Protokoll zur Umleitung im Client
+ist nicht nachgebaut. Zuordnungen liegen in `assignments.sqlite3`; mitsichern.
 
 CLI: `rdgateway-broker configure ORDNER --bind IP --port 8443 --client rd-broker`
 fragt das Secret verdeckt ab. `rdgateway-broker list ORDNER`,
@@ -175,51 +94,29 @@ fragt das Secret verdeckt ab. `rdgateway-broker list ORDNER`,
 `sessions ORDNER --ssh-user railmon --ssh-key PFAD` sind dieselben Operationen.
 `rdgateway-broker serve ORDNER` startet Gunicorn im Vordergrund.
 
-## Connection Broker / farm (EN)
+## Tests
 
-Choose farm mode when creating a **new** gateway deployment; it enables signed
-host selection. Configure a separate confidential OIDC client for the broker
-in the same Keycloak realm, exact redirect URI
-`https://gateway.example.org:8443/callback`, standard flow, PKCE S256 and
-openid/profile; enforce MFA including tests with existing SSO sessions.
-Both clients must admit the same authorised population. The gateway still
-independently authenticates the user, and the RDP host checks its own login
-and application ACL. The signed destination link is valid for five minutes
-and does not authenticate the user or bind the portal subject to the gateway
-identity. This is not a per-user gateway RAP. Keep direct RDP blocked.
+`make test` prüft Eingaben, Zertifikate, Vorlagen, Zuordnung und Wechsel bei
+Ausfall. Die Oberfläche ist mit einem erzeugten Gateway durchgespielt. Offen
+sind Tests mit laufendem Container, Keycloak und `mstsc`.
 
-Open **Connection Broker...**, configure the separate HTTPS port/bind address
-and client ID/secret, then start the user service (Gunicorn with TLS, the same
-certificate and DNS name as the gateway). Users visit the broker URL instead
-of the gateway root. A persistent OIDC issuer/subject reservation directs
-returning users to the same host; new users go to the reachable, non-drained
-host with the fewest reservations. TCP readiness is not proof of working RDP
-or measured CPU capacity. A removed/unreachable assigned host fails closed.
-Drain preserves existing assignments. Release only after verifying actual
-host logoff; release does not terminate a session. Existing external sessions
-are not automatically discovered for routing, no live migration, protocol-level
-Microsoft broker redirection or replicated HA. The local Weston broker provides
-actual session reconnection on its assigned host. The old browser-based Web
-Access and direct RDP/feed routes are not transparently brokered.
+Dokumentation von rdpgw:
+[configuration](https://github.com/bolkedebruin/rdpgw/blob/v3.2.1/docs/configuration.md),
+[OIDC](https://github.com/bolkedebruin/rdpgw/blob/v3.2.1/docs/openid-authentication.md),
+[security](https://github.com/bolkedebruin/rdpgw/blob/v3.2.1/docs/security-model.md),
+[reverse proxy](https://github.com/bolkedebruin/rdpgw/blob/v3.2.1/docs/reverse-proxy.md).
 
-For the read-only RAIL session directory, configure a dedicated SSH account
-and trusted host keys on each host. Permit only the exact
-`sudo -n /usr/local/bin/weston-rail-sessions --json` command, using an
-argument-specific sudoers entry and preferably a forced-command restricted
-SSH key (check the installed binary path). Choose the SSH account/optional
-key in the manager. Actual connected/disconnected sessions are shown;
-errors or invalid JSON are reported as unavailable. Reservation display
-names are informational, not verified NSS account mappings. Windows and
-xrdp session inventory is not integrated.
 
-CLI and systemd user unit commands are listed in the German section.
-Use `systemctl --user daemon-reload` before enabling the unit and enable
-lingering deliberately if boot without login is desired. Back up the private
-directory including assignments.sqlite3; changing deployments does not
-automatically migrate reservation state. Docker Compose assumes rootful Docker
-with a non-root container user; rootless UID mapping needs separate validation.
+## English
 
-Broker tests cover signed destination JWT, configuration, affinity after
-restart, concurrent allocation, unavailable/removed hosts, drain/release,
-and read-only SSH inventory parsing. The actual Gunicorn/Authlib/Keycloak
-browser flow and native Windows/RAIL reconnection require an integration test.
+Clone of the Remote Desktop Gateway Manager and Remote Desktop Connection
+Manager consoles of Windows Server 2008 R2; the interface is German. It creates
+an rdpgw container configuration and an optional connection broker. Run it as a
+non-root user who may use Docker. Setup needs a DNS name with a trusted
+certificate and one confidential OIDC client (redirect URI
+`https://gateway.example.org/callback`), plus a second client for the broker
+(`https://gateway.example.org:8443/callback`), both with enforced MFA. If
+failover is enabled, users of an unreachable session host are moved to another
+one and lose access to the session on the old host. The English manual
+(`docs/handbuch/manual-en.pdf`) has the steps. Not yet tested with a live
+container, Keycloak and mstsc.

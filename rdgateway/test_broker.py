@@ -40,6 +40,16 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self.directory.release("one"), True)
         self.assertEqual(self.directory.assign("one", self.ready), B)
 
+    def test_failover_only_when_allowed(self):
+        self.directory.assign("one", self.ready)
+        self.assertEqual(self.directory.assign("one", {A: False, B: True}, failover=True), B)
+        # Danach bleibt der Benutzer auf dem neuen Host
+        self.assertEqual(self.directory.assign("one", self.ready, failover=True), B)
+        self.assertEqual(len(self.directory.list()), 1)
+        with self.assertRaises(Unavailable):
+            self.directory.assign("one", {A: False, B: False}, failover=True)
+        self.assertEqual(self.directory.list()[0]["target"], B)
+
     def test_removed_host_does_not_move(self):
         self.directory.assign("one", self.ready)
         with self.assertRaises(Unavailable):
