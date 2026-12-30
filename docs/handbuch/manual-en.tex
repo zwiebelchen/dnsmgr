@@ -567,19 +567,29 @@ If a step fails, inspect both sides before repeating it. Nothing is rolled back.
 
 
 \subsection{Setting up SYSVOL synchronization}\label{sec:sysvolsync}
-Package \prog{ice2k-sysvol} adds the local \prog{sysvolmgr} console. In \prog{dssite} choose \ui{Replikation\then SYSVOL verwalten...} (Replication, Manage SYSVOL), or use the button on the \prog{dcpromo} status page. Synchronization is one-way from the current PDC emulator to other Samba DCs in the same domain; it is neither FRS nor DFS-R. Edit GPOs and logon scripts only on the PDC, including in the local ice2k tools.
-\begin{enumerate}
-\item Install the package on both test DCs and verify DRS, an AD backup and the PDC role. The PDC requires OpenSSH with the Ed25519 host key on port 22, and root authentication using restricted forced-command keys only, no root password login. The console does not change sshd configuration.
-\item On the receiver set \texttt{read only = yes} in both existing \texttt{[sysvol]} and \texttt{[netlogon]} shares, check with \prog{testparm}, and actually reload Samba configuration in a maintenance window. Keep all other path and share settings.
-\item On the PDC open \ui{Source / PDC} and enable the source. Copy its SSH host key to the receiver through a trusted channel. On the receiver open \ui{Receiver}, save the FQDN and independently verified host key, then copy the receiver public key. The private key remains on the receiver.
-\item On the PDC choose \ui{Add...}, enter a unique receiver label and its verified public key. The tool manages only its marked entries in \file{/root/.ssh/authorized_keys}; the key can export only, not write or start an unrestricted shell. \ui{Revoke} removes the selected label.
-\item On the receiver fetch a preview, review added, changed and deleted paths, then apply the preview. A stale plan is rejected. Test AD replication with \prog{samba-tool drs showrepl}, ACLs with \prog{samba-tool ntacl sysvolcheck}, and GPO application from a test client. Reconnect existing SMB sessions.
-\item \ui{Start automatic sync} enables \prog{ice2k-sysvol.timer} (five minutes after each run completes). Check the status and \prog{journalctl -u ice2k-sysvol.service}. Deletions require another approved preview. When transferring the PDC role, disable the old export, enable the new PDC, authorize the key and apply a fresh preview.
-\end{enumerate}
+\shot[0.85]{sysvol}{SYSVOL replication on a receiver}
+Samba replicates Active Directory but not the SYSVOL folder with Group Policy and logon scripts. \prog{sysvolmgr} copies it from the PDC emulator to the other domain controllers. You can also open it in \prog{dssite} with \ui{Replikation\then SYSVOL verwalten...} \en{Replication, Manage SYSVOL} or from \prog{dcpromo}.
 \begin{achtung}
-Samba allocates Linux IDs differently on every domain controller. The receiver therefore maps them to its own IDs by SID, lets Samba store the permissions and verifies that they arrive unchanged; \file{idmap.ldb} is not touched. Local edits on a receiver, SIDs without an unambiguous local ID, unfinished AD replication, ACL errors and changes during transfer block the import. No automatic ACL reset or copy of AD/ID databases. The source sends a verified file tree including SHA-256 hashes, owners, mode and native ACL/NTACL attributes. Atomic exchange retains the previous tree under \file{/var/lib/samba/.ice2k-sysvol-*}. Test with your own clients before production use.
+Edit Group Policy and logon scripts on the PDC emulator only. Replication is one-way and not compatible with FRS or DFS-R in Windows.
 \end{achtung}
-On interruption, stop automatic sync and preserve \file{/var/lib/ice2k/sysvol/pending.json} and both trees. \ui{Recover interrupted sync} restores the original only if both digests match. Resolve local conflicts or modified trees manually in a maintenance window with a verified external backup; never blindly remove the baseline or journal. Full instructions, CLI and limits are in \file{sysvol/README.md}. Only the default SYSVOL directory on a local Linux filesystem with native xattrs/ACLs is supported (up to 512 MiB and 20,000 entries, no symlinks or mountpoints).
+\begin{enumerate}
+\item Install \prog{ice2k-sysvol} on both domain controllers. Check with \prog{samba-tool drs showrepl} that Active Directory replicates.
+\item The PDC emulator must run SSH on port 22 and allow root only with a key and forced command (\prog{PermitRootLogin forced-commands-only}).
+\item On the receiver set \texttt{read only = yes} for \texttt{[sysvol]} and \texttt{[netlogon]} in \file{smb.conf} and reload Samba.
+\item PDC emulator: \ui{Quelle freigeben...} \en{Enable source}, then bring the key from \ui{Hostschlüssel dieses Servers...} \en{Host key of this server} to the receiver through a trusted channel.
+\item Receiver: \ui{Quelle angeben...} \en{Specify source} with name and host key. The program then shows this server's own key.
+\item PDC emulator: \ui{Mitgliedschaften\then Mitglied hinzufügen...} \en{Memberships, Add member} with that key. It only permits reading SYSVOL.
+\item Receiver: \ui{Nach Änderungen suchen...} \en{Check for changes}, review the list, \ui{Änderungen übernehmen...} \en{Apply changes}.
+\item Test Group Policy with a client, then \ui{Zeitplan einschalten...} \en{Enable schedule}. The server now fetches new and changed files every five minutes.
+\end{enumerate}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Message} & \textbf{What to do}}
+Deletions need confirmation & \ui{Nach Änderungen suchen...}, review and apply. \\\addlinespace
+Conflict (\ui{Konflikt}) & SYSVOL was edited on the receiver. Disable the schedule, make the change on the PDC emulator, restore the receiver's previous state from backup. \\\addlinespace
+Not yet replicated & Active Directory differs. Wait, or replicate in \prog{dssite}. \\\addlinespace
+Import interrupted & \ui{Unterbrochene Übernahme wiederherstellen...} \en{Recover interrupted import}. If that fails, keep both folders and decide manually. \\\addlinespace
+PDC emulator moved & Disable the old source, make the shares writable on the new one and enable it, then continue from step 4. \\
+\end{tab}
+The previous state is kept under \file{/var/lib/samba/.ice2k-sysvol-*}. Limits: 512 MB and 20,000 files, SYSVOL in its default location. See \file{sysvol/README.md} for details.
 
 % =====================================================================
 \chapter{Networking}

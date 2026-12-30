@@ -567,19 +567,29 @@ Bricht ein Schritt ab, sehen Sie beide Seiten an, bevor Sie ihn wiederholen. Rü
 
 
 \subsection{SYSVOL-Replikation einrichten}\label{sec:sysvolsync}
-Das Paket \prog{ice2k-sysvol} ergänzt die lokale Konsole \prog{sysvolmgr}. Öffnen Sie in \prog{dssite} \ui{Replikation\then SYSVOL verwalten...} oder in \prog{dcpromo} die entsprechende Schaltfläche auf der Statusseite. Die Synchronisation läuft nur vom aktuellen PDC-Emulator zu anderen Samba-DCs derselben Domäne; sie ist weder FRS noch DFS-R. GPOs und Anmeldeskripte ausschließlich auf dem PDC bearbeiten, auch in lokalen ice2k-Werkzeugen.
-\begin{enumerate}
-\item Paket auf beiden Test-DCs installieren, DRS, Domänensicherung und PDC-Rolle prüfen. Der PDC benötigt OpenSSH mit Ed25519-Hostschlüssel auf Port 22 und Root-Anmeldung ausschließlich mit eingeschränktem Schlüssel/erzwungenem Befehl, keine Passwortanmeldung. Die Konsole ändert die sshd-Konfiguration nicht.
-\item Auf dem Empfänger in den vorhandenen Freigaben \texttt{[sysvol]} und \texttt{[netlogon]} jeweils \texttt{read only = yes} setzen, mit \prog{testparm} prüfen und die Samba-Konfiguration im Wartungsfenster tatsächlich neu laden. Keine anderen Pfade oder Einstellungen ändern.
-\item Auf dem PDC im Register \ui{Quelle / PDC} die Quelle freigeben. SSH-Hostschlüssel kopieren und über einen vertrauenswürdigen Kanal zum Empfänger bringen. Auf dem Empfänger im Register \ui{Empfänger} FQDN und geprüften Hostschlüssel speichern, öffentlichen Empfänger-Schlüssel kopieren. Der private Schlüssel verbleibt auf dem Empfänger.
-\item Auf dem PDC unter \ui{Hinzufügen...} eine eindeutige Empfängerkennung und dessen geprüften öffentlichen Schlüssel eintragen. Das Werkzeug verwaltet nur seine markierten Zeilen in \file{/root/.ssh/authorized_keys}; der Schlüssel darf nur exportieren, nicht schreiben oder eine freie Shell starten. Mit \ui{Widerrufen} die gewählte Kennung entfernen.
-\item Empfänger: \ui{Vorschau abrufen}, neue, geänderte und gelöschte Pfade prüfen, \ui{Vorschau anwenden} bestätigen. Ein veralteter Plan wird verworfen. AD-Replikation mit \prog{samba-tool drs showrepl}, ACLs mit \prog{samba-tool ntacl sysvolcheck} und Gruppenrichtlinien auf einem Test-Client prüfen; bestehende SMB-Sitzungen neu verbinden.
-\item \ui{Automatik starten} aktiviert den Timer \prog{ice2k-sysvol.timer} (fünf Minuten nach Abschluss eines Laufs). Status und \prog{journalctl -u ice2k-sysvol.service} kontrollieren. Löschungen brauchen erneut eine bestätigte Vorschau. Bei Wechsel des PDC alten Export sperren, neuen PDC freigeben, Schlüssel autorisieren und neue Vorschau anwenden.
-\end{enumerate}
+\shot[0.85]{sysvol}{SYSVOL-Replikation auf einem Empfänger}
+Samba repliziert das Active Directory, aber nicht den Ordner SYSVOL mit Gruppenrichtlinien und Anmeldeskripts. \prog{sysvolmgr} holt ihn vom PDC-Emulator auf die anderen Domänencontroller. Sie öffnen es auch in \prog{dssite} mit \ui{Replikation\then SYSVOL verwalten...} oder aus \prog{dcpromo}.
 \begin{achtung}
-Samba vergibt die Linux-IDs auf jedem Domänencontroller anders. Der Empfänger ordnet sie deshalb über die SIDs seinen eigenen zu, lässt Samba die Berechtigungen setzen und prüft, dass sie unverändert ankommen; \file{idmap.ldb} bleibt unberührt. Lokale Änderungen auf dem Empfänger, SIDs ohne eindeutige lokale ID, nicht abgeschlossene AD-Replikation, ACL-Fehler und Änderungen während der Übertragung blockieren die Übernahme. Keine automatische ACL-Rücksetzung oder Kopie von AD-/ID-Datenbanken. Die Quelle überträgt einen geprüften Dateibaum mit SHA-256, Eigentümer, Modus und nativen ACL-/NTACL-Attributen. Der atomare Austausch behält den alten Baum unter \file{/var/lib/samba/.ice2k-sysvol-*}. Vor produktivem Einsatz mit eigenen Clients testen.
+Ändern Sie Gruppenrichtlinien und Anmeldeskripts nur auf dem PDC-Emulator. Die Replikation geht nur in eine Richtung und ist nicht mit FRS oder DFS-R von Windows kompatibel.
 \end{achtung}
-Bei einer Unterbrechung Automatik stoppen, \file{/var/lib/ice2k/sysvol/pending.json} und beide Bäume erhalten. \ui{Abbruch wiederherstellen} stellt den alten Baum nur dann wieder her, wenn beide Prüfsummen passen. Bei lokalen Konflikten oder veränderten Bäumen manuell im Wartungsfenster und mit geprüfter externer Sicherung auflösen; niemals den Baseline-/Journalzustand blind löschen. Vollständige Details, CLI und Grenzen stehen in \file{sysvol/README.md}. Unterstützt wird das Standard-SYSVOL-Verzeichnis auf einem lokalen Linux-Dateisystem mit nativen xattrs/ACLs (bis 512 MiB und 20\,000 Einträge, keine Symlinks/Mountpunkte).
+\begin{enumerate}
+\item Paket \prog{ice2k-sysvol} auf beiden Domänencontrollern installieren. Mit \prog{samba-tool drs showrepl} prüfen, ob das Active Directory repliziert.
+\item Auf dem PDC-Emulator muss SSH auf Anschluss 22 laufen und root nur mit Schlüssel und festem Befehl zulassen (\prog{PermitRootLogin forced-commands-only}).
+\item Auf dem Empfänger in \file{smb.conf} bei \texttt{[sysvol]} und \texttt{[netlogon]} \texttt{read only = yes} setzen und Samba neu laden.
+\item PDC-Emulator: \ui{Quelle freigeben...}, dann \ui{Hostschlüssel dieses Servers...} auf einem vertrauenswürdigen Weg zum Empfänger bringen.
+\item Empfänger: \ui{Quelle angeben...} mit Namen und Hostschlüssel. Das Programm zeigt danach den Schlüssel dieses Servers.
+\item PDC-Emulator: \ui{Mitgliedschaften\then Mitglied hinzufügen...} mit diesem Schlüssel. Er erlaubt nur das Lesen von SYSVOL.
+\item Empfänger: \ui{Nach Änderungen suchen...}, Liste ansehen, \ui{Änderungen übernehmen...}.
+\item Gruppenrichtlinien mit einem Testclient prüfen, dann \ui{Zeitplan einschalten...}. Ab jetzt holt der Server alle fünf Minuten neue und geänderte Dateien.
+\end{enumerate}
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Meldung} & \textbf{Was tun}}
+Löschungen müssen Sie selbst bestätigen & \ui{Nach Änderungen suchen...}, ansehen und übernehmen. \\\addlinespace
+Konflikt & SYSVOL wurde auf dem Empfänger geändert. Zeitplan ausschalten, Änderung auf dem PDC-Emulator nachtragen, alten Stand des Empfängers aus der Sicherung zurückholen. \\\addlinespace
+Noch nicht repliziert & Active Directory ist noch nicht auf gleichem Stand. Abwarten oder in \prog{dssite} replizieren. \\\addlinespace
+Übernahme wurde unterbrochen & \ui{Unterbrochene Übernahme wiederherstellen...}. Geht das nicht, beide Ordner aufheben und von Hand entscheiden. \\\addlinespace
+PDC-Emulator hat gewechselt & Alte Quelle sperren, auf dem neuen die Freigaben beschreibbar machen und freigeben, dann ab Schritt 4. \\
+\end{tab}
+Der vorige Stand bleibt unter \file{/var/lib/samba/.ice2k-sysvol-*} erhalten. Grenzen: 512 MB und 20\,000 Dateien, SYSVOL am üblichen Ort. Weitere Einzelheiten stehen in \file{sysvol/README.md}.
 
 % =====================================================================
 \chapter{Netzwerk}
