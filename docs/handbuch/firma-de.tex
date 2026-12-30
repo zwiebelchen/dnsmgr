@@ -1,0 +1,51 @@
+% firma-de.tex -- die Beispielfirma, roter Faden des Handbuchs
+\chapter{Die Firma Berg \& Kurz}\label{ch:firma}
+Dieses Handbuch erzählt nebenbei eine Geschichte. Clara Berg und David Kurz bauen Fahrräder und gründen eine Firma. Am ersten Tag gibt es zwei Notebooks und einen Drucker vom Vorgänger. Ein Jahr später arbeiten vierzig Personen an drei Orten. Sie sind für die Computer zuständig.
+
+Jeder Schritt entsteht aus einem Bedarf der Firma. In den gelben Kästen lesen Sie, was gerade los ist und wozu das Programm hier dient. Wer es eilig hat, überspringt sie.
+
+\section{Die Personen}
+\begin{longtab}{L{32mm}L{24mm}L{92mm}}{\textbf{Name} & \textbf{Konto} & \textbf{Arbeit und Bedarf}}
+Clara Berg & \prog{cberg} & Geschäftsführung und Vertrieb. Viel unterwegs, arbeitet am Notebook und Handy. \\\addlinespace
+David Kurz & \prog{dkurz} & Verwaltung und Buchhaltung. Seine Dateien darf sonst fast niemand sehen. \\\addlinespace
+Fatma Yilmaz & \prog{fyilmaz} & Konstruktion. Braucht ein Zeichenprogramm, das nur auf dem Server läuft. \\\addlinespace
+Erik Lang & \prog{elang} & Außendienst. Arbeitet aus dem Hotel, vom Kunden und von zu Hause. \\\addlinespace
+Georg Holt & \prog{gholt} & Werkstatt. Teilt sich einen Computer mit drei Kollegen und druckt Aufträge. \\\addlinespace
+Nele Brandt & \prog{nbrandt} & fängt im Mai an, kommt im Kochbuch vor: Eintritt, Wechsel, Austritt. \\\addlinespace
+Sie & \prog{adm-sie} & Administration. Zwei Konten: eines für die tägliche Arbeit, eines zum Verwalten. \\
+\end{longtab}
+
+\section{Was wann gebraucht wird}
+\begin{longtab}{L{24mm}L{66mm}L{58mm}}{\textbf{Zeitpunkt} & \textbf{Was die Firma braucht} & \textbf{Programm und Kapitel}}
+Woche 1 & Alle Geräte bekommen von selbst eine Adresse und finden einander über Namen. & \prog{dcpromo}, \prog{dnsmgr}, \prog{dhcpmgr}: Kapitel~\ref{ch:dc} \\\addlinespace
+Woche 1 & Fünf Personen, ein Konto für alles & \prog{dsadmin}: Kapitel~\ref{ch:benutzer} \\\addlinespace
+Woche 2 & Alle Computer in der Domäne & Kapitel~\ref{ch:clients} \\\addlinespace
+Woche 2 & Gemeinsame Ordner, die nicht jeder sehen darf & \prog{compmgmt}: Kapitel~\ref{ch:dateien} \\\addlinespace
+Woche 3 & Der Netzwerkdrucker im Flur & \prog{printmgr}: Kapitel~\ref{ch:drucker} \\\addlinespace
+Monat 2 & Jeder Computer gleich eingerichtet, Programme kommen von selbst & \prog{gpmc}: Kapitel~\ref{ch:gpo} und \ref{ch:software} \\\addlinespace
+Monat 2 & WLAN mit eigenem Konto & \prog{certsrv}, \prog{ias}: Kapitel~\ref{ch:wlan} \\\addlinespace
+Monat 3 & Erik geht auf Reisen. & \prog{rras}: Kapitel~\ref{ch:vpn} \\\addlinespace
+Monat 4 & E-Mail und gemeinsame Kalender & \prog{exsetup}, \prog{exadmin}: Teil~IV \\\addlinespace
+Monat 5 & Fatmas Zeichenprogramm auf jedem Gerät, auch im Browser & \prog{remoteapp}: Kapitel~\ref{ch:ts} \\\addlinespace
+Monat 6 & Website und Intranet & \prog{inetmgr}: Abschnitt~\ref{sec:inetmgr} \\\addlinespace
+Monat 8 & Eine Außenstelle in Kiel & \prog{dssite}, \prog{dfs}: Kapitel~\ref{ch:ad} \\\addlinespace
+Monat 10 & Ein Ausfall kostet jetzt Geld: zweiter Domänencontroller, Dateiserver mit Ausfallschutz & Kapitel~\ref{ch:hyperv} \\\addlinespace
+von Anfang an & Sicherung und Überwachung & \prog{ntbackup}: Kapitel~\ref{ch:sicherung} \\
+\end{longtab}
+
+\section{Namen und Adressen im Beispiel}
+\begin{tab}{L{38mm}L{112mm}}{\textbf{Was} & \textbf{Wert}}
+Domäne & \prog{firma.example}, kurz \prog{FIRMA} \\
+\prog{srv1} & \prog{192.168.1.10}: Domänencontroller, DNS, DHCP \\
+\prog{srv2} & \prog{192.168.1.11}: Dateien, Drucker \\
+\prog{srv3} & \prog{192.168.1.12}: Websites, E-Mail \\
+\prog{srv4} & \prog{192.168.1.13}: Programme für alle (RemoteApp), Browserzugang \\
+\prog{drucker1} & \prog{192.168.1.30}: Netzwerkdrucker im Flur \\
+\prog{ap1} & \prog{192.168.1.31}: WLAN-Zugangspunkt \\
+\prog{pc01}, \prog{nb-elang} & ein Arbeitsplatz, Eriks Notebook; Adresse vom DHCP-Server \\
+Außenstelle Kiel & Netz \prog{192.168.2.0/24}, Server \prog{kiel1} \\
+\end{tab}
+Mit nur einem Server lesen Sie überall \prog{srv1}. Trennen können Sie später.
+\begin{hinweis}
+Namen auf \prog{.example} sind für Anleitungen reserviert und funktionieren im Internet nicht. Setzen Sie Ihre eigenen ein.
+\end{hinweis}

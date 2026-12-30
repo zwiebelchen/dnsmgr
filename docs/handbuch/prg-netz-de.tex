@@ -1,0 +1,324 @@
+% prg-netz-de.tex -- Teil III, Netzwerk: DNS, DHCP, Routing und RAS, RADIUS
+\chapter{Netzwerk}\label{ch:netzwerk}
+
+% ---------------------------------------------------------------------
+\section{DNS (dnsmgr)}\label{sec:dns}
+\steckbrief{Übersetzt Namen in Adressen: Aus \prog{srv2.firma.example} wird \prog{192.168.1.11}.}{\menuweg{DNS}}{dnsmgr}{alle Versionen; Stubzonen und bedingte Weiterleitung ab \prog{tools=srv03}}{BIND 9; auf einem Domänencontroller zusätzlich Samba}
+
+\subsection*{Wozu brauche ich das?}
+Computer finden einander nur über Adressen. Menschen merken sich Namen. DNS ist das Telefonbuch dazwischen. In einer Domäne geht ohne DNS nichts: Ein Client fragt es sogar, welcher Server ihn anmeldet. \textbf{Klemmt etwas im Netz, prüfen Sie zuerst DNS.}
+
+\begin{firma}{der Drucker heißt jetzt \prog{drucker1}}
+Der Drucker im Flur hat die Adresse \prog{192.168.1.30}. Die kann sich niemand merken, und tauscht jemand das Gerät, müsste man sie überall ändern. Mit einem DNS-Eintrag heißt er für alle \prog{drucker1}.
+\end{firma}
+
+\subsection*{Begriffe}
+\begin{longtab}{L{40mm}L{108mm}}{\textbf{Begriff} & \textbf{Bedeutung}}
+Zone & ein Abschnitt des Telefonbuchs, meist eine Domäne: \prog{firma.example} \\
+Forward-Lookupzone & Name \then Adresse. Der übliche Fall. \\
+Reverse-Lookupzone & Adresse \then Name. Hilft bei Protokollen, Mailserver verlangen sie. \\
+Active Directory-integriert & Die Zone liegt in der AD-Datenbank und kommt von selbst auf alle Domänencontroller. \\
+Primäre Zone & Die Zone liegt in einer Datei auf diesem Server. Hier wird geändert. \\
+Sekundäre Zone & Kopie einer Zone von einem anderen Server, nur lesbar \\
+Stubzone & merkt sich nur, welche Server für eine Zone zuständig sind (ab 2003) \\
+Weiterleitung & Server, an den alle Fragen gehen, die dieser nicht beantworten kann \\
+\end{longtab}
+
+\shot{dns}{DNS-Verwaltung mit Zonen aus Dateien und aus Active Directory}
+
+\subsection*{Eintrag anlegen}
+\begin{enumerate}
+\item Links \ui{Forward-Lookupzonen} öffnen und die Zone wählen, etwa \prog{firma.example}.
+\item \ui{Vorgang\then Neuer Host...}: Name \prog{drucker1}, Adresse \prog{192.168.1.30}. \ui{Entsprechenden PTR-Eintrag erstellen} legt die Rückrichtung gleich mit an, wenn es die Reverse-Lookupzone gibt.
+\item \ui{Host hinzufügen}. Der Dialog bleibt offen für den nächsten Eintrag, \ui{Fertig stellen} schließt ihn.
+\end{enumerate}
+
+\begin{longtab}{L{44mm}L{20mm}L{84mm}}{\textbf{Befehl an der Zone} & \textbf{Typ} & \textbf{Wann}}
+\ui{Neuer Host...} & A & ein Gerät mit seiner IPv4-Adresse \\\addlinespace
+\ui{Neuer Alias...} & CNAME & zweiter Name für ein Gerät: \prog{intranet} zeigt auf \prog{srv3}. Zieht das Intranet um, ändern Sie nur den Alias. \\\addlinespace
+\ui{Neuer Mail-Exchanger...} & MX & nennt den Server, der E-Mail für die Domäne annimmt. Kleinere Priorität wird zuerst versucht. \\\addlinespace
+\ui{Neuer Zeiger...} & PTR & nur in Reverse-Lookupzonen: Adresse zu Name \\\addlinespace
+\ui{Neue Domäne...} & -- & Unterordner in der Zone, etwa \prog{kiel.firma.example} \\\addlinespace
+\ui{Neue Delegierung...} & NS & gibt einen Unterbereich an andere DNS-Server ab \\\addlinespace
+\ui{Andere neue Einträge...} & AAAA & IPv6-Adresse eines Geräts \\
+ & NS & weiterer zuständiger Server \\
+ & SRV & sagt, welcher Server einen Dienst anbietet, etwa \prog{\_sip.\_tcp} \\
+ & TXT & freier Text, zum Beispiel für SPF bei E-Mail \\
+\end{longtab}
+
+\subsection*{Zone anlegen}
+\begin{enumerate}
+\item \ui{Forward-Lookupzonen} oder \ui{Reverse-Lookupzonen} wählen, \ui{Vorgang\then Neue Zone...}.
+\item Art wählen: Active Directory-integriert (nur auf einem Domänencontroller), primär oder sekundär, ab 2003 auch Stubzone.
+\item Name eingeben. Bei Reverse-Lookupzonen genügt die Netzwerkkennung \prog{192.168.1}, den Rest berechnet der Assistent.
+\end{enumerate}
+\begin{achtung}
+Ein Host-Eintrag braucht immer eine Zone. Für Namen unter Ihrer Domäne, etwa \prog{apps.firma.example}, gibt es sie schon: Legen Sie den Host in der Active Directory-integrierten Zone \prog{firma.example} an. Im Windows-2000-kompatiblen Modus wäre eine zweite, primäre Zone mit demselben Namen wirkungslos, weil Samba sie nie fragt. \prog{dnsmgr} legt so eine Zone nicht an und bietet an, eine vorhandene zu löschen.
+\end{achtung}
+
+\subsection*{Alle übrigen Befehle}
+\begin{longtab}{L{54mm}L{94mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\multicolumn{2}{@{}l}{\textbf{Am Server}} \\
+\ui{Eigenschaften\then Weiterleitungen} & Hierhin gehen alle Fragen, die der Server nicht selbst beantwortet, meist an den Router oder den Anbieter. Ab 2003 je Domäne eine eigene Liste (bedingte Weiterleitung). \\\addlinespace
+\ui{Alterung/Aufräumvorgang für alle Zonen festlegen...} & löscht Einträge, die Computer selbst angelegt und lange nicht erneuert haben \\\addlinespace
+\ui{Serverdatendateien aktualisieren} & schreibt alle Zonen sofort auf die Festplatte \\\addlinespace
+\ui{Cache löschen} & vergisst gemerkte Antworten. Nötig, wenn ein fremder Name eine neue Adresse hat und der Server noch die alte nennt. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{An einer Zone}} \\
+\ui{Eigenschaften} & Art, Datei, Zeitwerte; bei AD-Zonen die Replikation: Domäne oder Gesamtstruktur. \ui{Alterung...} für nur diese Zone. \\\addlinespace
+\ui{Neu laden} & liest eine Dateizone neu ein, nach Änderungen von Hand \\\addlinespace
+\ui{Übertragung vom Master} & holt eine sekundäre Zone sofort neu \\\addlinespace
+\ui{Löschen} & entfernt Zone oder Eintrag. Die Zone der Domäne selbst und \prog{\_msdcs} sind geschützt. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Menü Ansicht}} \\
+\ui{Filter...} & zeigt nur Namen mit einem bestimmten Anfang oder Bestandteil \\
+\end{longtab}
+Vor jeder Übernahme prüft \prog{named-checkconf} die Konfiguration. Lehnt es sie ab, bleibt der alte Stand.
+
+\subsection*{Client anbinden}
+Der Client muss \emph{diesen} Server fragen. Die Adresse bekommt er über DHCP (Option 006, nächster Abschnitt). Von Hand unter Windows: \ui{Einstellungen\then Netzwerk und Internet\then Hardwareeigenschaften\then DNS-Serverzuweisung\then Bearbeiten}. Unter Linux steht der Server in \file{/etc/resolv.conf} oder im NetworkManager.
+
+\subsection*{Testen}
+\begin{lstlisting}
+nslookup drucker1.firma.example          Windows: Name zu Adresse
+nslookup 192.168.1.30                    Rückrichtung
+ipconfig /flushdns                       gemerkte Antworten am Client löschen
+host drucker1.firma.example 192.168.1.10 Linux: genau diesen Server fragen
+host debian.org 192.168.1.10             klappt die Weiterleitung?
+\end{lstlisting}
+\begin{longtab}{L{60mm}L{88mm}}{\textbf{Ergebnis} & \textbf{Bedeutung}}
+\prog{Non-existent domain}, \prog{NXDOMAIN} & Der Server antwortet, kennt den Namen aber nicht: Eintrag fehlt oder Tippfehler. \\\addlinespace
+\prog{timed out} & Der Server antwortet nicht: Dienst beendet, Firewall (Port 53, UDP und TCP) oder falsche Adresse. \\\addlinespace
+Es antwortet ein anderer Server & Am Client ist der Router als DNS-Server eingetragen. \\\addlinespace
+Interne Namen gehen, Internet nicht & Weiterleitung prüfen. \\
+\end{longtab}
+
+% ---------------------------------------------------------------------
+\section{DHCP (dhcpmgr)}\label{sec:dhcp}
+\steckbrief{Gibt jedem Gerät im Netz von selbst eine Adresse und nennt ihm Router und DNS-Server.}{\menuweg{DHCP}}{dhcpmgr}{alle Versionen; Sichern ab \prog{srv03}, IPv6 ab \prog{srv08}, Failover ab \prog{srv12}}{Kea (\prog{kea-dhcp4-server}, für IPv6 \prog{kea-dhcp6-server})}
+
+\subsection*{Wozu brauche ich das?}
+Jedes Gerät braucht eine eigene Adresse. Ohne DHCP müssten Sie sie an jedem Computer, Handy und Drucker eintippen und dürften keine doppelt vergeben. Mit DHCP steckt man das Kabel ein, und es funktioniert.
+
+\begin{firma}{Georgs neuer Computer}
+Georg stellt einen Computer in die Werkstatt und steckt das Netzwerkkabel ein. Der Computer ruft ins Netz: \emph{Wer hat eine Adresse für mich?} Der Server antwortet: \emph{Nimm 192.168.1.104, der Router ist 192.168.1.1, Namen fragst du bei 192.168.1.10. Das gilt acht Tage.} Diese Zusage auf Zeit heißt \emph{Lease}.
+\end{firma}
+
+\shot{dhcp}{DHCP-Verwaltung}
+
+\subsection*{Der Baum}
+\begin{longtab}{L{40mm}L{108mm}}{\textbf{Eintrag} & \textbf{Inhalt}}
+Bereich & ein Netz, in dem der Server Adressen verteilt \\
+\ui{Adresspool} & von wo bis wo verteilt wird, und welche Adressen ausgeschlossen sind \\
+\ui{Adressleases} & wer gerade welche Adresse hat und wie lange \\
+\ui{Reservierungen} & Geräte, die immer dieselbe Adresse bekommen \\
+\ui{Bereichsoptionen} & was der Server den Geräten in diesem Bereich mitteilt \\
+\ui{Serveroptionen} & dasselbe für alle Bereiche. Der Bereich geht vor. \\
+\end{longtab}
+
+\subsection*{Bereich einrichten}
+\begin{enumerate}
+\item Schalten Sie den DHCP-Server des Routers ab. In einem Netz darf nur einer Adressen vergeben.
+\item Server wählen, \ui{Vorgang\then Neuer Bereich...}: Name \prog{Firma}, \prog{192.168.1.100} bis \prog{192.168.1.199}, Maske \prog{255.255.255.0}.
+\item Rechtsklick auf \ui{Bereichsoptionen\then Optionen konfigurieren...}:
+\begin{tab}{L{45mm}L{38mm}L{56mm}}{\textbf{Option} & \textbf{Beispiel} & \textbf{Wozu}}
+003 Router & \prog{192.168.1.1} & der Weg ins Internet \\
+006 DNS-Server & \prog{192.168.1.10} & nur der Domänencontroller \\
+015 Domänenname & \prog{firma.example} & \prog{srv1} genügt dann als Name \\
+051 Verbindungsdauer & 8 Tage & wie lange eine Adresse gilt \\
+\end{tab}
+\end{enumerate}
+\begin{achtung}
+Tragen Sie bei 006 nie zusätzlich den Router ein. Windows fragt irgendwann den zweiten Server, der die Domäne nicht kennt. Anmeldungen scheitern dann scheinbar zufällig.
+\end{achtung}
+
+\subsection*{Alle Befehle}
+\begin{longtab}{L{54mm}L{94mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\multicolumn{2}{@{}l}{\textbf{Am Server}} \\
+\ui{Neuer Bereich...} & siehe oben. Für ein zweites Netz, etwa Gäste, ein zweiter Bereich. \\\addlinespace
+\ui{Statistik anzeigen...} & Start, Betriebszeit, wie viele Adressen verwendet und frei sind \\\addlinespace
+\ui{Konflikterkennung...} & fragt vor jeder Vergabe mit einem Ping, ob die Adresse schon benutzt wird \\\addlinespace
+\ui{Failover konfigurieren...} & zweiter Server übernimmt beim Ausfall (ab 2012, siehe unten) \\\addlinespace
+\ui{Sichern...}, \ui{Wiederherstellen...} & Bereiche, Reservierungen und Leases in einen neuen Ordner schreiben und zurückholen (ab 2003) \\\addlinespace
+\ui{Alle Tasks\then Starten}, \ui{Beenden}, \ui{Neu starten} & den Dienst steuern. Nach Änderungen startet er von selbst neu. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Am Bereich}} \\
+\ui{Eigenschaften} & Name, erste und letzte Adresse, Gültigkeitsdauer \\\addlinespace
+\ui{Deaktivieren}, \ui{Aktivieren} & Bereich vorübergehend abschalten. Vergebene Adressen gelten bis zu ihrem Ablauf. \\\addlinespace
+\ui{Neuer ausgeschlossener Bereich...} & Adressen im Pool, die nicht verteilt werden, weil sie fest vergeben sind \\\addlinespace
+\ui{Neue Reservierung...} & feste Adresse für ein Gerät. Nötig ist seine MAC-Adresse, sie steht auf dem Gerät oder unter \ui{Adressleases}. \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{An einem Lease oder einer Reservierung}} \\
+\ui{Löschen} & gibt die Adresse frei. Das Gerät behält sie, bis es neu fragt. \\\addlinespace
+\ui{Eigenschaften}, \ui{Optionen konfigurieren...} & Reservierung ändern oder dem Gerät eigene Optionen geben \\
+\end{longtab}
+Jede Änderung prüft Kea vorab. Lehnt es sie ab, bleibt der alte Stand.
+\begin{hinweis}
+\textbf{Feste Adresse am Gerät oder Reservierung?} Server bekommen ihre Adresse fest im System, damit sie ohne DHCP starten. Für Drucker und Zugangspunkte ist die Reservierung bequemer: Sie ändern alles an einer Stelle.
+\end{hinweis}
+
+\subsection*{Client anbinden}
+Es ist nichts zu tun. Windows, Linux, Handys und Drucker fragen ab Werk nach DHCP. Hat jemand eine feste Adresse eingetragen: Windows \ui{Einstellungen\then Netzwerk und Internet\then IP-Zuweisung\then Automatisch (DHCP)}; Debian in \file{/etc/network/interfaces} die Zeile \prog{iface ens18 inet dhcp}.
+
+\subsection*{Testen}
+\begin{lstlisting}
+ipconfig /all        Windows: Adresse, Router, DNS-Server, DHCP-Server
+ipconfig /release    Adresse zurückgeben
+ipconfig /renew      neu fragen
+ip addr              Linux: Adresse anzeigen
+\end{lstlisting}
+Danach muss das Gerät unter \ui{Adressleases} stehen (\key{F5}).
+\begin{longtab}{L{60mm}L{88mm}}{\textbf{Befund} & \textbf{Ursache}}
+Adresse beginnt mit \prog{169.254} & Kein DHCP-Server hat geantwortet: Dienst beendet, Bereich deaktiviert, falsches Netz oder Kabel. \\\addlinespace
+Adresse stimmt, aber DNS-Server ist der Router & Der DHCP-Server des Routers läuft noch. \prog{ipconfig /all} nennt den Server, der geantwortet hat. \\\addlinespace
+\emph{IP-Adresskonflikt} & Zwei Geräte haben dieselbe Adresse. Feste Adressen aus dem Pool ausschließen. \\\addlinespace
+Neue Geräte bekommen nichts, alte schon & Pool voll. Statistik ansehen, Bereich vergrößern oder Gültigkeitsdauer verkürzen. \\
+\end{longtab}
+
+\subsection*{Konflikterkennung}
+Ein bis zwei Versuche genügen. Dafür ist Kea~3 aus den Debian-13-Backports nötig; fehlt es, bietet das Programm die Installation an. Geräte, die Pings nicht beantworten, erkennt das nicht. Fest vergebene Adressen deshalb weiterhin ausschließen.
+
+\subsection*{IPv6 (ab 2008)}
+\shot{dhcpv6}{IPv4 und IPv6 in getrennten Zweigen}
+\begin{enumerate}
+\item Fehlt der DHCPv6-Dienst, den Eintrag unter \ui{IPv6} doppelklicken und ihn installieren.
+\item Rechtsklick auf \ui{IPv6}\then \ui{Neuer Bereich...}: Präfix, Adresspool, Leasedauer und DNS-Server eingeben.
+\item Unter \ui{Bindungen...} die Netzwerkkarten auswählen, über die der Server Adressen verteilt.
+\item Den Dienst starten, wenn das Programm danach fragt, oder später über \ui{Alle Tasks\then Starten}.
+\end{enumerate}
+Ein Standardgateway verteilt DHCPv6 nicht. Das machen die Router mit Routerankündigungen. Dort muss auch eingestellt sein, dass die Clients DHCPv6 verwenden (M-Flag).
+
+Für \ui{Neue Reservierung...} brauchen Sie die DUID des Geräts, nicht die MAC-Adresse. Windows zeigt sie mit \prog{ipconfig /all}. Die Adresse muss außerhalb des Adresspools liegen. Bereiche und Reservierungen lassen sich erst löschen, wenn in der Leasedatei nichts mehr steht.
+
+\subsection*{Failover (ab 2012)}
+Zwei DHCP-Server teilen sich die Bereiche. Fällt einer aus, verteilt der andere weiter Adressen. Beide brauchen Kea~3.
+\begin{enumerate}
+\item Auf beiden Servern dieselben Bereiche, Reservierungen und Optionen anlegen. Der zweite Server darf noch keine Leases haben.
+\item Für jeden Server ein Zertifikat mit seiner IP-Adresse unter \file{/etc/kea/ha} ablegen, ausgestellt von einer gemeinsamen Zertifizierungsstelle. In der Firewall den TCP-Port 8005 nur zwischen den beiden Servern öffnen.
+\item Auf beiden Servern den DHCP-Dienst beenden.
+\item Auf beiden \ui{Failover konfigurieren...} mit denselben Angaben ausfüllen; nur \ui{Dieser Server ist} und die Zertifikate unterscheiden sich. Bei \ui{Hot Standby} arbeitet der zweite Server erst beim Ausfall, bei \ui{Lastenausgleich} arbeiten beide.
+\item Zeigen beide dieselbe Prüfsumme, den Dienst auf beiden starten.
+\end{enumerate}
+Danach zeigt derselbe Menüpunkt den Zustand beider Server. Vor Arbeiten am Partner auf dem anderen Server \ui{Partner warten} wählen, nach der Rückkehr \ui{Wartung beenden}. Solange das Paar besteht, sind Änderungen an Bereichen gesperrt, weil sie sonst nur auf einem Server ankämen.
+\begin{achtung}
+Schalten Sie das automatische Umschalten nur ein, wenn die Verbindung zwischen den Servern verlässlich ist. Reißt nur sie ab, verteilen sonst beide Server dieselben Adressen.
+\end{achtung}
+Konflikterkennung, IPv6 mit echten Clients und Failover zwischen zwei Servern sind noch nicht im Betrieb erprobt.
+
+% ---------------------------------------------------------------------
+\section{Routing, VPN und Paketfilter (rras)}\label{sec:rras}
+\steckbrief{Verbindet Netze: Zugang von unterwegs (VPN), Internet für ein privates Netz (NAT), feste Wege zwischen Netzen (Routen) und Firewall-Regeln.}{\menuweg{Routing und RAS}}{rras}{alle Versionen}{Linux-Kernel, nftables, WireGuard, OpenVPN, strongSwan}
+
+\subsection*{Wozu brauche ich das?}
+\begin{firma}{Erik sitzt im Hotel}
+Erik braucht die Preisliste vom Server. Die Freigabe ins Internet zu stellen, wäre leichtsinnig. Ein VPN baut stattdessen einen verschlüsselten Tunnel vom Notebook in die Firma. Für Erik sieht es aus, als säße er im Büro.
+\end{firma}
+\begin{tab}{L{52mm}L{96mm}}{\textbf{Rolle im Assistenten} & \textbf{Wann}}
+\ui{Internetverbindungsserver} & Der Server verbindet ein privates Netz mit dem Internet (NAT). Haben Sie einen Router, brauchen Sie das nicht. \\\addlinespace
+\ui{VPN-Server} & Personen sollen von außen ins Firmennetz. \\\addlinespace
+\ui{Netzwerkrouter} & Der Server leitet zwischen eigenen Netzen weiter, ohne Adressen zu übersetzen. \\\addlinespace
+\ui{Manuell konfigurierter Server} & schaltet nur die Weiterleitung ein, den Rest machen Sie selbst \\
+\end{tab}
+\shot{rras}{Routing und RAS}
+Einschalten: Rechtsklick auf den Server\then \ui{Routing und RAS konfigurieren und aktivieren}. \ui{Routing und RAS deaktivieren} schaltet alles wieder ab.
+
+\subsection*{Der Baum}
+\begin{longtab}{L{58mm}L{90mm}}{\textbf{Eintrag} & \textbf{Inhalt und Befehle}}
+\ui{Routingschnittstellen} & Netzwerkanschlüsse und VPN-Schnittstellen. \ui{Eingabefilter...} und \ui{Ausgabefilter...} legen fest, welche IPv4-Pakete durchdürfen. \\\addlinespace
+\ui{Ports} & eingerichteter VPN-Dienst und verbundene Gegenstellen \\\addlinespace
+\ui{RAS-Clients} & \ui{Neuer Client...}, \ui{Konfiguration exportieren...}, \ui{Löschen}. \ui{Angaben für Clients...}: öffentliche Adresse, Netze, DNS-Server und Domäne für alle neuen Konfigurationen. \ui{CA-Zertifikat exportieren...} und \ui{Serverzertifikat exportieren...} bei OpenVPN und strongSwan. \\\addlinespace
+\ui{IP-Routing\then Allgemein} & Adressen und Zustand der Schnittstellen \\\addlinespace
+\ui{IP-Routing\then Statische Routen} & \ui{Neue Statische Route...}: \emph{Netz 192.168.2.0/24 erreichst du über 192.168.1.20.} \\\addlinespace
+\ui{IP-Routing\then Netzwerkadressübersetzung (NAT)} & \ui{Neue Schnittstelle...}, Weiterleitungen, \ui{Zuordnungen anzeigen...} \\
+\end{longtab}
+
+\subsection*{VPN-Server}
+\begin{tab}{L{24mm}L{34mm}L{42mm}L{44mm}}{\textbf{Dienst} & \textbf{Ports} & \textbf{Zugang} & \textbf{Wann}}
+WireGuard & UDP 51820 & Schlüsselpaar je Gerät & Vorgabe: schnell, einfach \\
+OpenVPN & UDP 1194 & Zertifikat je Gerät & vorhandene Clients können nur das \\
+strongSwan & UDP 500, 4500, ESP & Benutzer und Kennwort (IKEv2) & eingebauter Client in Windows und iPhone \\
+\end{tab}
+Die Einrichtung Schritt für Schritt samt Router, Notebook und Test steht in Kapitel~\ref{ch:vpn}.
+
+\textbf{Client anbinden:}
+\begin{longtab}{L{28mm}L{120mm}}{\textbf{Dienst} & \textbf{Am Gerät}}
+WireGuard & Programm von \prog{wireguard.com} oder aus dem App-Store. \ui{Tunnel aus Datei importieren}. Linux: Datei nach \file{/etc/wireguard/firma.conf}, dann \prog{wg-quick up firma}. \\\addlinespace
+OpenVPN & \emph{OpenVPN Connect} installieren, die exportierte \file{.ovpn}-Datei öffnen. Linux: \prog{sudo openvpn --config elang.ovpn}. \\\addlinespace
+strongSwan & CA-Zertifikat auf dem Gerät als vertrauenswürdig installieren. Windows: \ui{Einstellungen\then Netzwerk und Internet\then VPN\then VPN hinzufügen}, Typ \ui{IKEv2}, Anmeldung \ui{Benutzername und Kennwort}. \\
+\end{longtab}
+\begin{hinweis}
+Den privaten Schlüssel eines WireGuard-Clients speichert der Server nicht. Sichern Sie die Konfiguration sofort nach dem Anlegen. \ui{Konfiguration exportieren...} liefert später nur eine Vorlage ohne diesen Schlüssel.
+\end{hinweis}
+Wird ein OpenVPN-Client gelöscht, bleibt ein bereits ausgegebenes Zertifikat gültig, denn eine Sperrliste gibt es noch nicht.
+
+\subsection*{Gemeinsamer Internetzugang (NAT)}\label{sec:nat}
+Der Server braucht dafür zwei Netzwerkanschlüsse.
+\begin{enumerate}
+\item Beim Aktivieren die Rolle \ui{Internetverbindungsserver} wählen und die Schnittstelle angeben, die ins Internet führt.
+\item Bei den Computern im privaten Netz die private Adresse des Servers als Standardgateway eintragen, am einfachsten im DHCP (Option 003).
+\end{enumerate}
+\textbf{Dienst von außen erreichbar machen} (Portweiterleitung): \ui{Eigenschaften} der öffentlichen Schnittstelle unter \ui{Netzwerkadressübersetzung (NAT)}, \ui{Hinzufügen...}, Dienst wählen, etwa \ui{Sicherer Webserver (HTTPS)}, und die private Adresse des Zielcomputers eintragen. Alles andere bleibt von außen gesperrt.
+\begin{longtab}{L{50mm}L{98mm}}{\textbf{Einstellung} & \textbf{Wann}}
+\ui{Öffentliche IPv4} & Der Server hat mehrere öffentliche Adressen, und die Weiterleitung soll nur für eine gelten. Leer: für die Schnittstelle. \\\addlinespace
+\ui{Öffentlicher IPv4-Adresspool (SNAT)} & Computer sollen nach außen mit bestimmten Adressen auftreten. Die Adressen müssen beim Anbieter und am Anschluss schon eingerichtet sein. Leer: die Adresse der Schnittstelle. \\\addlinespace
+\ui{Hairpin-NAT} & Interne Computer rufen einen Dienst über die \emph{öffentliche} Adresse auf. Private Schnittstellen eintragen und bei der Weiterleitung einschalten. Der Zielserver sieht dann das Gateway als Absender. \\\addlinespace
+\ui{Basisfirewall} & schützt den Server selbst und sperrt alles, was Sie nicht freigeben. Das Programm fragt, ob SSH offen bleiben soll. \\
+\end{longtab}
+Laufen auf dem Server Docker oder \prog{ufw}, können deren Regeln die Weiterleitung blockieren; das Programm weist darauf hin. Bestehende Verbindungen behalten nach Änderungen ihre alte Zuordnung.
+
+Alle Einstellungen lädt der Dienst \prog{ice2k-rras} bei jedem Systemstart.
+
+\subsection*{Testen}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Funktion} & \textbf{Test}}
+VPN & vom Handy-Hotspot aus: \prog{ping 10.8.0.1}, dann \prog{ping 192.168.1.10}, dann \prog{nslookup srv1.firma.example} \\\addlinespace
+NAT & Computer im privaten Netz: \prog{ping 1.1.1.1}. Am Server erscheint die Verbindung unter \ui{Zuordnungen anzeigen...}. \\\addlinespace
+Portweiterleitung & von \emph{außen} aufrufen, nicht aus dem eigenen Netz (außer mit Hairpin-NAT) \\\addlinespace
+Route & \prog{tracert 192.168.2.10} (Windows), \prog{ip route get 192.168.2.10} (Linux) \\
+\end{longtab}
+
+% ---------------------------------------------------------------------
+\section{Internetauthentifizierungsdienst (ias)}\label{sec:ias}
+\steckbrief{Prüft Anmeldungen an Netzwerkgeräten zentral: WLAN, Switch, VPN. Jeder verwendet sein Domänenkonto.}{\menuweg{Internetauthentifizierungsdienst}}{ias}{alle Versionen}{FreeRADIUS}
+
+\subsection*{Wozu brauche ich das?}
+\begin{firma}{das WLAN-Kennwort hängt am Kühlschrank}
+Ein gemeinsames WLAN-Kennwort kennt nach einem Jahr jeder, auch wer nicht mehr da ist. Mit RADIUS meldet sich jeder mit seinem eigenen Konto am WLAN an. Verlässt jemand die Firma, sperren Sie nur dieses Konto.
+\end{firma}
+\shot{ias}{RAS-Richtlinien im Internetauthentifizierungsdienst}
+Drei sind beteiligt: das \textbf{Gerät} der Person, der \textbf{RADIUS-Client} (Zugangspunkt, Switch oder VPN-Server, der fragt) und dieser \textbf{Server}, der antwortet. Mit \emph{Client} ist hier immer der Zugangspunkt gemeint.
+
+Das WLAN Schritt für Schritt, auch auf Handys, steht in Kapitel~\ref{ch:wlan}.
+
+\subsection*{Der Baum}
+\begin{longtab}{L{42mm}L{106mm}}{\textbf{Eintrag} & \textbf{Inhalt und Befehle}}
+Server & \ui{Eigenschaften}: Ports, \ui{Zertifikat wählen...} (damit weist sich der Server gegenüber den Geräten aus). \ui{Dienst starten}, \ui{Dienst beenden}. \\\addlinespace
+\ui{Clients} & \ui{Neu\then Client...}: Name, Adresse, Hersteller und gemeinsamer geheimer Schlüssel. \ui{Überprüfen...} löst einen Namen auf, \ui{Erzeugen...} würfelt einen Schlüssel. \\\addlinespace
+\ui{RAS-Richtlinien} & \ui{Neu\then RAS-Richtlinie...}. \ui{Nach oben}, \ui{Nach unten}: Die erste zutreffende entscheidet. Trifft keine zu, wird abgelehnt. \\\addlinespace
+\ui{RAS-Protokollierung} & wo Anmeldungen aufgezeichnet werden \\\addlinespace
+\ui{Letzte Anmeldungen} & jeder Versuch mit Benutzer, Gerät, Richtlinie und \textbf{Grund der Ablehnung} \\
+\end{longtab}
+
+\subsection*{Bedingungen und Profil}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Bedingung} & \textbf{Trifft zu, wenn}}
+\ui{Windows-Groups} & der Benutzer in der Gruppe ist, etwa \prog{WLAN-Benutzer} \\
+\ui{Day-And-Time-Restrictions} & es die richtige Uhrzeit ist \\
+\ui{NAS-Port-Type} & es um WLAN (\prog{Wireless-802.11}), Kabel oder VPN geht \\
+\ui{Client-IP-Address}, \ui{Client-Friendly-Name} & die Frage von einem bestimmten Zugangspunkt kommt \\
+\ui{Called-Station-ID} & ein bestimmter WLAN-Name (SSID) gemeint ist \\
+\ui{Calling-Station-ID} & das Gerät eine bestimmte MAC-Adresse hat \\
+\end{longtab}
+Im \ui{Profil} stehen die Folgen: Register \ui{Einwähleinschränkungen} (Zeitgrenzen), \ui{Authentifizierung} (erlaubte Verfahren) und \ui{Erweitert} (Angaben an den Zugangspunkt, zum Beispiel ein VLAN).
+\begin{tab}{L{35mm}L{115mm}}{\textbf{Verfahren} & \textbf{Verwendung}}
+PEAP, EAP-TTLS & WLAN und Switchports \\
+MS-CHAP v2 & VPN \\
+PAP & Anmeldung an Netzwerkgeräten; nur in einem vertrauenswürdigen Netz \\
+\end{tab}
+Lokale Linux-Konten können sich nur mit PAP und EAP-TTLS/PAP anmelden.
+
+Beim ersten Speichern fragt das Programm, ob es die mitgelieferte Konfiguration von FreeRADIUS abschalten darf. Auf einem Domänencontroller bietet es außerdem an, MS-CHAP v2 in Samba zuzulassen. Ohne diese Einstellung schlagen PEAP und MS-CHAP v2 fehl.
+\begin{achtung}
+Clients müssen das Serverzertifikat prüfen. Sonst kann sich ein fremder Zugangspunkt als Ihr Netz ausgeben und Anmeldedaten abfangen.
+\end{achtung}
+
+\subsection*{Testen}
+\begin{enumerate}
+\item Mit einem Konto aus der Gruppe anmelden: Es muss klappen und unter \ui{Letzte Anmeldungen} stehen.
+\item Mit einem Konto \emph{außerhalb} der Gruppe anmelden: Es muss scheitern, Grund \emph{keine Richtlinie}.
+\item Erscheint gar kein Versuch, erreicht der Zugangspunkt den Server nicht: Adresse, Schlüssel, Firewall (UDP 1812).
+\end{enumerate}

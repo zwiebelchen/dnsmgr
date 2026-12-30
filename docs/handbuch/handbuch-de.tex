@@ -22,50 +22,67 @@ Die Programme speichern fast nichts selbst. Sie lesen und schreiben die normalen
 Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und lässt sich über den Versionsschalter aktivieren (Abschnitt~\ref{sec:edition}).
 
 \section{Die Programme im Überblick}
-\begin{longtab}{L{25mm}L{67mm}L{58mm}}{\textbf{Befehl} & \textbf{Programm} & \textbf{Unterbau}}
-\prog{srvcfg} & Konfiguration des Servers, ab 2003 Serververwaltung & startet die übrigen Programme \\
-\prog{clustermgr} & Failover-Cluster (Pilot) & Pacemaker, Corosync, PCS \\
-\prog{servermgr} & Server-Manager, Rollen, Features und IPAM & APT, dpkg, systemd; Kea/DNS/SQLite \\
-\prog{dcpromo} & Assistent zum Installieren von Active Directory & Samba \\
-\prog{dsadmin} & Active Directory-Benutzer und -Computer & Samba, LDAP \\
-\prog{domadmin} & Active Directory-Domänen und -Vertrauensstellungen & Samba \\
-\prog{ipamgr} & Linux-Identitätsverwaltung (Zusatz) & FreeIPA, Podman \\
-\prog{adfs} & AD FS, Verbunddienste (R2) & Keycloak, privacyIDEA \\
-\prog{dssite} & Active Directory-Standorte und -Dienste & Samba \\
-\prog{secpol} & Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) & Gruppenrichtlinien \\
-\prog{dnsmgr} & DNS & BIND 9, Samba-DNS \\
-\prog{dhcpmgr} & DHCP & Kea \\
-\prog{rras} & Routing und RAS & Kernel, nftables, WireGuard, OpenVPN, strongSwan \\
-\prog{hvmgr} & Hyper-V-Manager & QEMU/KVM, Proxmox \\
-\prog{ias} & Internetauthentifizierungsdienst (RADIUS) & FreeRADIUS \\
-\prog{compmgmt} & Computerverwaltung & Linux-Konten, Samba, systemd \\
-\prog{diskmgmt} & Datenträgerverwaltung & parted, LVM \\
-\prog{dfs} & Verteiltes Dateisystem & Samba \\
-\prog{fsrm} & Ressourcen-Manager für Dateiserver & btrfs, ext4, XFS, Samba \\
-\prog{ntbackup} & Sicherung, Automatische Systemwiederherstellung & restic, Relax-and-Recover \\
-\prog{printmgr} & Druckserver & CUPS, Samba \\
-\prog{inetmgr} & Internetdienste-Manager (Websites, FTP-Sites) & Apache, ProFTPD \\
-\prog{certsrv} & Zertifizierungsstelle & OpenSSL \\
-\prog{termsvc} & Terminaldienstekonfiguration & xrdp \\
-\prog{tsadmin} & Terminaldiensteverwaltung & xrdp, logind, weston-rail \\
-\prog{remoteapp} & RemoteApp-Manager & weston-rail \\
-\prog{exsetup} & Exchange-Installations-Assistent & Postfix, Dovecot, SOGo, Prosody \\
-\prog{exadmin} & Exchange System-Manager & wie \prog{exsetup} \\
-\prog{services} & Dienste & systemd \\
-\prog{eventvwr} & Ereignisanzeige & systemd-Journal \\
-\prog{gpmc} & Gruppenrichtlinienverwaltung & Samba, LDAP \\
-\prog{ice2k-wac} & Admin Center (im Browser) & Cockpit \\
-\prog{perfmon} & Systemmonitor & \file{/proc}, \file{/sys} \\
+Alle Programme liegen im Startmenü unter \ui{Start\then Programme\then Verwaltung}. Jedes lässt sich auch über seinen Befehl starten.
+\begin{longtab}{L{21mm}L{41mm}L{52mm}L{32mm}}{\textbf{Befehl} & \textbf{Name im Startmenü} & \textbf{Wofür} & \textbf{Unterbau}}
+\prog{srvcfg} & Konfiguration des Servers & Startpunkt: zeigt, was eingerichtet ist, und öffnet das passende Programm & alle übrigen \\\addlinespace
+\prog{servermgr} & Server-Manager & Rollen und Features installieren, IP-Adressverwaltung (ab 2008) & APT, systemd \\\addlinespace
+\prog{dcpromo} & \emph{kein Eintrag, siehe unten} & Server zum Domänencontroller machen oder zurückstufen & Samba \\\addlinespace
+\prog{dsadmin} & Active Directory-Benutzer und -Computer & Konten, Gruppen und Computer der Firma & Samba, LDAP \\\addlinespace
+\prog{gpmc} & Gruppenrichtlinienverwaltung & Einstellungen für viele Computer und Benutzer auf einmal & Samba, LDAP \\\addlinespace
+\prog{secpol} & Sicherheitsrichtlinie für Domänen, für Domänencontroller; Lokale Sicherheitsrichtlinie & Kennwortregeln, Benutzerrechte, Überwachung & Gruppenrichtlinien \\\addlinespace
+\prog{domadmin} & Active Directory-Domänen und -Vertrauensstellungen & mit anderen Domänen verbinden, Funktionsebenen & Samba \\\addlinespace
+\prog{dssite} & Active Directory-Standorte und -Dienste & Außenstellen, Abgleich zwischen Domänencontrollern & Samba \\\addlinespace
+\prog{sysvolmgr} & \emph{aus \prog{dssite} oder \prog{dcpromo}} & Gruppenrichtlinien auf weitere Domänencontroller bringen & SSH, Samba \\\addlinespace
+\prog{adfs} & AD FS & eine Anmeldung für viele Webanwendungen (ab 2003 R2) & Keycloak, privacyIDEA \\\addlinespace
+\prog{ipamgr} & Linux-Identitätsverwaltung & eigene Domäne für Linux-Computer & FreeIPA \\\addlinespace
+\prog{dnsmgr} & DNS & Namen in Adressen übersetzen & BIND 9, Samba \\\addlinespace
+\prog{dhcpmgr} & DHCP & Geräten von selbst eine Adresse geben & Kea \\\addlinespace
+\prog{rras} & Routing und RAS & VPN, Internetzugang für ein Netz, Firewall & nftables, WireGuard, OpenVPN, strongSwan \\\addlinespace
+\prog{ias} & Internetauthentifizierungsdienst & Anmeldung am WLAN und an Switches mit dem Domänenkonto & FreeRADIUS \\\addlinespace
+\prog{compmgmt} & Computerverwaltung & Freigaben, lokale Benutzer, Dienste, Datenträger, Dateiservercluster & Samba, systemd, NFS \\\addlinespace
+\prog{diskmgmt} & \emph{in der Computerverwaltung} & Festplatten, LVM, iSCSI, Speicherreplikat & parted, LVM, DRBD \\\addlinespace
+\prog{dfs} & Verteiltes Dateisystem (DFS) & Freigaben mehrerer Server unter einem Namen, Ordner abgleichen & Samba, Syncthing \\\addlinespace
+\prog{fsrm} & Ressourcen-Manager für Dateiserver & Speicherplatz begrenzen, Dateitypen sperren, Berichte (ab 2003 R2) & btrfs, ext4, XFS \\\addlinespace
+\prog{printmgr} & Drucker & Netzwerkdrucker einrichten und freigeben & CUPS, Samba \\\addlinespace
+\prog{inetmgr} & Internetdienste-Manager & Websites und FTP & Apache, ProFTPD \\\addlinespace
+\prog{certsrv} & Zertifizierungsstelle & eigene Zertifikate für verschlüsselte Verbindungen & OpenSSL \\\addlinespace
+\prog{termsvc} & Terminaldienstekonfiguration & ganzer Desktop auf dem Server über das Netz & xrdp \\\addlinespace
+\prog{remoteapp} & RemoteApp-Manager & einzelne Programme des Servers auf jedem Gerät, auch im Browser & weston-rail \\\addlinespace
+\prog{rdgateway} & Remotedesktopgateway-Manager & RemoteApp und Desktops aus dem Internet ohne VPN & rdpgw, Docker \\\addlinespace
+\prog{tsadmin} & Terminaldiensteverwaltung & angemeldete Benutzer sehen, Sitzungen beenden & xrdp, logind \\\addlinespace
+\prog{exsetup} & \emph{kein Eintrag} & Mailserver installieren & Postfix, Dovecot, SOGo \\\addlinespace
+\prog{exadmin} & Exchange System-Manager & Mailserver verwalten: Warteschlangen, Filter, Verteiler, Chat & wie \prog{exsetup} \\\addlinespace
+\prog{hvmgr} & Hyper-V-Manager & virtuelle Computer & QEMU/KVM, Proxmox \\\addlinespace
+\prog{clustermgr} & Failovercluster-Manager & Dienste, die beim Ausfall auf einen anderen Server umziehen & Pacemaker, Corosync \\\addlinespace
+\prog{ntbackup} & Sicherung & Daten und ganzes System sichern & restic, Relax-and-Recover \\\addlinespace
+\prog{eventvwr} & Ereignisanzeige & Meldungen aller Dienste lesen & systemd-Journal \\\addlinespace
+\prog{services} & Dienste & Dienste starten, beenden, beim Start laden & systemd \\\addlinespace
+\prog{perfmon} & Systemmonitor & Auslastung messen und aufzeichnen & \file{/proc}, \file{/sys} \\\addlinespace
+\prog{ice2k-wac} & \emph{im Browser} & Server ohne Desktop verwalten (ab 2018) & Cockpit \\\addlinespace
 \end{longtab}
 Dazu kommen der Anmeldebildschirm \prog{ice2k-logon}, der Startbildschirm \prog{ice2k-plymouth} und die Weboberfläche Outlook Web Access.
 
+\section{Programme starten}\label{sec:starten}
+Es gibt drei Wege. Alle öffnen dasselbe Programm.
+\begin{tab}{L{38mm}L{112mm}}{\textbf{Weg} & \textbf{So geht es}}
+Startmenü & \ui{Start\then Programme\then Verwaltung}, dann den Namen aus der Tabelle \\\addlinespace
+Ausführen & \ui{Start\then Ausführen...}, den Befehl eintippen, etwa \prog{dnsmgr}, und \key{Eingabe} drücken \\\addlinespace
+Konsole & In einem Terminal den Befehl eintippen. Meldungen erscheinen dann dort. \\
+\end{tab}
+Der Befehl steht in diesem Handbuch immer dabei. Starten Sie die Programme mit Ihrem eigenen Konto, nicht mit \prog{sudo}. Was Root-Rechte braucht, fragt selbst danach.
+
+Drei Programme haben keinen eigenen Eintrag: \prog{dcpromo} und \prog{exsetup} braucht man nur einmal. Sie öffnen sie über \ui{Ausführen...}, wie \prog{dcpromo} unter Windows; \prog{dcpromo} auch aus \ui{Konfiguration des Servers}. \prog{diskmgmt} steht in der Computerverwaltung unter \ui{Datenspeicher}.
+
+Sie arbeiten an einem anderen Server ohne Desktop? Dann starten Sie das Programm auf Ihrem und verbinden es (Abschnitt~\ref{sec:remote}).
+
 \section{Aufbau dieses Handbuchs}
 \begin{tab}{L{38mm}L{112mm}}{\textbf{Teil} & \textbf{Inhalt}}
-I\quad Einstieg & Installation und Bedienung \\
+I\quad Einstieg & Installation, Bedienung und die Beispielfirma \\
 II\quad Ein Netz aufbauen & Schritt für Schritt vom ersten Domänencontroller bis zur Softwareverteilung \\
-III\quad Die Programme & zum Nachschlagen: was jedes Programm kann \\
+III\quad Die Programme & zum Nachschlagen: wofür jedes Programm da ist, alle Befehle, Anbindung der Clients, Test \\
 IV\quad E-Mail und Kalender & Mailserver einrichten, Postfächer, Verteiler, Clients, Filter \\
 V\quad Betrieb & überwachen, sichern, Fehler suchen \\
+VI\quad Kochbuch & \emph{Ich will ...}: fertige Rezepte für häufige Aufgaben \\
 \end{tab}
 Richten Sie ein neues Netz ein, lesen Sie Teil~I und II der Reihe nach, für Mail danach Teil~IV.
 
@@ -73,7 +90,7 @@ Richten Sie ein neues Netz ein, lesen Sie Teil~I und II der Reihe nach, für Mai
 \begin{itemize}
 \item \ui{Fett ohne Serifen}: Beschriftungen in den Programmen. \ui{Vorgang\then Neu} heißt: erst das Menü \ui{Vorgang}, dann \ui{Neu}.
 \item \prog{Schreibmaschinenschrift}: Befehle, Dienste, Pakete und Dateien.
-\item In Beispielen heißt der Server \prog{srv1}, seine Adresse ist \prog{192.168.1.10} und die Domäne \prog{firma.example}. Setzen Sie Ihre eigenen Werte ein.
+\item Alle Beispiele spielen in der Firma Berg \& Kurz (Kapitel~\ref{ch:firma}) mit der Domäne \prog{firma.example}. Setzen Sie Ihre eigenen Werte ein.
 \end{itemize}
 
 \begin{achtung}
@@ -271,6 +288,7 @@ Im Server-Manager \ui{IP-Adressverwaltung (IPAM)...} wählen (ab Version 2012) o
 \end{enumerate}
 Die Datenbank liegt in \file{~/.local/share/ice2k/ipam/inventory.sqlite3}. Sichern Sie sie bei geschlossenem IPAM. Eine gemeinsame Datenbank für mehrere Administratoren gibt es nicht. Tests mit echten Kea- und DNS-Quellen stehen noch aus.
 
+\input{firma-de}
 \input{netz-de}
 
 % =====================================================================
@@ -611,138 +629,7 @@ PDC-Emulator hat gewechselt & Alte Quelle sperren, auf dem neuen die Freigaben b
 \end{tab}
 Der vorige Stand bleibt unter \file{/var/lib/samba/.ice2k-sysvol-*} erhalten. Grenzen: 512 MB und 20\,000 Dateien, SYSVOL am üblichen Ort. Weitere Einzelheiten stehen in \file{sysvol/README.md}.
 
-% =====================================================================
-\chapter{Netzwerk}
-
-\section{DNS (dnsmgr)}
-\shot{dns}{DNS-Verwaltung mit Zonen aus Dateien und aus Active Directory}
-\subsection*{Zone und Einträge anlegen}
-\begin{enumerate}
-\item \ui{Forward-Lookupzonen} wählen, \ui{Vorgang\then Neue Zone...}.
-\item Art wählen: Active Directory-integriert (nur auf einem Domänencontroller), primär oder sekundär, ab 2003 auch Stubzone.
-\item In der Zone \ui{Neuer Host...}, \ui{Neuer Alias...} oder \ui{Neuer Mail-Exchanger...} wählen. Weitere Typen stehen unter \ui{Andere neue Einträge...}.
-\end{enumerate}
-Für die Auflösung von Adressen zu Namen legen Sie eine Reverse-Lookupzone an. Den Namen der Zone berechnet der Assistent aus der Netzwerkkennung.
-
-\begin{achtung}
-Ein Host-Eintrag braucht immer eine Zone. Für Namen unter Ihrer Domäne, etwa \prog{apps.firma.example}, gibt es sie schon: Legen Sie den Host in der Active Directory-integrierten Zone \prog{firma.example} an. Im Windows-2000-kompatiblen Modus wäre eine zweite, primäre Zone mit demselben Namen wirkungslos, weil Samba sie nie fragt. \prog{dnsmgr} legt so eine Zone nicht an und bietet an, eine vorhandene zu löschen.
-\end{achtung}
-
-\subsection*{Weiterleitungen}
-Rechtsklick auf den Server\then \ui{Eigenschaften\then Weiterleitungen}. Dorthin gehen alle Anfragen, die der Server nicht selbst beantworten kann. Ab 2003 lassen sich Weiterleitungen je Domäne festlegen (bedingte Weiterleitung).
-
-\subsection*{Sicherheitsnetz}
-Vor jeder Übernahme prüft \prog{named-checkconf} die Konfiguration. Lehnt es sie ab, bleibt der alte Stand. Die Zone der Domäne selbst und \prog{\_msdcs} lassen sich nicht löschen.
-
-\section{DHCP (dhcpmgr)}
-\shot{dhcp}{DHCP-Verwaltung}
-\begin{enumerate}
-\item Server wählen, \ui{Vorgang\then Neuer Bereich...}: Name, erste und letzte Adresse, Subnetzmaske.
-\item Rechtsklick auf \ui{Bereichsoptionen}\then \ui{Optionen konfigurieren...}: Router (003), DNS-Server (006), Domänenname (015).
-\item Bei Bedarf \ui{Neue Reservierung...} für Geräte, die immer dieselbe Adresse erhalten sollen, und \ui{Neuer ausgeschlossener Bereich...} für fest vergebene Adressen.
-\end{enumerate}
-Optionen unter \ui{Serveroptionen} gelten für alle Bereiche. \ui{Adressleases} zeigt die vergebenen Adressen. Jede Änderung prüft Kea vorab, danach startet der Dienst neu.
-
-Ab \prog{tools=srv03} speichert \ui{Vorgang\then Sichern...} am Server Bereiche, Reservierungen und Leases in einem neuen Ordner. \ui{Wiederherstellen...} spielt eine Sicherung zurück, prüft sie vorher und hebt den jetzigen Stand auf.
-\begin{achtung}
-Ohne abgestimmtes DHCP-Failover darf in einem Netz nur ein DHCP-Server Adressen vergeben. Schalten Sie den DHCP-Server des Routers vorher ab.
-\end{achtung}
-
-\subsection*{Konflikterkennung}
-Rechtsklick auf den Server oder \ui{IPv4}\then \ui{Konflikterkennung...}: Der Server fragt dann vor jeder Vergabe mit einem Ping, ob die Adresse schon benutzt wird. Ein bis zwei Versuche genügen. Dafür ist Kea~3 aus den Debian-13-Backports nötig; fehlt es, bietet das Programm die Installation an.
-
-Geräte, die Pings nicht beantworten, erkennt das nicht. Fest vergebene Adressen deshalb weiterhin ausschließen.
-
-\subsection*{IPv6 (ab 2008)}
-\shot{dhcpv6}{IPv4 und IPv6 in getrennten Zweigen}
-\begin{enumerate}
-\item Fehlt der DHCPv6-Dienst, den Eintrag unter \ui{IPv6} doppelklicken und ihn installieren.
-\item Rechtsklick auf \ui{IPv6}\then \ui{Neuer Bereich...}: Präfix, Adresspool, Leasedauer und DNS-Server eingeben.
-\item Unter \ui{Bindungen...} die Netzwerkkarten auswählen, über die der Server Adressen verteilt.
-\item Den Dienst starten, wenn das Programm danach fragt, oder später über \ui{Alle Tasks\then Starten}.
-\end{enumerate}
-Ein Standardgateway verteilt DHCPv6 nicht. Das machen die Router mit Routerankündigungen. Dort muss auch eingestellt sein, dass die Clients DHCPv6 verwenden (M-Flag).
-
-Für \ui{Neue Reservierung...} brauchen Sie die DUID des Geräts, nicht die MAC-Adresse. Windows zeigt sie mit \prog{ipconfig /all}. Die Adresse muss außerhalb des Adresspools liegen. Bereiche und Reservierungen lassen sich erst löschen, wenn in der Leasedatei nichts mehr steht.
-
-\subsection*{Failover (ab 2012)}
-Zwei DHCP-Server teilen sich die Bereiche. Fällt einer aus, verteilt der andere weiter Adressen. Beide brauchen Kea~3.
-\begin{enumerate}
-\item Auf beiden Servern dieselben Bereiche, Reservierungen und Optionen anlegen. Der zweite Server darf noch keine Leases haben.
-\item Für jeden Server ein Zertifikat mit seiner IP-Adresse unter \file{/etc/kea/ha} ablegen, ausgestellt von einer gemeinsamen Zertifizierungsstelle. In der Firewall den TCP-Port 8005 nur zwischen den beiden Servern öffnen.
-\item Auf beiden Servern den DHCP-Dienst beenden.
-\item Auf beiden \ui{Failover konfigurieren...} mit denselben Angaben ausfüllen; nur \ui{Dieser Server ist} und die Zertifikate unterscheiden sich. Bei \ui{Hot Standby} arbeitet der zweite Server erst beim Ausfall, bei \ui{Lastenausgleich} arbeiten beide.
-\item Zeigen beide dieselbe Prüfsumme, den Dienst auf beiden starten.
-\end{enumerate}
-Danach zeigt derselbe Menüpunkt den Zustand beider Server. Vor Arbeiten am Partner auf dem anderen Server \ui{Partner warten} wählen, nach der Rückkehr \ui{Wartung beenden}. Solange das Paar besteht, sind Änderungen an Bereichen gesperrt, weil sie sonst nur auf einem Server ankämen.
-\begin{achtung}
-Schalten Sie das automatische Umschalten nur ein, wenn die Verbindung zwischen den Servern verlässlich ist. Reißt nur sie ab, verteilen sonst beide Server dieselben Adressen.
-\end{achtung}
-Konflikterkennung, IPv6 mit echten Clients und Failover zwischen zwei Servern sind noch nicht im Betrieb erprobt.
-
-\section{Routing, VPN und Paketfilter (rras)}\label{sec:rras}
-\shot{rras}{Routing und RAS}
-Rechtsklick auf den Server\then \ui{Routing und RAS konfigurieren und aktivieren}. Wählen Sie dort die Rolle, etwa Netzwerkrouter oder VPN-Server.
-
-\subsection*{VPN-Server}
-\begin{tab}{L{28mm}L{38mm}L{80mm}}{\textbf{Dienst} & \textbf{Ports} & \textbf{Clients}}
-WireGuard & UDP 51820 & Schlüsselpaar je Client, fertige Konfigurationsdatei \\
-OpenVPN & UDP 1194 & Zertifikat je Client, fertige \file{.ovpn}-Datei \\
-strongSwan & UDP 500, 4500, ESP & Benutzername und Kennwort (IKEv2) \\
-\end{tab}
-Clients legen Sie unter \ui{RAS-Clients\then Neuer Client...} an und holen die Einstellungen mit \ui{Konfiguration exportieren...} ab.
-\begin{hinweis}
-Den privaten Schlüssel eines WireGuard-Clients speichert der Server nicht. Sichern Sie die Konfiguration sofort nach dem Anlegen.
-\end{hinweis}
-Wird ein OpenVPN-Client gelöscht, bleibt ein bereits ausgegebenes Zertifikat gültig, denn eine Sperrliste gibt es noch nicht.
-
-\subsection*{Gemeinsamer Internetzugang (NAT)}\label{sec:nat}
-Der Server verbindet ein privates Netz mit dem Internet. Er braucht dafür zwei Netzwerkanschlüsse.
-\begin{enumerate}
-\item Beim Aktivieren die Rolle \ui{Internetverbindungsserver} wählen und die Schnittstelle angeben, die ins Internet führt.
-\item Bei den Computern im privaten Netz die private Adresse des Servers als Standardgateway eintragen, am einfachsten im DHCP (Option 003).
-\end{enumerate}
-Verbindungen von außen ins private Netz sind gesperrt. Ausnahmen legen Sie unter \ui{IP-Routing\then Netzwerkadressübersetzung (NAT)} an: \ui{Eigenschaften} der öffentlichen Schnittstelle, \ui{Hinzufügen...}, dann Port und Zielcomputer angeben. Zusätzlich kann eine exakte öffentliche IPv4-Adresse angegeben werden; leer behält die bisherige schnittstellenweite Zuordnung. \ui{Zuordnungen anzeigen...} listet die laufenden Verbindungen auf.
-\begin{itemize}
-\item \ui{Öffentlicher IPv4-Adresspool (SNAT)}: erste und optional letzte Adresse eintragen. Leer bleibt dynamisches Masquerading. Die Adressen müssen bereits vom Provider geroutet bzw. passend am WAN eingerichtet sein; RRAS konfiguriert diese Adressen und Routen nicht.
-\item \ui{Hairpin-NAT}: die LAN-Schnittstellen als privat eintragen. Für eine Weiterleitung die öffentliche IPv4 und private Zieladresse exakt angeben und Hairpin aktivieren. Dann ist der Dienst auch über die öffentliche Adresse von innen erreichbar; der Zielserver sieht für diese Verbindung die Gateway-Adresse als Quelle. Direkte LAN-Verbindungen bleiben unverändert.
-\end{itemize}
-Bestehende Einstellungen bleiben ohne Pool oder Hairpin unverändert. Nach Änderungen können bestehende Verbindungen ihre alten Zuordnungen behalten. Die neuen Regeln sind per C++-Test geprüft; der isolierte Pakettest \texttt{test\_nat\_netns.sh} muss auf einem System mit erlaubtem Netzwerk-Netlink ausgeführt werden.
-\begin{achtung}
-Die \ui{Basisfirewall} schützt zusätzlich den Server selbst und sperrt alles, was Sie nicht als Port freigeben, auch SSH. Das Programm fragt deshalb, ob SSH offen bleiben soll. Laufen auf dem Server Docker oder \prog{ufw}, können deren Regeln die Weiterleitung blockieren; das Programm weist darauf hin.
-\end{achtung}
-
-\subsection*{Paketfilter und Routen}
-\ui{Eingabefilter...} und \ui{Ausgabefilter...} an einer Schnittstelle legen fest, welche IPv4-Pakete durchgelassen werden. Statische Routen stehen unter \ui{IP-Routing}. Beides lädt der Dienst \prog{ice2k-rras} bei jedem Systemstart.
-
-\section{Internetauthentifizierungsdienst (ias)}\label{sec:ias}
-\shot{ias}{RAS-Richtlinien im Internetauthentifizierungsdienst}
-RADIUS prüft Anmeldungen an Netzwerkgeräten zentral: am WLAN, an Switchports (802.1X), am VPN oder an der Verwaltung eines Geräts. Die Benutzer verwenden ihr Domänenkonto.
-
-\subsection*{WLAN mit Domänenkonto}
-\begin{enumerate}
-\item In \prog{dsadmin} eine Gruppe anlegen, etwa \prog{WLAN-Benutzer}, und die Benutzer aufnehmen.
-\item In \prog{ias} \ui{Clients\then Neu\then Client...}: Name und Adresse des Zugangspunkts eingeben, den geheimen Schlüssel mit \ui{Erzeugen...} anlegen.
-\item \ui{RAS-Richtlinien\then Neu\then RAS-Richtlinie...}: als Bedingung \ui{Windows-Groups} mit der Gruppe wählen, Berechtigung erteilen.
-\item Am Zugangspunkt \emph{WPA2/WPA3-Enterprise} einstellen: Adresse dieses Servers, Port 1812, derselbe Schlüssel.
-\item Das CA-Zertifikat aus \prog{certsrv} an die Clients verteilen.
-\end{enumerate}
-Beim ersten Speichern fragt das Programm, ob es die mitgelieferte Konfiguration von FreeRADIUS abschalten darf. Auf einem Domänencontroller bietet es außerdem an, MS-CHAP v2 in Samba zuzulassen. Ohne diese Einstellung schlagen PEAP und MS-CHAP v2 fehl.
-\begin{achtung}
-Clients müssen das Serverzertifikat prüfen. Sonst kann sich ein fremder Zugangspunkt als Ihr Netz ausgeben und Anmeldedaten abfangen.
-\end{achtung}
-
-\subsection*{Richtlinien und Profile}
-Die Richtlinien gelten der Reihe nach, die erste zutreffende entscheidet. Trifft keine zu, wird abgelehnt. Im Profil stehen Zeitgrenzen, VLAN und die zugelassenen Methoden:
-\begin{tab}{L{35mm}L{115mm}}{\textbf{Methode} & \textbf{Verwendung}}
-PEAP, EAP-TTLS & WLAN und Switchports \\
-MS-CHAP v2 & VPN \\
-PAP & Anmeldung an Netzwerkgeräten; nur in einem vertrauenswürdigen Netz \\
-\end{tab}
-Lokale Linux-Konten können sich nur mit PAP und EAP-TTLS/PAP anmelden.
-
-Wurde jemand abgelehnt, nennt \ui{Letzte Anmeldungen} den Grund.
-
+\input{prg-netz-de}
 % =====================================================================
 \chapter{Dateien und Datenträger}
 
