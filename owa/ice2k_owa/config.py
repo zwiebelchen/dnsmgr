@@ -89,7 +89,7 @@ def _system_tz():
 
 def _version(cfg):
     """Exchange-Version der Oberfläche: owa.conf, sonst /etc/ice2k/edition, sonst 2000."""
-    v = os.environ.get("ICE2K_EXCHANGE") or cfg["exchange"] or _read_kv(EDITION).get("exchange", "")
+    v = os.environ.get("ICE2K_EXCHANGE") or cfg["exchange"] or _read_kv(EDITION).get("exchange", "").split("#", 1)[0]
     return "2003" if v.strip().strip('"') in ("2003", "2k3", "srv03") else "2000"
 
 

@@ -226,8 +226,37 @@ X
 	chmod 755 "$post"
 }
 
+# Pakete, deren Programme den Versionsschalter lesen, legen beim Einrichten
+# /etc/ice2k/edition als auskommentierte Vorlage an, wenn es sie noch nicht
+# gibt. Keine conffile: Sie gehört mehreren Paketen, und eine vorhandene
+# Datei soll nie angefasst werden.
+add_edition() {
+	[ -d "$1/usr" ] || return 0
+	grep -rqs --exclude-dir=doc /etc/ice2k/edition "$1/usr" || return 0
+	post="$1/DEBIAN/postinst"
+	[ -e "$post" ] || printf '#!/bin/sh\nset -e\n' > "$post"
+	{
+		head -n 1 "$post"
+		cat <<'X'
+if [ "$1" = configure ] && [ ! -e /etc/ice2k/edition ] && [ ! -L /etc/ice2k/edition ]; then
+	[ -d /etc/ice2k ] || install -d -m 755 /etc/ice2k
+	cat > /etc/ice2k/edition <<'ICE2K_EDITION'
+X
+		cat "$ROOT/packaging/edition.template"
+		cat <<'X'
+ICE2K_EDITION
+	chmod 644 /etc/ice2k/edition
+fi
+X
+		tail -n +2 "$post"
+	} > "$post.new"
+	mv "$post.new" "$post"
+	chmod 755 "$post"
+}
+
 build_deb() {
 	stage=$1 pkg=$2 arch=${3:-$ARCH}
+	add_edition "$stage"
 	warn_local "$stage"
 	deb="$OUT/${pkg}_${VERSION}_${arch}.deb"
 	dpkg-deb --root-owner-group -Zxz --build "$stage" "$deb" >/dev/null

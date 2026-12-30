@@ -167,14 +167,16 @@ make
 \end{tab}
 
 \section{Versionsschalter}\label{sec:edition}
-Die Datei \file{/etc/ice2k/edition} legt fest, welcher Windows-Version die Programme folgen. Ohne sie gilt Windows 2000.
+Die Datei \file{/etc/ice2k/edition} legt fest, welcher Windows-Version die Programme folgen. Die Pakete legen sie als Vorlage an, in der alle Zeilen auskommentiert sind. Eine vorhandene Datei bleibt unverändert. Solange kein Eintrag aktiv ist oder die Datei fehlt, gilt Windows 2000. Zum Umschalten tragen Sie die Werte als \prog{root} ein, zum Beispiel:
 \begin{lstlisting}
 windows=srv03
 tools=srv03r2
 \end{lstlisting}
 \prog{windows} bestimmt das Aussehen (etwa der Anmeldung), \prog{tools} den Funktionsumfang der Verwaltungsprogramme. Fehlt \prog{tools}, gilt der Wert von \prog{windows}. Gültig sind \prog{2k}, \prog{srv03}, \prog{srv03r2}, \prog{srv08}, \prog{srv08r2}, \prog{srv12}, \prog{srv12r2}, \prog{srv16}, \prog{srv19}, \prog{srv22} und \prog{srv25}. Der Rollenkatalog des Server-Managers umfasst alle Profile; die Fachprogramme haben einen unterschiedlichen Funktionsstand.
 
-Für Mail gibt es einen eigenen Schalter: \prog{exchange=2003} schaltet Outlook Web Access und den System-Manager auf Exchange 2003 um.
+Für Mail gibt es einen eigenen Schalter: \prog{exchange=2003} schaltet Outlook Web Access und den System-Manager auf Exchange 2003 um. Ohne Eintrag gilt Exchange 2000.
+
+Hinter einem \prog{\#} steht ein Kommentar, auch am Ende einer Zeile. Auf dem Desktop von ice2k geht die Einstellung \prog{windows} des Benutzers in \file{~/.foxrc/Desktop} vor.
 
 Zum Ausprobieren genügt eine Umgebungsvariable:
 \begin{lstlisting}
@@ -1398,7 +1400,7 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \chapter{Dateien und Ports}
 \section{Dateien}
 \begin{tab}{L{78mm}L{72mm}}{\textbf{Datei oder Ordner} & \textbf{Inhalt}}
-\file{/etc/ice2k/edition} & Versionsschalter \\
+\file{/etc/ice2k/edition} & Versionsschalter (optional, Abschnitt~\ref{sec:edition}) \\
 \file{/etc/ice2k/ca/} & Zertifizierungsstelle \\
 \file{/etc/ice2k/dfsr.conf} & Replikationsgruppen (DFS) \\
 \file{/etc/ice2k/fsrm.conf} & Kontingente, Dateiprüfungen, Berichtsaufträge \\

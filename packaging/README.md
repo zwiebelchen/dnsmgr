@@ -35,6 +35,12 @@ gleich den Index für ein eigenes APT-Repository.
 Die großen Symbolthemen (LinXP, SE98) liegen einmal in
 `/usr/share/icons`; `~/.icons` neuer Benutzer enthält nur Verweise.
 
+Die Pakete, deren Programme den Versionsschalter lesen, legen
+`/etc/ice2k/edition` als auskommentierte Vorlage an
+([`edition.template`](edition.template)), wenn es die Datei noch nicht
+gibt. Eine vorhandene bleibt unverändert, auch beim Aktualisieren und
+Entfernen.
+
 ## Bauen
 
 Einmalig die Build-Pakete (auf einem System mit ice2k; `python3-pil` nur für

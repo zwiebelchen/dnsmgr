@@ -9,7 +9,7 @@ static void file(const char* text) { std::ofstream("/tmp/test_edition.conf") << 
 
 int main() {
 	const char* F = "/tmp/test_edition.conf";
-	unsetenv("ICE2K_WINDOWS"); unsetenv("ICE2K_TOOLS");
+	unsetenv("ICE2K_WINDOWS"); unsetenv("ICE2K_TOOLS"); unsetenv("ICE2K_EXCHANGE");
 	int n; const VersionInfo* t = versionTable(n);
 	for (int i = 0; i < n; i++) {
 		Version v;
@@ -35,6 +35,11 @@ int main() {
 	CHECK(windows(F) == Win2k && tools(F) == Srv03R2);
 	file("windows=srv03\ntools=unsinn\n");
 	CHECK(tools(F) == Srv03);
+	file("#windows=srv22\nwindows=srv03  # Aussehen\ntools=srv03r2\t# Umfang\nexchange=2003 # Mail\n");
+	CHECK(windows(F) == Srv03 && tools(F) == Srv03R2 && exchange(F) == 2003);
+	std::ifstream tpl("../../packaging/edition.template");
+	CHECK(tpl.good());
+	CHECK(windows("../../packaging/edition.template") == Win2k && readKey("windows", "../../packaging/edition.template").empty());
 	setenv("ICE2K_TOOLS", "srv16", 1);
 	CHECK(tools(F) == Srv16 && windows(F) == Srv03);
 	remove(F);
