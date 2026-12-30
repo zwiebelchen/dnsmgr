@@ -374,42 +374,51 @@ The result works like any container: context menu, properties, delete. Accounts 
 \shot[0.6]{mehrere}{Only ticked lines are changed}
 Select several entries while holding down \key{Ctrl} or \key{Shift}. The context menu then offers what can be applied to all of them: add to groups, enable, disable, move, delete. If they are all users, \ui{Eigenschaften} \en{Properties} changes address, department, expiry date or home folder for all of them together. \prog{\%username\%} stands for the logon name of each user.
 
-\subsection*{Services for UNIX: RFC 2307 (from 2003)}
+\subsection*{UNIX attributes (2003 or later)}
+To log on to UNIX computers, a user needs a user ID (UID) and a primary UNIX group.
 \begin{enumerate}
-\item In \prog{dsadmin}, open the properties of a normal AD security group and assign a free UNIX GID from the consistently planned ID range on the \ui{UNIX} tab.
-\item In a user's properties, \ui{UNIX} tab, enter a free UID, that group's GID, and optionally UNIX home directory, login shell and GECOS.
-\item Select \ui{Übernehmen} \en{Apply}. Empty fields remove attributes. Duplicate UIDs or group GIDs are rejected by the check on the local DC; multiple users may share the same group GID. IDs 0 and 65534 are blocked. Coordinate simultaneous allocation across DCs.
+\item In a group's properties, tab \ui{UNIX-Attribute} \en{UNIX Attributes}, enter a free GID.
+\item On the same tab of the user, enter UID, login shell and home directory, and select the group.
 \end{enumerate}
-The attributes alone do not configure Winbind/SSSD or local accounts. All participating computers must use a consistent, collision-free ID range and appropriate RFC 2307 mapping. Changing existing IDs may affect file access; file ownership, GID references and Windows groups are unchanged. Computer Management handles NFS shares (section~\ref{sec:nfs}); configure Kerberos separately. Real LDAP/Winbind testing remains outstanding.
+IDs already in use are rejected. If you change an existing UID or GID, adjust file ownership yourself. The UNIX computers only read these values once Winbind or SSSD is set up for them there.
 
-
-\subsection*{RODC password replication policy (PRP, 2008 and later)}
-On a writable DC with 2008+ profile and domain level, select the domain or Domain Controllers OU in \prog{dsadmin}. \ui{Action\then RODC-Kennwortreplikation...} opens the RODC selector. View direct allows and denies; add/remove a single entry by logon name (computer names end with a dollar sign).
-New direct allows are restricted to ordinary local-domain users or member computers with a verifiable group token, no protected membership, delegation, SID history or AdminCount. Deny takes precedence. Default denies and built-in/foreign identities are protected against removal; global group membership is not edited. Administrator credentials, required loopback StartTLS, single-value LDAP writes and readback of both lists are used. Missing default denies, unreadable or changed data block modifications.
-PRP controls future replication, not actual password cache contents. Removing an allow does not purge already replicated credentials; use a separate password-reset/incident plan for a lost RODC. No password material, cache history or preloading.
-Acceptance: allow a test user and test computer explicitly; reject protected accounts; verify AD and SYSVOL replication; test Windows logon online and disconnected from the central DC (previously authenticated allowed account versus denied/uncached account). Account for group membership changes and existing client-side caches.
-
-\subsection*{Fine-grained password policies (PSO, from 2008)}
-With a Server 2008 or later tool profile and an actual domain functional level of 2008 or later, \prog{dsadmin} manages native Samba AD Password Settings Objects. Policies do not apply to organizational units; the default domain policy is unchanged.
+\subsection*{Computer properties and password replication on an RODC}
+\shot[0.6]{rodc}{Password replication policy of an RODC}
+Double-click a computer to see its DNS name, role, operating system, groups, location and manager. From \prog{tools=srv08}, a read-only domain controller also has the tab \ui{Kennwortreplikationsrichtlinie} \en{Password Replication Policy}. It decides whose passwords the RODC may store.
 \begin{enumerate}
-\item Select the domain in the tree and choose \ui{Vorgang\then Kennwortrichtlinien (PSO)...} \en{Action, Password Policies}. The list displays precedence, name and direct assignment count.
-\item Use \ui{Neu...} \en{New} to create a policy. Review each explicit value: precedence, complexity, history, minimum length, minimum/maximum age, lockout threshold, duration and reset interval. The initial values are suggestions, not copied domain defaults. Maximum age 0 means no expiration, threshold 0 disables lockout, duration 0 means manual unlock. Reversible encryption is insecure and requires explicit confirmation.
-\item Select the policy, choose \ui{Zuweisen...} \en{Assign} and enter the logon name (sAMAccountName) of a user or global security group. Review and confirm the target DN. Direct user assignments override group assignments; lower precedence wins within an assignment type. Do not assign to OUs, computers, distribution groups or other group scopes.
-\item Select \ui{Wirksam für Benutzer...} \en{Effective for User} and enter the actual logon name. Samba determines the effective policy including group memberships; without a PSO the default domain settings apply.
-\item \ui{Details...} shows the settings and direct target DNs. \ui{Bearbeiten...} \en{Edit} changes an existing policy. Before \ui{Löschen...} \en{Delete}, explicitly detach all direct assignments with \ui{Zuweisung entfernen...} \en{Remove Assignment}.
+\item Open the RODC in \ui{Domain Controllers} and select the tab.
+\item Choose \ui{Hinzufügen...} \en{Add}, then \ui{Zulassen} \en{Allow} or \ui{Verweigern} \en{Deny}, and select the account. Deny takes precedence.
+\item To let someone in the branch office log on without a connection to the main site, allow the user \emph{and} the computer.
 \end{enumerate}
-New PSOs are initially unassigned; new duplicate precedence values are rejected. For safe write operations names are restricted to at most 64 ASCII characters (letters, digits, inner spaces, dot, underscore, hyphen, dollar sign). External PSOs whose values cannot be represented exactly can be inspected but not edited or newly assigned. Readback on the local DC is not a replication test. Coordinate changes between DCs, verify with a test user, then assign in production. No automatic changes to passwords, accounts or the default domain policy. GUI and real Samba AD/Windows logon tests remain outstanding.
+Only individual users and computers without administrative rights can be allowed. The predefined denials protect administrator accounts and always stay in place.
 
-\subsection*{Managed service accounts (MSA from 2008 R2, gMSA from 2012)}
-In \prog{dsadmin}, select the domain or the \ui{Managed Service Accounts} container and open \ui{Vorgang\then Verwaltete Dienstkonten...} \en{Action, Managed Service Accounts}. Standalone MSAs are read-only; the native Samba 4.25 CLI creates group-managed service accounts. gMSA write operations require the 2012 or later profile, actual domain and forest functional levels at least 2012, a verified writable local Samba DC with native support and root privileges. No automatic functional-level increase.
+\ui{Erweitert...} \en{Advanced} shows which passwords the RODC has already stored and who logged on there. \ui{Richtlinienergebnis} \en{Resultant Policy} checks whether an account is allowed.
+\begin{hinweis}
+Removing an entry does not delete passwords from the RODC. If the device is stolen, export the list of stored accounts under \ui{Erweitert...} and reset their passwords.
+\end{hinweis}
+
+\subsection*{Password settings (PSO, 2008 or later)}
+\shot[0.7]{pso}{Stricter rules for one group}
+Password settings give individual users or global security groups different password rules from the rest of the domain.
 \begin{enumerate}
-\item \ui{KDS-Schlüssel...} \en{KDS Keys} displays metadata only. If the inventory is definitely empty, use \ui{Ersten KDS-Schlüssel erstellen...} \en{Create First KDS Key} once for the forest. Do not repeat on every DC. No backdating, rotation or deletion. Wait at least ten hours after creation and until the native use-start time; check replication and clock on every DC. Creating gMSAs is blocked without readable, usable keys.
-\item \ui{Neue gMSA...} \en{New gMSA}: choose a name without the dollar sign (1--15 ASCII letters, digits or inner hyphens), unique DNS hostname within the domain, and managed password interval (1--365 days, suggested 30). Samba manages the password. Its standard ACL for the domain Administrator remains; no additional hosts are authorized initially.
-\item \ui{Abruf erlauben...} \en{Grant Retrieval}: enter the logon name (sAMAccountName, including the final dollar sign for computers); review the target DN and SID. New grants only to local domain computers or dedicated global security groups with at most 256 direct computer members. No nested or built-in groups or primary group membership. Protect future membership changes too.
-\item \ui{Details...} shows metadata, SPNs and direct retrieval trustees (no passwords). Use \ui{DNS-Hostname ändern...} \en{Change DNS Hostname}; the existing interval stays unchanged. \ui{Abruf entziehen...} \en{Revoke Retrieval} removes a direct grant; other access paths and already issued credentials may remain.
-\item Before \ui{Löschen...} \en{Delete}, stop the service and check dependencies. Type the exact account logon name to confirm. No automatic cleanup of external service settings.
+\item Select the domain and choose \ui{Vorgang\then Kennworteinstellungen...} \en{Action, Password Settings}.
+\item \ui{Neu...} \en{New}: set name, precedence, password rules and account lockout.
+\item Under \ui{Gilt direkt für} \en{Directly applies to}, add the users or groups with \ui{Hinzufügen...}.
+\item Use \ui{Resultierende...} \en{Resultant} to see which rules really apply to a user.
 \end{enumerate}
-Readback checks the local DC, not replication or service logon. Passwords, hashes, keytabs and KDS root-key material are never displayed or exported. No automatic DNS/SPN configuration, service enrollment, standalone-MSA creation or dMSA. Existing accounts with unusual names or ambiguous trustees have restricted administration. The FOX GUI build and live tests including authorized/unauthorized Windows and Linux service hosts are pending; use a test domain first.
+Settings assigned directly to a user override those of the user's groups. Otherwise the lowest precedence wins. Remove all accounts before deleting.
+
+\subsection*{Managed service accounts (2008 R2 or later)}
+Active Directory itself creates and changes the password of a group managed service account (gMSA); authorized servers retrieve it. Creating one requires \prog{tools=srv12}, domain and forest functional level Windows Server 2012, and a Samba version with \prog{samba-tool service-account}.
+\begin{enumerate}
+\item Select the domain and choose \ui{Vorgang\then Verwaltete Dienstkonten...} \en{Action, Managed Service Accounts}.
+\item If there is no KDS root key, create it once for the whole forest with \ui{KDS-Schlüssel...} \en{KDS Keys}. It becomes usable after at least 10 hours.
+\item \ui{Neu...} \en{New}: enter name, DNS host name and password interval.
+\item Under \ui{Kennwort darf abgerufen werden von} \en{Principals allowed to retrieve the password}, add the servers that run the service, or a global security group containing only computers.
+\end{enumerate}
+Switch the service to another account before deleting.
+
+UNIX attributes, password settings and the RODC policy were checked on a Samba DC (4.19) with an RODC; gMSA and logons from Windows computers have not been checked yet.
 
 \section{Group Policy}\label{sec:gpo}
 Chapter~\ref{ch:gpo} is an introduction. Group Policy objects are linked to the domain or to an organizational unit: \ui{Eigenschaften\then Gruppenrichtlinie} \en{Properties, Group Policy}. \ui{Neu} \en{New} creates an object, \ui{Bearbeiten} \en{Edit} opens the editor. It offers:

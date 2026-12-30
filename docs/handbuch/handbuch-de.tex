@@ -374,42 +374,51 @@ Im Ergebnis arbeiten Sie wie in jedem Container: Kontextmenü, Eigenschaften, L�
 \shot[0.6]{mehrere}{Nur angehakte Zeilen werden geändert}
 Markieren Sie mehrere Einträge mit gedrückter \key{Strg}- oder \key{Umschalt}-Taste. Das Kontextmenü zeigt dann, was sich auf alle anwenden lässt: in Gruppen aufnehmen, aktivieren, deaktivieren, verschieben, löschen. Sind es nur Benutzer, ändert \ui{Eigenschaften} Adresse, Abteilung, Ablaufdatum oder Basisordner bei allen zugleich. \prog{\%username\%} steht dabei für den jeweiligen Anmeldenamen.
 
-\subsection*{Dienste für UNIX: RFC 2307 (ab 2003)}
+\subsection*{UNIX-Attribute (ab 2003)}
+Damit sich ein Benutzer an UNIX-Rechnern anmelden kann, braucht er eine Benutzerkennung (UID) und eine primäre UNIX-Gruppe.
 \begin{enumerate}
-\item In \prog{dsadmin} die Eigenschaften einer normalen AD-Sicherheitsgruppe öffnen und im Register \ui{UNIX} eine freie UNIX-GID aus dem einheitlich geplanten ID-Bereich vergeben.
-\item In den Eigenschaften eines Benutzers, Register \ui{UNIX}, die freie UID, die GID dieser Gruppe und optional UNIX-Heimatordner, Anmeldeshell und GECOS eintragen.
-\item Mit \ui{Übernehmen} speichern. Leere Felder entfernen Attribute. Bereits vergebene UID oder Gruppen-GID werden bei der Prüfung am lokalen DC abgelehnt; mehrere Benutzer dürfen dieselbe Gruppen-GID verwenden. UID/GID 0 und 65534 sind gesperrt. Gleichzeitige Vergaben auf mehreren DCs müssen organisatorisch verhindert werden.
+\item In den Eigenschaften einer Gruppe, Registerkarte \ui{UNIX-Attribute}, eine freie GID eintragen.
+\item In den Eigenschaften des Benutzers auf derselben Registerkarte UID, Anmeldeshell und Basisverzeichnis eintragen und die Gruppe auswählen.
 \end{enumerate}
-Die Attribute allein konfigurieren weder Winbind/SSSD noch lokale Konten. Alle beteiligten Rechner müssen denselben, kollisionsfreien ID-Bereich und eine passende RFC-2307-Zuordnung verwenden. Ändern bestehender IDs kann Dateizugriffe verändern; Dateibesitz, GID-Verweise und Windows-Gruppen bleiben unverändert. NFS-Freigaben verwaltet die Computerverwaltung (Abschnitt~\ref{sec:nfs}); Kerberos muss gesondert eingerichtet werden. Der LDAP-/Winbind-Praxistest steht noch aus.
+Vergebene Kennungen lehnt das Programm ab. Wer eine vorhandene UID oder GID ändert, muss den Besitz der Dateien selbst anpassen. Die UNIX-Rechner lesen die Werte erst, wenn dort Winbind oder SSSD dafür eingerichtet ist.
 
-
-\subsection*{RODC-Kennwortreplikationsrichtlinie (PRP, ab 2008)}
-Auf einem schreibbaren DC mit Profil und Domänenfunktionsebene ab 2008 in \prog{dsadmin} die Domäne oder die OU Domain Controllers markieren. \ui{Vorgang\then RODC-Kennwortreplikation...} öffnet die RODC-Auswahl. Direkte Erlaubnisse und Verweigerungen anzeigen; einzelne Einträge über den Anmeldenamen (Computer mit Dollarzeichen) hinzufügen/entfernen.
-Neue direkte Erlaubnisse nur für gewöhnliche Benutzer oder Mitgliedscomputer der lokalen Domäne mit nachweisbarem Gruppentoken ohne geschützte Mitgliedschaft, Delegation, SID-History oder AdminCount. Verweigerung hat Vorrang. Standard-Verweigerungen und eingebaute/fremde Identitäten sind vor Entfernung geschützt; keine Bearbeitung globaler Gruppenmitgliedschaften. Der Assistent verlangt Administrator-Anmeldedaten, schreibt einen einzelnen LDAP-Verweis über zwingendes StartTLS auf Loopback und liest beide Listen zurück. Bei fehlenden Standard-Verweigerungen, nicht lesbaren oder veränderten Daten keine Änderung.
-Die Richtlinie steuert zukünftige Replikation, nicht die tatsächliche Belegung des Kennwortcaches. Entfernen einer Erlaubnis löscht bereits replizierte Kennwörter nicht; deshalb bei Verlust eines RODC gesonderten Kennwort-Reset-/Incident-Plan verwenden. Keine Anzeige von Kennwortmaterial, Cache-Historie oder Vorabladung.
-Abnahme: Testbenutzer und Testcomputer gezielt erlauben, geschützte Konten ablehnen, Replikation und SYSVOL prüfen, Windows-Anmeldung online und bei getrennter Verbindung zur Zentrale testen (erlaubtes zuvor erfolgreich authentifiziertes Konto gegenüber verweigertem/nicht gecachtem Konto). Änderungen der Gruppenmitgliedschaften und bereits vorhandene Client-Caches bei der Prüfung berücksichtigen.
-
-\subsection*{Fein abgestufte Kennwortrichtlinien (PSO, ab 2008)}
-Mit dem Server-2008- oder einem neueren Werkzeugprofil und einer tatsächlichen Domänenfunktionsebene ab 2008 kann \prog{dsadmin} native Password Settings Objects in Samba AD verwalten. Die Richtlinien gelten nicht für Organisationseinheiten; die normale Domänenrichtlinie bleibt unverändert.
+\subsection*{Eigenschaften von Computern und Kennwortreplikation am RODC}
+\shot[0.6]{rodc}{Kennwortreplikationsrichtlinie eines RODC}
+Ein Doppelklick auf einen Computer zeigt DNS-Name, Funktion, Betriebssystem, Gruppen, Standort und Verantwortliche. Bei einem schreibgeschützten Domänencontroller kommt ab \prog{tools=srv08} die Registerkarte \ui{Kennwortreplikationsrichtlinie} hinzu. Sie bestimmt, wessen Kennwörter der RODC speichern darf.
 \begin{enumerate}
-\item Im Baum die Domäne markieren und \ui{Vorgang\then Kennwortrichtlinien (PSO)...} wählen. Die Übersicht zeigt Rangfolge, Name und Anzahl direkter Zuweisungen.
-\item Mit \ui{Neu...} eine Richtlinie anlegen. Alle Werte explizit prüfen: Rangfolge, Kennwortkomplexität, Chronik, Mindestlänge, Mindest-/Höchstalter, Sperrschwelle, Sperrdauer und Rücksetzintervall. Die Vorgaben sind Vorschläge, keine Übernahme der Domänenrichtlinie. Höchstalter 0 bedeutet kein Ablauf, Sperrschwelle 0 keine Sperre, Sperrdauer 0 manuelle Entsperrung. Umkehrbare Verschlüsselung ist unsicher und erfordert eine ausdrückliche Bestätigung.
-\item Die Richtlinie markieren, \ui{Zuweisen...} wählen und den Anmeldenamen (sAMAccountName) eines Benutzers oder einer globalen Sicherheitsgruppe eingeben. Die Ziel-DN prüfen und bestätigen. Direkte Benutzerzuweisungen gehen Gruppenrichtlinien vor; innerhalb gleicher Zuweisungsart entscheidet die niedrigere Rangfolge. Keine OUs, Computer, Verteiler- oder anderen Gruppentypen zuweisen.
-\item Mit \ui{Wirksam für Benutzer...} den tatsächlichen Anmeldenamen eingeben. Samba ermittelt die wirksame Richtlinie einschließlich Gruppenmitgliedschaften; ohne PSO gelten die Domäneneinstellungen.
-\item \ui{Details...} zeigt Einstellungen und direkte Ziel-DNs. \ui{Bearbeiten...} verändert eine vorhandene Richtlinie. Vor \ui{Löschen...} alle direkten Zuweisungen mit \ui{Zuweisung entfernen...} ausdrücklich aufheben.
+\item In \ui{Domain Controllers} den RODC öffnen und die Registerkarte wählen.
+\item \ui{Hinzufügen...}, dann \ui{Zulassen} oder \ui{Verweigern} und das Konto auswählen. Verweigern hat Vorrang.
+\item Damit sich jemand in der Außenstelle auch ohne Verbindung zur Zentrale anmelden kann, den Benutzer \emph{und} seinen Computer zulassen.
 \end{enumerate}
-Neue PSOs bleiben zunächst unzugewiesen; neue doppelte Rangfolgen werden abgelehnt. Namen für schreibende Aktionen sind aus Sicherheitsgründen auf höchstens 64 ASCII-Zeichen (Buchstaben, Ziffern, innere Leerzeichen, Punkt, Unterstrich, Bindestrich, Dollarzeichen) beschränkt. Vorhandene externe PSOs mit nicht exakt darstellbaren Werten können eingesehen, aber nicht bearbeitet oder neu zugewiesen werden. Die lokale AD-Rückleseprüfung ersetzt keinen Replikationstest. Änderungen auf mehreren DCs koordinieren, zunächst mit einem Testbenutzer prüfen und erst danach produktiv zuweisen. Kein automatischer Eingriff in Kennwörter, Konten oder die Standard-Domänenrichtlinie. Die GUI und echte Samba-AD-/Windows-Anmeldetests stehen noch aus.
+Zulassen lassen sich nur einzelne Benutzer und Computer ohne Administratorrechte. Die vordefinierten Verweigerungen schützen Administratorkonten und bleiben immer stehen.
 
-\subsection*{Verwaltete Dienstkonten (MSA ab 2008 R2, gMSA ab 2012)}
-In \prog{dsadmin} die Domäne oder den Container \ui{Managed Service Accounts} markieren und \ui{Vorgang\then Verwaltete Dienstkonten...} öffnen. Einzelhost-MSA sind nur lesbar; die native Samba-4.25-CLI erstellt gruppenverwaltete Dienstkonten. Für gMSA-Schreibaktionen sind das Profil 2012 oder neuer, Domänen- und Gesamtstrukturfunktionsebene mindestens 2012, ein lokaler, nachweislich schreibbarer Samba-DC mit nativer Unterstützung und Root-Rechte erforderlich. Keine automatische Anhebung der Funktionsebenen.
+\ui{Erweitert...} zeigt, welche Kennwörter der RODC schon gespeichert hat und wer sich dort angemeldet hat. Unter \ui{Richtlinienergebnis} lässt sich für jedes Konto prüfen, ob es zugelassen ist.
+\begin{hinweis}
+Einen Eintrag zu entfernen, löscht keine Kennwörter vom RODC. Wird das Gerät gestohlen, exportieren Sie unter \ui{Erweitert...} die Liste der gespeicherten Konten und setzen deren Kennwörter zurück.
+\end{hinweis}
+
+\subsection*{Kennworteinstellungen (PSO, ab 2008)}
+\shot[0.7]{pso}{Strengere Regeln für eine Gruppe}
+Mit Kennworteinstellungen gelten für einzelne Benutzer oder globale Sicherheitsgruppen andere Kennwortregeln als für den Rest der Domäne.
 \begin{enumerate}
-\item \ui{KDS-Schlüssel...} zeigt ausschließlich Metadaten. Falls eindeutig kein Stammschlüssel existiert, mit \ui{Ersten KDS-Schlüssel erstellen...} einmal für die Gesamtstruktur anlegen. Nicht auf jedem DC wiederholen. Keine Rückdatierung, Rotation oder Löschung. Mindestens zehn Stunden seit Erstellung und die native Nutzbarkeitszeit abwarten; Replikation und Uhrzeit aller DCs prüfen. Ohne lesbaren, verwendbaren Schlüssel bleibt die gMSA-Neuanlage gesperrt.
-\item Mit \ui{Neue gMSA...} Name ohne Dollarzeichen (1--15 ASCII-Buchstaben, Ziffern, innere Bindestriche), eindeutigen DNS-Hostnamen innerhalb der Domäne und Kennwortintervall (1--365 Tage, Vorschlag 30) wählen. Samba verwaltet das Kennwort. Die native Standard-ACL für den Domänenadministrator bleibt bestehen; weitere Computer erhalten zunächst keine Freigabe.
-\item \ui{Abruf erlauben...}: Anmeldename (sAMAccountName, bei Computern mit abschließendem Dollarzeichen), Ziel-DN und SID prüfen. Neue Berechtigungen nur für lokale Domänencomputer oder eigens angelegte globale Sicherheitsgruppen mit höchstens 256 direkten Computermitgliedern; keine verschachtelten, integrierten Gruppen oder primären Gruppenmitgliedschaften. Gruppenzugehörigkeit auch später kontrollieren.
-\item \ui{Details...} zeigt Metadaten, SPNs und die direkten Abrufberechtigungen (keine Kennwörter). Mit \ui{DNS-Hostname ändern...} den DNS-Namen ändern; das Intervall bleibt unverändert. \ui{Abruf entziehen...} entfernt eine direkte Berechtigung. Andere Berechtigungswege und bereits ausgegebene Anmeldedaten bleiben möglich.
-\item Vor \ui{Löschen...} den Dienst außer Betrieb nehmen und Abhängigkeiten prüfen. Den Anmeldenamen des Kontos zur Bestätigung genau eingeben. Keine automatische Bereinigung von externen Dienstkonfigurationen.
+\item Die Domäne markieren und \ui{Vorgang\then Kennworteinstellungen...} wählen.
+\item \ui{Neu...}: Name, Rangfolge, Kennwortregeln und Kontosperrung festlegen.
+\item Unter \ui{Gilt direkt für} mit \ui{Hinzufügen...} die Benutzer oder Gruppen auswählen.
+\item Mit \ui{Resultierende...} für einen Benutzer nachsehen, welche Regeln wirklich gelten.
 \end{enumerate}
-Die Rückleseprüfung gilt für den lokalen DC, nicht für die Replikation oder eine erfolgreiche Dienstanmeldung. Kennwörter, Hashes, Keytabs und KDS-Schlüsselmaterial werden nie angezeigt oder exportiert. Keine automatische DNS-/SPN-Konfiguration, Dienstregistrierung, Einzelhost-MSA-Erstellung oder dMSA. Bestehende Konten mit ungewöhnlichen Namen bzw. nicht eindeutig lesbaren Berechtigungen sind nur eingeschränkt verwaltbar. FOX-GUI-Build und Live-Tests einschließlich berechtigter/nicht berechtigter Windows- und Linux-Dienste stehen noch aus; erst in einer Testdomäne verwenden.
+Einstellungen, die einem Benutzer direkt zugewiesen sind, gehen denen seiner Gruppen vor. Sonst gewinnt die kleinste Rangfolge. Zum Löschen zuerst alle Konten entfernen.
+
+\subsection*{Verwaltete Dienstkonten (ab 2008 R2)}
+Das Kennwort eines gruppenverwalteten Dienstkontos (gMSA) erzeugt und wechselt das Active Directory selbst; berechtigte Server rufen es ab. Zum Anlegen sind \prog{tools=srv12}, die Domänen- und Gesamtstrukturfunktionsebene Windows Server 2012 und eine Samba-Version mit \prog{samba-tool service-account} nötig.
+\begin{enumerate}
+\item Die Domäne markieren und \ui{Vorgang\then Verwaltete Dienstkonten...} wählen.
+\item Fehlt der KDS-Stammschlüssel, ihn mit \ui{KDS-Schlüssel...} einmal für die ganze Gesamtstruktur erstellen. Verwendbar ist er nach mindestens 10 Stunden.
+\item \ui{Neu...}: Name, DNS-Hostname und Kennwortwechsel eintragen.
+\item Unter \ui{Kennwort darf abgerufen werden von} die Server hinzufügen, auf denen der Dienst läuft, oder eine globale Sicherheitsgruppe, die nur Computer enthält.
+\end{enumerate}
+Vor dem Löschen den Dienst auf ein anderes Konto umstellen.
+
+UNIX-Attribute, Kennworteinstellungen und RODC-Richtlinie sind an einem Samba-DC (4.19) mit einem RODC geprüft, gMSA und Anmeldungen von Windows-Rechnern noch nicht.
 
 \section{Gruppenrichtlinien}\label{sec:gpo}
 Eine Einführung steht in Kapitel~\ref{ch:gpo}. Gruppenrichtlinien hängen an der Domäne oder an einer Organisationseinheit: \ui{Eigenschaften\then Gruppenrichtlinie}. \ui{Neu} legt ein Objekt an, \ui{Bearbeiten} öffnet den Editor. Dort gibt es:
