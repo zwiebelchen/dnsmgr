@@ -1,0 +1,443 @@
+% ad-ref-de.tex -- Active Directory im Detail
+\chapter{Active Directory verstehen}\label{ch:adref}
+Sie können eine Domäne betreiben, ohne dieses Kapitel zu lesen. Sobald aber etwas nicht geht, brauchen Sie ein Bild davon, was dahinter passiert.
+
+\section{Objekte, Namen und Kennungen}
+Alles im Verzeichnis ist ein \emph{Objekt} mit \emph{Attributen}. Clara ist ein Objekt, ihre Telefonnummer ein Attribut. Welche Objekte und Attribute es geben darf, legt das \emph{Schema} fest.
+
+Jede Person hat gleich mehrere Namen. Das verwirrt am Anfang:
+\begin{longtab}{L{38mm}L{62mm}L{46mm}}{\textbf{Name} & \textbf{Beispiel} & \textbf{Wofür}}
+Anzeigename & Clara Berg & Adressbuch \\\addlinespace
+Benutzeranmeldename (UPN) & \prog{cberg@firma.example} & Anmeldung, sieht aus wie eine Mailadresse \\\addlinespace
+Anmeldename (Windows NT) & \prog{FIRMA\textbackslash cberg} & Anmeldung, Freigaben, Linux; höchstens 20 Zeichen \\\addlinespace
+Definierter Name (DN) & \prog{CN=Clara Berg,OU=Vertrieb, OU=Benutzer,OU=Firma, DC=firma,DC=example} & Ort im Verzeichnis, von innen nach außen gelesen \\\addlinespace
+SID & \prog{S-1-5-21-\ldots-1105} & die \emph{eigentliche} Identität \\
+\end{longtab}
+Rechte an Dateien hängen an der SID, nicht am Namen. Daraus folgt dreierlei:
+\begin{itemize}
+\item Heiratet Clara und heißt \prog{cholt}, behält sie alle Rechte. Umbenennen ist ungefährlich.
+\item Löschen Sie Clara und legen sie neu an, hat sie eine neue SID und keine Rechte mehr.
+\item Steht an einer Datei \prog{S-1-5-21-\ldots-1105} statt eines Namens, gibt es das Konto nicht mehr.
+\end{itemize}
+Der letzte Teil der SID heißt \emph{RID}. Ihn verteilen die Domänencontroller aus Blöcken, die der RID-Master ausgibt.
+
+\section{Domäne, Struktur, Gesamtstruktur}
+\begin{tab}{L{40mm}L{108mm}}{\textbf{Begriff} & \textbf{Bedeutung}}
+Domäne & ein Verzeichnis mit eigenen Kennwortregeln, \prog{firma.example} \\
+Domänenstruktur & Domäne mit Unterdomänen, etwa \prog{kiel.firma.example} \\
+Gesamtstruktur & alles, was ein gemeinsames Schema hat; die eigentliche Sicherheitsgrenze \\
+Globaler Katalog & Auszug aus allen Domänen für schnelles Suchen, Anschluss 3268 \\
+\end{tab}
+Für Berg \& Kurz genügt \textbf{eine} Domäne, auch mit Kiel. Außenstellen bildet man mit Standorten ab, Abteilungen mit Organisationseinheiten. Unterdomänen unterstützt Samba hier nicht.
+
+\section{Was beim Anmelden geschieht}
+Clara tippt morgens ihr Kennwort. In der nächsten Sekunde passiert dies:
+\begin{enumerate}
+\item Der Computer fragt den \textbf{DNS}: \emph{Wer ist Domänencontroller an meinem Standort?} Antwort: \prog{srv1}.
+\item Er beweist \prog{srv1} mit dem Kennwort, dass Clara am Gerät sitzt. Das Kennwort selbst geht dabei nicht über die Leitung. Die \textbf{Uhrzeit} ist Teil des Beweises, deshalb die Grenze von fünf Minuten.
+\item \prog{srv1} gibt ein \textbf{Ticket} aus, gültig zehn Stunden (das \emph{TGT}).
+\item Darin steht, in welchen \textbf{Gruppen} Clara ist. Diese Liste ändert sich bis zur nächsten Anmeldung nicht.
+\item Der Computer holt \textbf{Gruppenrichtlinien} aus SYSVOL und führt Anmeldeskripts aus.
+\item Öffnet Clara \prog{V:}, holt der Computer mit dem Ticket ein zweites, nur für \prog{srv2}. \prog{srv2} muss \prog{srv1} dafür nicht mehr fragen.
+\end{enumerate}
+Damit können Sie Fehler einordnen:
+\begin{tab}{L{74mm}L{74mm}}{\textbf{Beobachtung} & \textbf{Schritt}}
+Domäne nicht verfügbar & 1: DNS \\
+Kennwort stimmt, Anmeldung scheitert & 2: Uhrzeit, Kontosperre \\
+neue Gruppe wirkt nicht & 4: neu anmelden \\
+Laufwerk fehlt & 5: Richtlinie \\
+Zugriff über den Namen fragt nach Kennwort, über die Adresse auch & 6: Kerberos gilt nur für Namen \\
+\end{tab}
+\begin{hinweis}
+Kerberos arbeitet mit Namen. Unter \prog{\textbackslash\textbackslash 192.168.1.11\textbackslash Vertrieb} weicht Windows auf das ältere NTLM aus. Benutzen Sie immer \prog{\textbackslash\textbackslash srv2}.
+\end{hinweis}
+Tickets ansehen: am Client \prog{klist}, unter Linux ebenso.
+
+\section{Die Einträge im DNS}
+Ohne diese Einträge findet niemand die Domäne. Ein Domänencontroller legt sie selbst an.
+\begin{longtab}{L{84mm}L{64mm}}{\textbf{Eintrag} & \textbf{Beantwortet}}
+\prog{\_ldap.\_tcp.dc.\_msdcs.firma.example} & Wer ist Domänencontroller? \\\addlinespace
+\prog{\_kerberos.\_tcp.firma.example} & Wer stellt Tickets aus? \\\addlinespace
+\prog{\_ldap.\_tcp.Kiel.\_sites.firma.example} & Wer ist es in Kiel? \\\addlinespace
+\prog{\_gc.\_tcp.firma.example} & Wer hat den globalen Katalog? \\\addlinespace
+\prog{\_ldap.\_tcp.pdc.\_msdcs.firma.example} & Wer ist PDC-Emulator? \\
+\end{longtab}
+Fehlen welche: \prog{sudo samba\_dnsupdate -{}-verbose} auf dem Domänencontroller trägt sie nach.
+
+\section{Gruppen richtig verwenden}\label{sec:agdlp}
+\subsection*{Typ und Bereich}
+\begin{tab}{L{34mm}L{114mm}}{\textbf{Typ} & \textbf{Wofür}}
+\ui{Sicherheit} & Rechte vergeben. Kann auch eine Mailadresse haben. \\
+\ui{Verteiler} & nur E-Mail. Taucht in keinem Rechtedialog auf. \\
+\end{tab}
+\begin{tab}{L{28mm}L{58mm}L{60mm}}{\textbf{Bereich} & \textbf{Darf enthalten} & \textbf{Bekommt Rechte}}
+\ui{Global} & Konten und globale Gruppen der eigenen Domäne & überall \\
+\ui{Lokale Domäne} & Konten und Gruppen aus jeder vertrauten Domäne & nur in der eigenen Domäne \\
+\ui{Universal} & Konten und Gruppen der Gesamtstruktur & überall \\
+\end{tab}
+
+\subsection*{Das Muster: Personen, Rollen, Rechte}
+\begin{enumerate}
+\item Personen kommen in eine globale Gruppe, die sagt, \emph{was sie sind}: \prog{Vertrieb}.
+\item Für jeden Ordner gibt es Gruppen der lokalen Domäne, die sagen, \emph{was man darf}: \prog{DL-Preise-Lesen}, \prog{DL-Preise-Aendern}.
+\item Nur diese bekommen Rechte am Ordner.
+\item Die Rolle wird Mitglied der Rechtegruppe.
+\end{enumerate}
+\begin{lstlisting}
+Clara, Erik  ->  Vertrieb (global)  ->  DL-Preise-Aendern  ->  /srv/daten/preise
+David        ->  Verwaltung (global) -> DL-Preise-Lesen    ->  /srv/daten/preise
+\end{lstlisting}
+Der Aufwand lohnt sich, sobald ein Ordner von zwei Abteilungen benutzt wird. Die Frage \emph{Wer darf an die Preise?} beantwortet dann ein Doppelklick auf eine Gruppe. Und wenn der gekaufte Zulieferer dazukommt, nehmen Sie seine Gruppe in \prog{DL-Preise-Lesen} auf und sind fertig.
+
+Bei fünf Personen und drei Ordnern genügt eine Gruppe je Abteilung. Fangen Sie klein an.
+
+\subsection*{Eingebaute Gruppen}
+\begin{longtab}{L{46mm}L{56mm}L{44mm}}{\textbf{Gruppe} & \textbf{Darf} & \textbf{Wer gehört hinein}}
+\prog{Domain Admins} & alles in der Domäne, Administrator auf jedem Computer & zwei Personen \\\addlinespace
+\prog{Enterprise Admins} & alles in der Gesamtstruktur & im Alltag niemand \\\addlinespace
+\prog{Schema Admins} & das Schema ändern & im Alltag niemand \\\addlinespace
+\prog{Administrators} & Domänencontroller verwalten & die beiden Gruppen oben \\\addlinespace
+\prog{Account Operators} & Konten verwalten, außer Administratoren & niemand, besser gezielt delegieren \\\addlinespace
+\prog{Server Operators}, \prog{Backup Operators}, \prog{Print Operators} & Teile der Domänencontroller verwalten & niemand. Sie kommen auf Umwegen an alles. \\\addlinespace
+\prog{Group Policy Creator Owners} & neue Richtlinien anlegen & Vertretung \\\addlinespace
+\prog{DnsAdmins} & DNS verwalten & Vertretung \\\addlinespace
+\prog{Domain Users}, \prog{Domain Computers} & nichts Besonderes & automatisch alle \\\addlinespace
+\prog{Protected Users} & strengere Anmeldung, kein NTLM & Verwaltungskonten, nach Test \\
+\end{longtab}
+Auf deutschem Windows heißen manche anders. Die Namen hier sind die, die Samba anlegt.
+
+\section{Die fünf Betriebsmaster}\label{sec:fsmo}
+Fast alles kann jeder Domänencontroller. Für fünf Aufgaben darf es nur einen geben:
+\begin{longtab}{L{38mm}L{62mm}L{46mm}}{\textbf{Rolle} & \textbf{Aufgabe} & \textbf{Fällt sie aus}}
+PDC-Emulator & Uhrzeit der Domäne, neue Kennwörter, Kontosperren, Quelle für Gruppenrichtlinien & spüren Sie sofort \\\addlinespace
+RID-Master & verteilt Nummern für neue Konten & nach vielen neuen Konten: keine weiteren möglich \\\addlinespace
+Infrastrukturmaster & Verweise zwischen Domänen & mit einer Domäne bedeutungslos \\\addlinespace
+Schemamaster & Änderungen am Schema & nur beim Heraufstufen \\\addlinespace
+Domänennamenmaster & Domänen hinzufügen und entfernen & fast nie \\
+\end{longtab}
+Zeigen: \prog{sudo samba-tool fsmo show}. Verschieben Sie Rollen, bevor Sie einen Server abschalten: in \prog{dsadmin} mit \ui{Betriebsmaster...} die ersten drei, in \prog{domadmin} den Domänennamenmaster. Alles auf einmal, ausgeführt auf dem Server, der sie bekommen soll:
+\begin{lstlisting}
+sudo samba-tool fsmo transfer --role=all -U Administrator
+\end{lstlisting}
+\begin{achtung}
+\prog{fsmo seize} \emph{reißt} Rollen an sich. Das ist nur erlaubt, wenn der alte Server für immer weg ist. \prog{dcpromo} erledigt es beim Austragen eines ausgefallenen Domänencontrollers.
+\end{achtung}
+
+\section{Wie sich Domänencontroller abgleichen}
+Jeder schreibbare Domänencontroller nimmt Änderungen an und gibt sie weiter. Nach Sekunden bis Minuten haben alle denselben Stand, zwischen Standorten nach dem eingestellten Abstand.
+\begin{itemize}
+\item Ändern zwei Personen dasselbe Attribut gleichzeitig, gewinnt die spätere Änderung.
+\item Legen zwei Personen gleichzeitig dasselbe Konto an, wird eins umbenannt; sein Name enthält \prog{CNF}. Prüfen und das falsche löschen.
+\item Gelöschtes bleibt 180 Tage als Merkposten erhalten, damit auch ein lange ausgeschalteter Server davon erfährt. War er länger aus, dürfen Sie ihn \textbf{nicht} wieder einschalten.
+\end{itemize}
+\begin{lstlisting}
+sudo samba-tool drs showrepl                       # Stand aller Verbindungen
+sudo samba-tool drs replicate srv5 srv1 DC=firma,DC=example   # Ziel, Quelle, sofort
+sudo samba-tool ldapcmp ldap://srv1 ldap://srv5 -U Administrator  # Vergleich
+\end{lstlisting}
+
+% =====================================================================
+\chapter{Benutzer und Computer: jedes Feld}\label{ch:dsaref}
+Dieses Kapitel geht die Dialoge von \prog{dsadmin} Feld für Feld durch. In der Spalte \emph{Attribut} steht der Name im Verzeichnis. Sie brauchen ihn für Abfragen und Skripte.
+
+\section{Anlegen}
+\subsection*{Neuer Benutzer}
+\begin{longtab}{L{66mm}L{82mm}}{\textbf{Feld} & \textbf{Hinweis}}
+\ui{Vorname}, \ui{Initialen}, \ui{Nachname}, \ui{Vollständiger Name} & Der vollständige Name muss in der OU eindeutig sein. Zwei Peter Müller: \emph{Peter Müller (Werkstatt)}. \\\addlinespace
+\ui{Benutzeranmeldename} & einmalig in der Domäne. Keine Umlaute, Leerzeichen oder Punkte am Ende. \\\addlinespace
+Kennwort, Bestätigung & Startkennwort, nie für alle dasselbe \\\addlinespace
+\ui{Benutzer muss Kennwort bei der nächsten Anmeldung ändern} & angehakt lassen, außer bei Dienst- und Gerätekonten \\
+\end{longtab}
+\subsection*{Neue Gruppe}
+\begin{longtab}{L{66mm}L{82mm}}{\textbf{Feld} & \textbf{Hinweis}}
+\ui{Gruppenname} & ein Muster hilft: \prog{DL-Ordner-Recht} für Rechtegruppen \\
+\ui{Gruppenbereich}: \ui{Lokale Domäne}, \ui{Global}, \ui{Universal} & Abschnitt~\ref{sec:agdlp} \\
+\ui{Gruppentyp}: \ui{Sicherheit}, \ui{Verteiler} & im Zweifel \ui{Sicherheit} \\
+\ui{E-Mail-Adresse (optional, Mail geht an alle Mitglieder)} & macht jede Gruppe zugleich zum Verteiler \\
+\end{longtab}
+\subsection*{Neuer Computer, Kontakt, freigegebener Ordner}
+\begin{longtab}{L{40mm}L{108mm}}{\textbf{Objekt} & \textbf{Hinweis}}
+Computer & Name bis 15 Zeichen, vor dem Beitritt anlegen. Der Computer übernimmt beim Beitritt dieses Konto samt OU. \\\addlinespace
+Kontakt & Steuerberater, Lieferant. Erscheint im Adressbuch, kann sich nicht anmelden. \\\addlinespace
+Freigegebener Ordner & \ui{Netzwerkpfad} in der Form \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb}. Legt nur einen Wegweiser an, keine Freigabe und keine Rechte. \\
+\end{longtab}
+
+\section{Eigenschaften eines Benutzers}
+\subsection*{Allgemein, Adresse, Rufnummern, Organisation}
+\begin{longtab}{L{50mm}L{48mm}L{48mm}}{\textbf{Feld} & \textbf{Attribut} & \textbf{Hinweis}}
+\ui{Vorname}, \ui{Nachname} & \prog{givenName}, \prog{sn} & \\
+\ui{Anzeigename} & \prog{displayName} & steht im Adressbuch \\
+\ui{Beschreibung} & \prog{description} & sichtbar in der Liste \\
+\ui{Büro} & \prog{physicalDeliveryOffice\-Name} & Raum \\
+\ui{Rufnummer} & \prog{telephoneNumber} & \ui{Andere...} für weitere \\
+\ui{E-Mail} & \prog{mail} & bei Postfächern automatisch \\
+\ui{Webseite} & \prog{wWWHomePage} & \\\addlinespace
+\ui{Straße}, \ui{Postfach} & \prog{streetAddress}, \prog{postOfficeBox} & \\
+\ui{Stadt}, \ui{Bundesland/Kanton} & \prog{l}, \prog{st} & \\
+\ui{PLZ}, \ui{Land/Region} & \prog{postalCode}, \prog{c} & \\\addlinespace
+\ui{Privat}, \ui{Funkruf} & \prog{homePhone}, \prog{pager} & Privates nur mit Einwilligung \\
+\ui{Mobil}, \ui{Fax}, \ui{IP-Telefon} & \prog{mobile}, \prog{facsimileTelephone\-Number}, \prog{ipPhone} & \\
+\ui{Anmerkung} & \prog{info} & kann jeder in der Domäne lesen \\\addlinespace
+\ui{Anrede} & \prog{title} & meist die Funktion \\
+\ui{Abteilung}, \ui{Firma} & \prog{department}, \prog{company} & gut für Abfragen und Verteiler \\
+\ui{Vorgesetzte(r)} & \prog{manager} & \ui{Mitarbeiter} füllt sich daraus selbst \\
+\end{longtab}
+\begin{hinweis}
+Pflegen Sie \ui{Abteilung} von Anfang an einheitlich. Abfragebasierte Verteiler und gespeicherte Abfragen leben davon. \emph{Vertrieb}, \emph{vertrieb} und \emph{Verkauf} sind drei Abteilungen.
+\end{hinweis}
+\begin{achtung}
+Alles auf diesen Seiten kann jeder angemeldete Benutzer lesen. Schreiben Sie nie Kennwörter in \ui{Beschreibung} oder \ui{Anmerkung}. Angreifer sehen dort zuerst nach.
+\end{achtung}
+
+\subsection*{Konto}
+\begin{longtab}{L{72mm}L{76mm}}{\textbf{Feld} & \textbf{Bedeutung und Empfehlung}}
+\ui{Benutzeranmeldename} mit Endung & \prog{cberg@firma.example}. Weitere Endungen legen Sie in \prog{domadmin} an. \\\addlinespace
+\ui{Benutzeranmeldename (Windows NT 3.5x/4.0)} & \prog{cberg}. Diesen benutzen Freigaben, Mail und Linux. \\\addlinespace
+\ui{Anmeldezeiten...} & Wochenraster, Blau heißt \ui{Anmelden zugelassen}. Eine laufende Sitzung beendet das nicht von selbst. \\\addlinespace
+\ui{Anmelden...} & \ui{Alle Computer} oder \ui{Folgende Computer}. Gut für Gerätekonten. Tragen Sie dort nicht nur den Arbeitsplatz ein, sonst scheitern Mail und Freigaben. \\\addlinespace
+\ui{Konto ist gesperrt} & nach zu vielen Fehlversuchen. Haken entfernen entsperrt. \\\addlinespace
+\ui{Benutzer muss Kennwort bei nächster Anmeldung ändern} & Achtung bei Leuten, die nur Mail oder VPN benutzen: Dort können sie es nicht ändern. \\\addlinespace
+\ui{Benutzer kann das Kennwort nicht ändern} & für Konten, die mehrere benutzen \\\addlinespace
+\ui{Kennwort läuft nie ab} & Dienst- und Gerätekonten \\\addlinespace
+\ui{Kennwort mit reversibler Verschlüsselung speichern} & nein \\\addlinespace
+\ui{Konto ist deaktiviert} & Anmeldung unmöglich, alles andere bleibt \\\addlinespace
+\ui{Benutzer muss sich mit einer Smartcard anmelden} & setzt ein zufälliges Kennwort. Ohne eingerichtete Smartcards sperren Sie die Person aus. \\\addlinespace
+\ui{Konto wird für Delegierungszwecke vertraut} & nein. Der Dienst dürfte als jeder Besucher auftreten. \\\addlinespace
+\ui{Konto kann nicht delegiert werden} & ja, bei allen Verwaltungskonten \\\addlinespace
+\ui{DES-Verschlüsselungstypen für dieses Konto verwenden} & nein, längst gebrochen \\\addlinespace
+\ui{Ablaufdatum des Kontos}: \ui{Nie}, \ui{Am} & Praktikanten, Aushilfen, externe Firmen. Vergisst man das Löschen, endet der Zugang trotzdem. \\
+\end{longtab}
+
+\subsection*{Profil}
+\begin{longtab}{L{50mm}L{98mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Profilpfad} & servergespeichertes Profil: Die ganze Benutzeroberfläche wandert mit, \prog{\textbackslash\textbackslash srv2\textbackslash Profile\$\textbackslash \%username\%}. Kopiert bei jeder An- und Abmeldung alles. Heute besser: Ordnerumleitung. \\\addlinespace
+\ui{Anmeldeskript} & Dateiname aus NETLOGON, etwa \prog{start.bat}. Ältere Art, besser per Richtlinie. \\\addlinespace
+\ui{Lokaler Pfad} & Basisordner auf dem Computer, ungewöhnlich \\\addlinespace
+\ui{Verbinden von} ... \ui{mit} & Laufwerksbuchstabe und Netzwerkpfad (Abschnitt~\ref{sec:basisordner}) \\
+\end{longtab}
+
+\subsection*{Mitglied von}
+\ui{Hinzufügen...} öffnet die Objektauswahl. \ui{Primäre Gruppe festlegen} brauchen Sie nur für alte Macintosh- oder POSIX-Programme, lassen Sie \prog{Domain Users} stehen. Die Liste zeigt nur \emph{direkte} Mitgliedschaften. Verschachtelte zeigt am Client \prog{whoami /groups}.
+
+\subsection*{Exchange}
+\ui{Exchange Allgemein}: \ui{Übermittlungsoptionen...} mit \ui{Weiterleiten an} und \ui{Nachrichten an beide übermitteln, Weiterleitungsadresse und Postfach}, dazu \ui{Speichergrenzwerte...}, wo \ui{Standardwerte des Postfachspeichers verwenden} die Regel ist. \ui{E-Mail-Adressen}: Die \ui{Hauptadresse} steht beim Antworten im Absender. Mit \ui{E-Mail-Adressen anhand Empfängerrichtlinie automatisch aktualisieren} pflegt der Server die Liste mit. Ausführlich: Teil~IV.
+
+\section{Eigenschaften einer Gruppe}
+\begin{longtab}{L{46mm}L{102mm}}{\textbf{Register} & \textbf{Inhalt}}
+\ui{Allgemein} & Name, Beschreibung, E-Mail, Bereich und Typ. In \ui{Anmerkung} schreiben Sie, \emph{wozu} die Gruppe da ist und wer Mitglieder genehmigt. In zwei Jahren wissen Sie es nicht mehr. \\\addlinespace
+\ui{Mitglieder} & Personen, Gruppen, Computer, Kontakte \\\addlinespace
+\ui{Mitglied von} & Gruppen, in denen diese steckt \\\addlinespace
+\ui{Verwaltet von} & Ansprechperson mit Büro und Telefon. Vergibt keine Rechte. \\\addlinespace
+\ui{UNIX-Attribute} & \ui{GID (Gruppenkennung)} für Linux \\
+\end{longtab}
+
+\section{Eigenschaften einer Organisationseinheit}
+\ui{Allgemein} mit Beschreibung und Anschrift, \ui{Verwaltet von}, \ui{Gruppenrichtlinie} (Kapitel~\ref{ch:gporef}). An der Domäne stehen stattdessen der \ui{Domänenname (Prä-Windows 2000)} und der \ui{Domänenmodus}.
+
+\section{Eigenschaften eines Computers}
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Computername (Prä-Windows 2000)}, \ui{DNS-Name} & beide müssen zusammenpassen \\
+\ui{Funktion} & Arbeitsstation, Server oder Domänencontroller \\
+Betriebssystem, \ui{Version}, \ui{Service Pack} & meldet der Computer selbst. Gut, um alte Versionen zu finden. \\
+\ui{Standort} & Raum, von Hand gepflegt \\
+\ui{Verwaltet von} & wer ihn benutzt \\
+\end{longtab}
+Auch ein Computer hat ein Konto mit Kennwort. Er ändert es selbst alle 30 Tage. Wird ein virtueller Computer auf einen alten Snapshot zurückgesetzt, passt es nicht mehr: \emph{Vertrauensstellung konnte nicht hergestellt werden}.
+
+\section{Kennwort zurücksetzen}
+\ui{Neues Kennwort}, \ui{Kennwortbestätigung} und \ui{Benutzer muss das Kennwort bei der nächsten Anmeldung ändern}. Das ist etwas anderes als das Ändern durch die Person selbst: Mit Windows verschlüsselte Dateien (EFS) und gespeicherte Kennwörter des Browsers können danach unlesbar sein. Weiß die Person ihr altes Kennwort noch, soll sie es selbst ändern: \key{Strg+Alt+Entf}, \emph{Kennwort ändern}.
+
+\section{Kennworteinstellung (PSO), Feld für Feld}
+\begin{longtab}{L{78mm}L{36mm}L{32mm}}{\textbf{Feld} & \textbf{Administratoren} & \textbf{Dienstkonten}}
+\ui{Rangfolge} (kleiner gewinnt) & 10 & 20 \\
+\ui{Minimale Kennwortlänge erzwingen} & 16 & 24 \\
+\ui{Kennwortchronik erzwingen} & 24 & 24 \\
+\ui{Kennwort muss Komplexitätsvoraussetzungen entsprechen} & ja & ja \\
+\ui{Kennwort mit umkehrbarer Verschlüsselung speichern} & nein & nein \\
+\ui{Minimales Kennwortalter erzwingen} & 1 Tag & 0 \\
+\ui{Maximales Kennwortalter erzwingen} & 365 Tage & nie \\
+\ui{Kontosperrungsrichtlinie erzwingen} & 5 Versuche & aus \\
+\ui{Zähler zurücksetzen nach (Minuten)} & 30 & \\
+\ui{Für eine Dauer von (Minuten)} oder \ui{Bis ein Administrator das Konto manuell entsperrt} & 30 & \\
+\end{longtab}
+Bei Dienstkonten ohne Sperre, weil sonst jeder im Netz mit fünf falschen Kennwörtern Ihre Sicherung anhalten könnte. Dafür das lange Kennwort.
+
+\section{Suchen und Filtern}
+\ui{Suchen...}: \ui{Name} findet Anfang oder Teil, \ui{In} wählt Domäne oder OU, \ui{Neue Suche} leert die Felder. \ui{Ansicht\then Filteroptionen...} begrenzt die Anzeige: \ui{Alle Objekttypen anzeigen} oder \ui{Nur folgende Objekttypen anzeigen}. Vergessen Sie den Filter nicht; \emph{Mein Benutzer ist weg} heißt oft, dass er noch eingeschaltet ist.
+
+\subsection*{Nützliche LDAP-Abfragen}
+Für \ui{Gespeicherte Abfragen}, \ui{Benutzerdefinierte Suche}, oder mit \prog{ldbsearch}:
+\begin{longtab}{L{58mm}L{90mm}}{\textbf{Gesucht} & \textbf{Abfrage}}
+alle im Vertrieb & \prog{(\&(objectClass=user)(department=Vertrieb))} \\\addlinespace
+deaktivierte Benutzer & \prog{(\&(objectCategory=person)(userAccount\-Control:1.2.840.113556.1.4.803:=2))} \\\addlinespace
+Kennwort läuft nie ab & \prog{(\&(objectCategory=person)(userAccount\-Control:1.2.840.113556.1.4.803:=65536))} \\\addlinespace
+gesperrte Konten & \prog{(\&(objectClass=user)(lockoutTime>=1))} \\\addlinespace
+noch nie angemeldet & \prog{(\&(objectCategory=person)(!(lastLogonTimestamp=*)))} \\\addlinespace
+ohne Vorgesetzte & \prog{(\&(objectCategory=person)(!(manager=*)))} \\\addlinespace
+mit Postfach & \prog{(proxyAddresses=SMTP:*)} \\\addlinespace
+leere Gruppen & \prog{(\&(objectClass=group)(!(member=*)))} \\\addlinespace
+Mitglieder einer Gruppe, auch verschachtelt & \prog{(memberOf:1.2.840.113556.1.4.1941:=CN=Vertrieb, OU=Gruppen,OU=Firma,DC=firma,DC=example)} \\\addlinespace
+Computer mit Windows 10 & \prog{(\&(objectClass=computer)(operatingSystem=Windows 10*))} \\
+\end{longtab}
+\prog{\&} heißt \emph{und}, \prog{|} heißt \emph{oder}, \prog{!} heißt \emph{nicht}. Der Operator steht immer vor den Klammern, für die er gilt.
+
+% =====================================================================
+\chapter{Active Directory betreiben}\label{ch:adbetrieb}
+
+\section{Ein Plan für Namen}
+Legen Sie das am ersten Tag fest. Es kostet nichts und erspart Jahre.
+\begin{tab}{L{38mm}L{50mm}L{58mm}}{\textbf{Was} & \textbf{Muster} & \textbf{Beispiel}}
+Personen & erster Buchstabe, Nachname & \prog{cberg}; bei Gleichheit \prog{clberg} \\
+Verwaltungskonten & \prog{adm-} & \prog{adm-sie} \\
+Dienstkonten & \prog{svc-} & \prog{svc-backup} \\
+Gerätekonten & Gerät & \prog{scanner} \\
+Rollengruppen & Klartext & \prog{Vertrieb} \\
+Rechtegruppen & \prog{DL-Ordner-Recht} & \prog{DL-Preise-Lesen} \\
+Arbeitsplätze, Notebooks & \prog{pc}, \prog{nb-} & \prog{pc07}, \prog{nb-elang} \\
+Richtlinien & Zweck & \prog{Bildschirmsperre} \\
+\end{tab}
+Nennen Sie Computer nicht nach Personen, wenn sie weitergegeben werden. Notebooks sind die Ausnahme.
+
+\section{Drei Ebenen der Verwaltung}
+Ein Angreifer übernimmt fast nie zuerst den Domänencontroller. Er übernimmt einen Arbeitsplatz und wartet, bis sich dort ein Administrator anmeldet. Deshalb trennen Sie:
+\begin{tab}{L{22mm}L{56mm}L{68mm}}{\textbf{Ebene} & \textbf{Umfasst} & \textbf{Konto}}
+0 & Domänencontroller, Sicherung, Hyper-V-Server & Mitglied von \prog{Domain Admins}, meldet sich \emph{nur} dort an \\
+1 & übrige Server & eigene Gruppe \prog{Server-Betreuung} \\
+2 & Arbeitsplätze & eigene Gruppe \prog{PC-Betreuung} \\
+\end{tab}
+Erzwingen lässt sich das mit einer Richtlinie an \prog{Computer}: \ui{Lokale Anmeldung verweigern} für \prog{Domain Admins}. Vorher muss \prog{PC-Betreuung} dort Administrator sein, und Sie müssen es ausprobiert haben.
+
+\subsection*{Das Notfallkonto}
+Bewahren Sie Name und Kennwort von \prog{Administrator} in einem versiegelten Umschlag im Tresor auf. Benutzen Sie es nie im Alltag. Jede Öffnung des Umschlags kommt ins Betriebsheft, danach gibt es ein neues Kennwort.
+
+\section{Dienst- und Gerätekonten}
+\begin{enumerate}
+\item Eigene OU \prog{Dienste}, eigene Gruppe \prog{Dienstkonten}.
+\item Je Dienst ein Konto. Geteilte Konten kann man nie ändern.
+\item 24 zufällige Zeichen: \prog{openssl rand -base64 18}. \ui{Kennwort läuft nie ab}.
+\item Nur die nötigen Rechte. Fast kein Dienst braucht \prog{Domain Admins}, auch wenn die Anleitung es behauptet.
+\item In \ui{Anmerkung}: Welcher Server, welches Programm, wer ist zuständig?
+\item Lokale Anmeldung per Richtlinie verweigern (Abschnitt~\ref{sec:gpobeispiele}).
+\end{enumerate}
+
+\section{Wechsel der Abteilung}
+Georg wechselt von der Werkstatt in den Vertrieb.
+\begin{enumerate}
+\item \prog{dsadmin}, \ui{Verschieben...} nach \prog{Vertrieb}: neue Richtlinien.
+\item \ui{Mitglied von}: \prog{Werkstatt} entfernen, \prog{Vertrieb} hinzufügen. \textbf{Entfernen vergisst man gern}; nach zehn Jahren hat jemand Zugriff auf alles.
+\item \ui{Organisation}: Abteilung, Vorgesetzte.
+\item Georg meldet sich ab und wieder an.
+\item \textbf{Test:} \prog{V:} geht, der Ordner der Werkstatt nicht mehr.
+\end{enumerate}
+
+\section{Name ändert sich}
+\begin{enumerate}
+\item Eine neue Adresse als \ui{Hauptadresse}, die alte bleibt zusätzlich.
+\item Nachname, Anzeigename, dann \ui{Umbenennen}.
+\item Anmeldename nur auf Wunsch der Person ändern. Basisordner, Handy und Outlook müssen dann mit.
+\end{enumerate}
+
+\section{Aufräumen, einmal im Quartal}
+\begin{enumerate}
+\item Abfrage \emph{seit 90 Tagen nicht angemeldet}, für Benutzer und für Computer. Mit der Personalliste vergleichen: Elternzeit ist kein verwaistes Konto.
+\item Deaktivieren und nach \prog{Firma/Deaktiviert} verschieben. In \ui{Beschreibung}: Datum und Grund.
+\item Nach 90 weiteren Tagen löschen.
+\item Mitglieder von \prog{Domain Admins} ausdrucken und fragen: Wer davon braucht das noch?
+\item Leere Gruppen löschen.
+\end{enumerate}
+
+\section{Gesundheit prüfen}
+\begin{longtab}{L{84mm}L{64mm}}{\textbf{Befehl} & \textbf{Gut, wenn}}
+\prog{sudo samba-tool dbcheck -{}-cross-ncs} & 0 Fehler \\\addlinespace
+\prog{sudo samba-tool drs showrepl} & überall \emph{0 consecutive failure(s)} \\\addlinespace
+\prog{sudo samba-tool ntacl sysvolcheck} & keine Ausgabe \\\addlinespace
+\prog{sudo samba-tool fsmo show} & alle Rollen auf laufenden Servern \\\addlinespace
+\prog{host -t SRV \_ldap.\_tcp.firma.example} & jeder Domänencontroller steht da \\\addlinespace
+\prog{sudo samba-tool domain level show} & die erwartete Funktionsebene \\\addlinespace
+\prog{ntpq -p} & ein Zeitserver mit Stern davor \\
+\end{longtab}
+
+\section{Dasselbe auf der Kommandozeile}
+Alles, was Sie zweimal tun, lohnt ein Skript. Die Befehle laufen auf dem Domänencontroller.
+\begin{longtab}{L{94mm}L{54mm}}{\textbf{Befehl, jeweils nach} \prog{sudo samba-tool} & \textbf{Wirkung}}
+\prog{user list} & alle Benutzer \\
+\prog{user show cberg} & alle Attribute \\
+\prog{user create nbrandt -{}-given-name=Nele -{}-surname=Brandt -{}-must-change-at-next-login} & anlegen, fragt nach dem Kennwort \\
+\prog{user disable gholt}, \prog{user enable gholt} & deaktivieren, aktivieren \\
+\prog{user unlock gholt} & Sperre aufheben \\
+\prog{user setpassword gholt -{}-must-change-at-next-login} & Kennwort setzen \\
+\prog{user setexpiry praktikum -{}-days=60} & Konto läuft ab \\
+\prog{user move gholt "OU=Vertrieb,OU=Benutzer,OU=Firma"} & verschieben \\
+\prog{user getgroups cberg} & Gruppen einer Person \\\addlinespace
+\prog{group add DL-Preise-Lesen -{}-group-scope=Domain} & Gruppe der lokalen Domäne \\
+\prog{group addmembers Vertrieb cberg,elang} & Mitglieder hinzufügen \\
+\prog{group removemembers Vertrieb gholt} & entfernen \\
+\prog{group listmembers "Domain Admins"} & anzeigen \\\addlinespace
+\prog{ou list}, \prog{ou create "OU=Kiel,OU=Firma"} & Organisationseinheiten \\
+\prog{computer list}, \prog{computer delete pc03} & Computer \\\addlinespace
+\prog{domain passwordsettings show} & Kennwortregeln \\
+\prog{dns query localhost firma.example srv2 A -P} & DNS-Eintrag nachsehen \\
+\end{longtab}
+Beispiel: alle Vertriebskonten, deren Kennwort nie abläuft, als Liste.
+\begin{lstlisting}
+sudo ldbsearch -H /var/lib/samba/private/sam.ldb \
+ '(&(department=Vertrieb)(userAccountControl:1.2.840.113556.1.4.803:=65536))' \
+ sAMAccountName | grep ^sAMAccountName
+\end{lstlisting}
+
+\section{Fehlersuche}
+\subsection*{Meldungen beim Anmelden}
+\begin{longtab}{L{66mm}L{82mm}}{\textbf{Windows sagt} & \textbf{Ursache und Abhilfe}}
+Der Benutzername oder das Kennwort ist falsch & Feststelltaste? Falsche Domäne unter dem Kennwortfeld? Kennwort zurücksetzen. \\\addlinespace
+Das Konto ist gesperrt & zu viele Fehlversuche. Entsperren und die Ursache suchen, siehe unten. \\\addlinespace
+Ihr Konto wurde deaktiviert & in \prog{dsadmin} aktivieren. Vorher fragen, warum es deaktiviert ist. \\\addlinespace
+Ihr Konto ist abgelaufen & \ui{Ablaufdatum des Kontos} \\\addlinespace
+Einschränkung der Anmeldezeit & \ui{Anmeldezeiten...} \\\addlinespace
+Diese Arbeitsstation darf nicht benutzt werden & \ui{Anmelden...} \\\addlinespace
+Die angeforderte Anmeldemethode ist nicht zulässig & Benutzerrecht \ui{Lokal anmelden} fehlt oder ist verweigert \\\addlinespace
+Es sind momentan keine Anmeldeserver verfügbar & Domänencontroller nicht erreichbar und kein gespeicherter Anmeldevorgang. Netzkabel, DNS, VPN. \\\addlinespace
+Die Vertrauensstellung ... konnte nicht hergestellt werden & Kennwort des Computers passt nicht mehr: \prog{Test-ComputerSecureChannel -Repair} (Kapitel~\ref{ch:clients}) \\\addlinespace
+Es besteht ein Zeitunterschied & Uhr des Clients: \prog{w32tm /resync}. Bei allen: Uhr des Domänencontrollers. \\
+\end{longtab}
+
+\subsection*{Ein Konto sperrt sich immer wieder}
+\begin{enumerate}
+\item Wann? Jeden Morgen um neun: ein Gerät im Büro. Rund um die Uhr: ein Dienst oder Handy.
+\item Von wo? Auf dem Domänencontroller, mit höherer Protokollstufe:
+\begin{lstlisting}
+sudo smbcontrol all debug auth_audit:3
+sudo journalctl -u samba-ad-dc -f | grep -i 'gholt'
+\end{lstlisting}
+Jeder Versuch nennt Konto, Computer und Adresse. Danach mit \prog{auth\_audit:0} zurückstellen.
+\item Übliche Verdächtige: Handy mit Mail, gespeichertes Kennwort (\prog{rundll32 keymgr.dll,KRShowKeyMgr}), verbundenes Laufwerk, geplante Aufgabe, eine vergessene Remotesitzung.
+\end{enumerate}
+
+\subsection*{Am Domänencontroller}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Beobachtung} & \textbf{Vorgehen}}
+\prog{samba-ad-dc} startet nicht & \prog{journalctl -u samba-ad-dc -b}. Oft belegt ein anderer Dienst Anschluss 53 (\prog{systemd-resolved}) oder 445 (\prog{smbd} einzeln gestartet). \\\addlinespace
+\prog{kinit}: \emph{Cannot find KDC} & \file{/etc/krb5.conf} und \file{/etc/resolv.conf}: Der Server muss sich selbst als DNS benutzen. \\\addlinespace
+\prog{kinit}: \emph{Clock skew too great} & Zeitdienst \\\addlinespace
+\prog{showrepl}: \emph{WERR\_FILE\_NOT\_FOUND} & DNS-Eintrag des Partners unter \prog{\_msdcs} fehlt: \prog{samba\_dnsupdate} auf dem Partner \\\addlinespace
+\prog{showrepl}: \emph{ACCESS\_DENIED} & Uhrzeit, oder der Partner war länger als 180 Tage aus \\\addlinespace
+Freigaben gehen, DNS-Namen nicht & BIND: \prog{named-checkconf}, \prog{journalctl -u named} \\
+\end{longtab}
+
+\section{Umzug auf neue Hardware}
+\prog{srv1} ist acht Jahre alt. Sie brauchen keinen Stillstand:
+\begin{enumerate}
+\item Neuen Server als zusätzlichen Domänencontroller aufnehmen (Abschnitt~\ref{sec:zweiterdc}), SYSVOL einrichten.
+\item Eine Woche laufen lassen, Abgleich täglich prüfen.
+\item Alle fünf Rollen verschieben. SYSVOL-Quelle ist jetzt der neue Server.
+\item Zeitdienst, DHCP, RADIUS, Zertifizierungsstelle und E-Mail umziehen, jeden Dienst einzeln.
+\item DHCP-Option 006 auf den neuen Server ändern. Eine Leasedauer abwarten. Geräte mit fester Adresse von Hand ändern.
+\item Alten Server einen Tag \emph{ausschalten}. Meldet sich niemand, wieder einschalten und herabstufen (Abschnitt~\ref{sec:dcweg}).
+\end{enumerate}
+
+\section{Fragen zur Selbstkontrolle}
+\begin{enumerate}
+\item Clara ist seit heute in \prog{DL-Preise-Lesen}, kommt aber nicht hinein. Was sagen Sie ihr?
+\item Eine Richtlinie mit Kennwortlänge 20 hängt an \prog{Vertrieb}. Für wen gilt sie?
+\item Sie löschen versehentlich die Gruppe \prog{Vertrieb} und legen sie neu an. Was geht jetzt nicht mehr?
+\item \prog{srv5} war sieben Monate im Keller. Was tun Sie mit ihm?
+\end{enumerate}
+\textbf{Antworten:} 1.~Ab- und wieder anmelden, die Gruppen stehen im Ticket. 2.~Für keine Domänenkonten, nur für lokale Konten der Computer in dieser OU, also hier für niemanden. 3.~Alle Rechte der alten Gruppe: Die neue hat eine andere SID. 4.~Nicht einschalten, sondern austragen und neu aufsetzen.
