@@ -39,5 +39,9 @@ int main() {
     assert(ice2kdc::parse(0,"ICE2K_DC_ROLE=WRITABLE\n")==ice2kdc::Writable);
     assert(ice2kdc::parse(1,"ICE2K_DC_ROLE=WRITABLE\n")==ice2kdc::Unknown);
     assert(ice2kdc::parse(0,"ICE2K_DC_ROLE=RODC\nICE2K_DC_ROLE=WRITABLE\n")==ice2kdc::Unknown);
+    assert(virtualInterface("virbr0") && virtualInterface("docker0") && virtualInterface("br-0123456789ab") && virtualInterface("vnet3"));
+    assert(!virtualInterface("vmbr0") && !virtualInterface("br0") && !virtualInterface("eno1") && !virtualInterface("br-lan"));
+    assert(adInterfaces({"lo","eth0","virbr0","eth0"})=="lo eth0");
+    assert(adInterfaces({"lo","eth0"}).empty() && adInterfaces({"lo","virbr0"}).empty());
     std::cout<<"Replica join planning tests passed.\n";
 }

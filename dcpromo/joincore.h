@@ -48,6 +48,27 @@ inline bool hasInboundReplication(const std::string& output) {
     if (begin==std::string::npos || end==std::string::npos) return false;
     return output.substr(begin,end-begin).find("Last success @")!=std::string::npos;
 }
+// Host-only bridges and container links (libvirt, Docker, Podman, LXC...).
+// Their addresses are the same on every host and unreachable for clients;
+// Samba would otherwise publish them in DNS as addresses of the DC.
+inline bool virtualInterface(const std::string& n) {
+    for (const char* p : {"virbr","docker","veth","vnet","cni","podman","lxcbr","lxdbr","incusbr","flannel","cali"})
+        if (n.compare(0,std::string(p).size(),p)==0) return true;
+    // Docker user networks: br-<12 hex digits>. Plain br0/vmbr0 are real.
+    return n.size()==15 && n.compare(0,3,"br-")==0 &&
+        n.find_first_not_of("0123456789abcdef",3)==std::string::npos;
+}
+// Value for smb.conf "interfaces", empty if Samba's default is fine.
+inline std::string adInterfaces(const std::vector<std::string>& names) {
+    std::string value="lo"; bool found=false, real=false;
+    for (auto& n : names) {
+        if (n=="lo") continue;
+        if (virtualInterface(n)) { found=true; continue; }
+        if ((" "+value+" ").find(" "+n+" ")==std::string::npos) value+=" "+n;
+        real=true;
+    }
+    return found&&real ? value : std::string();
+}
 // Conservative RODC join gate: both levels at least 2008 (no implicit raise).
 inline bool rodcLevel(const std::string& v) {
     return v=="(Windows) 2008" || v=="(Windows) 2008 R2" || v=="(Windows) 2012" ||
@@ -107,11 +128,12 @@ inline std::string readOnlySysvol(const std::string& conf) {
 }
 inline std::vector<std::string> joinArgs(const std::string& domain,const std::string& source,
     const std::string& host,const std::string& account,const std::string& authFile,
-    bool rodc=false,const std::string& site={}) {
+    bool rodc=false,const std::string& site={},const std::string& interfaces={}) {
     if (!validTarget(domain,source,host)||!ice2kad::validAccount(account)||authFile.empty()||!validSite(site)) return {};
     std::vector<std::string> args={"timeout","1800","samba-tool","domain","join",domain,rodc?"RODC":"DC","--server="+source,
         "--dns-backend=BIND9_DLZ","-U",ice2kad::qualifiedAccount(account,domain),"-A",authFile};
     if (!site.empty()) args.push_back("--site="+site);
+    if (!interfaces.empty()) args.push_back("--option=interfaces="+interfaces);
     if (rodc) args.push_back("--use-kerberos=required");
     return args;
 }

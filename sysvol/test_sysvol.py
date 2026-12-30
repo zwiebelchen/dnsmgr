@@ -105,13 +105,31 @@ class TreeTests(unittest.TestCase):
 
     def test_source_identity_mismatches(self):
         m = dict(identity={**IDENT,'local':IDENT['pdc']}, mapping={}, entries=core.scan(self.a))
-        with patch.object(ctl,'mapping',return_value={}):
-            ctl.check_manifest(m, IDENT, CFG)
-            for change in ({'sid':'S-1-2'}, {'gpos':{GUID:2}}, {'pdc':'dc3.example.test'}):
-                with self.subTest(change=change), self.assertRaises(core.SyncError):
-                    ctl.check_manifest({**m,'identity':{**m['identity'], **change}},IDENT,CFG)
-        with patch.object(ctl,'mapping',return_value={'gid:1':'S-1-2'}), self.assertRaises(core.SyncError):
-            ctl.check_manifest(m, IDENT, CFG)
+        m['mapping'] = {f'{k}:{i}':'root' for k, i in core.identities(m['entries'])}
+        ctl.check_manifest(m, IDENT, CFG)
+        for change in ({'sid':'S-1-2'}, {'gpos':{GUID:2}}, {'pdc':'dc3.example.test'}):
+            with self.subTest(change=change), self.assertRaises(core.SyncError):
+                ctl.check_manifest({**m,'identity':{**m['identity'], **change}},IDENT,CFG)
+        with self.assertRaises(core.SyncError):  # every ID needs its SID
+            ctl.check_manifest({**m,'mapping':{}}, IDENT, CFG)
+
+    def test_translate_acl(self):
+        acl = lambda *rows: core.b64(struct.pack('<I',2)+b''.join(struct.pack('<HHI',*r) for r in rows))
+        none = 0xffffffff
+        ids = {('uid',30):70, ('uid',31):60, ('gid',30):70}
+        self.assertEqual(core.translate_acl(acl((1,7,none),(2,5,30),(2,7,31),(4,5,none),(8,5,30),(16,7,none),(32,0,none)), ids),
+                         acl((1,7,none),(2,7,60),(2,5,70),(4,5,none),(8,5,70),(16,7,none),(32,0,none)))
+        with self.assertRaises(core.SyncError): core.translate_acl(acl((2,5,30),(2,7,31)), {('uid',30):7,('uid',31):7})
+        with self.assertRaises(KeyError): core.translate_acl(acl((2,5,99),), ids)
+
+    def test_local_ids(self):
+        table = {'--sid-to-uid S-1-5-18':'3000007','--uid-to-sid 3000007':'S-1-5-18'}
+        with patch.object(ctl,'run',side_effect=lambda a, **k: table[' '.join(a[1:])]):
+            self.assertEqual(ctl.local_ids({'uid:0':'root','uid:3000002':'S-1-5-18'}), {('uid',0):0,('uid',3000002):3000007})
+            table['--uid-to-sid 3000007'] = 'S-1-5-11'
+            with self.assertRaises(core.SyncError): ctl.local_ids({'uid:3000002':'S-1-5-18'})
+        for bad in ({}, {'uid:5':'root'}, {'uid:0':'S-1-5-18'}, {'uid:5':'S-1-22-1-5'}, {'x:5':'S-1-5-18'}):
+            with self.subTest(bad=bad), self.assertRaises(core.SyncError): ctl.local_ids(bad)
 
 
 class TransactionTests(unittest.TestCase):

@@ -290,7 +290,7 @@ The wizard installs missing packages and also prepares the surroundings: a time 
 \item Review the log and replication on both DCs with \prog{samba-tool drs showrepl} and \prog{samba-tool dbcheck}; test DNS SRV records, Kerberos and logon separately. Existing file shares are not carried over.
 \end{enumerate}
 \begin{achtung}
-AD database and AD DNS replicate via DRS. \textbf{SYSVOL} requires separate setup after joining (Section~\ref{sec:sysvolsync}). Synchronise SYSVOL and its ACLs before production client use. A real two-DC integration test is still outstanding. On error the join marker, data and backup remain in place; do not retry or delete data without inspecting AD metadata.
+AD database and AD DNS replicate via DRS. \textbf{SYSVOL} requires separate setup after joining (Section~\ref{sec:sysvolsync}). Synchronise SYSVOL and its ACLs before production client use. Tested on 30 December 2026 with two Samba servers (4.19, functional level 2003) in a lab without real systemd; Windows clients remain untested. \prog{dcpromo} keeps virtual interfaces such as \file{virbr0} or \file{docker0} out of DNS (line \file{interfaces} in \file{smb.conf}). If their addresses, e.g.\ \file{192.168.122.1}, are still registered from an earlier setup, \prog{dcpromo} offers to correct this when opened on the domain controller. On error the join marker, data and backup remain in place; do not retry or delete data without inspecting AD metadata.
 \end{achtung}
 
 \subsection*{Changing it later}
@@ -316,7 +316,7 @@ Only for writable Samba DCs joined with \prog{dcpromo}, using BIND9-DLZ, the ori
 \item On the surviving DC check \prog{samba-tool drs showrepl}, \prog{samba-tool fsmo show}, \prog{samba-tool ntacl sysvolcheck}, DNS SRV records, client logon and policies. On the former DC check local login, PAM/NSS/Kerberos/NTP, shares and DNS; deliberately start only required standalone services.
 \end{enumerate}
 \begin{achtung}
-\file{/var/lib/samba/ice2k-demotion} contains \file{state.json}, configuration copies and the old AD data under \file{retired-data} (not a consistent AD backup). Persistent service guards prevent the old DC from restarting; during incomplete demotion BIND is guarded too. On failure inspect both DCs, isolate the old DC if uncertain, do not blindly retry or start the old AD database. Reuse requires controlled cleanup or reinstallation. Unit and planning tests exist; real two-DC Samba/BIND integration remains untested.
+\file{/var/lib/samba/ice2k-demotion} contains \file{state.json}, configuration copies and the old AD data under \file{retired-data} (not a consistent AD backup). Persistent service guards prevent the old DC from restarting; during incomplete demotion BIND is guarded too. On failure inspect both DCs, isolate the old DC if uncertain, do not blindly retry or start the old AD database. Reuse requires controlled cleanup or reinstallation. Tested on 30 December 2026 with two Samba servers (4.19, functional level 2003) in a lab without real systemd; Windows clients remain untested.
 \end{achtung}
 
 \section{Users and computers (dsadmin)}
@@ -536,7 +536,7 @@ Package \prog{ice2k-sysvol} adds the local \prog{sysvolmgr} console. In \prog{ds
 \item \ui{Start automatic sync} enables \prog{ice2k-sysvol.timer} (five minutes after each run completes). Check the status and \prog{journalctl -u ice2k-sysvol.service}. Deletions require another approved preview. When transferring the PDC role, disable the old export, enable the new PDC, authorize the key and apply a fresh preview.
 \end{enumerate}
 \begin{achtung}
-Local edits on a receiver, different UID/GID-to-SID mappings, unfinished AD replication, ACL errors and changes during transfer block the import. No automatic ACL reset or copy of AD/ID databases. The source sends a verified file tree including SHA-256 hashes, owners, mode and native ACL/NTACL attributes. Atomic exchange retains the previous tree under \file{/var/lib/samba/.ice2k-sysvol-*}. Do not use in production before two-DC and client testing.
+Samba allocates Linux IDs differently on every domain controller. The receiver therefore maps them to its own IDs by SID, lets Samba store the permissions and verifies that they arrive unchanged; \file{idmap.ldb} is not touched. Local edits on a receiver, SIDs without an unambiguous local ID, unfinished AD replication, ACL errors and changes during transfer block the import. No automatic ACL reset or copy of AD/ID databases. The source sends a verified file tree including SHA-256 hashes, owners, mode and native ACL/NTACL attributes. Atomic exchange retains the previous tree under \file{/var/lib/samba/.ice2k-sysvol-*}. Test with your own clients before production use.
 \end{achtung}
 On interruption, stop automatic sync and preserve \file{/var/lib/ice2k/sysvol/pending.json} and both trees. \ui{Recover interrupted sync} restores the original only if both digests match. Resolve local conflicts or modified trees manually in a maintenance window with a verified external backup; never blindly remove the baseline or journal. Full instructions, CLI and limits are in \file{sysvol/README.md}. Only the default SYSVOL directory on a local Linux filesystem with native xattrs/ACLs is supported (up to 512 MiB and 20,000 entries, no symlinks or mountpoints).
 
@@ -1287,7 +1287,7 @@ Report bugs at \url{https://github.com/zwiebelchen/dnsmgr/issues}. Please includ
 \chapter{Known limitations}\label{ch:limits}
 \begin{itemize}
 \item \textbf{Other servers:} each window manages one server, and not all programs can connect (Section~\ref{sec:remote}).
-\item \textbf{AD replication:} \prog{dcpromo} supports additional writable DCs from Server 2003. One-way SYSVOL file synchronization from the PDC is available; real two-DC testing and FRS/DFS-R compatibility are outstanding. The regular additional-DC demotion wizard is available; real two-DC testing and child domains are outstanding.
+\item \textbf{AD replication:} \prog{dcpromo} supports additional writable DCs from Server 2003. One-way SYSVOL file synchronization from the PDC is available; FRS/DFS-R compatibility is missing. Join, synchronization and demotion have been tested with two Samba servers, not yet with Windows clients. Child domains are missing.
 \item \textbf{German user interface only.}
 \item \textbf{Hyper-V Manager:} tested in emulation with Linux, not with KVM, Windows guests or a real Proxmox node.
 \item \textbf{Part II:} users, groups, share permissions, the software package and joining a Linux machine were carried out in a test domain (Samba 4.19). The steps on current Windows clients describe the usual procedure and have not been verified.

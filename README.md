@@ -176,7 +176,7 @@ nächsten Abschnitt.
 | DHCP | Bereichsgruppierungen, Multicast, Klassen, freie Optionen |
 | DNS | Zonenübertragungen einschränken, SOA in den Eigenschaften ändern, Register "Schnittstellen", "Erweitert", "Hinweise auf das Stammverzeichnis" |
 | AD-Standorte und -Dienste | Verknüpfungsbrücken, Server verschieben, Zeitpläne |
-| AD-Installation | echter Zwei-DC-Test der SYSVOL-Synchronisation (kein FRS/DFS-R), echter Zwei-DC-Test der regulären Herabstufung (Assistent vorhanden), Unterdomänen und weitere Strukturen |
+| AD-Installation | Test von Beitritt, SYSVOL-Synchronisation (kein FRS/DFS-R) und Herabstufung mit Windows-Clients (mit zwei Samba-Servern geprüft), Unterdomänen und weitere Strukturen |
 | Gruppenrichtlinien | Richtlinien öffentlicher Schlüssel, IP-Sicherheit; lokale Richtlinien werden gespeichert, aber nicht angewendet |
 | Zertifizierungsstelle | Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | DFS | Status überprüfen, Zeitpläne und Topologien der Replikation |

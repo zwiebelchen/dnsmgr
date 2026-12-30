@@ -138,6 +138,17 @@ def identities(entries):
     return sorted(result)
 
 
+def translate_acl(value, ids):
+    """Replace the numeric IDs in one base64 POSIX ACL xattr. ids: (kind, id) -> local id."""
+    raw = unb64(value)
+    require(len(raw) >= 4 and (len(raw)-4) % 8 == 0 and struct.unpack_from('<I', raw)[0] == 2, 'Invalid POSIX ACL')
+    named = {2: 'uid', 8: 'gid'}
+    rows = [(tag, perm, ids[named[tag], i] if tag in named else i) for tag, perm, i in struct.iter_unpack('<HHI', raw[4:])]
+    used = [(tag, i) for tag, perm, i in rows if tag in named]
+    require(len(used) == len(set(used)), 'Different source accounts share one local ID')
+    return b64(raw[:4] + b''.join(struct.pack('<HHI', *row) for row in sorted(rows, key=lambda x: (x[0], x[2]))))
+
+
 def layout(entries, realm):
     names = {p.casefold(): e for p, e in entries.items()}
     for p in (realm, realm + '/policies', realm + '/scripts'):

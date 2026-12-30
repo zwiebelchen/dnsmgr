@@ -49,8 +49,15 @@ vom PDC-Emulator einschließlich ACLs einrichten. Siehe
 [`sysvol/README.md`](../sysvol/README.md) für Quellfreigabe, SSH-Schlüssel,
 Vorschau, Timer, Konfliktschutz und Recovery. Ohne erfolgreiche Übernahme
 und Zwei-DC-/Client-Prüfung ist der DC nicht für den produktiven Client-Betrieb
-freizugeben. Eine echte Zwei-DC-Integration wurde für diese Erweiterung
-noch nicht getestet; getestet wurden Build und Kommando-/Validierungslogik.
+freizugeben. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebene 2003) in einer Testumgebung
+ohne echtes systemd; Windows-Clients stehen noch aus.
+
+**Virtuelle Netzwerkkarten:** Ohne Vorgabe trägt Samba auch die Adressen von
+`virbr0`, `docker0` usw. ins DNS ein, auf VM-Hosts mitunter nur diese
+(`192.168.122.1`). Clients finden den DC dann nicht. `dcpromo` setzt deshalb
+`--host-ip` und `interfaces` in `smb.conf`, sobald solche Karten vorhanden
+sind (`vmbr0`, `br0` gelten als echte Karten). Auf einem bestehenden DC bietet
+die Statusseite die Berichtigung samt Löschen der falschen Einträge an.
 
 Bei einem abgebrochenen oder teilweise erfolgreichen Beitritt bleiben
 die Daten, die Sicherung und der Marker
@@ -109,8 +116,7 @@ verhindern den Wiederanlauf des alten DCs; bei einem unvollständigen Vorgang
 DCs prüfen, den Alt-DC bei Unsicherheit isolieren und nicht blind erneut
 herabstufen oder die alte AD-Datenbank starten. Wiederverwendung des Hosts
 erfordert kontrollierte Bereinigung oder Neuinstallation; kein automatischer
-Domänenbeitritt. Unit- und Planungsprüfungen vorhanden, echter Zwei-DC-
-Integrationstest mit Samba/BIND noch offen.
+Domänenbeitritt. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebene 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus.
 
 ## Der Kompromiss: Windows-2000-kompatibel vs. moderne AD-Integration
 

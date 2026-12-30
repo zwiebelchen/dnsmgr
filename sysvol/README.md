@@ -24,9 +24,10 @@ Linux filesystem supporting ACLs, xattrs and `renameat2(RENAME_EXCHANGE)`
 is required at `/var/lib/samba/sysvol`. Symlinks, hardlinks, mounted paths,
 external xattr databases, special files, file capabilities, case collisions,
 more than 20,000 entries or more than 512 MiB of file contents are refused.
-The numeric owners and POSIX named ACL IDs must have the same Samba SID
-mapping on every DC (root excepted); mismatches stop sync, they are never
-"fixed" by copying the ID database. Native SELinux/xattr errors also block.
+Samba allocates numeric IDs per DC, so they normally differ. The receiver
+resolves the source SIDs to its own IDs, lets Samba store the NT ACL and
+verifies that the security descriptor is unchanged. `idmap.ldb` is never
+copied or modified; a SID without an unambiguous local ID stops the sync. Native SELinux/xattr errors also block.
 
 Before importing, the realm, domain SID, PDC owner, GPO IDs and LDAP versions
 must agree. `GPT.INI` versions must match AD; source and resulting target
@@ -172,8 +173,10 @@ source first.
 ## Tests
 
 `make -C sysvol test`: isolated temporary filesystem trees, actual directory
-exchange, binary user xattrs and mocked AD/SSH. Real Samba-to-Samba SSH,
-security.NTACL, named POSIX ACLs with domain identities, `sysvolcheck` against
-real Samba, client GPO application, FOX and Tk desktop interaction and timer
-execution require a separate two-DC integration test. Do not treat this
-implementation as certified production SYSVOL replication without that test.
+exchange, binary user xattrs, ID translation and mocked AD/SSH.
+
+Tested on 30 December 2026 between two Samba 4.19 DCs whose ID maps differed:
+SSH export, preview, first import, identical NT ACLs on both sides,
+`sysvolcheck`, SMB reads and refused writes on the receiver, automatic update,
+approved deletion and refusal after a local edit. Not tested: client GPO
+application, the Tk console, and the timer under a real systemd.

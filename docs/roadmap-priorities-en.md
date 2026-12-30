@@ -3,7 +3,7 @@
 29 December 2026. This is the prioritized subset requested by the project
 owner. Stable item numbers and the entire backlog are in the
 [main roadmap](roadmap.md). Item 1 (regular additional DC demotion) is
-implemented with real two-DC testing outstanding.
+implemented and tested with two Samba servers; Windows clients are outstanding.
 
 | Priority | Item | Scope |
 |---:|---:|---|

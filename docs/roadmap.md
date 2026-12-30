@@ -14,7 +14,7 @@ realen Servern/Clients werden gesondert ausgewiesen.
 ## Aktuelle Prioritäten (vom Projektinhaber festgelegt)
 
 Chronologische Versionszuordnung unten bleibt erhalten. Punkt 1 ist
-implementiert, aber der reale Zwei-DC-Test steht weiterhin aus.
+implementiert und mit zwei Samba-Servern geprüft; Windows-Clients stehen aus.
 
 | Prio | Nr. | Arbeitspaket | Praktischer Umfang / vorhandene Basis |
 |---:|---:|---|---|
@@ -66,7 +66,7 @@ vorgezogen und ausdrücklich dokumentiert.
 
 | Nr. | Arbeitspaket | Stand |
 |---:|---|---|
-| 1 | Reguläre Herabstufung zusätzlicher DCs | Implementiert; echte Zwei-DC-Prüfung offen |
+| 1 | Reguläre Herabstufung zusätzlicher DCs | Implementiert; Beitritt, SYSVOL und Herabstufung mit zwei Samba-Servern geprüft (30.12.2026), Windows-Clients offen |
 | 2 | CA-Vorlagen, Netzwerkanforderungen, AD-Veröffentlichung | Teilweise; zurückgestellt |
 | 3 | AD-Schema-Verwaltung | Schema-Inventar und OID-Suche in domadmin, native Upgrades bis 2019, kontrollierte Prep-Schritte; keine beliebigen Schema-Änderungen; Modelltests bestanden, Live-Abnahme offen |
 | 4 | ADAM / LDAP-Instanzen | Geplant |

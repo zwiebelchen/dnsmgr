@@ -734,6 +734,20 @@ static std::string primaryIPv4() {
 	return out.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
 }
 
+// Alle Netzwerkkarten mit IPv4-Adresse
+static std::vector<std::string> ipv4Interfaces() {
+	std::vector<std::string> names;
+	ifaddrs* list = nullptr;
+	if (getifaddrs(&list) != 0) return names;
+	for (auto* p = list; p; p = p->ifa_next)
+		if (p->ifa_addr && p->ifa_addr->sa_family == AF_INET) {
+			std::string n = p->ifa_name;
+			names.push_back(n.substr(0, n.find(':')));
+		}
+	freeifaddrs(list);
+	return names;
+}
+
 static void fixHostsForDC(const FXString& dnsName, std::string& log) {
 	char host[256] = "";
 	gethostname(host, sizeof(host) - 1);
@@ -851,6 +865,14 @@ static bool provisionDomain(const FXString& dnsName, const FXString& netbios, co
 		FXString("--server-role=dc"),
 		FXString("--adminpass=") + adminPass,
 	};
+	// Ohne Vorgabe nähme Samba irgendeine Adresse -- auf einem VM-Host auch
+	// 192.168.122.1 von virbr0. Clients fänden die Domäne dann nicht.
+	const std::string hostIp = primaryIPv4(), interfaces = ice2kjoin::adInterfaces(ipv4Interfaces());
+	if (!hostIp.empty()) args.push_back(FXString("--host-ip=") + hostIp.c_str());
+	if (!interfaces.empty()) {
+		args.push_back(FXString("--option=interfaces=") + interfaces.c_str());
+		log += "Virtuelle Netzwerkkarten (virbr0, docker0...) kommen nicht ins DNS; verwendet: " + interfaces + "\n";
+	}
 	if (win2kCompatible) {
 		args.push_back(FXString("--dns-backend=SAMBA_INTERNAL"));
 		args.push_back(FXString("--function-level=2000"));
@@ -925,6 +947,7 @@ static bool provisionDomain(const FXString& dnsName, const FXString& netbios, co
 		// Anmeldung von pam_mkhomedir (siehe enableDomainLogon()).
 		conf = smbConfSetOrRemove(conf, "template shell", "/bin/bash");
 		conf = smbConfSetOrRemove(conf, "template homedir", "/home/%D/%U");
+		if (!interfaces.empty()) conf = smbConfSetOrRemove(conf, "interfaces", interfaces);
 
 		writeFileAsRoot(SMB_CONF, conf);
 	}
@@ -1106,9 +1129,16 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	auto self=ipv4Addresses(host+"."+dom), remote=ipv4Addresses(dc);
 	if (self.empty() || !std::all_of(self.begin(),self.end(),ownIPv4))
 		return fail("Eigener FQDN muss auf eine echte lokale statische IPv4-Adresse zeigen (nicht Loopback).");
-	if (remote.empty() || std::any_of(remote.begin(),remote.end(),ownIPv4) ||
-	    std::any_of(remote.begin(),remote.end(),[](const std::string& a){return a.compare(0,4,"127.")==0;}))
-		return fail("Quell-DC muss über AD-DNS auf einen anderen Rechner aufgelöst werden.");
+	// A source with libvirt/Docker also publishes 192.168.122.1 or similar;
+	// that address may exist here as well. Only the others identify it.
+	const auto unusable=[](const std::string& a){return a.compare(0,4,"127.")==0 || ownIPv4(a);};
+	const auto published=remote.size();
+	remote.erase(std::remove_if(remote.begin(),remote.end(),unusable),remote.end());
+	if (remote.empty())
+		return fail(published ? "Der Quell-DC steht im DNS nur mit einer Adresse, die auch dieser Server hat\n(etwa 192.168.122.1 einer virtuellen Netzwerkkarte). Dort dcpromo starten und die DNS-Adresse berichtigen."
+		                      : "Quell-DC muss über AD-DNS auf einen anderen Rechner aufgelöst werden.");
+	if (remote.size()!=published)
+		return fail("Der Quell-DC steht im DNS auch mit einer Adresse, die dieser Server selbst hat\n(etwa 192.168.122.1 einer virtuellen Netzwerkkarte). Dort dcpromo starten und die DNS-Adresse berichtigen.");
 	log += "Überprüfe Domäne und Quell-DC...\n";
 	out.clear();
 	if (captureJoinCommand({"timeout","30","samba-tool","domain","info",remote.front()},out)!=0 ||
@@ -1168,7 +1198,8 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 
 	log += "Führe Samba-DC-Beitritt mit AD-Replikation aus...\n";
 	out.clear();
-	auto args=ice2kjoin::joinArgs(dom,dc,host,user,auth.path(),rodc,site.text());
+	const std::string interfaces=ice2kjoin::adInterfaces(ipv4Interfaces());
+	auto args=ice2kjoin::joinArgs(dom,dc,host,user,auth.path(),rodc,site.text(),interfaces);
 	int rc=captureJoinCommand(args,out);
 	log += out+"\n";
 	if (rc!=0)
@@ -1181,6 +1212,7 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	std::string conf=readFile(SMB_CONF);
 	conf=smbConfSetOrRemove(conf,"template shell","/bin/bash");
 	conf=smbConfSetOrRemove(conf,"template homedir","/home/%D/%U");
+	if (!interfaces.empty()) conf=smbConfSetOrRemove(conf,"interfaces",interfaces);
 	if (rodc) conf=ice2kjoin::readOnlySysvol(conf);
 	if (!writeFileAsRoot(SMB_CONF,conf)) return fail("smb.conf konnte nicht ergänzt werden.");
 	if (rodc) {
@@ -1225,6 +1257,43 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	       "Vor Client-Nutzung SYSVOL mit ACLs synchronisieren, DNS und Kerberos testen; "
 	       "bis dahin neuen DC nur in einer kontrollierten Testumgebung betreiben.\n";
 	return true;
+}
+
+// Ältere Fassungen ließen Samba die Adressen virtueller Netzwerkkarten
+// (192.168.122.1 von virbr0) ins DNS eintragen. Liefert die nötige
+// "interfaces"-Zeile, leer = nichts zu tun oder vom Administrator gesetzt.
+static std::string missingAdInterfaces() {
+	const std::string want = ice2kjoin::adInterfaces(ipv4Interfaces());
+	std::string out;
+	if (want.empty() || runAsRootCaptured({ "sh", "-c", "testparm -s --parameter-name=interfaces 2>/dev/null" }, out) != 0) return {};
+	return ice2kjoin::trim(out).empty() ? want : std::string();
+}
+
+static bool repairAdAddresses(const FXString& realm, const std::string& interfaces, std::string& log) {
+	std::string conf = readFile(SMB_CONF);
+	if (conf.empty() || !writeFileAsRoot(SMB_CONF, smbConfSetOrRemove(conf, "interfaces", interfaces))) { log = "smb.conf ließ sich nicht ändern."; return false; }
+	if (runAsRoot({ "systemctl", "restart", "samba-ad-dc" }) != 0) { log = "samba-ad-dc ließ sich nicht neu starten."; return false; }
+	std::string dom = ice2kjoin::lower(realm.text());
+	const std::string host = shortHostName();
+	bool ok = true;
+	ifaddrs* list = nullptr;
+	if (getifaddrs(&list) != 0) return false;
+	for (auto* p = list; p; p = p->ifa_next) {
+		if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET || !ice2kjoin::virtualInterface(p->ifa_name)) continue;
+		char ip[INET_ADDRSTRLEN];
+		if (!inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(p->ifa_addr)->sin_addr, ip, sizeof ip)) continue;
+		std::string out;
+		// Erst die richtige Adresse eintragen, dann die falsche löschen
+		if (runAsRootCaptured({ "sh", "-c",
+			"i=0; while [ $i -lt 12 ]; do timeout 20 samba-tool dns serverinfo 127.0.0.1 -P >/dev/null 2>&1 && break; i=$((i+1)); sleep 2; done\n"
+			"timeout 90 samba_dnsupdate >/dev/null 2>&1\n"
+			"host -t A \"$1.$2\" 127.0.0.1 | grep 'has address' | grep -qv \" $3\\$\" || { echo \"Für $1.$2 steht noch keine richtige Adresse im DNS.\"; exit 1; }\n"
+			"for z in \"$1 $2\" \"@ $2\" \"DomainDnsZones $2\" \"ForestDnsZones $2\" \"gc _msdcs.$2\" \"gc._msdcs $2\"; do set -- \"$1\" \"$2\" \"$3\" $z; timeout 30 samba-tool dns delete 127.0.0.1 \"$5\" \"$4\" A \"$3\" -P >/dev/null 2>&1; done\n"
+			"for n in \"$1.$2\" \"$2\" \"gc._msdcs.$2\"; do host -t A \"$n\" 127.0.0.1 | grep -q \" $3\\$\" && { echo \"$n steht weiter mit $3 im DNS.\"; exit 1; }; done; exit 0",
+			"sh", host.c_str(), dom.c_str(), ip }, out) != 0) { ok = false; log += out; }
+	}
+	freeifaddrs(list);
+	return ok;
 }
 
 // The existing destructive local removal is only permitted if Samba can
@@ -1521,7 +1590,7 @@ protected:
 public:
 	enum {
 		ID_BACK = FXMainWindow::ID_LAST, ID_NEXT, ID_CANCEL, ID_FINISH, ID_MIGRATE, ID_REMOVE_AD,
-		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_FIXED, ID_JOIN, ID_SYSVOL, ID_DEMOTE
+		ID_DNSCHOICE_WIN2K, ID_DNSCHOICE_MODERN, ID_DNSNAME_CHANGED, ID_NETBIOS_CHANGED, ID_POLLTIMER, ID_CHECKIP, ID_FIXED, ID_JOIN, ID_SYSVOL, ID_DEMOTE
 	};
 
 	long onJoin(FXObject*, FXSelector, void*);
@@ -1535,6 +1604,8 @@ public:
 	long onMigrate(FXObject*, FXSelector, void*);
 	long onRemoveAD(FXObject*, FXSelector, void*);
 	long onPollTimer(FXObject*, FXSelector, void*);
+	long onCheckIp(FXObject*, FXSelector, void*);
+	bool ipChecked = false;
 	long onDnsChoice(FXObject*, FXSelector, void*);
 	long onDnsNameChanged(FXObject*, FXSelector, void*);
 	long onNetbiosChanged(FXObject*, FXSelector, void*);
@@ -1566,6 +1637,7 @@ FXDEFMAP(DcPromoWizard) DcPromoWizardMap[] = {
 	FXMAPFUNC(SEL_CHANGED, DcPromoWizard::ID_NETBIOS_CHANGED, DcPromoWizard::onNetbiosChanged),
 	FXMAPFUNC(SEL_COMMAND, DcPromoWizard::ID_FIXED, DcPromoWizard::onFixedChoice),
 	FXMAPFUNC(SEL_TIMEOUT, DcPromoWizard::ID_POLLTIMER, DcPromoWizard::onPollTimer),
+	FXMAPFUNC(SEL_TIMEOUT, DcPromoWizard::ID_CHECKIP, DcPromoWizard::onCheckIp),
 };
 FXIMPLEMENT(DcPromoWizard, FXMainWindow, DcPromoWizardMap, ARRAYNUMBER(DcPromoWizardMap))
 
@@ -1590,7 +1662,7 @@ DcPromoWizard::DcPromoWizard(FXApp* a)
 		new FXLabel(p, "Active Directory bereits installiert", NULL, LABEL_NORMAL | JUSTIFY_LEFT);
 		statusLabel = new FXLabel(p, "", NULL, LABEL_NORMAL | JUSTIFY_LEFT | LAYOUT_FILL_X);
 		new FXFrame(p, LAYOUT_FILL_Y);
-		btnMigrate = new FXButton(p, "&Windows-2000-Kompatibilität aufheben...", NULL, this, ID_MIGRATE,
+		btnMigrate = new FXButton(p, "Windows-2000-Kompatib&ilität aufheben...", NULL, this, ID_MIGRATE,
 		                          BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
 		btnRemoveAD = new FXButton(p, "&Active Directory entfernen...", NULL, this, ID_REMOVE_AD,
 		                           BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,6,6);
@@ -1680,7 +1752,7 @@ DcPromoWizard::DcPromoWizard(FXApp* a)
 	new FXFrame(btnf, LAYOUT_FILL_X);
 	btnBack = new FXButton(btnf, "< &Zurück", NULL, this, ID_BACK, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	btnNext = new FXButton(btnf, "&Weiter >", NULL, this, ID_NEXT, BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
-	btnCancel = new FXButton(btnf, "&Abbrechen", NULL, this, ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
+	btnCancel = new FXButton(btnf, "Abbrechen", NULL, this, ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	btnFinish = new FXButton(btnf, "&Schließen", NULL, this, ID_FINISH, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 }
 
@@ -1727,7 +1799,7 @@ void DcPromoWizard::build03() {
 
 	p = pg[PAGE_STATUS];
 	statusLabel = text(p, "", 44, 16, face);
-	btnMigrate = new FXButton(p, "&Windows-2000-Kompatibilität aufheben...", NULL, this, ID_MIGRATE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,70,250,23, 2,2,1,1);
+	btnMigrate = new FXButton(p, "Windows-2000-Kompatib&ilität aufheben...", NULL, this, ID_MIGRATE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,70,250,23, 2,2,1,1);
 	btnRemoveAD = new FXButton(p, "&Active Directory entfernen...", NULL, this, ID_REMOVE_AD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,101,250,23, 2,2,1,1);
 	new FXButton(p, "SYSVOL verwalten...", NULL, this, ID_SYSVOL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,132,250,23, 2,2,1,1);
 	new FXButton(p, "Zusätzlichen DC herabstufen...", NULL, this, ID_DEMOTE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_EXPLICIT, 44,163,250,23, 2,2,1,1);
@@ -1900,6 +1972,7 @@ void DcPromoWizard::gotoPage(int page) {
 		if (domainState.dcRole==ice2kdc::Writable) btnRemoveAD->enable(); else btnRemoveAD->disable();
 		btnBack->hide(); btnNext->hide(); btnCancel->hide();
 		btnFinish->show();
+		if (g_haveRoot && !ipChecked && domainState.dcRole==ice2kdc::Writable) { ipChecked = true; getApp()->addTimeout(this, ID_CHECKIP, 300); }
 	} else if (page == PAGE_WELCOME) {
 		btnBack->disable();
 	} else if (page == PAGE03_DNSNAME) {
@@ -2499,6 +2572,25 @@ void DcPromoWizard::logAppend(const FXString& text) {
 	logText->makePositionVisible(logText->getLength());
 	getApp()->repaint();
 	getApp()->flush();
+}
+
+long DcPromoWizard::onCheckIp(FXObject*, FXSelector, void*) {
+	const std::string interfaces = missingAdInterfaces();
+	if (interfaces.empty()) return 1;
+	const char* T = "DNS-Adresse";
+	if (ice2kui::question(this, MBOX_YES_NO, T,
+	        "Dieser Server hat virtuelle Netzwerkkarten (etwa virbr0 mit 192.168.122.1).\n"
+	        "Samba trägt deren Adressen als Adressen des Domänencontrollers ins DNS ein.\n"
+	        "Clients und weitere Domänencontroller erreichen ihn dort nicht.\n\n"
+	        "Berichtigen? Verwendet wird dann nur noch: %s\n"
+	        "Der Dienst samba-ad-dc wird dabei kurz neu gestartet.", interfaces.c_str()) != MBOX_CLICKED_YES) return 1;
+	std::string log;
+	getApp()->beginWaitCursor();
+	const bool ok = repairAdAddresses(domainState.realm, interfaces, log);
+	getApp()->endWaitCursor();
+	if (ok) ice2kui::information(this, MBOX_OK, T, "Im DNS stehen jetzt nur noch die erreichbaren Adressen dieses Servers.");
+	else ice2kui::error(this, MBOX_OK, T, "Die Berichtigung ist nicht vollständig gelungen:\n\n%s", log.c_str());
+	return 1;
 }
 
 long DcPromoWizard::onPollTimer(FXObject*, FXSelector, void*) {

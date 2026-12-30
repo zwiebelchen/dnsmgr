@@ -144,6 +144,84 @@ def mapping(entries):
     return result
 
 
+def local_ids(source):
+    """Samba allocates numeric IDs per DC. Resolve the source SIDs to the IDs of
+    this DC, without changing idmap.ldb. Returns (kind, source id) -> local id."""
+    require(isinstance(source, dict) and 0 < len(source) <= 256, 'Invalid identity mapping')
+    result = {}
+    for key, sid in source.items():
+        require(isinstance(key, str) and re.fullmatch(r'[ug]id:[0-9]{1,10}', key) and isinstance(sid, str), 'Invalid identity mapping')
+        kind, ident = key.split(':')
+        if sid == 'root':
+            require(ident == '0', 'Invalid identity mapping')
+            result[kind, 0] = 0
+            continue
+        require(ident != '0' and re.fullmatch(r'S-1-(?:[0-9]+-)*[0-9]+', sid) and not sid.startswith('S-1-22-'), 'Invalid identity mapping')
+        value = run(['wbinfo', '--sid-to-' + kind, sid], timeout=15)
+        require(re.fullmatch(r'[1-9][0-9]{0,9}', value) and int(value) < 2**32-1, f'No local {kind} for {sid}')
+        require(run(['wbinfo', '--' + kind + '-to-sid', value], timeout=15) == sid, f'Ambiguous local {kind} for {sid}')
+        result[kind, int(ident)] = int(value)
+    return result
+
+
+def localize(root, entries, ids):
+    """Give the staged tree the numeric IDs of this DC. Samba itself stores the
+    NT ACL, because its xattr contains a hash over the POSIX ACL. The security
+    descriptor must be identical afterwards. Deterministic: same source, same result."""
+    if all(ident == local for (_, ident), local in ids.items()):
+        return entries
+    from samba.auth import system_session
+    from samba.dcerpc import xattr, security
+    from samba.ntacls import setntacl
+    from samba.ndr import ndr_pack, ndr_unpack
+    from samba.param import LoadParm
+    from samba.samba3 import param as s3param, passdb
+    from samba.samdb import SamDB
+    from samba.auth_util import system_session_unix
+    lp = LoadParm()
+    lp.load_default()
+    s3 = s3param.get_context()
+    s3.load(lp.configfile)
+    sam = SamDB(url=lp.private_path('sam.ldb'), session_info=system_session(lp), lp=lp)
+    s3.set('passdb backend', 'samba_dsdb:%s' % sam.url)
+    passdb.reload_static_pdb()
+    accounts = passdb.PDB(s3.get('passdb backend'))  # keep referenced while smbd maps SIDs
+    session = system_session_unix()
+    sid = security.dom_sid(str(sam.get_domain_sid()))
+    name = 'security.NTACL'
+    for rel, e in sorted(entries.items(), key=lambda t: t[0].count('/'), reverse=True):
+        path = Path(root) / rel
+        for attr in ('system.posix_acl_access', 'system.posix_acl_default'):
+            if attr in e['xattrs']:
+                core.translate_acl(e['xattrs'][attr], ids)  # validates before changing anything
+        os.chown(path, ids['uid', e['uid']], ids['gid', e['gid']], follow_symlinks=False)
+        os.chmod(path, e['mode'], follow_symlinks=False)
+        for attr in ('system.posix_acl_access', 'system.posix_acl_default'):
+            if attr in e['xattrs']:
+                os.setxattr(path, attr, core.unb64(core.translate_acl(e['xattrs'][attr], ids)), follow_symlinks=False)
+        if name in e['xattrs']:
+            source = ndr_unpack(xattr.NTACL, core.unb64(e['xattrs'][name]))
+            require(source.version in (1, 2, 3, 4), 'Unknown NT ACL version: ' + rel)
+            sd = source.info if source.version == 1 else source.info.sd
+            wanted = sd.as_sddl(sid)
+            setntacl(lp, str(path), wanted, str(sid), session, use_ntvfs=False, skip_invalid_chown=True,
+                     passdb=accounts, service='sysvol')
+            stored = ndr_unpack(xattr.NTACL, os.getxattr(path, name, follow_symlinks=False))
+            result = stored.info if stored.version == 1 else stored.info.sd
+            require(result.as_sddl(sid) == wanted, 'NT ACL could not be reproduced on this DC: ' + rel)
+            if stored.version == 4:
+                # Samba records the current time here; use the file time for repeatable previews.
+                stored.info.time = e['mtime'] // 100 + 116444736000000000
+                os.setxattr(path, name, ndr_pack(stored), follow_symlinks=False)
+        os.utime(path, ns=(e['mtime'], e['mtime']), follow_symlinks=False)
+    result = core.scan(root)
+    for rel, e in entries.items():
+        n = result.get(rel, {})
+        require(all(n.get(k) == e.get(k) for k in ('kind', 'size', 'sha256', 'mtime')), 'Contents changed while assigning IDs: ' + rel)
+    require(len(result) == len(entries), 'Tree changed while assigning IDs')
+    return result
+
+
 def check_gpt(root, entries, identity):
     import configparser
     folded = {k.casefold(): k for k in entries}
@@ -316,7 +394,8 @@ def check_manifest(manifest, local, cfg):
             'Source identity/domain SID/PDC mismatch')
     require(i['gpos'] == local['gpos'], 'AD GPO list/versions differ; wait for DRS replication')
     core.layout(manifest['entries'], local['realm'])
-    require(manifest['mapping'] == mapping(manifest['entries']), 'UID/GID-to-SID mapping differs between DCs')
+    require(set(manifest['mapping']) == {f'{kind}:{ident}' for kind, ident in core.identities(manifest['entries'])},
+            'Incomplete identity mapping')
 
 
 def check_transaction():
@@ -330,7 +409,7 @@ def stage_for_sync(cfg, local, folder):
         fetch(cfg, archive)
         manifest = core.unpack(archive, target, lambda m: check_manifest(m, local, cfg))
     check_gpt(target, manifest['entries'], local)
-    return target, manifest['entries']
+    return target, localize(target, manifest['entries'], local_ids(manifest['mapping']))
 
 
 def safe_backup(path):

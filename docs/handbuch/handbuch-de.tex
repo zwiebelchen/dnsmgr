@@ -290,7 +290,7 @@ Der Assistent installiert fehlende Pakete und richtet auch das Umfeld ein: Zeitd
 \item Das Protokoll und die Replikation auf beiden DCs mit \prog{samba-tool drs showrepl} und \prog{samba-tool dbcheck} prüfen; DNS-SRV, Kerberos und Anmeldung separat testen. Bestehende Dateifreigaben werden nicht übernommen.
 \end{enumerate}
 \begin{achtung}
-AD-Datenbank und AD-DNS werden per DRS repliziert. \textbf{SYSVOL} muss nach dem Beitritt getrennt eingerichtet werden (Abschnitt~\ref{sec:sysvolsync}). Vor produktiver Client-Nutzung SYSVOL samt ACLs synchronisieren und prüfen. Ein echter Zwei-DC-Integrationstest steht aus. Bei einem Fehler bleiben Beitrittsmarker, Daten und Sicherung erhalten; nicht erneut beitreten oder Daten löschen, ohne die AD-Metadaten zu prüfen.
+AD-Datenbank und AD-DNS werden per DRS repliziert. \textbf{SYSVOL} muss nach dem Beitritt getrennt eingerichtet werden (Abschnitt~\ref{sec:sysvolsync}). Vor produktiver Client-Nutzung SYSVOL samt ACLs synchronisieren und prüfen. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebene 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus. Virtuelle Netzwerkkarten wie \file{virbr0} oder \file{docker0} hält \prog{dcpromo} aus dem DNS heraus (Zeile \file{interfaces} in \file{smb.conf}). Stehen ihre Adressen, etwa \file{192.168.122.1}, von früher noch dort, bietet \prog{dcpromo} beim Öffnen auf dem Domänencontroller die Berichtigung an. Bei einem Fehler bleiben Beitrittsmarker, Daten und Sicherung erhalten; nicht erneut beitreten oder Daten löschen, ohne die AD-Metadaten zu prüfen.
 \end{achtung}
 
 \subsection*{Später ändern}
@@ -316,7 +316,7 @@ Nur für mit \prog{dcpromo} hinzugefügte schreibbare Samba-DCs mit BIND9-DLZ, u
 \item Auf dem verbleibenden DC \prog{samba-tool drs showrepl}, \prog{samba-tool fsmo show}, \prog{samba-tool ntacl sysvolcheck}, DNS-SRV, Client-Anmeldung und Gruppenrichtlinien prüfen. Auf dem ehemaligen DC lokale Anmeldung, PAM/NSS/Kerberos/NTP, Freigaben und DNS prüfen; benötigte Standalone-Dienste bewusst starten.
 \end{enumerate}
 \begin{achtung}
-Unter \file{/var/lib/samba/ice2k-demotion} liegen \file{state.json}, Konfigurationskopien und in \file{retired-data} die alten AD-Daten (kein konsistentes AD-Backup). Persistente Startsperren verhindern den Wiederanlauf des alten DCs; bei einem unvollständigen Vorgang ist auch BIND gesperrt. Bei Fehlern beide DCs prüfen, bei Unsicherheit den Alt-DC isolieren; nicht erneut herabstufen oder die alte AD-Datenbank starten. Wiederverwendung nur nach kontrollierter Bereinigung oder Neuinstallation. Unit- und Planungsprüfungen sind vorhanden; echter Samba/BIND-Zwei-DC-Test steht aus.
+Unter \file{/var/lib/samba/ice2k-demotion} liegen \file{state.json}, Konfigurationskopien und in \file{retired-data} die alten AD-Daten (kein konsistentes AD-Backup). Persistente Startsperren verhindern den Wiederanlauf des alten DCs; bei einem unvollständigen Vorgang ist auch BIND gesperrt. Bei Fehlern beide DCs prüfen, bei Unsicherheit den Alt-DC isolieren; nicht erneut herabstufen oder die alte AD-Datenbank starten. Wiederverwendung nur nach kontrollierter Bereinigung oder Neuinstallation. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebene 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus.
 \end{achtung}
 
 \section{Benutzer und Computer (dsadmin)}
@@ -536,7 +536,7 @@ Das Paket \prog{ice2k-sysvol} ergänzt die lokale Konsole \prog{sysvolmgr}. Öff
 \item \ui{Automatik starten} aktiviert den Timer \prog{ice2k-sysvol.timer} (fünf Minuten nach Abschluss eines Laufs). Status und \prog{journalctl -u ice2k-sysvol.service} kontrollieren. Löschungen brauchen erneut eine bestätigte Vorschau. Bei Wechsel des PDC alten Export sperren, neuen PDC freigeben, Schlüssel autorisieren und neue Vorschau anwenden.
 \end{enumerate}
 \begin{achtung}
-Lokale Änderungen auf dem Empfänger, abweichende UID/GID-SID-Zuordnungen, nicht abgeschlossene AD-Replikation, ACL-Fehler und Änderungen während der Übertragung blockieren die Übernahme. Keine automatische ACL-Rücksetzung oder Kopie von AD-/ID-Datenbanken. Die Quelle überträgt einen geprüften Dateibaum mit SHA-256, Eigentümer, Modus und nativen ACL-/NTACL-Attributen. Der atomare Austausch behält den alten Baum unter \file{/var/lib/samba/.ice2k-sysvol-*}. Keine Freigabe zur Produktion ohne Zwei-DC- und Client-Test.
+Samba vergibt die Linux-IDs auf jedem Domänencontroller anders. Der Empfänger ordnet sie deshalb über die SIDs seinen eigenen zu, lässt Samba die Berechtigungen setzen und prüft, dass sie unverändert ankommen; \file{idmap.ldb} bleibt unberührt. Lokale Änderungen auf dem Empfänger, SIDs ohne eindeutige lokale ID, nicht abgeschlossene AD-Replikation, ACL-Fehler und Änderungen während der Übertragung blockieren die Übernahme. Keine automatische ACL-Rücksetzung oder Kopie von AD-/ID-Datenbanken. Die Quelle überträgt einen geprüften Dateibaum mit SHA-256, Eigentümer, Modus und nativen ACL-/NTACL-Attributen. Der atomare Austausch behält den alten Baum unter \file{/var/lib/samba/.ice2k-sysvol-*}. Vor produktivem Einsatz mit eigenen Clients testen.
 \end{achtung}
 Bei einer Unterbrechung Automatik stoppen, \file{/var/lib/ice2k/sysvol/pending.json} und beide Bäume erhalten. \ui{Abbruch wiederherstellen} stellt den alten Baum nur dann wieder her, wenn beide Prüfsummen passen. Bei lokalen Konflikten oder veränderten Bäumen manuell im Wartungsfenster und mit geprüfter externer Sicherung auflösen; niemals den Baseline-/Journalzustand blind löschen. Vollständige Details, CLI und Grenzen stehen in \file{sysvol/README.md}. Unterstützt wird das Standard-SYSVOL-Verzeichnis auf einem lokalen Linux-Dateisystem mit nativen xattrs/ACLs (bis 512 MiB und 20\,000 Einträge, keine Symlinks/Mountpunkte).
 
@@ -1287,7 +1287,7 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \chapter{Bekannte Grenzen}\label{ch:grenzen}
 \begin{itemize}
 \item \textbf{Andere Server:} Jedes Fenster verwaltet einen Server, und nicht alle Programme können sich verbinden (Abschnitt~\ref{sec:remote}).
-\item \textbf{AD-Replikation:} \prog{dcpromo} unterstützt zusätzliche schreibbare DCs ab 2003; SYSVOL-Dateisynchronisation vom PDC ist vorhanden, echter Zwei-DC-Test und FRS-/DFS-R-Kompatibilität fehlen. Reguläre Herabstufung zusätzlicher DCs ist im Assistenten vorhanden; echter Zwei-DC-Test und Unterdomänen fehlen.
+\item \textbf{AD-Replikation:} \prog{dcpromo} unterstützt zusätzliche schreibbare DCs ab 2003; SYSVOL-Dateisynchronisation vom PDC ist vorhanden, FRS-/DFS-R-Kompatibilität fehlt. Beitritt, Abgleich und Herabstufung sind mit zwei Samba-Servern geprüft, noch nicht mit Windows-Clients. Unterdomänen fehlen.
 \item \textbf{Oberfläche nur auf Deutsch.}
 \item \textbf{Hyper-V-Manager:} geprüft in Emulation mit Linux, nicht mit KVM, Windows-Gästen oder einem echten Proxmox-Knoten.
 \item \textbf{Teil II:} Benutzer, Gruppen, Rechte an Freigaben, Softwarepaket und Beitritt eines Linux-Rechners sind an einer Testdomäne nachvollzogen (Samba 4.19). Die Schritte auf aktuellen Windows-Clients beschreiben das übliche Vorgehen und sind nicht nachgeprüft.
