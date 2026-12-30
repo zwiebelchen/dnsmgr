@@ -290,20 +290,20 @@ Der kompatible Modus schaltet veraltete, angreifbare Protokolle ein. Wählen Sie
 \end{achtung}
 Der Assistent installiert fehlende Pakete und richtet auch das Umfeld ein: Zeitdienst mit signierten Antworten für Windows, Anmeldung von Domänenkonten am Server selbst, \file{/etc/hosts} und Kerberos.
 
-\subsection*{Zusätzlicher Domänencontroller (ab Server 2003)}
+\subsection*{Zusätzlicher Domänencontroller}
 \begin{enumerate}
-\item Einen frischen, eigenständigen Server mit statischer IPv4-Adresse, eindeutigem Rechnernamen (maximal 15 Zeichen) und eigenem FQDN auf dieser Adresse vorbereiten. DNS muss auf einen bestehenden DC der modernen AD-Domäne zeigen; die Uhren müssen synchron sein. Geprüfte Sicherung und Wartungsfenster vorsehen.
-\item In \prog{dcpromo} auf der DC-Typseite \ui{Bestehender Domäne beitreten...} wählen. DNS-Domäne, Quell-DC (FQDN), ein berechtigtes Domänenadministratorkonto und dessen Kennwort eingeben. Der Assistent prüft die Angaben, verwendet Samba DRS und richtet BIND9-DLZ, Kerberos und Dienste ein. Der bisherige AD-DNS-Resolver bleibt bestehen.
+\item Einen frischen, eigenständigen Server mit statischer IPv4-Adresse, eindeutigem Rechnernamen (maximal 15 Zeichen) und eigenem FQDN auf dieser Adresse vorbereiten. DNS muss auf einen bestehenden DC der Domäne zeigen; die Uhren müssen synchron sein. Geprüfte Sicherung und Wartungsfenster vorsehen.
+\item In \prog{dcpromo} \ui{Bestehender Domäne beitreten...} wählen (ab \prog{tools=srv03} auf der DC-Typseite, sonst auf der ersten Seite). DNS-Domäne, Quell-DC (FQDN), ein berechtigtes Domänenadministratorkonto und dessen Kennwort eingeben. Der Assistent prüft die Angaben, verwendet Samba DRS und richtet DNS, Kerberos und Dienste ein: BIND9-DLZ in einer modernen Domäne, Sambas eigenen DNS-Server in einer Windows-2000-kompatiblen. Der bisherige AD-DNS-Resolver bleibt bestehen.
 \item Das Protokoll und die Replikation auf beiden DCs mit \prog{samba-tool drs showrepl} und \prog{samba-tool dbcheck} prüfen; DNS-SRV, Kerberos und Anmeldung separat testen. Bestehende Dateifreigaben werden nicht übernommen.
 \end{enumerate}
 \begin{achtung}
-AD-Datenbank und AD-DNS werden per DRS repliziert. \textbf{SYSVOL} muss nach dem Beitritt getrennt eingerichtet werden (Abschnitt~\ref{sec:sysvolsync}). Vor produktiver Client-Nutzung SYSVOL samt ACLs synchronisieren und prüfen. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebene 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus. Virtuelle Netzwerkkarten wie \file{virbr0} oder \file{docker0} hält \prog{dcpromo} aus dem DNS heraus (Zeile \file{interfaces} in \file{smb.conf}). Stehen ihre Adressen, etwa \file{192.168.122.1}, von früher noch dort, bietet \prog{dcpromo} beim Öffnen auf dem Domänencontroller die Berichtigung an. Bei einem Fehler bleiben Beitrittsmarker, Daten und Sicherung erhalten; nicht erneut beitreten oder Daten löschen, ohne die AD-Metadaten zu prüfen.
+AD-Datenbank und AD-DNS werden per DRS repliziert. \textbf{SYSVOL} muss nach dem Beitritt getrennt eingerichtet werden (Abschnitt~\ref{sec:sysvolsync}). Vor produktiver Client-Nutzung SYSVOL samt ACLs synchronisieren und prüfen. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebenen 2000 und 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus. Virtuelle Netzwerkkarten wie \file{virbr0} oder \file{docker0} hält \prog{dcpromo} aus dem DNS heraus (Zeile \file{interfaces} in \file{smb.conf}). Stehen ihre Adressen, etwa \file{192.168.122.1}, von früher noch dort, bietet \prog{dcpromo} beim Öffnen auf dem Domänencontroller die Berichtigung an. Bei einem Fehler bleiben Beitrittsmarker, Daten und Sicherung erhalten; nicht erneut beitreten oder Daten löschen, ohne die AD-Metadaten zu prüfen.
 \end{achtung}
 
 \subsection*{Später ändern}
 Rufen Sie \prog{dcpromo} auf dem Domänencontroller erneut auf. Es bietet dann an:
 \begin{itemize}
-\item die Windows-2000-Kompatibilität aufzuheben. Das geht nur in diese Richtung.
+\item die Windows-2000-Kompatibilität aufzuheben. Das geht nur in diese Richtung und nur, solange es keine weiteren Domänencontroller gibt.
 \item \ui{Active Directory entfernen...} nur bei nachweisbarem Einzel-DC. \textbf{Alle Konten und Richtlinien der Domäne gehen verloren.} Bei Replikat-DCs, mehreren DCs oder unklarer Topologie ist die lokale Löschung gesperrt; stattdessen den regulären Assistenten unten verwenden.
 \end{itemize}
 
@@ -314,16 +314,28 @@ Samba legt einen tatsächlichen RODC an; der Assistent überprüft den lokalen D
 Kein RODC-Staging, keine delegierte lokale Administration, keine Kennwort-Vorabladung und keine RODC-Herabstufung im Assistenten. Bei Fehlern Marker/Sicherung erhalten, Dienstzustand und Metadaten am Quell-DC prüfen; nicht erneut beitreten. Modelltests bestanden, FOX-GUI-Build und Live-Abnahme stehen noch aus.
 
 \subsection*{Zusätzlichen DC regulär herabstufen}
-Nur für mit \prog{dcpromo} hinzugefügte schreibbare Samba-DCs mit BIND9-DLZ, ursprünglicher Standalone-Konfiguration und genau einer Domäne in der Gesamtstruktur. Kein letzter DC, kein RODC und keine erzwungene Entfernung eines ausgefallenen DCs.
+Nur für mit \prog{dcpromo} hinzugefügte schreibbare Samba-DCs mit ursprünglicher Standalone-Konfiguration und genau einer Domäne in der Gesamtstruktur. Kein letzter DC, kein RODC und kein ausgefallener DC (dafür der folgende Abschnitt).
 \begin{enumerate}
-\item Eine extern gespeicherte, geprüfte AD-Sicherung und lokale Anmeldung sicherstellen. Alle sieben FSMO-Rollen müssen auf anderen DCs liegen. Einen gesunden verbleibenden schreibbaren Global Catalog mit DNS, SYSVOL und NETLOGON prüfen; Replikation in beide Richtungen kontrollieren. DNS des lokalen Servers ausschließlich auf die IPv4-Adresse dieses Partners einstellen. SYSVOL-Quelle und Timer auf dem zu entfernenden DC deaktivieren; gegebenenfalls PDC, Quelle, Empfänger und SSH-Schlüssel umstellen. Wartungsfenster ohne parallele Verwaltungsänderungen.
+\item Eine extern gespeicherte, geprüfte AD-Sicherung und lokale Anmeldung sicherstellen. Alle Betriebsmasterrollen (FSMO) müssen auf anderen DCs liegen. Einen gesunden verbleibenden schreibbaren Global Catalog mit DNS, SYSVOL und NETLOGON prüfen; Replikation in beide Richtungen kontrollieren. DNS des lokalen Servers ausschließlich auf die IPv4-Adresse dieses Partners einstellen. SYSVOL-Quelle und Timer auf dem zu entfernenden DC deaktivieren; gegebenenfalls PDC, Quelle, Empfänger und SSH-Schlüssel umstellen. Wartungsfenster ohne parallele Verwaltungsänderungen.
 \item Auf der Statusseite \ui{Zusätzlichen DC herabstufen...} wählen. Den anderen DC per FQDN, Domänenadministratorkonto und Kennwort angeben. \ui{Nur prüfen} zunächst aktiviert lassen; Protokoll lesen.
 \item Zum Ausführen die Option deaktivieren, eigenen vollständigen FQDN eintippen und externe Sicherung, SYSVOL/DNS des Partners und lokale Anmeldung ausdrücklich bestätigen. Der Helfer repliziert alle AD- und DNS-Partitionen zum Partner, prüft erneut und ruft die reguläre Samba-Herabstufung auf. NTDS-Metadaten und Computerkonto werden am Partner kontrolliert.
-\item Samba- und BIND-Dienste werden gestoppt, die ursprüngliche Standalone-Konfiguration wiederhergestellt und nur die erzeugten BIND-DLZ-Einträge entfernt. Das AD-Computerkonto bleibt bestehen; keine automatische Einrichtung als Mitgliedsserver.
+\item Samba- und BIND-Dienste werden gestoppt, die ursprüngliche Standalone-Konfiguration wiederhergestellt und nur die von \prog{dcpromo} erzeugten BIND-Einträge entfernt. Das AD-Computerkonto bleibt bestehen; keine automatische Einrichtung als Mitgliedsserver.
 \item Auf dem verbleibenden DC \prog{samba-tool drs showrepl}, \prog{samba-tool fsmo show}, \prog{samba-tool ntacl sysvolcheck}, DNS-SRV, Client-Anmeldung und Gruppenrichtlinien prüfen. Auf dem ehemaligen DC lokale Anmeldung, PAM/NSS/Kerberos/NTP, Freigaben und DNS prüfen; benötigte Standalone-Dienste bewusst starten.
 \end{enumerate}
 \begin{achtung}
-Unter \file{/var/lib/samba/ice2k-demotion} liegen \file{state.json}, Konfigurationskopien und in \file{retired-data} die alten AD-Daten (kein konsistentes AD-Backup). Persistente Startsperren verhindern den Wiederanlauf des alten DCs; bei einem unvollständigen Vorgang ist auch BIND gesperrt. Bei Fehlern beide DCs prüfen, bei Unsicherheit den Alt-DC isolieren; nicht erneut herabstufen oder die alte AD-Datenbank starten. Wiederverwendung nur nach kontrollierter Bereinigung oder Neuinstallation. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebene 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus.
+Unter \file{/var/lib/samba/ice2k-demotion} liegen \file{state.json}, Konfigurationskopien und in \file{retired-data} die alten AD-Daten (kein konsistentes AD-Backup). Persistente Startsperren verhindern den Wiederanlauf des alten DCs; bei einem unvollständigen Vorgang ist auch BIND gesperrt. Bei Fehlern beide DCs prüfen, bei Unsicherheit den Alt-DC isolieren; nicht erneut herabstufen oder die alte AD-Datenbank starten. Wiederverwendung nur nach kontrollierter Bereinigung oder Neuinstallation. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebenen 2000 und 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus.
+\end{achtung}
+
+\subsection*{Ausgefallenen Domänencontroller austragen}
+Ist ein Domänencontroller endgültig verloren, bleiben seine Einträge in Verzeichnis und DNS stehen: Clients versuchen weiter, sich dort anzumelden, und seine Betriebsmasterrollen fehlen.
+\begin{enumerate}
+\item Auf einem verbleibenden schreibbaren Domänencontroller \prog{dcpromo} öffnen und \ui{Ausgefallenen DC austragen...} wählen.
+\item Den ausgefallenen Server auswählen und \ui{Nur prüfen} zunächst aktiviert lassen. Das Protokoll nennt seine Betriebsmasterrollen und den letzten Abgleich. Antwortet er noch, bricht die Prüfung ab: Dann gehört er regulär herabgestuft.
+\item Zum Austragen die Option deaktivieren, seinen vollständigen Namen eintippen und eine geprüfte Sicherung bestätigen. Dieser Server übernimmt die Rollen und entfernt NTDS-Objekt, Computerkonto und DNS-Einträge.
+\item War er PDC-Emulator, ist jetzt dieser Server die Quelle für SYSVOL. Die nötigen Schritte stehen im Protokoll und in Abschnitt~\ref{sec:sysvolsync}. Den alten Server bei Clients und im DHCP als DNS-Server austragen. Im Verzeichnis können danach verwaiste Verweise auf den entfernten Server übrig sein; \prog{samba-tool dbcheck -{}-cross-ncs -{}-fix} räumt sie weg.
+\end{enumerate}
+\begin{achtung}
+Schalten Sie den ausgetragenen Server nicht wieder ein. Er hielte sich weiter für einen Domänencontroller und könnte Kennungen doppelt vergeben. Setzen Sie ihn neu auf; danach darf er unter demselben Namen beitreten. Änderungen, die nur er kannte, sind verloren.
 \end{achtung}
 
 \section{Benutzer und Computer (dsadmin)}
@@ -423,7 +435,9 @@ Lokale Werte werden gespeichert und angezeigt, aber noch nicht auf das Linux-Sys
 \section{Vertrauensstellungen und Betriebsmaster (domadmin)}
 In den Eigenschaften der Domäne, Register \ui{Vertrauensstellungen}, legen Sie externe Vertrauensstellungen an, prüfen sie und heben sie auf. Am Wurzelknoten verwalten Sie zusätzliche UPN-Suffixe und unter \ui{Betriebsmaster...} den Domänennamen-Betriebsmaster.
 
-Ab \prog{tools=srv03} können Sie an der Stammdomäne auch eine transitive Gesamtstruktur-Vertrauensstellung einrichten. Stellen Sie vorher sicher, dass beide Gesamtstrukturen unabhängig bestehen, ihre DNS-Stammdomänen gegenseitig aufgelöst werden und die Funktionsebenen und Vertrauensrechte passen.
+Ab \prog{tools=srv03} können Sie an der Stammdomäne auch eine transitive Gesamtstruktur-Vertrauensstellung einrichten. Stellen Sie vorher sicher, dass beide Gesamtstrukturen unabhängig bestehen, ihre DNS-Stammdomänen gegenseitig aufgelöst werden und beide mindestens auf Funktionsebene 2003 arbeiten. Mit einer Windows-2000-kompatiblen Domäne ist nur eine externe Vertrauensstellung möglich, auch beidseitig.
+
+Für die Namensauflösung legen Sie auf beiden Seiten in \prog{dnsmgr} eine bedingte Weiterleitung zur jeweils anderen Domäne an.
 \begin{enumerate}
 \item \prog{domadmin} öffnen und in den Domäneneigenschaften \ui{Vertrauensstellungen} auswählen.
 \item \ui{Hinzufügen...} wählen, DNS-Namen der Partner-Stammdomäne eingeben und als Geltungsbereich \ui{Gesamtstruktur (transitiv)} auswählen.
@@ -431,7 +445,10 @@ Ab \prog{tools=srv03} können Sie an der Stammdomäne auch eine transitive Gesam
 \item Administratorkonto des Partners (UPN oder \prog{DOMÄNE\textbackslash Benutzer}) und Kennwort eingeben. Samba legt den Trust auf beiden Seiten an und prüft ihn; bei Fehlern vor erneutem Versuch den Zustand beider Seiten prüfen.
 \item In den Eigenschaften \ui{Überprüfen} für ausgehende bzw. beidseitige Trusts nutzen; eingehende Trusts auf der Partnerseite prüfen. \ui{Namensräume prüfen...} zeigt DNS-Namensräume und mögliche Konflikte, ohne Einstellungen zu ändern. \ui{Vertrauensstellung aufheben} benötigt erneut das Partnerkonto und entfernt beide Seiten.
 \end{enumerate}
-Die Funktion nutzt Sambas Forest-Trust-Unterstützung; sie erzeugt keine untergeordnete Domäne. Die Befehlsplanung ist geprüft, die Interoperabilität mit zwei tatsächlichen Gesamtstrukturen (Samba oder Windows) muss noch getestet werden. Testen Sie Kerberos, Gruppen und Zugriff auf Freigaben vor dem Produktiveinsatz.
+Die Funktion nutzt Sambas Forest-Trust-Unterstützung; sie erzeugt keine untergeordnete Domäne. Geprüft am 30.12.2026 zwischen zwei Samba-Gesamtstrukturen (4.19): beidseitig und einseitig, Anmeldung an Freigaben mit Kerberos und NTLM. Gegen Windows ist sie noch nicht geprüft. Testen Sie Kerberos, Gruppen und Zugriff auf Freigaben vor dem Produktiveinsatz.
+\begin{hinweis}
+Samba merkt sich die Verbindung einer entfernten Vertrauensstellung bis zum Neustart. Legen Sie zur selben Domäne eine neue an, bietet \prog{domadmin} an, \prog{samba-ad-dc} auf diesem Server neu zu starten. Meldet es danach weiter eine alte Verbindung, starten Sie den Dienst auch auf der Gegenseite neu.
+\end{hinweis}
 
 
 
@@ -1331,7 +1348,7 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \chapter{Bekannte Grenzen}\label{ch:grenzen}
 \begin{itemize}
 \item \textbf{Andere Server:} Jedes Fenster verwaltet einen Server, und nicht alle Programme können sich verbinden (Abschnitt~\ref{sec:remote}).
-\item \textbf{AD-Replikation:} \prog{dcpromo} unterstützt zusätzliche schreibbare DCs ab 2003; SYSVOL-Dateisynchronisation vom PDC ist vorhanden, FRS-/DFS-R-Kompatibilität fehlt. Beitritt, Abgleich und Herabstufung sind mit zwei Samba-Servern geprüft, noch nicht mit Windows-Clients. Unterdomänen fehlen.
+\item \textbf{AD-Replikation:} \prog{dcpromo} unterstützt zusätzliche schreibbare DCs; SYSVOL-Dateisynchronisation vom PDC ist vorhanden, FRS-/DFS-R-Kompatibilität fehlt. Beitritt, Abgleich, Herabstufung und Austragen eines ausgefallenen DCs sind mit zwei Samba-Servern geprüft, noch nicht mit Windows-Clients. Unterdomänen fehlen.
 \item \textbf{Oberfläche nur auf Deutsch.}
 \item \textbf{Hyper-V-Manager:} geprüft in Emulation mit Linux, nicht mit KVM, Windows-Gästen oder einem echten Proxmox-Knoten.
 \item \textbf{Teil II:} Benutzer, Gruppen, Rechte an Freigaben, Softwarepaket und Beitritt eines Linux-Rechners sind an einer Testdomäne nachvollzogen (Samba 4.19). Die Schritte auf aktuellen Windows-Clients beschreiben das übliche Vorgehen und sind nicht nachgeprüft.

@@ -66,7 +66,7 @@ vorgezogen und ausdrücklich dokumentiert.
 
 | Nr. | Arbeitspaket | Stand |
 |---:|---|---|
-| 1 | Reguläre Herabstufung zusätzlicher DCs | Implementiert; Beitritt, SYSVOL und Herabstufung mit zwei Samba-Servern geprüft (30.12.2026), Windows-Clients offen |
+| 1 | Reguläre Herabstufung zusätzlicher DCs | Implementiert, dazu Austragen ausgefallener DCs, beides auch im Windows-2000-Modus; mit zwei Samba-Servern geprüft (30.12.2026), Windows-Clients offen |
 | 2 | CA-Vorlagen, Netzwerkanforderungen, AD-Veröffentlichung | Teilweise; zurückgestellt |
 | 3 | AD-Schema-Verwaltung | Schema-Inventar und OID-Suche in domadmin, native Upgrades bis 2019, kontrollierte Prep-Schritte; keine beliebigen Schema-Änderungen; Modelltests bestanden, Live-Abnahme offen |
 | 4 | ADAM / LDAP-Instanzen | Geplant |

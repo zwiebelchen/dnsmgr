@@ -6,9 +6,29 @@
 
 int main() {
     using namespace ice2ktrust;
-    assert(!canCreateForest(false,true));
-    assert(!canCreateForest(true,false));
-    assert(canCreateForest(true,true));
+    assert(!canCreateForest(false,true,"(Windows) 2003"));
+    assert(!canCreateForest(true,false,"(Windows) 2003"));
+    assert(!canCreateForest(true,true,"(Windows) 2000"));
+    assert(!canCreateForest(true,true,""));
+    assert(canCreateForest(true,true,"(Windows) 2003"));
+    // stderr first: the last line is not the error
+    const std::string stale="ERROR: LocalValidation: DC[x] CONNECTION[WERR_OK] TRUST[WERR_ACCOUNT_DISABLED] VERIFY_STATUS_RETURNED\nCreating local TDO.\nValidating outgoing trust...\n";
+    assert(staleChannel(stale) && explain(stale,"a.test").empty());
+    assert(errorLine(stale).find("VERIFY_STATUS_RETURNED")!=std::string::npos && errorLine("ok\n").empty());
+    assert(staleChannel("ERROR: REMOTE_DC[x]: netr_DsRGetForestTrustInformation() failed - ERROR(0x0000054B) - WERR_NO_SUCH_DOMAIN\n"));
+    assert(errorLine("Creating\nERROR: a - ERROR(0x1) - b\nDone\n")=="ERROR: a - ERROR(0x1) - b");
+    const std::string remote="ERROR: REMOTE_DC[x]: netr_DsRGetForestTrustInformation() failed - ERROR(0x00000547) - WERR_CANT_ACCESS_DOMAIN_INFO\n";
+    assert(oneWayForestNotice(remote,Type::Forest,Direction::Outgoing));
+    assert(!oneWayForestNotice(remote,Type::Forest,Direction::Incoming));
+    assert(!oneWayForestNotice(remote,Type::Forest,Direction::Both));
+    assert(!oneWayForestNotice(remote,Type::External,Direction::Outgoing));
+    assert(!oneWayForestNotice(stale,Type::Forest,Direction::Outgoing));
+    const std::string low="ERROR: LOCAL_DC[x]: netr_DsRGetForestTrustInformation() failed - ERROR(0x00000549) - WERR_INVALID_DOMAIN_STATE\n";
+    assert(forestLevelTooLow(low) && !oneWayForestNotice(low,Type::Forest,Direction::Incoming) && !staleChannel(low) && !explain(low,"a.test").empty());
+    assert(!staleChannel("ERROR: TrustedDomain a.test already exist'\n"));
+    assert(explain("ERROR: TrustedDomain a.test already exist'\n","a.test").find("besteht")!=std::string::npos);
+    assert(explain("ERROR: Failed to find a writeable DC for domain 'a.test': x\n","a.test").find("Weiterleitung")!=std::string::npos);
+    assert(explain("ERROR: REMOTE_DC[x]: failed to connect lsa server - ERROR(0xC000006D) - y","a.test").find("Kennwort")!=std::string::npos);
     assert(!ice2kad::validDnsDomain("-bad.example"));
     assert(!ice2kad::validDnsDomain("foo.example."));
     assert(!ice2kad::validDnsDomain("foo..example"));

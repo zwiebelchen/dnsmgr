@@ -10,13 +10,14 @@ als AD-Domain-Controller** (`samba-tool domain provision`).
 ## Umfang
 
 Der Assistent legt eine neue Domäne in einer neuen Gesamtstruktur an.
-Ab `tools=srv03` kann er alternativ einen **zusätzlichen schreibbaren
-Domänencontroller** über Samba DRS in eine bestehende Domäne aufnehmen.
+Alternativ nimmt er den Server als **zusätzlichen schreibbaren
+Domänencontroller** über Samba DRS in eine bestehende Domäne auf, auch in eine
+Windows-2000-kompatible.
 Neue Unterdomänen und weitere Domänen innerhalb einer Gesamtstruktur werden
 nicht unterstützt. Gesamtstruktur-Vertrauensstellungen zwischen unabhängigen
 Forests verwaltet [domadmin](../domadmin/README.md).
 
-### Zusätzlichen DC einrichten (Server 2003 oder höher)
+### Zusätzlichen DC einrichten
 
 1. Einen frischen, eigenständigen Server mit eindeutiger kurzer Rechnerkennung
    (maximal 15 Zeichen), statischer IPv4-Adresse und eigenem FQDN vorbereiten.
@@ -25,9 +26,9 @@ Forests verwaltet [domadmin](../domadmin/README.md).
    Mitgliedsserver sind nicht geeignet.
 2. DNS auf einen funktionierenden DC der Zieldomäne einstellen, die Zeit
    synchronisieren und eine geprüfte Sicherung der Domäne erstellen. Die
-   Zieldomäne braucht AD-integriertes DNS und eine moderne Funktionsebene
-   (mindestens 2003). Ein isoliertes Test-/Wartungsfenster vorsehen.
-3. In `dcpromo` bis zur DC-Typseite gehen, **Bestehender Domäne beitreten...**
+   Zieldomäne braucht AD-integriertes DNS. Ein isoliertes Test-/Wartungsfenster vorsehen.
+3. In `dcpromo` (ab `tools=srv03` auf der DC-Typseite, sonst auf der ersten
+   Seite) **Bestehender Domäne beitreten...**
    wählen und DNS-Domäne, FQDN des vorhandenen DC sowie ein berechtigtes
    Domänenadministratorkonto mit Kennwort eingeben. Das Kennwort wird über
    eine temporäre Datei mit Modus 0600 übergeben, nicht in der Prozessliste.
@@ -35,7 +36,9 @@ Forests verwaltet [domadmin](../domadmin/README.md).
    den Quell-DC und einen eindeutigen AD-Computernamen. Danach sichert sie
    `smb.conf`, führt `samba-tool domain join ... DC --dns-backend=BIND9_DLZ`
    aus und richtet BIND, Kerberos, NTP und die Samba-Dienste ein.
-   Der bestehende AD-DNS-Resolver bleibt vorerst bestehen.
+   Der bestehende AD-DNS-Resolver bleibt vorerst bestehen. Den ersten Abgleich
+   stößt er in beide Richtungen selbst an: Der Quell-DC stellt erst Tickets für
+   den neuen aus, wenn er dessen SPNs kennt.
 5. Protokoll und Replikation an **beiden** DCs prüfen:
    `samba-tool drs showrepl`, `samba-tool drs showrepl --summary` und
    `samba-tool dbcheck`. Die neue lokale DNS-Zone, SRV-Records, Kerberos
@@ -49,15 +52,26 @@ vom PDC-Emulator einschließlich ACLs einrichten. Siehe
 [`sysvol/README.md`](../sysvol/README.md) für Quellfreigabe, SSH-Schlüssel,
 Vorschau, Timer, Konfliktschutz und Recovery. Ohne erfolgreiche Übernahme
 und Zwei-DC-/Client-Prüfung ist der DC nicht für den produktiven Client-Betrieb
-freizugeben. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebene 2003) in einer Testumgebung
+freizugeben. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebenen 2000 und 2003) in einer Testumgebung
 ohne echtes systemd; Windows-Clients stehen noch aus.
+
+**Windows-2000-kompatible Domäne** (Funktionsebene 2000, am Quell-DC erkannt):
+`--dns-backend=SAMBA_INTERNAL`, BIND auf Port 5353, dieselben Ausnahmen für
+Windows-2000-Clients wie beim ersten DC. `samba-tool domain join` lässt auf
+dieser Ebene `msDS-hasMasterNCs` und `msDS-Behavior-Version` weg; der Assistent
+trägt sie nach, sonst zeigt `drs showrepl` nichts an und die Domäne ließe sich
+später nicht heraufstufen. **Windows-2000-Kompatibilität aufheben** ist
+gesperrt, solange es weitere DCs gibt.
 
 **Virtuelle Netzwerkkarten:** Ohne Vorgabe trägt Samba auch die Adressen von
 `virbr0`, `docker0` usw. ins DNS ein, auf VM-Hosts mitunter nur diese
 (`192.168.122.1`). Clients finden den DC dann nicht. `dcpromo` setzt deshalb
 `--host-ip` und `interfaces` in `smb.conf`, sobald solche Karten vorhanden
 sind (`vmbr0`, `br0` gelten als echte Karten). Auf einem bestehenden DC bietet
-die Statusseite die Berichtigung samt Löschen der falschen Einträge an.
+die Statusseite die Berichtigung samt Löschen der falschen Einträge an. Im
+Windows-2000-Modus kommt `bind interfaces only = yes` dazu: Sambas DNS-Server
+scheiterte sonst an libvirts dnsmasq auf 192.168.122.1:53 und `samba-ad-dc`
+startete gar nicht.
 
 Bei einem abgebrochenen oder teilweise erfolgreichen Beitritt bleiben
 die Daten, die Sicherung und der Marker
@@ -74,15 +88,15 @@ keinen Sinn -- Samba nutzt seine eigenen sinnvollen Standardpfade) und
 ein separates DSRM-Kennwort (Samba hat kein echtes Äquivalent zum
 Verzeichnisdienste-Wiederherstellungsmodus).
 
-## Zusätzlichen DC regulär herabstufen (ab Server 2003)
+## Zusätzlichen DC regulär herabstufen
 
 Nur für einen mit diesem Assistenten beigetretenen schreibbaren Samba-DC mit
-BIND9-DLZ und ursprünglicher Standalone-Konfiguration in einer Gesamtstruktur
-mit genau einer Domäne. Kein letzter DC, kein RODC, keine erzwungene Entfernung
-eines toten DCs, keine automatische Umwandlung zum Mitgliedsserver.
+ursprünglicher Standalone-Konfiguration in einer Gesamtstruktur
+mit genau einer Domäne. Kein letzter DC, kein RODC, kein ausgefallener DC
+(dafür der nächste Abschnitt), keine automatische Umwandlung zum Mitgliedsserver.
 
 1. Im Wartungsfenster externe, getestete AD-Sicherung und lokale Anmeldung
-   sicherstellen. Alle sieben FSMO-Rollen müssen auf anderen DCs liegen.
+   sicherstellen. Alle FSMO-Rollen müssen auf anderen DCs liegen.
    Einen gesunden verbleibenden schreibbaren Global Catalog mit DNS, SYSVOL
    und NETLOGON prüfen; Replikation in beide Richtungen kontrollieren.
    DNS-Auflösung des lokalen Servers ausschließlich über die IPv4-Adresse
@@ -116,7 +130,38 @@ verhindern den Wiederanlauf des alten DCs; bei einem unvollständigen Vorgang
 DCs prüfen, den Alt-DC bei Unsicherheit isolieren und nicht blind erneut
 herabstufen oder die alte AD-Datenbank starten. Wiederverwendung des Hosts
 erfordert kontrollierte Bereinigung oder Neuinstallation; kein automatischer
-Domänenbeitritt. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebene 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus.
+Domänenbeitritt. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebenen 2000 und 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus.
+
+## Ausgefallenen DC austragen
+
+**Ausgefallenen DC austragen...** auf der Statusseite eines verbleibenden
+schreibbaren DCs (`demotion/removedead.py`, auch direkt aufrufbar):
+
+```
+removedead.py list                       # andere DCs und ihre Rollen
+removedead.py check --host dc02.example.org
+removedead.py apply --host dc02.example.org --confirm-host dc02.example.org --verified-backup
+```
+
+- Weigert sich, solange der andere auf 389, 445, 88 oder 135 antwortet.
+- Übernimmt seine Betriebsmasterrollen (`fsmo seize --force`). Scheitert das,
+  wird nichts entfernt.
+- `samba-tool domain demote --remove-other-dead-server`, danach Kontrolle von
+  NTDS-Objekt, Computerkonto und DNS.
+- Funktionsebene 2000: Samba (4.19) stürzt in `linked_attributes.c` ab, wenn es
+  ein Computerkonto löscht, auf das ein Serverobjekt per `serverReference`
+  zeigt. Der Helfer löst den Verweis vorher; das reguläre Herabstufen löscht
+  aus demselben Grund das leere Serverobjekt.
+- Beide Helfer löschen auch das BIND-Dienstkonto `dns-<Server>`. Bliebe es
+  stehen, scheiterte ein Neubeitritt unter demselben Namen am SPN `DNS/<FQDN>`.
+
+Geprüft am 30.12.2026 auf den Funktionsebenen 2000 und 2003, mit und ohne
+Rollen auf dem ausgefallenen Server, samt Neubeitritt unter demselben Namen.
+Ab Funktionsebene 2003 meldet `samba-tool dbcheck --cross-ncs` danach je
+entferntem DC zwei verwaiste Verweise (`msDS-NC-Replica-Locations` der
+DNS-Partitionen). Samba lässt sie auch beim regulären Herabstufen stehen; sie
+stören nicht, `samba-tool dbcheck --cross-ncs --fix` entfernt sie.
+Nicht geprüft: mehr als zwei DCs und ausgefallene RODCs.
 
 ## Der Kompromiss: Windows-2000-kompatibel vs. moderne AD-Integration
 
@@ -370,7 +415,6 @@ gesicherte `smb.conf` und `/etc/hosts` zurück.
 - Dienste-Neustart über `systemctl` -- auf Systemen ohne systemd
   (z.B. reine Testcontainer) muss man `bind9`/`samba-ad-dc` danach
   manuell starten.
-- Kein "Domäne wieder entfernen" (`dcpromo /forceremoval`-Äquivalent).
 
 
 ## Schreibgeschützter Domänencontroller (RODC, ab 2008) / Read-only DC

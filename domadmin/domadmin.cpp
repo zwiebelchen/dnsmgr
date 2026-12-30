@@ -100,6 +100,8 @@ static int runAsRoot(const std::vector<std::string>& args) {
 }
 
 static std::string condenseError(const std::string& out) {
+	const std::string error = ice2ktrust::errorLine(out);
+	if (!error.empty()) return error;
 	std::string last;
 	for (auto& line : splitLines(out)) {
 		std::string l = trimStr(line);
@@ -125,7 +127,7 @@ static std::vector<std::string> ldapValues(const std::string& base, const std::s
 // Domäne und Vertrauensstellungen
 // ---------------------------------------------------------------------
 struct DomainFacts {
-	std::string baseDN, dnsName, netbios, description, level;
+	std::string baseDN, dnsName, netbios, description, level, forestLevel;
 	bool forestRoot = false;
 };
 
@@ -153,8 +155,10 @@ static DomainFacts readDomain() {
 	if (!desc.empty()) d.description = desc[0];
 	std::string out;
 	runAsRootCaptured({ "samba-tool", "domain", "level", "show" }, out);
-	for (auto& line : splitLines(out))
+	for (auto& line : splitLines(out)) {
 		if (line.find("Domain function level:") != std::string::npos) d.level = trimStr(line.substr(line.find(':') + 1));
+		if (line.find("Forest function level:") != std::string::npos) d.forestLevel = trimStr(line.substr(line.find(':') + 1));
+	}
 	return d;
 }
 
@@ -389,18 +393,19 @@ public:
 			if (forestAllowed) typeField->appendItem("Gesamtstruktur (transitiv)");
 			typeField->setNumVisible(2);
 			typeField->setCurrentItem(0);
-			new FXLabel(m, "Richtung:", NULL, JUSTIFY_LEFT);
-			directionField = new FXComboBox(m, 28, NULL, 0, COMBOBOX_STATIC | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
-			directionField->appendItem("Ausgehend (wir vertrauen dem Partner)");
-			directionField->appendItem("Eingehend (Partner vertraut uns)");
-			directionField->appendItem("Beidseitig");
-			directionField->setNumVisible(3);
-			directionField->setCurrentItem(outgoing ? 0 : 1);
 			new FXLabel(main, forestAllowed
 				? "Für Gesamtstrukturen müssen beide DNS-Namen Stammdomänen sein.\nDNS-Auflösung und Vertrauensrechte auf beiden Seiten sind erforderlich."
-				: "Gesamtstruktur-Vertrauen ist nur an der Stammdomäne verfügbar.", NULL, JUSTIFY_LEFT);
+				: "Gesamtstruktur-Vertrauen gibt es nur an der Stammdomäne und ab\nGesamtstrukturfunktionsebene 2003.", NULL, JUSTIFY_LEFT);
 		}
-
+		// Samba kennt je Partner nur einen Eintrag: Beide Richtungen nacheinander
+		// anzulegen wie unter Windows 2000 geht nicht, daher immer mit Auswahl.
+		new FXLabel(m, "Richtung:", NULL, JUSTIFY_LEFT);
+		directionField = new FXComboBox(m, 28, NULL, 0, COMBOBOX_STATIC | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		directionField->appendItem("Ausgehend (wir vertrauen dem Partner)");
+		directionField->appendItem("Eingehend (Partner vertraut uns)");
+		directionField->appendItem("Beidseitig");
+		directionField->setNumVisible(3);
+		directionField->setCurrentItem(outgoing ? 0 : 1);
 		new FXHorizontalSeparator(main, SEPARATOR_GROOVE | LAYOUT_FILL_X);
 		new FXLabel(main, "Sie müssen sich an der anderen Domäne als Benutzer mit der Berechtigung,\n"
 		                  "die Vertrauensstellung zu ändern, anmelden, um den Vorgang abschließen zu können.", NULL, JUSTIFY_LEFT);
@@ -464,7 +469,8 @@ static bool withRemoteCredentials(FXWindow* owner, const std::string& domain,
 	int rc = runAsRootCaptured(args, output);
 	owner->getApp()->endWaitCursor();
 	if (rc != 0) {
-		ice2kui::error(owner, MBOX_OK, "Active Directory", "Vorgang fehlgeschlagen. Prüfen Sie beide Seiten:\n\n%s", condenseError(output).c_str());
+		ice2kui::error(owner, MBOX_OK, "Active Directory", "Vorgang fehlgeschlagen. Prüfen Sie beide Seiten:\n\n%s",
+			(ice2ktrust::explain(output, domain).empty() ? condenseError(output) : ice2ktrust::explain(output, domain)).c_str());
 		return false;
 	}
 	return true;
@@ -476,8 +482,13 @@ static bool removeTrustBoth(FXWindow* owner, const std::string& domain) {
 		"Vertrauensstellung zu %s auf beiden Seiten entfernen? Zugriff über diese Vertrauensstellung kann danach entfallen.",
 		domain.c_str()) != MBOX_CLICKED_YES) return false;
 	std::string output;
-	return withRemoteCredentials(owner, domain,
-		{"timeout", "180", "samba-tool", "domain", "trust", "delete", domain, "--delete-location=both"}, output);
+	if (!withRemoteCredentials(owner, domain,
+		{"timeout", "180", "samba-tool", "domain", "trust", "delete", domain, "--delete-location=both"}, output)) return false;
+	ice2kui::information(owner, MBOX_OK, "Active Directory",
+		"Die Vertrauensstellung zu %s ist auf beiden Seiten entfernt.\n\n"
+		"Samba merkt sich die alte Verbindung bis zum Neustart. Möchten Sie zu dieser Domäne\n"
+		"eine neue einrichten, starten Sie vorher samba-ad-dc auf beiden Servern neu.", domain.c_str());
+	return true;
 }
 
 // Eigenschaften einer Vertrauensstellung (dsprop.dll, Dialog 246)
@@ -491,7 +502,7 @@ public:
 	enum { ID_VALIDATE = FXDialogBox::ID_LAST, ID_DELETE, ID_NAMESPACES };
 	bool deleted = false;
 	TrustPropertiesDialog(FXWindow* owner, const DomainFacts& d, const TrustInfo& t)
-		: FXDialogBox(owner, FXString("Eigenschaften von ") + t.name.c_str(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,480,0), trust(t) {
+		: FXDialogBox(owner, FXString("Eigenschaften von ") + t.name.c_str(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,540,0), trust(t) {
 		FXVerticalFrame* outer = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 6,6,6,6, 0,6);
 		FXTabBook* tabs = new FXTabBook(outer, NULL, 0, TABBOOK_NORMAL | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 		new FXTabItem(tabs, "Allgemein", NULL);
@@ -654,7 +665,7 @@ public:
 	}
 	void addTrust(bool out) {
 		if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Active Directory", "Ohne Root-Rechte kann nichts geändert werden."); return; }
-		AddTrustDialog dlg(this, out, ice2ktrust::canCreateForest(ice2kedition::tools() >= ice2kedition::Srv03, dom.forestRoot));
+		AddTrustDialog dlg(this, out, ice2ktrust::canCreateForest(ice2kedition::tools() >= ice2kedition::Srv03, dom.forestRoot, dom.forestLevel));
 		if (!dlg.execute(PLACEMENT_OWNER)) return;
 		if (strcasecmp(dom.dnsName.c_str(), dlg.domain().c_str()) == 0) {
 			ice2kui::error(this, MBOX_OK, "Active Directory", "Die eigene Domäne kann kein Vertrauenspartner sein.");
@@ -664,11 +675,56 @@ public:
 		if (!auth) { ice2kui::error(this, MBOX_OK, "Active Directory", "Temporäre Anmeldedatei konnte nicht sicher erstellt werden."); return; }
 		auto args = ice2ktrust::createArgs(dlg.domain(), dlg.type(), dlg.direction(), dlg.user(), auth.path());
 		if (args.empty()) return;
-		getApp()->beginWaitCursor();
+		enum class Result { Verified, Unverified, Stale, Failed };
 		std::string o;
-		int rc = runAsRootCaptured(args, o);
+		auto attempt = [&] {
+			o.clear();
+			if (runAsRootCaptured(args, o) == 0) return Result::Verified;
+			if (ice2ktrust::oneWayForestNotice(o, dlg.type(), dlg.direction())) {
+				// Eingehend kann nur die Gegenseite prüfen
+				if (dlg.direction() == ice2ktrust::Direction::Incoming) return Result::Unverified;
+				o.clear();
+				if (runAsRootCaptured({"timeout","60","samba-tool","domain","trust","validate",dlg.domain(),"--validate-location=local"}, o) == 0) return Result::Verified;
+			}
+			return ice2ktrust::staleChannel(o) ? Result::Stale : Result::Failed;
+		};
+		getApp()->beginWaitCursor();
+		Result result = attempt();
 		getApp()->endWaitCursor();
-		if (rc != 0) ice2kui::error(this, MBOX_OK, "Active Directory", "Erstellung oder Prüfung fehlgeschlagen. Prüfen Sie beide Seiten vor einem erneuten Versuch:\n\n%s", condenseError(o).c_str());
+		if (result == Result::Stale && ice2kui::question(this, MBOX_YES_NO, "Active Directory",
+				"Die Vertrauensstellung wurde angelegt, die Prüfung ist aber fehlgeschlagen.\n"
+				"Das geschieht, wenn zu %s vor kurzem schon eine bestand: Samba verwendet\n"
+				"dann noch die alte Verbindung.\n\n"
+				"Soll samba-ad-dc auf diesem Server neu gestartet und die Vertrauensstellung\n"
+				"neu angelegt werden? Verbindungen werden dabei kurz getrennt.", dlg.domain().c_str()) == MBOX_CLICKED_YES) {
+			getApp()->beginWaitCursor();
+			std::string ignored;
+			runAsRootCaptured({"timeout","180","samba-tool","domain","trust","delete",dlg.domain(),"--delete-location=both",
+				"-U",ice2kad::qualifiedAccount(dlg.user(),dlg.domain()),"-A",auth.path()}, ignored);
+			o.clear();
+			if (runAsRootCaptured({"systemctl","restart","samba-ad-dc"}, o) != 0) result = Result::Failed;
+			else {
+				// Winbind braucht nach dem Start einige Sekunden
+				runAsRootCaptured({"sh","-c","i=0; while [ $i -lt 40 ]; do samba-tool domain trust list >/dev/null 2>&1 && wbinfo -p >/dev/null 2>&1 && break; i=$((i+1)); sleep 1; done; sleep 10"}, ignored);
+				result = attempt();
+			}
+			getApp()->endWaitCursor();
+		}
+		if (result == Result::Failed && ice2ktrust::forestLevelTooLow(o)) {
+			// Unbrauchbar angelegt: wieder entfernen
+			std::string ignored;
+			runAsRootCaptured({"timeout","180","samba-tool","domain","trust","delete",dlg.domain(),"--delete-location=both",
+				"-U",ice2kad::qualifiedAccount(dlg.user(),dlg.domain()),"-A",auth.path()}, ignored);
+		}
+		const std::string text = ice2ktrust::explain(o, dlg.domain());
+		if (result == Result::Verified)
+			ice2kui::information(this, MBOX_OK, "Active Directory", "Die Vertrauensstellung zu %s ist eingerichtet und geprüft.", dlg.domain().c_str());
+		else if (result == Result::Unverified)
+			ice2kui::information(this, MBOX_OK, "Active Directory", "Die Vertrauensstellung ist auf beiden Seiten eingerichtet.\n\nPrüfen kann sie nur die vertrauende Seite: Öffnen Sie sie in %s\nals ausgehende Vertrauensstellung und klicken Sie auf \"Überprüfen\".", dlg.domain().c_str());
+		else if (result == Result::Stale)
+			ice2kui::error(this, MBOX_OK, "Active Directory", "Die Vertrauensstellung ist angelegt, funktioniert aber noch nicht:\n%s\n\n"
+				"Entfernen Sie sie, starten Sie samba-ad-dc auf beiden Servern neu\n(auch in %s) und legen Sie sie dann neu an.", condenseError(o).c_str(), dlg.domain().c_str());
+		else ice2kui::error(this, MBOX_OK, "Active Directory", "Erstellung oder Prüfung fehlgeschlagen.\n\n%s", (text.empty() ? condenseError(o) : text).c_str());
 		reloadTrusts();
 	}
 	void editTrust(bool out) {

@@ -58,9 +58,10 @@ install-boot:
 
 install-demotion:
 	install -D -m 644 demotion/demote.py $(DESTDIR)$(LIBDIR)/dcpromo/demote.py
+	install -D -m 644 demotion/removedead.py $(DESTDIR)$(LIBDIR)/dcpromo/removedead.py
 
 uninstall:
-	rm -f $(LIBDIR)/dcpromo/demote.py
+	rm -f $(LIBDIR)/dcpromo/demote.py $(LIBDIR)/dcpromo/removedead.py
 	rm -f $(PREFIX)/bin/$(EXECUTABLE) $(LIBDIR)/ice2k-wait-own-ip $(LIBDIR)/ice2k-wait-dc
 	rm -f $(SYSTEMDDIR)/samba-ad-dc.service.d/ice2k-wait-ip.conf $(SYSTEMDDIR)/lightdm.service.d/ice2k-wait-dc.conf
 

@@ -176,7 +176,7 @@ nächsten Abschnitt.
 | DHCP | Bereichsgruppierungen, Multicast, Klassen, freie Optionen |
 | DNS | Zonenübertragungen einschränken, SOA in den Eigenschaften ändern, Register "Schnittstellen", "Erweitert", "Hinweise auf das Stammverzeichnis" |
 | AD-Standorte und -Dienste | Verknüpfungsbrücken, Server verschieben, Zeitpläne |
-| AD-Installation | Test von Beitritt, SYSVOL-Synchronisation (kein FRS/DFS-R) und Herabstufung mit Windows-Clients (mit zwei Samba-Servern geprüft), Unterdomänen und weitere Strukturen |
+| AD-Installation | Test von Beitritt, SYSVOL-Synchronisation (kein FRS/DFS-R), Herabstufung und Austragen ausgefallener DCs mit Windows-Clients (mit zwei Samba-Servern geprüft), Unterdomänen und weitere Strukturen |
 | Gruppenrichtlinien | Richtlinien öffentlicher Schlüssel, IP-Sicherheit; lokale Richtlinien werden gespeichert, aber nicht angewendet |
 | Zertifizierungsstelle | Vorlagen, Anforderungen über das Netz, Veröffentlichung in AD |
 | DFS | Status überprüfen, Zeitpläne und Topologien der Replikation |
@@ -210,7 +210,7 @@ genügen `sshd` und `sudo` (`common/remote`). Es fehlt noch:
 
 ### 3. Windows Server 2003 und R2
 
-**Gesamtstruktur-Vertrauensstellungen** können ab Server 2003 in `domadmin` an der Stammdomäne angelegt werden (ein- und beidseitig, Samba-Trust-CLI). Die Namensraumprüfung ist lesend; ein Test zwischen zwei echten Gesamtstrukturen steht noch aus.
+**Gesamtstruktur-Vertrauensstellungen** können ab Server 2003 in `domadmin` an der Stammdomäne angelegt werden (ein- und beidseitig, Samba-Trust-CLI). Die Namensraumprüfung ist lesend. Geprüft zwischen zwei Samba-Gesamtstrukturen und extern mit einer Windows-2000-kompatiblen Domäne; gegen Windows noch nicht.
 
 **SYSVOL**: [`sysvol`](sysvol/README.md) synchronisiert nach ausdrücklicher Einrichtung die Dateien und nativen ACLs vom PDC-Emulator zu weiteren Samba-DCs, mit Konflikt- und SID-Prüfung, Vorschau, Sicherung und Timer. Keine FRS-/DFS-R-Kompatibilität; realer Zwei-DC-Test offen.
 

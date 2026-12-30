@@ -47,9 +47,12 @@ nicht im Repository.
   trust create` meldet sich stattdessen mit einem Administratorkonto der
   anderen Domäne an -- der Dialog fragt deshalb Benutzername und
   Kennwort ab (wie der Anmeldedialog des Originals, Dialog 334).
-  Im Modus `tools=2k` werden externe Vertrauensstellungen angelegt.
+  Im Modus `tools=2k` werden externe Vertrauensstellungen angelegt, auch
+  beidseitig: Samba kennt je Partner nur einen Eintrag, beide Richtungen
+  nacheinander anzulegen wie im Original geht nicht.
 - Ab `tools=srv03` kann im Dialog auch eine transitive Gesamtstruktur-Vertrauensstellung
-  ausgewählt werden, wenn die lokale Domäne laut LDAP die Stammdomäne ist.
+  ausgewählt werden, wenn die lokale Domäne laut LDAP die Stammdomäne ist und
+  die Gesamtstruktur mindestens auf Funktionsebene 2003 arbeitet.
   Der Partnername muss dann ebenfalls die DNS-Stammdomäne der anderen,
   eigenständigen Gesamtstruktur sein. Ein- und ausgehende sowie beidseitige
   Trusts werden mit `samba-tool domain trust create --type=forest
@@ -73,8 +76,16 @@ nicht im Repository.
   Gesamtstruktur-Vertrauensstellung ist kein Ersatz für mehrere Domänen
   innerhalb einer Gesamtstruktur. Die Unterstützung der Anwendungen
   (Kerberos, SMB, Gruppen und Zugriffskontrolle) ist separat zu testen.
-  Die neue Befehlsplanung und Anmeldedatei sind unit-getestet (`make test`),
-  eine reale Samba↔Samba bzw. Samba↔Windows-Gesamtstruktur noch nicht.
+  Geprüft am 30.12.2026 mit Samba 4.19 zwischen zwei Gesamtstrukturen
+  (beidseitig, ein- und ausgehend) und extern mit einer Windows-2000-kompatiblen
+  Domäne: SMB-Anmeldung mit Kerberos und NTLM in der erlaubten Richtung,
+  Ablehnung in der anderen. Samba↔Windows noch nicht.
+- Eigenheiten von `samba-tool`, die der Dialog einordnet (`trustcore.h`):
+  Einseitige Gesamtstruktur-Trusts meldet es immer als Fehler
+  (`netr_DsRGetForestTrustInformation`), obwohl sie funktionieren; maßgeblich
+  ist die Prüfung auf der vertrauenden Seite. Nach dem Entfernen hält winbind
+  den alten Kanal bis zum Neustart (`WERR_ACCOUNT_DISABLED`,
+  `WERR_NO_SUCH_DOMAIN`); der Dialog bietet Neustart und Neuanlage an.
 - Mehrere Domänen einer Gesamtstruktur werden angezeigt, soweit sie im
   Konfigurationsteil stehen; getestet ist nur die Einzeldomäne.
 - "Verbindung mit Domänencontroller herstellen..." fehlt.

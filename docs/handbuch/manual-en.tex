@@ -290,20 +290,20 @@ Compatible mode enables outdated protocols that are open to attack. Choose it on
 \end{achtung}
 The wizard installs missing packages and also prepares the surroundings: a time service with signed replies for Windows, logon with domain accounts on the server itself, \file{/etc/hosts} and Kerberos.
 
-\subsection*{Additional domain controller (Server 2003 or later)}
+\subsection*{Additional domain controller}
 \begin{enumerate}
-\item Prepare a fresh standalone server with a static IPv4 address, unique computer name (at most 15 characters) and its own FQDN resolving to that address. DNS must point to an existing DC in a modern AD domain; clocks must be synchronised. Ensure a verified backup and a maintenance window.
-\item On the DC-type page in \prog{dcpromo}, choose \ui{Bestehender Domäne beitreten...} (Join existing domain). Enter the DNS domain, source DC FQDN, an authorised domain administrator account and its password. The wizard validates the details, uses Samba DRS and configures BIND9-DLZ, Kerberos and services. The existing AD DNS resolver remains configured.
+\item Prepare a fresh standalone server with a static IPv4 address, unique computer name (at most 15 characters) and its own FQDN resolving to that address. DNS must point to an existing DC of the domain; clocks must be synchronised. Ensure a verified backup and a maintenance window.
+\item In \prog{dcpromo} choose \ui{Bestehender Domäne beitreten...} (Join existing domain), on the DC-type page from \prog{tools=srv03}, otherwise on the first page. Enter the DNS domain, source DC FQDN, an authorised domain administrator account and its password. The wizard validates the details, uses Samba DRS and configures DNS, Kerberos and services: BIND9-DLZ in a modern domain, Samba's own DNS server in a Windows 2000 compatible one. The existing AD DNS resolver remains configured.
 \item Review the log and replication on both DCs with \prog{samba-tool drs showrepl} and \prog{samba-tool dbcheck}; test DNS SRV records, Kerberos and logon separately. Existing file shares are not carried over.
 \end{enumerate}
 \begin{achtung}
-AD database and AD DNS replicate via DRS. \textbf{SYSVOL} requires separate setup after joining (Section~\ref{sec:sysvolsync}). Synchronise SYSVOL and its ACLs before production client use. Tested on 30 December 2026 with two Samba servers (4.19, functional level 2003) in a lab without real systemd; Windows clients remain untested. \prog{dcpromo} keeps virtual interfaces such as \file{virbr0} or \file{docker0} out of DNS (line \file{interfaces} in \file{smb.conf}). If their addresses, e.g.\ \file{192.168.122.1}, are still registered from an earlier setup, \prog{dcpromo} offers to correct this when opened on the domain controller. On error the join marker, data and backup remain in place; do not retry or delete data without inspecting AD metadata.
+AD database and AD DNS replicate via DRS. \textbf{SYSVOL} requires separate setup after joining (Section~\ref{sec:sysvolsync}). Synchronise SYSVOL and its ACLs before production client use. Tested on 30 December 2026 with two Samba servers (4.19, functional levels 2000 and 2003) in a lab without real systemd; Windows clients remain untested. \prog{dcpromo} keeps virtual interfaces such as \file{virbr0} or \file{docker0} out of DNS (line \file{interfaces} in \file{smb.conf}). If their addresses, e.g.\ \file{192.168.122.1}, are still registered from an earlier setup, \prog{dcpromo} offers to correct this when opened on the domain controller. On error the join marker, data and backup remain in place; do not retry or delete data without inspecting AD metadata.
 \end{achtung}
 
 \subsection*{Changing it later}
 Run \prog{dcpromo} on the domain controller again. It then offers to:
 \begin{itemize}
-\item end Windows 2000 compatibility. This works in one direction only.
+\item end Windows 2000 compatibility. This works in one direction only, and only while there are no other domain controllers.
 \item remove Active Directory: \ui{Active Directory entfernen...}, only for an identifiable single DC. \textbf{All accounts and policies of the domain are lost.} Local deletion is blocked for replica DCs, multiple DCs or uncertain topology; use the regular demotion wizard below.
 \end{itemize}
 
@@ -314,16 +314,28 @@ Samba creates a real RODC; the wizard verifies the actual local database role an
 No RODC prestaging, delegated local administration, password preload or RODC demotion wizard. On failure retain the marker/backup and verify service state and source metadata instead of retrying blindly. Model tests passed; FOX build and live acceptance pending.
 
 \subsection*{Regular demotion of an additional DC}
-Only for writable Samba DCs joined with \prog{dcpromo}, using BIND9-DLZ, the original standalone configuration and a single-domain forest. Not the last DC, not an RODC, and not forced removal of a failed DC.
+Only for writable Samba DCs joined with \prog{dcpromo}, with the original standalone configuration and a single-domain forest. Not the last DC, not an RODC, and not a failed DC (see the next section).
 \begin{enumerate}
-\item Ensure an externally stored, tested AD backup and local logon. All seven FSMO roles must reside on other DCs. Verify a healthy remaining writable global catalog with DNS, SYSVOL and NETLOGON; check replication in both directions. Set the local DNS resolver exclusively to that partner's IPv4 address. Disable the SYSVOL source and timer on the retiring DC; move PDC, source, receivers and SSH keys as needed. Use a maintenance window without concurrent administration.
+\item Ensure an externally stored, tested AD backup and local logon. All operations master (FSMO) roles must reside on other DCs. Verify a healthy remaining writable global catalog with DNS, SYSVOL and NETLOGON; check replication in both directions. Set the local DNS resolver exclusively to that partner's IPv4 address. Disable the SYSVOL source and timer on the retiring DC; move PDC, source, receivers and SSH keys as needed. Use a maintenance window without concurrent administration.
 \item On the status page select \ui{Zusätzlichen DC herabstufen...} (Demote additional DC). Enter the other DC's FQDN, domain administrator account and password. Leave \ui{Nur prüfen} (Check only) enabled first and inspect the log.
 \item To execute, clear check-only, type the local full FQDN and explicitly attest to the external backup, partner SYSVOL/DNS and local logon. The helper replicates all AD and DNS partitions to the partner, checks again and invokes regular Samba demotion. NTDS metadata and the computer account are verified at the partner.
-\item Samba and BIND services are stopped, the original standalone configuration restored, and only the generated BIND DLZ entries removed. The AD computer account remains; no automatic member-server configuration.
+\item Samba and BIND services are stopped, the original standalone configuration restored, and only the BIND entries created by \prog{dcpromo} removed. The AD computer account remains; no automatic member-server configuration.
 \item On the surviving DC check \prog{samba-tool drs showrepl}, \prog{samba-tool fsmo show}, \prog{samba-tool ntacl sysvolcheck}, DNS SRV records, client logon and policies. On the former DC check local login, PAM/NSS/Kerberos/NTP, shares and DNS; deliberately start only required standalone services.
 \end{enumerate}
 \begin{achtung}
-\file{/var/lib/samba/ice2k-demotion} contains \file{state.json}, configuration copies and the old AD data under \file{retired-data} (not a consistent AD backup). Persistent service guards prevent the old DC from restarting; during incomplete demotion BIND is guarded too. On failure inspect both DCs, isolate the old DC if uncertain, do not blindly retry or start the old AD database. Reuse requires controlled cleanup or reinstallation. Tested on 30 December 2026 with two Samba servers (4.19, functional level 2003) in a lab without real systemd; Windows clients remain untested.
+\file{/var/lib/samba/ice2k-demotion} contains \file{state.json}, configuration copies and the old AD data under \file{retired-data} (not a consistent AD backup). Persistent service guards prevent the old DC from restarting; during incomplete demotion BIND is guarded too. On failure inspect both DCs, isolate the old DC if uncertain, do not blindly retry or start the old AD database. Reuse requires controlled cleanup or reinstallation. Tested on 30 December 2026 with two Samba servers (4.19, functional levels 2000 and 2003) in a lab without real systemd; Windows clients remain untested.
+\end{achtung}
+
+\subsection*{Removing a failed domain controller}
+When a domain controller is lost for good, its entries remain in the directory and DNS: clients keep trying to log on there, and its operations master roles are missing.
+\begin{enumerate}
+\item On a surviving writable domain controller open \prog{dcpromo} and choose \ui{Ausgefallenen DC austragen...} (Remove failed DC).
+\item Select the failed server and leave \ui{Nur prüfen} (Check only) enabled first. The log lists its operations master roles and the last replication. If it still answers, the check stops: it must be demoted regularly.
+\item To remove it, clear the option, type its full name and confirm a verified backup. This server takes over the roles and removes the NTDS object, the computer account and the DNS records.
+\item If it was the PDC emulator, this server is now the SYSVOL source. The required steps are in the log and in Section~\ref{sec:sysvolsync}. Remove the old server as DNS server on clients and in DHCP. Orphaned references to the removed server may remain in the directory; \prog{samba-tool dbcheck -{}-cross-ncs -{}-fix} cleans them up.
+\end{enumerate}
+\begin{achtung}
+Do not switch the removed server on again. It would still consider itself a domain controller and could issue duplicate identifiers. Reinstall it; it may then join under the same name. Changes that only it knew are lost.
 \end{achtung}
 
 \section{Users and computers (dsadmin)}
@@ -423,7 +435,9 @@ Local values are saved and displayed but not yet applied to the Linux system.
 \section{Trusts and operations master (domadmin)}
 In the domain's properties, tab \ui{Vertrauensstellungen} \en{Trusts}, you create, verify and remove external trusts. On the root node you manage additional UPN suffixes and, under \ui{Betriebsmaster...} \en{Operations Master}, the domain naming master.
 
-From \prog{tools=srv03}, the forest root domain also offers transitive forest trusts. First ensure that the two independent forests exist, can resolve each other's forest-root DNS domains, and support the required functional levels and trust administration rights.
+From \prog{tools=srv03}, the forest root domain also offers transitive forest trusts. First ensure that the two independent forests exist, can resolve each other's forest-root DNS domains, and both run at functional level 2003 or higher. With a Windows 2000 compatible domain only an external trust is possible, in both directions if needed.
+
+For name resolution, create a conditional forwarder to the other domain in \prog{dnsmgr} on both sides.
 \begin{enumerate}
 \item Open \prog{domadmin} and select \ui{Vertrauensstellungen} \en{Trusts} in the domain properties.
 \item Select \ui{Hinzufügen...} \en{Add}, enter the partner's forest-root DNS name and select \ui{Gesamtstruktur (transitiv)} \en{Forest (transitive)} as the scope.
@@ -431,7 +445,10 @@ From \prog{tools=srv03}, the forest root domain also offers transitive forest tr
 \item Enter the partner administrator's UPN or \prog{DOMAIN\textbackslash User} and password. Samba creates and validates both sides of the trust; if it fails, inspect both sides before retrying.
 \item In trust properties use \ui{Überprüfen} \en{Verify} for outgoing or bidirectional trusts; verify incoming-only trusts on the partner side. \ui{Namensräume prüfen...} \en{Check namespaces} shows DNS namespaces and potential collisions without changing settings. \ui{Vertrauensstellung aufheben} \en{Remove trust} requests partner credentials again and removes both sides.
 \end{enumerate}
-This uses Samba's forest-trust support; it does not create child domains. Command planning has been tested; interoperability between two real forests (Samba or Windows) remains to be tested. Verify Kerberos, groups and access to shares before production use.
+This uses Samba's forest-trust support; it does not create child domains. Tested on 30 December 2026 between two Samba forests (4.19): two-way and one-way, logon to shares with Kerberos and NTLM. Not yet tested against Windows. Verify Kerberos, groups and access to shares before production use.
+\begin{hinweis}
+Samba keeps the connection of a removed trust until it restarts. When you create a new trust to the same domain, \prog{domadmin} offers to restart \prog{samba-ad-dc} on this server. If it still reports an old connection afterwards, restart the service on the other side as well.
+\end{hinweis}
 
 
 
@@ -1331,7 +1348,7 @@ Report bugs at \url{https://github.com/zwiebelchen/dnsmgr/issues}. Please includ
 \chapter{Known limitations}\label{ch:limits}
 \begin{itemize}
 \item \textbf{Other servers:} each window manages one server, and not all programs can connect (Section~\ref{sec:remote}).
-\item \textbf{AD replication:} \prog{dcpromo} supports additional writable DCs from Server 2003. One-way SYSVOL file synchronization from the PDC is available; FRS/DFS-R compatibility is missing. Join, synchronization and demotion have been tested with two Samba servers, not yet with Windows clients. Child domains are missing.
+\item \textbf{AD replication:} \prog{dcpromo} supports additional writable DCs. One-way SYSVOL file synchronization from the PDC is available; FRS/DFS-R compatibility is missing. Join, synchronization, demotion and removal of a failed DC have been tested with two Samba servers, not yet with Windows clients. Child domains are missing.
 \item \textbf{German user interface only.}
 \item \textbf{Hyper-V Manager:} tested in emulation with Linux, not with KVM, Windows guests or a real Proxmox node.
 \item \textbf{Part II:} users, groups, share permissions, the software package and joining a Linux machine were carried out in a test domain (Samba 4.19). The steps on current Windows clients describe the usual procedure and have not been verified.

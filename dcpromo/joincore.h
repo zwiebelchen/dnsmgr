@@ -48,6 +48,11 @@ inline bool hasInboundReplication(const std::string& output) {
     if (begin==std::string::npos || end==std::string::npos) return false;
     return output.substr(begin,end-begin).find("Last success @")!=std::string::npos;
 }
+// Windows 2000 compatible domains keep DNS in the domain partition and use
+// Samba's own DNS server; every further DC has to do the same.
+inline bool level2000(const std::string& out) {
+    return infoValue(out,"Domain function level")=="(Windows) 2000";
+}
 // Host-only bridges and container links (libvirt, Docker, Podman, LXC...).
 // Their addresses are the same on every host and unreachable for clients;
 // Samba would otherwise publish them in DNS as addresses of the DC.
@@ -128,12 +133,13 @@ inline std::string readOnlySysvol(const std::string& conf) {
 }
 inline std::vector<std::string> joinArgs(const std::string& domain,const std::string& source,
     const std::string& host,const std::string& account,const std::string& authFile,
-    bool rodc=false,const std::string& site={},const std::string& interfaces={}) {
-    if (!validTarget(domain,source,host)||!ice2kad::validAccount(account)||authFile.empty()||!validSite(site)) return {};
+    bool rodc=false,const std::string& site={},const std::string& interfaces={},bool win2k=false) {
+    if (!validTarget(domain,source,host)||!ice2kad::validAccount(account)||authFile.empty()||!validSite(site)||(rodc&&win2k)) return {};
     std::vector<std::string> args={"timeout","1800","samba-tool","domain","join",domain,rodc?"RODC":"DC","--server="+source,
-        "--dns-backend=BIND9_DLZ","-U",ice2kad::qualifiedAccount(account,domain),"-A",authFile};
+        win2k?"--dns-backend=SAMBA_INTERNAL":"--dns-backend=BIND9_DLZ","-U",ice2kad::qualifiedAccount(account,domain),"-A",authFile};
     if (!site.empty()) args.push_back("--site="+site);
     if (!interfaces.empty()) args.push_back("--option=interfaces="+interfaces);
+    if (win2k) args.push_back("--option=dns forwarder=127.0.0.1:5353");
     if (rodc) args.push_back("--use-kerberos=required");
     return args;
 }

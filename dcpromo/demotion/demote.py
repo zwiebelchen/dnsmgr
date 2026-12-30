@@ -197,10 +197,20 @@ def dc_details(db, ldb, dn):
                 ncs=sorted({str(v.decode()).casefold() for a in ('hasMasterNCs','msDS-hasMasterNCs') for v in ntds.get(a,[])}))
 
 
+def win2k(db,ldb):
+    """Windows 2000 compatible domain: level 2000, DNS inside the domain partition."""
+    root=one(db,ldb,'',['domainFunctionality','namingContexts'])
+    dns=any(v.decode().casefold().startswith('dc=domaindnszones,') for v in root['namingContexts'])
+    old=int(identity(root,'domainFunctionality'))==0
+    need(old!=dns,'Funktionsebene und DNS-Partitionen passen nicht zusammen')
+    return old
+
+
 def roles(db,ldb,domain,config,schema,forest):
     paths=[str(domain),f'CN=RID Manager$,CN=System,{domain}',f'CN=Infrastructure,{domain}',
-           f'CN=Partitions,{config}',str(schema),f'CN=Infrastructure,DC=DomainDnsZones,{domain}',
-           f'CN=Infrastructure,DC=ForestDnsZones,{forest}']
+           f'CN=Partitions,{config}',str(schema)]
+    if not win2k(db,ldb):
+        paths+=[f'CN=Infrastructure,DC=DomainDnsZones,{domain}',f'CN=Infrastructure,DC=ForestDnsZones,{forest}']
     result={}
     for path in paths:
         r=one(db,ldb,path,['fSMORoleOwner'])
@@ -263,7 +273,9 @@ def ad_plan(partner, account, password):
     need({identity(e,'nCName').casefold() for e in part_objs}=={str(domain).casefold()},'Mehrdomänen-Gesamtstruktur nicht unterstützt')
     local_root=one(local,ldb,'',['namingContexts'])
     ncs=sorted(str(v.decode()) for v in local_root['namingContexts'])
-    required={str(domain).casefold(),str(config).casefold(),str(schema).casefold(),f'DC=DomainDnsZones,{domain}'.casefold(),f'DC=ForestDnsZones,{forest}'.casefold()}
+    legacy=win2k(local,ldb); need(legacy==win2k(peer,ldb),'Partner arbeitet in einem anderen Domänenmodus')
+    required={str(domain).casefold(),str(config).casefold(),str(schema).casefold()}
+    if not legacy: required|={f'DC=DomainDnsZones,{domain}'.casefold(),f'DC=ForestDnsZones,{forest}'.casefold()}
     need(required<=set(p.casefold() for p in ncs),'Erforderliche AD-/DNS-Partitionen fehlen')
     local_roles=roles(local,ldb,domain,config,schema,forest)
     remote_roles=roles(peer,ldb,domain,config,schema,forest)
@@ -313,12 +325,36 @@ def bind_candidates(local,options):
     return a,b
 
 
+ALT_PORT=re.compile(rb'^\s*listen-on\s+port\s+5353\s*\{\s*127\.0\.0\.1;\s*\}\s*;')
+LISTEN=re.compile(rb'^\s*listen-on(?:-v6)?\b')
+
+def bind_legacy(options, original):
+    """Windows 2000 mode: BIND was moved to port 5353 of the loopback address.
+    Give it back port 53 with the listen-on lines it had before dcpromo."""
+    lines=options.splitlines(keepends=True)
+    moved=[i for i,line in enumerate(lines) if ALT_PORT.match(line)]
+    need(len(moved)==1,'BIND-Umstellung auf Port 5353 nicht genau einmal gefunden; manuell prüfen')
+    before=[line for line in original.splitlines(keepends=True) if LISTEN.match(line)]
+    result=[]
+    for i,line in enumerate(lines):
+        if i==moved[0]: result+=before
+        elif not LISTEN.match(line): result.append(line)
+    return b''.join(result)
+
+
+def legacy_dns():
+    """Samba's own DNS server is in use (no BIND9-DLZ)"""
+    return any(line.strip().replace(' ','').casefold()=='dnsforwarder=127.0.0.1:5353' for line in SMB.read_text().splitlines())
+
+
 def local_plan(partner):
     need(not MARKER.exists() and not MARKER.is_symlink(),'Herabstufungsmarker vorhanden – frühere Herabstufung klären, keine Wiederholung')
     need(JOIN.is_dir() and not JOIN.is_symlink() and JOIN.stat().st_uid==0,'Nur mit dcpromo zusätzlich beigetretene DCs unterstützt')
     need(SAMBA.resolve()==SAMBA and SAMBA.stat().st_uid==0,'Unerwarteter Samba-Datenpfad')
+    legacy=legacy_dns()
     for name in DATA:
         p=SAMBA/name
+        if legacy and name=='bind-dns' and not p.exists(): continue
         need(p.is_dir() and p.resolve()==p and p.stat().st_dev==SAMBA.stat().st_dev and not os.path.ismount(p),'Unerwartetes/extern gemountetes Samba-Verzeichnis: '+str(p))
     # Guard against nested bind mounts, including same-device mountpoints.
     for line in Path('/proc/self/mountinfo').read_text().splitlines():
@@ -326,15 +362,17 @@ def local_plan(partner):
         need(not any(mp==str(SAMBA/n) or mp.startswith(str(SAMBA/n)+'/') for n in DATA),'Mountpoint in AD-Daten: '+mp)
     need((SAMBA/'private/sam.ldb').is_file(),'Lokale AD-Datenbank fehlt')
     files=[SMB,backup(SMB),BIND_LOCAL,BIND_OPTIONS]
+    if legacy: files.append(backup(BIND_OPTIONS))
     for path in (KRB,backup(KRB)):
         if path.exists(): files.append(path)
     raw={str(p):secure_file(p) for p in files}
     need('standalone server' in [line.strip().lower() for line in text(['testparm','-s','--parameter-name=server role',str(backup(SMB))]).splitlines()],'Ursprüngliche smb.conf ist kein eigenständiger Server')
-    bind_candidates(raw[str(BIND_LOCAL)],raw[str(BIND_OPTIONS)])
+    if legacy: bind_legacy(raw[str(BIND_OPTIONS)],raw[str(backup(BIND_OPTIONS))])
+    else: bind_candidates(raw[str(BIND_LOCAL)],raw[str(BIND_OPTIONS)])
     help_text=text(['samba-tool','domain','demote','--help'])
     need('--server' in help_text and '--use-kerberos' in help_text,'Installierte Samba-Version bietet benötigte Online-Demote-Optionen nicht')
     check=text(['named-checkconf','-p','-x'])
-    need('/var/lib/samba/bind-dns' in check,'BIND9-DLZ nicht nachweisbar')
+    need(legacy or '/var/lib/samba/bind-dns' in check,'BIND9-DLZ nicht nachweisbar')
     # Service IDs are obtained from systemd, not guessed from aliases.
     dc=unit_state(DC_UNIT); named=unit_state('named.service')
     if named['LoadState']=='not-found': named=unit_state('bind9.service')
@@ -365,6 +403,16 @@ def preflight(partner,account,password,authfile):
     return dict(ad=ad,infra=infra)
 
 
+def remove_dns_account(db,ldb,domain,host,name):
+    """BIND9-DLZ service account dns-<server>. If it stays behind it keeps the SPN
+    DNS/<host>, and a new DC with the same name cannot join."""
+    rows=db.search(base=domain,scope=ldb.SCOPE_SUBTREE,expression='(&(objectClass=user)(sAMAccountName=dns-%s))'%ldb.binary_encode(name),attrs=['servicePrincipalName'])
+    for row in rows:
+        spns=[v.decode().casefold() for v in row.get('servicePrincipalName',[])]
+        if spns and all(s=='dns/'+host.casefold() for s in spns):
+            db.delete(row.dn); say('DNS-Dienstkonto entfernt: '+str(row.dn))
+
+
 def verify_post(partner,account,password,plan):
     # Samba's local database is deliberately not authoritative after demote.
     import ldb
@@ -388,6 +436,16 @@ def verify_post(partner,account,password,plan):
     uac=int(identity(rows[0],'userAccountControl'))
     need(uac&0x1000 and not uac&0x2000,'Computerkonto weiterhin als DC markiert')
     say('Partner bestätigt: NTDS-Objekt entfernt, Computerkonto ist kein DC mehr.')
+    remove_dns_account(peer,ldb,plan['domain'],plan['local']['host'],plan['local']['account'][:-1])
+    # Samba leaves an empty server object that still references the computer account.
+    # At functional level 2000 deleting that account later would crash Samba.
+    try:
+        server=str(ldb.Dn(peer,plan['local']['dn']).parent())
+        if not peer.search(base=server,scope=ldb.SCOPE_ONELEVEL,attrs=['cn']):
+            peer.delete(server); say('Leeres Serverobjekt am Standort entfernt.')
+    except ldb.LdbError as ex:
+        if ex.args[0]!=ldb.ERR_NO_SUCH_OBJECT:
+            say('Achtung: Leeres Serverobjekt in "Standorte und Dienste" von Hand löschen, bevor das Computerkonto gelöscht wird: '+str(ex))
 
 
 def guards(plan):
@@ -429,7 +487,8 @@ def restore_local(plan):
     # occurred during AD work, keep everything offline and require manual recovery.
     for name,h in plan['infra']['files'].items():
         need(snapshot(Path(name))==h,'Konfigurationsdatei während Herabstufung geändert: '+name)
-    a,b=bind_candidates(secure_file(BIND_LOCAL),secure_file(BIND_OPTIONS))
+    if legacy_dns(): a,b=secure_file(BIND_LOCAL),bind_legacy(secure_file(BIND_OPTIONS),secure_file(backup(BIND_OPTIONS)))
+    else: a,b=bind_candidates(secure_file(BIND_LOCAL),secure_file(BIND_OPTIONS))
     atomic(BIND_LOCAL,a,metadata=BIND_LOCAL); atomic(BIND_OPTIONS,b,metadata=BIND_OPTIONS)
     expanded=text(['named-checkconf','-p','-x'])
     need('/var/lib/samba/bind-dns' not in expanded and '/var/lib/samba/private' not in expanded,'Weitere AD-Datenpfade in aktiver BIND-Konfiguration')
@@ -437,13 +496,14 @@ def restore_local(plan):
     need('standalone server' in [line.strip().lower() for line in text(['testparm','-s','--parameter-name=server role']).splitlines()],'Wiederhergestellte smb.conf ist kein eigenständiger Server')
     if backup(KRB).exists(): atomic(KRB,secure_file(backup(KRB)),metadata=backup(KRB))
     for name in DATA:
+        if not (SAMBA/name).exists(): continue
         os.rename(SAMBA/name,archive/name)
         sync_dir(SAMBA); sync_dir(archive)
     # Prepare a new empty local private state directory for optional manual standalone setup.
     (SAMBA/'private').mkdir(mode=0o700); sync_dir(SAMBA)
     need(not (SAMBA/'private/sam.ldb').exists(),'AD-Datenbank noch aktiv')
     say('Alte AD-Daten erhalten: '+str(archive))
-    say('Standalone-Konfiguration wiederhergestellt; BIND9-DLZ-Referenzen entfernt. Dienste bleiben bis zur lokalen Prüfung aus.')
+    say('Standalone-Konfiguration wiederhergestellt; BIND bedient wieder allein Port 53. Dienste bleiben bis zur lokalen Prüfung aus.')
 
 
 def execute(plan,partner,account,password,authfile,confirm,attested):

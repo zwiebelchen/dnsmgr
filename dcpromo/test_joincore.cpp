@@ -43,5 +43,13 @@ int main() {
     assert(!virtualInterface("vmbr0") && !virtualInterface("br0") && !virtualInterface("eno1") && !virtualInterface("br-lan"));
     assert(adInterfaces({"lo","eth0","virbr0","eth0"})=="lo eth0");
     assert(adInterfaces({"lo","eth0"}).empty() && adInterfaces({"lo","virbr0"}).empty());
+    assert(level2000("Forest function level: (Windows) 2000\nDomain function level: (Windows) 2000\n"));
+    assert(!level2000("Domain function level: (Windows) 2003\nLowest function level of a DC: (Windows) 2000\n"));
+    {
+        auto w=joinArgs("ad.example.org","dc1.ad.example.org","dc2","admin","/tmp/a",false,"","",true);
+        auto has=[&](const char* x){return std::find(w.begin(),w.end(),x)!=w.end();};
+        assert(has("--dns-backend=SAMBA_INTERNAL") && has("--option=dns forwarder=127.0.0.1:5353") && !has("--dns-backend=BIND9_DLZ"));
+        assert(joinArgs("ad.example.org","dc1.ad.example.org","dc2","admin","/tmp/a",true,"","",true).empty());
+    }
     std::cout<<"Replica join planning tests passed.\n";
 }
