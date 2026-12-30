@@ -160,7 +160,11 @@ reg add HKLM\SYSTEM\CurrentControlSet\Services\USBSTOR /v Start /t REG_DWORD /d 
 Alles Weitere, auch wer was darf: Abschnitt~\ref{sec:remoteapp}.
 
 \rezept{Die Programme des Servers im Windows-Startmenü}
-Zertifikat für den Dienst einrichten und auf jedem Computer einmal \ui{Systemsteuerung\then RemoteApp- und Desktopverbindungen} mit \prog{https://srv4.firma.example/RDWeb/Feed/webfeed.aspx}. Schritt für Schritt: Abschnitt~\ref{sec:rdweb}.
+Zertifikat für den Dienst einrichten und auf jedem Computer einmal \ui{Systemsteuerung\then RemoteApp- und Desktopverbindungen} mit dieser Adresse:
+\begin{lstlisting}
+https://srv4.firma.example/RDWeb/Feed/webfeed.aspx
+\end{lstlisting}
+Schritt für Schritt: Abschnitt~\ref{sec:rdweb}.
 
 \rezept{Gäste sollen ins Internet, aber nicht ins Firmennetz}
 \begin{enumerate}

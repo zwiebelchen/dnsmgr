@@ -31,13 +31,38 @@ Rufen Sie \prog{dcpromo} auf dem Domänencontroller erneut auf. Es bietet dann a
 
 
 \section{Zweiter Domänencontroller (dcpromo)}\label{sec:zweiterdc}
+\begin{firma}{Monat 10, ein Netzteil raucht ab}
+\prog{srv1} steht. Vierzig Personen können sich nicht anmelden, weil es nur einen Server gibt, der sie kennt. Mit einem zweiten Domänencontroller hätte es niemand bemerkt.
+\end{firma}
+\subsection*{Vorher prüfen}
+\begin{itemize}
+\item Der neue Server heißt etwa \prog{srv5}, hat eine feste Adresse (\prog{192.168.1.14}) und ist noch in keiner Domäne.
+\item Sein DNS-Server ist \prog{192.168.1.10}. \prog{host -t SRV \_ldap.\_tcp.firma.example} findet \prog{srv1}.
+\item Beide Uhren stimmen überein.
+\item Von \prog{srv1} gibt es eine Sicherung von heute.
+\end{itemize}
+\subsection*{Beitreten}
 \begin{enumerate}
-\item Einen frischen, eigenständigen Server mit statischer IPv4-Adresse, eindeutigem Rechnernamen (maximal 15 Zeichen) und eigenem FQDN auf dieser Adresse vorbereiten. DNS muss auf einen bestehenden DC der Domäne zeigen; die Uhren müssen synchron sein. Geprüfte Sicherung und Wartungsfenster vorsehen.
-\item In \prog{dcpromo} \ui{Bestehender Domäne beitreten...} wählen (ab \prog{tools=srv03} auf der DC-Typseite, sonst auf der ersten Seite). Auf den folgenden Seiten Domäne, Konto und Kennwort angeben; den Quell-DC schlägt der Assistent aus dem DNS vor. Der Assistent prüft die Angaben, verwendet Samba DRS und richtet DNS, Kerberos und Dienste ein: BIND9-DLZ in einer modernen Domäne, Sambas eigenen DNS-Server in einer Windows-2000-kompatiblen. Der bisherige AD-DNS-Resolver bleibt bestehen.
-\item Das Protokoll und die Replikation auf beiden DCs mit \prog{samba-tool drs showrepl} und \prog{samba-tool dbcheck} prüfen; DNS-SRV, Kerberos und Anmeldung separat testen. Bestehende Dateifreigaben werden nicht übernommen.
+\item \prog{dcpromo} starten, \ui{Bestehender Domäne beitreten...}. Ab \prog{tools=srv03} steht das auf der Seite mit dem Typ des Domänencontrollers, sonst auf der ersten.
+\item Domäne, Konto und Kennwort eines Domänenadministrators eingeben. Den Server, von dem kopiert wird, schlägt der Assistent vor.
+\item Er prüft alle Angaben, bevor er etwas ändert, kopiert dann das Verzeichnis und richtet DNS und Kerberos ein.
+\item Neu starten.
 \end{enumerate}
+\subsection*{Danach}
+\begin{enumerate}
+\item Abgleich prüfen, auf beiden Servern. Es dürfen keine Fehler stehen:
+\begin{lstlisting}
+sudo samba-tool drs showrepl
+sudo samba-tool dbcheck
+\end{lstlisting}
+\item \textbf{SYSVOL einrichten} (Abschnitt~\ref{sec:sysvolsync}). Konten gleicht Samba selbst ab, Gruppenrichtlinien nicht. Ohne diesen Schritt bekommen Computer je nach Server verschiedene Richtlinien.
+\item Beide Server den Clients nennen, siehe unten.
+\end{enumerate}
+\begin{hinweis}
+Virtuelle Netzwerkkarten wie \file{virbr0} oder \file{docker0} hält \prog{dcpromo} aus dem DNS heraus. Stehen ihre Adressen von früher noch dort, bietet es beim Öffnen die Berichtigung an.
+\end{hinweis}
 \begin{achtung}
-AD-Datenbank und AD-DNS werden per DRS repliziert. \textbf{SYSVOL} muss nach dem Beitritt getrennt eingerichtet werden (Abschnitt~\ref{sec:sysvolsync}). Vor produktiver Client-Nutzung SYSVOL samt ACLs synchronisieren und prüfen. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebenen 2000 und 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus. Virtuelle Netzwerkkarten wie \file{virbr0} oder \file{docker0} hält \prog{dcpromo} aus dem DNS heraus (Zeile \file{interfaces} in \file{smb.conf}). Stehen ihre Adressen, etwa \file{192.168.122.1}, von früher noch dort, bietet \prog{dcpromo} beim Öffnen auf dem Domänencontroller die Berichtigung an. Bei einem Fehler bleiben Beitrittsmarker, Daten und Sicherung erhalten; nicht erneut beitreten oder Daten löschen, ohne die AD-Metadaten zu prüfen.
+Bricht der Beitritt ab, treten Sie nicht einfach noch einmal bei. Der Assistent hebt Daten und Protokoll auf. Prüfen Sie auf \prog{srv1}, ob der neue Server schon im Verzeichnis steht, und tragen Sie ihn dort zuerst aus. Beitritt und Abgleich sind mit zwei Samba-Servern (4.19) geprüft, mit Windows-Clients noch nicht.
 \end{achtung}
 
 \textbf{Am Client} beide Server als DNS-Server eintragen, im DHCP bei Option 006. Sonst nützt der zweite nichts, wenn der erste ausfällt. \textbf{Testen:} den ersten herunterfahren und sich an einem Computer mit einem Konto anmelden, das dort noch nie benutzt wurde. \prog{echo \%logonserver\%} zeigt den zweiten.
@@ -58,18 +83,29 @@ In Kiel steht der Server in keinem abgeschlossenen Raum. Würde ein normaler Dom
 Die Konsolen für Benutzer, Richtlinien, Standorte und DNS lassen auf dem RODC keine Änderungen zu. Herabstufen kann ihn der Assistent nicht: abschalten und auf einem anderen Domänencontroller mit \ui{Ausgefallenen DC austragen...} entfernen. Noch nicht mit echten Clients geprüft.
 
 \section{Domänencontroller entfernen}\label{sec:dcweg}
-\subsection*{Zusätzlichen DC regulär herabstufen}
+\subsection*{Einen laufenden Domänencontroller herabstufen}
 \shot[0.55]{dcpromo-entfernen}{Der Assistent nennt die verbleibenden Domänencontroller}
-Nur für mit \prog{dcpromo} hinzugefügte schreibbare Samba-DCs mit ursprünglicher Standalone-Konfiguration und genau einer Domäne in der Gesamtstruktur. Kein letzter DC, kein RODC und kein ausgefallener DC (dafür der folgende Abschnitt).
+Das geht mit Servern, die Sie mit \prog{dcpromo} hinzugefügt haben. Für den letzten, einen schreibgeschützten oder einen ausgefallenen gelten andere Wege.
+
+\textbf{Vorher}, bei \prog{srv5} als Beispiel:
+\begin{itemize}
+\item Eine Sicherung von \prog{srv1}, die nicht auf \prog{srv5} liegt, und ein lokales Konto, mit dem Sie sich an \prog{srv5} anmelden können.
+\item Die fünf \emph{Betriebsmasterrollen} liegen auf \prog{srv1}. Das sind Aufgaben, die nur ein Server hat. Prüfen mit \prog{sudo samba-tool fsmo show}.
+\item Der Abgleich läuft in beide Richtungen ohne Fehler.
+\item Auf \prog{srv5} ist \prog{192.168.1.10} der einzige DNS-Server.
+\item Der Zeitplan für SYSVOL ist auf \prog{srv5} ausgeschaltet.
+\item Niemand ändert gerade etwas im Verzeichnis.
+\end{itemize}
 \begin{enumerate}
-\item Eine extern gespeicherte, geprüfte AD-Sicherung und lokale Anmeldung sicherstellen. Alle Betriebsmasterrollen (FSMO) müssen auf anderen DCs liegen. Einen gesunden verbleibenden schreibbaren Global Catalog mit DNS, SYSVOL und NETLOGON prüfen; Replikation in beide Richtungen kontrollieren. DNS des lokalen Servers ausschließlich auf die IPv4-Adresse dieses Partners einstellen. SYSVOL-Quelle und Timer auf dem zu entfernenden DC deaktivieren; gegebenenfalls PDC, Quelle, Empfänger und SSH-Schlüssel umstellen. Wartungsfenster ohne parallele Verwaltungsänderungen.
-\item Auf der Statusseite \ui{Active Directory entfernen...} wählen. Der Assistent zeigt, welche Domänencontroller bleiben. Konto, Kennwort und den Partner angeben, in der Zusammenfassung \ui{Nur prüfen} ankreuzen und das Protokoll lesen.
-\item Zum Ausführen den Assistenten noch einmal ohne \ui{Nur prüfen} durchlaufen und die geprüfte Sicherung bestätigen. Der Helfer repliziert alle AD- und DNS-Partitionen zum Partner, prüft erneut und ruft die reguläre Samba-Herabstufung auf. NTDS-Metadaten und Computerkonto werden am Partner kontrolliert.
-\item Samba- und BIND-Dienste werden gestoppt, die ursprüngliche Standalone-Konfiguration wiederhergestellt und nur die von \prog{dcpromo} erzeugten BIND-Einträge entfernt. Das AD-Computerkonto bleibt bestehen; keine automatische Einrichtung als Mitgliedsserver.
-\item Auf dem verbleibenden DC \prog{samba-tool drs showrepl}, \prog{samba-tool fsmo show}, \prog{samba-tool ntacl sysvolcheck}, DNS-SRV, Client-Anmeldung und Gruppenrichtlinien prüfen. Auf dem ehemaligen DC lokale Anmeldung, PAM/NSS/Kerberos/NTP, Freigaben und DNS prüfen; benötigte Standalone-Dienste bewusst starten.
+\item Auf \prog{srv5} \prog{dcpromo}, \ui{Active Directory entfernen...}. Der Assistent zeigt, welche Domänencontroller bleiben.
+\item Konto, Kennwort und \prog{srv1} als Partner angeben. In der Zusammenfassung \ui{Nur prüfen} ankreuzen und das Protokoll lesen.
+\item Den Assistenten ein zweites Mal durchlaufen, ohne \ui{Nur prüfen}. Er überträgt letzte Änderungen, meldet den Server ab und stellt seine frühere Konfiguration wieder her.
+\item \prog{srv5} im DHCP als DNS-Server austragen.
+\item \textbf{Testen:} auf \prog{srv1} \prog{sudo samba-tool drs showrepl}: \prog{srv5} kommt nicht mehr vor. An einem Computer anmelden.
 \end{enumerate}
+Der Server ist danach eigenständig, kein Mitglied der Domäne. Soll er wieder dazugehören, treten Sie wie in Abschnitt~\ref{sec:linuxclient} bei.
 \begin{achtung}
-Unter \file{/var/lib/samba/ice2k-demotion} liegen \file{state.json}, Konfigurationskopien und in \file{retired-data} die alten AD-Daten (kein konsistentes AD-Backup). Persistente Startsperren verhindern den Wiederanlauf des alten DCs; bei einem unvollständigen Vorgang ist auch BIND gesperrt. Bei Fehlern beide DCs prüfen, bei Unsicherheit den Alt-DC isolieren; nicht erneut herabstufen oder die alte AD-Datenbank starten. Wiederverwendung nur nach kontrollierter Bereinigung oder Neuinstallation. Geprüft am 30.12.2026 mit zwei Samba-Servern (4.19, Funktionsebenen 2000 und 2003) in einer Testumgebung ohne echtes systemd; Windows-Clients stehen noch aus.
+Die alten Verzeichnisdaten bleiben unter \file{/var/lib/samba/ice2k-demotion} liegen. Sie enthalten Kennwörter und sind keine Sicherung. Starten Sie sie nie wieder. Bricht der Vorgang ab, stufen Sie nicht noch einmal herab: Trennen Sie den Server vom Netz und prüfen Sie zuerst \prog{srv1}. Geprüft mit zwei Samba-Servern (4.19), nicht mit Windows-Clients.
 \end{achtung}
 
 \subsection*{Ausgefallenen Domänencontroller austragen}

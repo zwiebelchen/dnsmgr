@@ -101,19 +101,20 @@ Ein Kollege soll einen Dienst neu starten dürfen, aber nur heute. Statt ihm das
 \item Im Admin Center \ui{Lokale Benutzer und Gruppen\then Zeitlich begrenzte Rechte}: lokales Konto, Dienst, Aufgabe (Status, letzte Meldungen oder Neustart) und Dauer von 5 bis 120 Minuten wählen.
 \item Der Kollege öffnet am selben Server \ui{Meine Admin-Aufgaben} und führt sie aus. Danach verfällt das Recht.
 \end{enumerate}
-Vorher entziehen Sie es auf derselben Seite. Bereits gestartete Vorgänge laufen weiter. Es gilt für lokale Konten, nicht für Domänenkonten. Löschen Sie ein Konto erst, wenn seine Rechte entzogen sind.
+Vorher entziehen Sie es auf derselben Seite. Auf Servern eines Clusters ist der Neustart gesperrt. Bereits gestartete Vorgänge laufen weiter. Es gilt für lokale Konten, nicht für Domänenkonten. Löschen Sie ein Konto erst, wenn seine Rechte entzogen sind.
 
 \section{Dateien von einem alten Server holen}\label{sec:migration}
 Die \ui{Speichermigration} kopiert Freigaben von einem Linux-Server auf einen anderen, mit Besitzern und Rechten. Der alte Server bleibt dabei unverändert.
 \begin{enumerate}
 \item Im Server-Manager den Speichermigrationsdienst hinzufügen (ab Profil 2019).
 \item \textbf{Ziel:} Im Admin Center \ui{Dateien und Dateifreigabe\then Speichermigration} öffnen, Pakete installieren und einen Schlüssel erzeugen.
-\item \textbf{Quelle:} dort dieselbe Seite öffnen, Ordner angeben und den Schlüssel des Ziels freigeben. Er darf nur diesen Ordner lesen. Den Fingerabdruck der Quelle notieren.
-\item \textbf{Ziel:} Auftrag anlegen: Quelle, Fingerabdruck, Zielordner. \ui{Vorschau} ansehen, dann übertragen. Das lässt sich beliebig oft wiederholen, kopiert wird nur Neues.
+\item \textbf{Quelle:} SSH muss dort die Anmeldung von \prog{root} mit Schlüssel erlauben (\prog{PermitRootLogin prohibit-password}). Das Programm ändert daran nichts. Dann dieselbe Seite öffnen, Ordner angeben und den Schlüssel des Ziels freigeben. Er darf nur diesen Ordner lesen. Den Fingerabdruck der Quelle notieren.
+\item \textbf{Ziel:} Auftrag anlegen: Quelle, Fingerabdruck und ein vorhandener Ordner. Die Daten landen darin unter \file{ice2k-migrate-}\emph{Auftrag}\file{/data}. \ui{Vorschau} ansehen, dann übertragen. Das lässt sich beliebig oft wiederholen, kopiert wird nur Neues.
 \item Am Umzugstag die Freigabe auf der Quelle schreibgeschützt setzen, ein letztes Mal übertragen und mit \ui{Checksum-Vergleich} prüfen.
-\item Freigabe am Ziel anlegen, mit einem Benutzer testen, DNS oder DFS umstellen, Schlüssel an der Quelle entziehen.
+\item Besitzer prüfen: Kopiert werden die \emph{Nummern} der Benutzer. Beide Server müssen denselben Personen dieselben Nummern geben, sonst gehören die Dateien am Ziel den falschen. Bei Domänenmitgliedern mit gleicher \prog{idmap}-Einstellung stimmt das.
+\item Ordner an seinen endgültigen Platz verschieben, Freigabe am Ziel anlegen, mit einem Benutzer testen, DNS oder DFS umstellen, Schlüssel an der Quelle entziehen.
 \end{enumerate}
-Umgeschaltet wird nichts von selbst. Dateien, die es nur am Ziel gibt, werden angezeigt, nie gelöscht. Von einem Windows-Server geht dieser Weg nicht.
+Umgeschaltet wird nichts von selbst. Dateien, die es nur am Ziel gibt, werden angezeigt, nie gelöscht. Von einem Windows-Server geht dieser Weg nicht. Große Übertragungen zwischen echten Servern sind noch nicht geprüft.
 
 \needspace{50mm}
 \section{Wenn die Verbindung scheitert}
