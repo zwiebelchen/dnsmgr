@@ -1,6 +1,8 @@
 #!/usr/bin/python3
 """Read-only AD inventory and guarded native Samba schema/level operations."""
 import argparse
+import contextlib
+import io
 import fcntl
 import hashlib
 import json
@@ -340,7 +342,7 @@ def inspect(args, health=True):
     need(not db.am_rodc(),'Kein schreibbarer DC')
     version=execute(['samba-tool','--version']).strip()
     match=re.search(r'\b(\d+)\.(\d+)\.',version)
-    need(match and tuple(map(int,match.groups())) >= (4,25), 'Schreibworkflow benötigt Samba ab 4.25')
+    need(match and tuple(map(int,match.groups())) >= (4,25), 'Zum Heraufstufen und Vorbereiten wird Samba 4.25 oder neuer benötigt.')
     cmd=validate(s,configured,args.operation,args.target,args.profile)
     if args.operation!='dc':
         execute(cmd[:3]+['--help'],30)
@@ -428,6 +430,31 @@ def schema_search(db, ldb, query, kind):
         print()
 
 
+def schema_list(db, ldb):
+    """Alle Klassen und Attribute für das Schema-Snap-In; nur lesen."""
+    attrs=['ldapDisplayName','cn','description','adminDescription','attributeID','governsID','attributeSyntax','oMSyntax','isSingleValued','isDefunct',
+           'objectClassCategory','subClassOf','mustContain','systemMustContain','mayContain','systemMayContain','auxiliaryClass','systemAuxiliaryClass',
+           'possSuperiors','systemPossSuperiors','searchFlags','rangeLower','rangeUpper','isMemberOfPartialAttributeSet','systemFlags']
+    out={'classes':[],'attributes':[]}
+    for kind,cls in (('classes','classSchema'),('attributes','attributeSchema')):
+        for row in db.search(base=db.get_schema_basedn(),scope=ldb.SCOPE_ONELEVEL,expression='(objectClass='+cls+')',attrs=attrs):
+            get=lambda k:[bytes(v).decode('utf-8','replace') for v in row.get(k,[])]
+            one_=lambda k:(get(k) or [''])[0]
+            flag=lambda k:one_(k).upper()=='TRUE'
+            r={'name':one_('ldapDisplayName'),'cn':one_('cn'),'description':one_('adminDescription') or one_('description'),'oid':one_('governsID') or one_('attributeID'),
+               'defunct':flag('isDefunct'),'system':bool(int(one_('systemFlags') or 0)&16)}
+            if kind=='classes':
+                r.update(category=int(one_('objectClassCategory') or 0),parent=one_('subClassOf'),must=sorted(get('mustContain')+get('systemMustContain')),
+                         may=sorted(get('mayContain')+get('systemMayContain')),auxiliary=sorted(get('auxiliaryClass')+get('systemAuxiliaryClass')),
+                         superiors=sorted(get('possSuperiors')+get('systemPossSuperiors')))
+            else:
+                r.update(syntax=one_('attributeSyntax'),om=one_('oMSyntax'),single=flag('isSingleValued'),flags=int(one_('searchFlags') or 0),
+                         lower=one_('rangeLower'),upper=one_('rangeUpper'),gc=flag('isMemberOfPartialAttributeSet'))
+            out[kind].append(r)
+        out[kind].sort(key=lambda r:r['name'].casefold())
+    return out
+
+
 def verify_after(before, after, db, operation, target):
     # Verify only the intended change; never claim replication has converged.
     expected_dcs=[dict(d) for d in before['dcs']]
@@ -456,7 +483,7 @@ def verify_after(before, after, db, operation, target):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['status','search','check','apply'])
+    parser.add_argument('action',choices=['status','search','check','apply','json','schema'])
     parser.add_argument('--operation',choices=OPERATIONS)
     parser.add_argument('--target')
     parser.add_argument('--profile',choices=PROFILE)
@@ -467,8 +494,26 @@ def main():
     parser.add_argument('--verified-backup',action='store_true')
     args=parser.parse_args()
     need(os.geteuid()==0,'Root-Rechte erforderlich')
-    if args.action in ('status','search'):
+    if args.action in ('status','search','json','schema'):
         ldb,lp,db=local_connection()
+        if args.action=='schema':
+            print(json.dumps(schema_list(db,ldb),ensure_ascii=False))
+            return
+        if args.action=='json':
+            try:
+                from samba.functional_level import dc_level_from_lp
+                configured=dc_level_from_lp(lp)
+            except (ImportError,RuntimeError,KeyError):
+                configured=None
+            s=snapshot(db,ldb)
+            s['configured'],s['pending']=configured,MARKER.exists()
+            s['own_roles']=[r for r,o in s['roles'].items() if o==s['own']]
+            for scope in ('forest','domain'):
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()): s[scope+'_prepared']=bool(prepared(db,7,scope))
+                except Exception: s[scope+'_prepared']=False
+            print(json.dumps(s,ensure_ascii=False,default=str))
+            return
         if args.action=='search':
             schema_search(db,ldb,args.query or '',args.kind)
         else:

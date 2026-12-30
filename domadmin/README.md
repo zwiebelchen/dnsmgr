@@ -98,14 +98,17 @@ cd domadmin && make && ./domadmin
 
 ## AD-Schema und Funktionsebenen / AD schema and functional levels
 
-Im bisherigen Programm die Wurzel oder Domäne auswählen, **Vorgang →
-AD-Schema und Funktionsebenen...**. Es werden das tatsächliche Schema
-(objectVersion), Domänen-/Gesamtstrukturfunktionsebene, DC-Fähigkeiten,
-Prep-Revisionen und die zuständigen FSMO-Server angezeigt (lokale
-Verzeichnisansicht, noch kein Erreichbarkeitstest). Die Suchfunktion
-zeigt Klassen/Attribute nach LDAP-Anzeigenamen oder OID mit Syntax,
-Mehrfachwertigkeit, optionalen/pflichtigen Feldern, Defunct-/Systemstatus
-und weiteren Metadaten; maximal 200 Treffer, ausschließlich lesend.
+Im Menü **Vorgang** (Aufbau nach `domadmin.dll` und `schmmgmt.dll` aus
+Server 2008 R2):
+
+- an der Domäne **Domänenfunktionsebene heraufstufen...**
+- an der Wurzel **Gesamtstrukturfunktionsebene heraufstufen...**
+- an der Wurzel **Active Directory vorbereiten (Adprep)...** (ab
+  `tools=srv12`): Ebene des lokalen DC, Schema, Forest- und Domain-Prep mit
+  Stand und zuständigem Server
+- an der Wurzel **Active Directory-Schema**: alle Klassen und Attribute mit
+  Eigenschaften und Suche, nur lesend
+
 Keine beliebigen LDIF-Importe, OID-Erstellung oder Schema-Objektänderungen.
 
 Der Schreibassistent ist auf den vorhandenen Versionsschalter und die
@@ -151,8 +154,8 @@ lokaler `dbcheck --cross-ncs` ohne Reparatur, passende FSMO-Rolle,
 Schema, Ebenen und erforderliche native Prep-Prüfungen. Nicht jedes
 Netzwerk/AD-ACL ist damit automatisch als produktionsreif nachgewiesen.
 Externe smb.conf-Includes/Registry-Konfiguration werden nicht bearbeitet.
-Der Assistent verlangt eine bestätigte Sicherung und den exakten lokalen
-DC-FQDN. Er prüft erneut, ob sich der Zustand seit der Vorprüfung geändert
+Der Assistent verlangt eine bestätigte Sicherung und bindet jede Änderung an
+den lokalen DC. Er prüft erneut, ob sich der Zustand seit der Vorprüfung geändert
 hat, und führt genau eine native Aktion aus. Das kann Minuten dauern.
 Nachkontrolle des lokalen Sollzustands, keine automatische Replikation
 oder voreilige Erfolgsmeldung für entfernte DCs.
@@ -164,10 +167,11 @@ Zeitkennung. Dienst/AD-Zustand, Replikation und Sicherung prüfen;
 Marker erst nach fachlicher Klärung entfernen, keinesfalls blind
 wiederholen oder isoliert eine alte AD-Datenbank starten.
 Keine automatische Rückstufung, FSMO-Übertragung oder Zurücksetzung.
-Modelltests und Paket-Helferinstallation geprüft; FOX-GUI-Build und
-Live-Abnahme mit Samba 4.25, mehreren DCs und Windows-Clients offen.
+Modelltests und Paket-Helferinstallation geprüft; Anzeige an
+einem Samba-4.19-DC geprüft; Live-Abnahme der Änderungen mit Samba 4.25, mehreren DCs und Windows-Clients offen.
 
-English: use **Action → AD-Schema und Funktionsebenen...** in domadmin.
+English: the **Vorgang** (Action) menu of domadmin raises the levels, runs
+Adprep and opens the schema window.
 View schema, classes/attributes, levels, DC features, preparation
 revisions and FSMO owners. Native Samba 4.25 supports DC/domain/forest
 levels up to 2016 and schema upgrades through 2019; no arbitrary schema

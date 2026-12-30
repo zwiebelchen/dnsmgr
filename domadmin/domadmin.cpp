@@ -795,7 +795,7 @@ private:
 protected:
 	DomAdminWindow() {}
 public:
-	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_MANAGE, ID_OPSMASTER, ID_UPN, ID_DOMAIN_PROPS, ID_REFRESH, ID_ABOUT, ID_ADLEVELS };
+	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_MANAGE, ID_OPSMASTER, ID_UPN, ID_DOMAIN_PROPS, ID_REFRESH, ID_ABOUT, ID_RAISEDOMAIN, ID_RAISEFOREST, ID_ADPREP, ID_SCHEMA };
 	DomAdminWindow(FXApp* a);
 	virtual void create();
 	long onTree(FXObject*, FXSelector, void*);
@@ -827,7 +827,7 @@ FXDEFMAP(DomAdminWindow) DomAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DomAdminWindow::ID_DOMAIN_PROPS, DomAdminWindow::onDomainProps),
 	FXMAPFUNC(SEL_COMMAND, DomAdminWindow::ID_REFRESH, DomAdminWindow::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, DomAdminWindow::ID_ABOUT, DomAdminWindow::onAbout),
-	FXMAPFUNC(SEL_COMMAND, DomAdminWindow::ID_ADLEVELS, DomAdminWindow::onAdLevels),
+	FXMAPFUNCS(SEL_COMMAND, DomAdminWindow::ID_RAISEDOMAIN, DomAdminWindow::ID_SCHEMA, DomAdminWindow::onAdLevels),
 };
 FXIMPLEMENT(DomAdminWindow, FXMainWindow, DomAdminWindowMap, ARRAYNUMBER(DomAdminWindowMap))
 
@@ -905,7 +905,9 @@ long DomAdminWindow::onTree(FXObject*, FXSelector, void*) { showFor(tree->getCur
 void DomAdminWindow::treeMenu(FXMenuPane* menu) {
 	if (tree->getCurrentItem() == rootItem) {
 		new FXMenuCommand(menu, "&Betriebsmaster...", NULL, this, ID_OPSMASTER);
-		new FXMenuCommand(menu, "AD-Schema und Funktionsebenen...", NULL, this, ID_ADLEVELS);
+		if (ice2kedition::tools() >= ice2kedition::Srv03) new FXMenuCommand(menu, "Gesamtstrukturf&unktionsebene heraufstufen...", NULL, this, ID_RAISEFOREST);
+		if (ice2kedition::tools() >= ice2kedition::Srv12) new FXMenuCommand(menu, "Active Directory &vorbereiten (Adprep)...", NULL, this, ID_ADPREP);
+		new FXMenuCommand(menu, "Active Directory-&Schema", NULL, this, ID_SCHEMA);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_UPN);
 	} else listMenu(menu);
 }
@@ -913,7 +915,7 @@ void DomAdminWindow::treeMenu(FXMenuPane* menu) {
 // Der einzige Eintrag der Liste ist die Domäne.
 void DomAdminWindow::listMenu(FXMenuPane* menu) {
 	new FXMenuCommand(menu, "&Verwalten", NULL, this, ID_MANAGE);
-	new FXMenuCommand(menu, "AD-Schema und Funktionsebenen...", NULL, this, ID_ADLEVELS);
+	if (ice2kedition::tools() >= ice2kedition::Srv03) new FXMenuCommand(menu, "Domänen&funktionsebene heraufstufen...", NULL, this, ID_RAISEDOMAIN);
 	new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_DOMAIN_PROPS);
 }
 
@@ -969,8 +971,13 @@ long DomAdminWindow::onDomainProps(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
-long DomAdminWindow::onAdLevels(FXObject*, FXSelector, void*) {
-	adlevelspanel::manage(this);
+long DomAdminWindow::onAdLevels(FXObject*, FXSelector sel, void*) {
+	switch (FXSELID(sel)) {
+	case ID_RAISEDOMAIN: adlevelspanel::raise(this, false); break;
+	case ID_RAISEFOREST: adlevelspanel::raise(this, true); break;
+	case ID_ADPREP: adlevelspanel::prepare(this); break;
+	default: adlevelspanel::schema(getApp(), this); return 1;
+	}
 	reload();
 	return 1;
 }

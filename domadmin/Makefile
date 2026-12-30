@@ -8,8 +8,8 @@ LDFLAGS = `fox-config --libs`
 
 PREFIX = /usr/local
 
-ICONS = res/*/*.gif res/*/*.png res/*.gif
-SOURCES = domadmin.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
+ICONS = res/*/*.gif res/*/*.png res/*.gif ../common/mmc3/icons/*.png
+SOURCES = domadmin.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp ../common/mmc3/mmc3.cpp ../common/mmc3/worker.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 DEPS = $(OBJECTS:.o=.d)
 
@@ -33,7 +33,7 @@ res/foxres.h: $(ICONS)
 	reswrap -s -p resico_ -z -d -o res/foxres.h $(ICONS)
 
 $(EXECUTABLE): $(OBJECTS)
-	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
+	$(CC) $(OBJECTS) -o $@ $(LDFLAGS) -pthread
 
 test_svccore: ../common/svc/test_svccore.cpp ../common/svc/svccore.cpp
 	$(CC) -Wall -std=c++17 -o ../common/svc/test_svccore.cpp ../common/svc/svccore.cpp
