@@ -237,30 +237,37 @@ With \prog{tools=srv03} you get \ui{Serververwaltung} \en{Manage Your Server} in
 \shot{serververwaltung}{Manage Your Server as in Windows Server 2003}
 
 \section{Roles and features (Server Manager)}
-\prog{servermgr} is a separate local tool with German and English interfaces. Starting with the \prog{srv08} tool profile, \prog{srvcfg} starts the new manager if installed (package \prog{ice2k-servermgr}). The original project tools for 2000 and 2003 remain available. Profiles 2000/2003 show server functions and supplementary components; 2008/R2 use separate role and feature selections, and 2012 onward uses a combined selection. The catalogue considers role services and introduction dates up to 2025. Unintegrated components are marked as such. The selected profile in the window only changes the current session.
+From \prog{tools=srv08}, \prog{srvcfg} opens the Server Manager (Figure~\ref{fig:servermanager}, package \prog{ice2k-servermgr}). It is laid out as in Windows Server 2008 R2: \ui{Rollen} \en{Roles}, \ui{Features}, \ui{Diagnose} \en{Diagnostics}, \ui{Konfiguration} \en{Configuration} and \ui{Speicher} \en{Storage} on the left, actions for the selected item on the right. The start page shows computer name, domain, network, firewall, pending updates and installed roles and features. The interface is German, like the other consoles.
+\shot[0.85]{servermanager}{Server Manager as in Windows Server 2008 R2}
 
+\subsection*{Adding a role or feature}
 \begin{enumerate}
-\item Launch \prog{servermgr}, optionally with \prog{--initial}, \prog{--roles}, \prog{--features} or \prog{--all}. \prog{--wizard} opens the selection directly. Initial setup shows the host name, time zone, addresses, AD role and links to installed administration tools.
-\item Select one or more items via the selection column or space bar. Role services include their parent role. Package and service status are separate from actual configuration.
-\item \ui{Review} runs an APT simulation with dependencies and required administration tools. Only \ui{Apply} and explicit confirmation invoke \prog{i2ksudo}. Package maintainer scripts may start or restart services. The plan is rechecked immediately before applying and installation that would remove packages is rejected.
-\item Sensitive roles (DC, DNS, DHCP, file server, RRAS, PKI, SAN, Keycloak) only prepare the administration tools. Use the offered dedicated tools to configure them afterwards. The result is a package report, not proof of completed role configuration. The ice2k package repository must already be configured.
-\item Direct removal is limited to isolated administration packages (gpmc and perfmon) when no additional packages are affected. No purge or autoremove. Demote/decommission AD and routing in their dedicated tools. Other production services must be decommissioned separately.
+\item Choose \ui{Rollen hinzufügen...} \en{Add roles} or \ui{Features hinzufügen...} \en{Add features}. From version 2012 there is one combined wizard.
+\item Tick the items with the mouse or the space bar. The right side explains each one. A role service also selects its role. ice2k does not cover greyed items.
+\item Under \ui{Bestätigung} \en{Confirmation}, check the packages and the APT preview. \ui{Weiter} \en{Next} installs them and asks for the administrator password. If APT would remove other packages, the wizard stops.
+\item Under \ui{Ergebnisse} \en{Results}, use the button offered to configure the role.
 \end{enumerate}
+\shot[0.75]{rollenassistent}{The "`Add Roles"' wizard}
 
-Installation targets only the local machine, not remote servers or offline images. Network addresses, domains, storage and shares are not reconfigured automatically. For profiles and detailed limitations see \prog{servermgr/README.md}.
+Installed packages are not a configured role. The state \ui{Installiert, Einrichtung prüfen} \en{Installed, check configuration} points this out. Only pure management tools can be removed here; decommission Active Directory and Routing and Remote Access in their own programs.
 
+\ui{Windows-Version des Katalogs} \en{Windows version of the catalogue} shows which roles another version had, for the open window only. \ui{Verbindung mit anderem Computer herstellen...} \en{Connect to another computer} manages another server that has \prog{ice2k-servermgr} installed.
 
+\subsection*{Initial Configuration Tasks}
+\prog{servermgr --initial} or the menu entry of the same name lists what to do after installation: time zone, name and network, updates, roles, remote desktop and firewall.
 
 \subsection{IP address management (IPAM) from Server 2012}
-Open \ui{IP address management} in existing \prog{servermgr} overview or Roles and Features (profile 2012 or newer). No new package. The local operator maintains a private IPv4/IPv6 inventory database with read-only DNS and DHCP integration.
+Choose \ui{IP-Adressverwaltung (IPAM)...} in the Server Manager (from version 2012) or start \prog{servermgr --edition srv12 --ipam}. IPAM keeps its own database for your user account and only reads DHCP and DNS.
+\shot[0.85]{ipam}{IP address management}
 \begin{enumerate}
-\item \ui{Data sources}: select/add local Kea and \ui{Refresh selected}. Confirm and authorize local root access if requested. Live config via existing UNIX control socket under \file{/run/kea}; v4/v6 paginated leases via existing lease\_cmds hook. Otherwise on-disk config and approximate memfile history, not live lease status. Missing/external data and errors are indicated. No automatic hook/socket setup or service changes.
-\item \ui{Kea via SSH}: add servers as user@host[:port]. Target needs installed \prog{ice2k-servermgr}, existing key/agent, verified host key and authorized sudo -n for fixed read-only helper (or deliberately selected root SSH). No auto SSH/sudo setup or stored passwords.
-\item \ui{DNS zone}: explicit server IP and authorized forward/reverse zone via AXFR (A, AAAA, PTR); no automatic transfer permission. Without AXFR (e.g. Samba AD), \ui{DNS address} queries PTR followed by A/AAAA lookups, optional additional hostname. No network scans. Observations become stale after 15 min; errors retain last observation.
-\item \ui{Address spaces}: document CIDR, name, site, VLAN and notes or import observed Kea scopes. View pools/PD prefixes and observed active leases compared with pool capacity per source. Treat incomplete data and HA peers separately; even live results are not atomic.
-\item \ui{IP addresses}: document static/planned/excluded addresses and filter DNS/DHCP observations. Review different DHCP identifiers, manual addresses in DHCP pools or PTR/forward discrepancies. \ui{Unobserved candidates} lists addresses outside known pools/observations, never proof they are free. Independently verify before use; change actual DNS records and DHCP reservations in existing dedicated management programs. Export filtered CSV.
+\item \ui{Serverbestand} \en{Server inventory}: add DHCP and DNS servers and choose \ui{Daten abrufen} \en{Retrieve data}. The local DHCP server is read with root rights; live leases need a control socket under \file{/run/kea} and the \prog{lease\_cmds} hook, otherwise you get the approximate history from the lease file.
+\item Other DHCP servers via SSH need \prog{ice2k-servermgr} installed, your key in place, a known host key and \prog{sudo -n} allowed for the read helper.
+\item DNS as a whole zone if the server permits zone transfer (AXFR), otherwise as a single address. Data counts as stale after 15 minutes; on errors the last data is kept.
+\item \ui{IP-Adressblöcke} \en{Address blocks}: enter networks with name, site and VLAN or choose \ui{Netze aus dem DHCP übernehmen} \en{Import networks from DHCP}.
+\item \ui{IP-Adressbestand} \en{Address inventory}: enter fixed, planned and excluded addresses, search them and export CSV. Entries with a note do not fit together, such as a fixed address inside a DHCP pool.
+\item \ui{Freie Adressen suchen...} \en{Find free addresses} lists addresses found in no source. This is no guarantee; check the address before assigning it. Create DHCP reservations and DNS records in \prog{dhcpmgr} and \prog{dnsmgr}.
 \end{enumerate}
-Private per-operator database normally \file{.local/share/ice2k/ipam/inventory.sqlite3} in the home directory; back up with IPAM closed. No shared multi-user database, no separate overlapping VRF address spaces. No automatic reservation/exclusion, conflict correction or changes to Kea/BIND/Samba DNS. Up to 50,000 lease observations per family/source; capped results are incomplete. Live Kea/DNS/SSH and desktop tests pending. See \file{servermgr/README.md}.
+The database is \file{~/.local/share/ice2k/ipam/inventory.sqlite3}. Back it up with IPAM closed. There is no shared database for several administrators. Tests with real Kea and DNS sources are pending.
 
 \input{netz-en}
 

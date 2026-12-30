@@ -237,30 +237,37 @@ Mit \prog{tools=srv03} erscheint stattdessen die \ui{Serververwaltung} (Abbildun
 \shot{serververwaltung}{Serververwaltung wie in Windows Server 2003}
 
 \section{Rollen und Features (Server-Manager)}
-\prog{servermgr} ist ein eigenständiges lokales Programm mit deutscher und englischer Oberfläche. Ab dem Funktionsprofil \prog{srv08} startet \prog{srvcfg} den neuen Manager, wenn er installiert ist (Paket \prog{ice2k-servermgr}). Die klassischen Serverkonfigurations-Assistenten für 2000 und 2003 bleiben bestehen. Die 2000-/2003-Profile zeigen Serverfunktionen und ergänzende Komponenten, 2008/R2 getrennte Rollen- und Featureassistenten, ab 2012 eine gemeinsame Auswahl. Die Liste berücksichtigt Rollendienste und den Einführungszeitpunkt bis 2025; nicht integrierte Komponenten sind als solche gekennzeichnet. Das Profil in der Oberfläche gilt nur für die Sitzung.
+Ab \prog{tools=srv08} öffnet \prog{srvcfg} den Server-Manager (Abbildung~\ref{fig:servermanager}, Paket \prog{ice2k-servermgr}). Er ist aufgebaut wie in Windows Server 2008 R2: links \ui{Rollen}, \ui{Features}, \ui{Diagnose}, \ui{Konfiguration} und \ui{Speicher}, rechts die Aktionen zum gewählten Eintrag. Die Startseite zeigt Computername, Domäne, Netzwerk, Firewall, ausstehende Updates sowie die installierten Rollen und Features.
+\shot[0.85]{servermanager}{Server-Manager wie in Windows Server 2008 R2}
 
+\subsection*{Rolle oder Feature hinzufügen}
 \begin{enumerate}
-\item \prog{servermgr} starten; optional \prog{--initial}, \prog{--roles}, \prog{--features} oder \prog{--all}. \prog{--wizard} öffnet direkt die Auswahl. Die Erstkonfiguration zeigt Rechnername, Zeitzone, Adressen und AD-Rolle und öffnet vorhandene Programme.
-\item In der Rollen- und Featureliste eine oder mehrere Komponenten über die Auswahlspalte oder Leertaste markieren. Rollendienste beziehen ihre übergeordnete Rolle ein. Paket- und Dienststatus sind getrennt von der eigentlichen Einrichtung.
-\item \ui{Prüfen} erstellt einen APT-Simulationsplan mit Abhängigkeiten und benötigten Fachprogrammen. Erst \ui{Übernehmen} und eine Bestätigung führen zur Installation mit \prog{i2ksudo}. APT-Maintainerskripte können Dienste starten oder neu starten. Der Plan wird unmittelbar vorher erneut geprüft; Paketentfernungen bei einer Installation werden abgelehnt.
-\item Besonders sensible Rollen (DC, DNS, DHCP, Dateiserver, RRAS, PKI, SAN, Keycloak) bereiten nur die Verwaltungsprogramme vor. Verwenden Sie anschließend die angebotenen Fachprogramme zur Konfiguration. Der Ergebnisbericht ist ein Paketbericht, kein Nachweis einer fertig eingerichteten Rolle. Die Paketquelle für die ice2k-Pakete muss bereits eingerichtet sein.
-\item Direkte Entfernung ist nur für isolierte Verwaltungspakete (gpmc und perfmon) möglich, sofern keine weiteren Pakete betroffen sind; kein Purge oder Autoremove. DC und RRAS werden im Fachprogramm zurückgebaut. Andere produktive Dienste müssen separat außer Betrieb genommen werden.
+\item \ui{Rollen hinzufügen...} oder \ui{Features hinzufügen...} wählen. Ab Version 2012 ist es ein gemeinsamer Assistent.
+\item Die gewünschten Einträge ankreuzen, mit der Maus oder der Leertaste. Rechts steht, was dahintersteckt. Ein Rollendienst wählt seine Rolle mit aus. Graue Einträge deckt ice2k nicht ab.
+\item Unter \ui{Bestätigung} die Pakete und die Vorschau von APT prüfen. \ui{Weiter} installiert; dafür fragt das Programm nach dem Administratorkennwort. Würde APT andere Pakete entfernen, bricht der Assistent ab.
+\item Unter \ui{Ergebnisse} die Rolle mit der angebotenen Schaltfläche einrichten.
 \end{enumerate}
+\shot[0.75]{rollenassistent}{Assistent "`Rollen hinzufügen"'}
 
-Die Rolleninstallation ist lokal, noch nicht für andere Rechner oder Offline-Images verfügbar. Es werden keine Netzwerkadressen, Domänen, Speicher oder Freigaben automatisch umkonfiguriert. Für die Funktionsprofile und genaue Beschränkungen siehe auch \prog{servermgr/README.md}.
+Installierte Pakete sind noch keine eingerichtete Rolle. Der Zustand \ui{Installiert, Einrichtung prüfen} weist darauf hin. Entfernen lassen sich hier nur reine Verwaltungsprogramme; Active Directory sowie Routing und RAS bauen Sie in ihrem eigenen Programm zurück.
 
+\ui{Windows-Version des Katalogs} zeigt, welche Rollen es in einer anderen Version gab. Das gilt nur für das offene Fenster. \ui{Verbindung mit anderem Computer herstellen...} verwaltet einen anderen Server, auf dem \prog{ice2k-servermgr} installiert ist.
 
+\subsection*{Aufgaben der Erstkonfiguration}
+\prog{servermgr --initial} oder der gleichnamige Menüeintrag fasst zusammen, was nach der Installation zu tun ist: Zeitzone, Name und Netzwerk, Updates, Rollen, Remotedesktop und Firewall.
 
 \subsection{IP-Adressverwaltung (IPAM) ab Server 2012}
-Im vorhandenen \prog{servermgr} (Profil 2012 oder neuer) unter Übersicht beziehungsweise Rollen und Features \ui{IP-Adressverwaltung} öffnen. Kein neues Paket. Das lokale Administrationskonto führt eine eigene IPv4/IPv6-Inventardatenbank; DNS und DHCP werden lesend integriert.
+Im Server-Manager \ui{IP-Adressverwaltung (IPAM)...} wählen (ab Version 2012) oder \prog{servermgr --edition srv12 --ipam} starten. IPAM führt eine eigene Datenbank für Ihr Benutzerkonto und liest DHCP und DNS nur.
+\shot[0.85]{ipam}{IP-Adressverwaltung}
 \begin{enumerate}
-\item \ui{Datenquellen}: lokales Kea auswählen oder hinzufügen und \ui{Auswahl aktualisieren}. Nach Bestätigung ggf. Root-Autorisierung. Bei vorhandenem UNIX-Kontrollsocket unter \file{/run/kea} wird die laufende Konfiguration gelesen; mit vorhandenem lease\_cmds-Hook werden v4/v6-Leases seitenweise gelesen. Sonst Konfigurationsdatei und ungefähre Memfile-Historie (nicht Live-Leases). Fehlende/externe Daten, Grenzen und Fehler sind erkennbar. Keine automatische Einrichtung des Hooks/Sockets, keine Dienständerung.
-\item \ui{Kea per SSH}: weitere Server als Benutzer@Host[:Port] aufnehmen. Auf dem Ziel \prog{ice2k-servermgr} installiert, vorhandener SSH-Schlüssel/Agent, geprüfter Hostschlüssel und autorisiertes sudo -n für den festen Lesehelfer (bzw. bewusst root-SSH). Keine automatische Einrichtung von SSH oder sudo, keine Kennwörter gespeichert.
-\item \ui{DNS-Zone}: explizite Server-IP und autorisierte Forward-/Reverse-Zone für AXFR (A, AAAA, PTR); keine automatische Freigabe. Ohne AXFR (z.B. Samba AD) \ui{DNS-Adresse} für PTR und anschließende A-/AAAA-Abfrage, zusätzlicher Hostname optional. Keine Netzwerksuche. Daten nach 15 Minuten als veraltet behandeln; Fehler behalten die letzte Beobachtung.
-\item \ui{Adressräume}: CIDR, Bezeichnung, Standort, VLAN und Notizen dokumentieren oder Kea-Bereiche übernehmen. Pools/PD-Präfixe und beobachtete aktive Leases je Quelle relativ zur Poolkapazität anzeigen. Unvollständige Daten und HA-Partner getrennt betrachten; selbst Live-Daten sind nicht atomar.
-\item \ui{IP-Adressen}: statische/geplante/dokumentiert ausgeschlossene IPs erfassen, vorhandene DNS- und DHCP-Beobachtungen filtern. Prüfhinweise zu abweichenden DHCP-Kennungen, manuellen Adressen im DHCP-Pool oder PTR-/Forward-Diskrepanzen. Über \ui{Unbeobachtete Kandidaten} erste IPs außerhalb bekannter Pools und Beobachtungen vorschlagen, niemals als frei ansehen. Vor Zuteilung unabhängig prüfen. Tatsächliche DNS-Einträge und DHCP-Reservierungen nur in den vorhandenen Fachprogrammen ändern. CSV-Export aller Treffer.
+\item \ui{Serverbestand}: DHCP- und DNS-Server aufnehmen und \ui{Daten abrufen} wählen. Den lokalen DHCP-Server liest das Programm mit Root-Rechten; laufende Leases gibt es nur mit Kontrollsocket unter \file{/run/kea} und dem Modul \prog{lease\_cmds}, sonst den ungefähren Verlauf aus der Lease-Datei.
+\item Andere DHCP-Server über SSH: Dort müssen \prog{ice2k-servermgr} installiert, der Schlüssel hinterlegt, der Hostschlüssel bekannt und \prog{sudo -n} für den Lesehelfer erlaubt sein.
+\item DNS als ganze Zone, wenn der Server die Zonenübertragung (AXFR) erlaubt, sonst als einzelne Adresse. Daten gelten nach 15 Minuten als veraltet; bei einem Fehler bleiben die letzten erhalten.
+\item \ui{IP-Adressblöcke}: Netze mit Name, Standort und VLAN eintragen oder \ui{Netze aus dem DHCP übernehmen}.
+\item \ui{IP-Adressbestand}: feste, geplante und ausgeschlossene Adressen eintragen, suchen und als CSV exportieren. Einträge mit Hinweis passen nicht zusammen, etwa eine feste Adresse mitten im DHCP-Pool.
+\item \ui{Freie Adressen suchen...} nennt Adressen, die in keiner Quelle vorkommen. Das ist keine Garantie; prüfen Sie die Adresse vor dem Vergeben. DHCP-Reservierungen und DNS-Einträge legen Sie in \prog{dhcpmgr} und \prog{dnsmgr} an.
 \end{enumerate}
-Datenbank privat pro Administrationskonto, normalerweise \file{.local/share/ice2k/ipam/inventory.sqlite3}; bei geschlossener Ansicht sichern. Keine gemeinsam genutzte Mehrbenutzer-Datenbank, keine getrennten VRFs mit überlappenden Adressen. Keine automatische Reservierung, Exklusion, Konfliktbehebung oder Änderungen an Kea/BIND/Samba DNS. Maximal 50.000 Lease-Beobachtungen je Adressfamilie und Quelle; bei Überschreitung unvollständig. Echte Kea-/DNS-/SSH- und Desktop-Tests stehen noch aus. Details in \file{servermgr/README.md}.
+Die Datenbank liegt in \file{~/.local/share/ice2k/ipam/inventory.sqlite3}. Sichern Sie sie bei geschlossenem IPAM. Eine gemeinsame Datenbank für mehrere Administratoren gibt es nicht. Tests mit echten Kea- und DNS-Quellen stehen noch aus.
 
 \input{netz-de}
 
