@@ -30,7 +30,7 @@ Ein Teil der Funktionen aus Windows Server 2003 ist ebenfalls vorhanden und läs
 \prog{dsadmin} & Active Directory-Benutzer und -Computer & Samba, LDAP \\
 \prog{domadmin} & Active Directory-Domänen und -Vertrauensstellungen & Samba \\
 \prog{ipamgr} & Linux-Identitätsverwaltung (Zusatz), OTP-Pilot & FreeIPA, Python/Tk \\
-\prog{adfs} & Verbunddienste (R2), Keycloak-Verwaltung & Keycloak, Python/Tk \\
+\prog{adfs} & AD FS, Verbunddienste (R2) & Keycloak, privacyIDEA \\
 \prog{dssite} & Active Directory-Standorte und -Dienste & Samba \\
 \prog{secpol} & Sicherheitsrichtlinien (lokal, Domäne, Domänencontroller) & Gruppenrichtlinien \\
 \prog{dnsmgr} & DNS & BIND 9, Samba-DNS \\
@@ -467,49 +467,57 @@ Der Assistent trennt die lokale DC-Fähigkeit, das Schema, Forest-/Domain-Prep u
 Jeder Schreibschritt benötigt Samba ab 4.25, Root, eine konsistente Ein-Domänen-Gesamtstruktur mit maximal 32 schreibbaren DCs, passende FSMO-Rolle und Ebene, Kerberos-geschützte Maschinenkonto-Verbindungen zu den Partnern, übereinstimmende AD-Metadaten, DRS-Prüfung und lokalen \texttt{dbcheck --cross-ncs} ohne Reparatur. RODCs, Mehrdomänenstrukturen, deaktivierte Replikation, unklare Ansichten und externe/Registry-smb.conf bei DC-Änderungen sperren den Schreibworkflow. Vorprüfung, explizit bestätigte Sicherung und exakte Eingabe des lokalen DC-FQDN; danach erneute Prüfung und genau eine native Änderung. Der Vorgang kann mehrere Minuten dauern. Rückleseprüfung bestätigt nur den lokalen Sollzustand; keine automatische Replikation oder FSMO-Übertragung.
 Bei Fehlern bleibt \texttt{/var/lib/samba/ice2k-adlevels-pending.json} bestehen und sperrt weitere Aktionen. Die smb.conf-Sicherung für DC-Änderungen liegt root-geschützt mit Zeitkennung in demselben Verzeichnis. Zustand, Replikation und Wiederherstellung fachlich klären, Marker erst danach entfernen. Keine alte AD-Datenbank blind starten. Modelltests und Paket-Helferinstallation bestanden; FOX-Build und reale Mehr-DC-/Windows-Abnahme offen.
 
-\section{Verbunddienste mit Keycloak (adfs)}
-Ab Server 2003 R2 steht \prog{adfs} als eigenständige Verwaltungskonsole für Keycloak bereit. Das Paket \texttt{ice2k-adfs} enthält nun einen grafischen lokalen Installationsassistenten: \ui{Keycloak lokal einrichten}, oder in der Server-Verwaltung die Rolle Verbunddienste hinzufügen und den angebotenen Assistenten öffnen. Alternativ kann weiterhin ein vorhandener Keycloak-Server verbunden werden.
+\section{Verbunddienste (adfs)}
+\shot[0.85]{adfs}{AD FS mit vertrauenden Seiten}
+Mit den Verbunddiensten melden sich Benutzer einmal mit ihrem Domänenkonto an und nutzen damit Webanwendungen. \prog{adfs} gibt es ab \prog{tools=srv03r2}. Der Verbundserver ist Keycloak; er beherrscht OpenID Connect und SAML 2.0, nicht WS-Federation.
 
-\begin{itemize}
-\item Docker-CLI, Daemon und Compose V2 werden geprüft. Fehlende Pakete werden ausschließlich nach Bestätigung aus den konfigurierten APT-Quellen installiert (Debian: docker.io, docker-compose; vorhandenes Docker CE wird nicht ersetzt). Die Paketinstallation kann Dienste starten. Ist Docker installiert, aber nicht aktiv, wird das Starten und Aktivieren beim Systemstart angeboten.
-\item Eine vorhandene eigene IPv4-Adresse, passender DNS-Name (vorwärts/rückwärts), HTTPS-Port, Image-Versionen, gültige PEM-Zertifikatskette und passender unverschlüsselter Schlüssel sind auszuwählen. Optional CA-Bündel für privates HTTPS und LDAPS. DNS, Zertifikat und Firewall werden nicht automatisch eingerichtet.
-\item Der Assistent lädt die Images, fixiert deren Digests und startet Keycloak im Produktionsmodus mit PostgreSQL 17 und zufälligem Datenbankkennwort. Kein HTTP-Entwicklungsmodus, kein veröffentlichter Datenbank-Port. Die Compose-Datei liegt root-geschützt unter \texttt{/var/lib/ice2k/identity/keycloak}; vorhandene Einrichtungen werden nicht überschrieben. Docker-Administratoren können Container-Geheimnisse einsehen.
-\item Status (inklusive HTTPS-Discovery-Prüfung), Start, Stopp und Webverwaltung sind grafisch erreichbar. Einen dauerhaften Administrator in Keycloak anlegen, Anmeldung testen und temporären Admin löschen; anschließend \ui{Bootstrap-Daten entfernen} wählen (Keycloak startet neu; das Konto wird nicht vom Assistenten gelöscht). Datenbank und private Konfiguration sichern. Live-Installation und Wiederherstellung müssen noch auf Debian getestet werden.
-\end{itemize}
-
-
+\subsection*{Verbundserver einrichten}
+Gibt es schon ein Keycloak, überspringen Sie diesen Abschnitt.
 \begin{enumerate}
-\item In Keycloak einen Anwendungs-Realm und einen vertraulichen OIDC-Client mit Dienstkonto anlegen. Nur benötigte Verwaltungsrechte im Ziel-Realm vergeben (Realm, Clients, Benutzer); die Neuanlage eines Realms aus \texttt{master} benötigt gesonderte Rechte. Keine interaktiven Login-Flows für das Dienstkonto.
-\item In \prog{adfs} HTTPS-URL, Auth-Realm, Client-ID, Secret und Ziel-Realm eingeben und verbinden. Bei privater CA deren öffentliche Zertifikatsdatei auswählen. Das Secret wird nicht auf Platte gespeichert; nach Trennen ist eine erneute Eingabe nötig.
-\item Unter \ui{Active Directory / LDAP} einen AD-Provider mit LDAPS-URL, Bind-DN, Kennwort eines gering privilegierten Dienstkontos und Benutzer-Basis-DN anlegen. Keycloak muss der AD-CA vertrauen. Benutzer werden schreibgeschützt importiert; keine automatische Synchronisation. Benutzerabgleich und optionaler schreibgeschützter Gruppenmapper sind gesonderte Aktionen.
-\item Unter \ui{Anwendungen / Applications} einen OIDC-Client mit exakter HTTPS-Callback-URL (Authorization Code und PKCE S256) oder SAML-Client mit Entity-ID, HTTPS-ACS und öffentlichem SP-Signaturzertifikat anlegen. SAML-Anfragen, Antworten und Assertions werden signiert bzw. müssen signiert sein. Neue Clients sind deaktiviert: erst Einstellungen, Claims und Anmeldung prüfen, dann aktivieren.
-\item Discovery- oder SAML-Metadaten-URL sowie bei vertraulichen OIDC-Clients das Client-Secret für die jeweilige Anwendung verwenden. Erweiterte Mapper, Rollen, Zertifikatswechsel, Audit und Löschvorgänge bleiben der Keycloak-Webverwaltung vorbehalten.
+\item Voraussetzungen: eigene IP-Adresse des Servers, DNS-Name mit A- und PTR-Eintrag, Zertifikat mit Schlüssel (PEM).
+\item \ui{Dienst\then Server\then Keycloak einrichten...}. Fehlt Docker, bietet das Programm die Installation an.
+\item Unter \ui{Webverwaltung öffnen} einen dauerhaften Administrator anlegen, sich damit anmelden und den vorläufigen löschen. Danach \ui{Vorläufige Anmeldedaten entfernen...}.
+\item Einen Bereich (Realm) für die Anwendungen anlegen, darin einen vertraulichen Client mit Dienstkonto für die Konsole, zum Beispiel \prog{ice2k-admin-api}. Welche Rollen er braucht, steht in \file{adfs/README.md}.
+\end{enumerate}
+Sichern Sie Datenbank und \file{/var/lib/ice2k/identity/keycloak}.
+
+\subsection*{Verbinden und Active Directory anbinden}
+\begin{enumerate}
+\item \ui{Mit Verbundserver verbinden...}: Adresse, Bereich, Client-ID und Geheimnis. Das Geheimnis wird nicht gespeichert.
+\item \ui{Vertrauensstellungen\then Anspruchsanbieter-Vertrauensstellungen}, dann \ui{Anspruchsanbieter-Vertrauensstellung hinzufügen...}: Domänencontroller mit \prog{ldaps://}, ein Dienstkonto mit wenig Rechten und der Benutzercontainer. Der Verbundserver liest nur und muss dem Zertifikat des Domänencontrollers vertrauen.
+\item \ui{Benutzer synchronisieren...} und bei Bedarf \ui{Gruppen übernehmen...}.
 \end{enumerate}
 
-\textbf{Grenzen:} SAML 2.0 und OpenID Connect sind moderne Anwendungs-Verbundprotokolle, kein vollständiger Ersatz für Microsoft AD FS (kein WS-Federation, WS-Trust oder integriertes Windows-Login in dieser Konsole). Gesamtstruktur-Vertrauensstellungen verwaltet weiterhin \prog{domadmin}. REST-Aufrufe werden nur über geprüftes HTTPS ohne Weiterleitungen durchgeführt; echte AD-Anmeldung, Berechtigungen und SAML/OIDC-Interoperabilität sind im Labor noch zu prüfen.
-
-\subsection{MFA pro Anwendung mit TOTP und WebAuthn}
-Im Register \ui{MFA / Zweifaktor} einen von der Konsole angelegten, deaktivierten OIDC-/SAML-Testclient wählen. Keycloak-26.x-Version mit den nötigen Authentifizierern prüfen; separates Administratorkonto, Sicherung und Wiederherstellung sind Pflicht. In Keycloak TOTP-Policy (nicht HOTP) und Registrierungsaktionen für OTP und WebAuthn, HTTPS und WebAuthn-RP-ID kontrollieren. Testbenutzer sicher identifizieren, Faktoren im Kontoportal registrieren und mit \ui{Benutzer-Token} Bestand abfragen. Keine Token-Geheimnisse oder Schlüsseldaten in der Oberfläche.
+\subsection*{Anwendungen}
 \begin{enumerate}
-\item TOTP, WebAuthn (zweiter Faktor) oder wahlweise TOTP/WebAuthn wählen; Client-ID und getestete Registrierung, Recovery und Absicherung der alternativen Zugriffs-/Registrierungswege bestätigen.
-\item Der Assistent baut einen separaten Browser-Flow auf: Kennwort erforderlich, registrierter Faktor in einem bedingten Subflow, bei fehlendem Erfolg explizite Ablehnung. Keine Cookie-, SPNEGO- oder IdP-Alternative. Erst nach geprüfter Flow-Struktur wird der deaktivierte Client gebunden; unvollständige Flows bleiben ungebunden. Realm-Standard, eingebaute Clients und AD bleiben unverändert.
-\item Policy prüfen, Testclient unter \ui{Anwendungen} aktivieren. Vor Aktivierung wird die MFA-Konfiguration erneut geprüft. Gültige Anmeldung, falschen/fehlenden Faktor, bestehende SSO-Sitzung, Recovery, alternative Grants, SAML ECP und Token-Exchange sowie tatsächliche Anwendungsberechtigung testen.
+\item \ui{Vertrauensstellung der vertrauenden Seite hinzufügen...} startet den Assistenten (Abbildung~\ref{fig:adfsassistent}). Protokoll und Adressen nennt die Anleitung der Anwendung.
+\item In der Anwendung eintragen: die Adresse unter \ui{Dienst\then Endpunkte} und, bei OpenID Connect, das Geheimnis aus \ui{Geheimnis anzeigen...}.
+\item Neue Vertrauensstellungen sind deaktiviert. \ui{Aktivieren...} erst, wenn alles eingetragen ist.
+\end{enumerate}
+\shot[0.7]{adfsassistent}{Eine Anwendung hinzufügen}
+Ändern lassen sich nur Vertrauensstellungen, die diese Konsole angelegt hat. Löschen und Feineinstellungen gehören in die Webverwaltung.
+
+\subsection*{Zweiter Faktor für Anwendungen}
+\begin{enumerate}
+\item Testbenutzer registrieren ihren Faktor in der Kontoverwaltung (\ui{Endpunkte}).
+\item Vertrauensstellung deaktivieren, dann \ui{Mehrstufige Authentifizierung\then Methoden bearbeiten...}: Code aus einer App, Sicherheitsschlüssel oder beides.
+\item Wieder aktivieren und mit richtigem, falschem und fehlendem Faktor testen.
 \end{enumerate}
 \begin{achtung}
-Ein geschützter Client verweigert beabsichtigt den Login ohne registrierten Faktor; Registrierung über andere Clients, Kontoportal und Reset-Wege muss separat abgesichert sein. Bestehende Sitzungen/Refresh-/Offline-Token und direkte Backend-Zugriffe können MFA umgehen. Sessions kontrolliert widerrufen, Ziel-Audience und Token-Exchange aller Clients prüfen. Bei Fehlern Client deaktiviert lassen, keine automatische Rückstufung. Reale Keycloak-Logins stehen aus. Windows-Domänenanmeldung ohne Smartcard wird separat über den nachstehenden privacyIDEA-Piloten vorbereitet.
+Wer keinen Faktor registriert hat, wird abgewiesen. Der Schutz gilt nur für diese Anwendung: Kommt jemand anderswo nur mit Kennwort hinein, kann er dort womöglich einen eigenen Faktor registrieren. Schon laufende Sitzungen bleiben bestehen.
+\end{achtung}
 
-\subsection{Windows-Anmeldung mit privacyIDEA (Pilot)}
-FreeIPA-OTP wird nicht automatisch über eine AD-Vertrauensstellung zur Pflicht für Windows-Domänenanmeldungen. Der Windows Credential Provider von privacyIDEA prüft einen zusätzlichen TOTP-Faktor; Windows prüft weiter das AD-Kennwort. Dazu im vorhandenen \prog{adfs} das Register \ui{Windows-Anmeldung / Logon} öffnen.
+\subsection*{Zweiter Faktor bei der Windows-Anmeldung (Testbetrieb)}
+privacyIDEA prüft den Code, Windows weiter das Kennwort. Bisher ist das nur für einen einzelnen Testcomputer gedacht.
 \begin{enumerate}
-\item \ui{privacyIDEA lokal einrichten / Deploy}: separaten Testdienst auf vorhandener dedizierter IPv4-Adresse mit passendem A-/PTR-Eintrag, synchroner Hostzeit und gültigem PEM-Zertifikat anlegen. Laufzeitprüfung bietet fehlende Debian/APT-Pakete und ggf. Docker-Start zur Bestätigung an (Docker 24+, Compose 2.24+, Git, OpenSSL). Der Assistent baut das festgelegte offizielle Release 3.14 aus geprüftem Git-Commit; Internetzugang, Platz und Zeit für den Build erforderlich. MariaDB 10.11 und Caddy 2 werden per Image-Digest fixiert. Nur gewählter HTTPS-Port wird veröffentlicht; Datenbank und HTTP bleiben intern. Keine automatische Firewall-Änderung; insbesondere Docker-Portfreigaben im Netz begrenzen.
-\item Status und HTTPS prüfen. Dauerhaften Administrator im Webportal einrichten und testen, alten Bootstrap-Admin dort löschen, dann \ui{Bootstrap-Daten entfernen}. Start/Stopp und Status erfolgen im Assistenten. Vor Produktivnutzung konsistenten MariaDB-Dump und alle Daten/Schlüssel unter \file{/var/lib/ice2k/identity/privacyidea} sichern und Wiederherstellung testen. Der Assistent sichert oder aktualisiert nicht automatisch und überschreibt keine Teilinstallation. Optionales CA-Bündel steht im Container unter \file{/certs/ca.crt} zur LDAPS-Konfiguration bereit. Alternativ einen vorhandenen privacyIDEA-Testdienst mit gültigem HTTPS verwenden. Über \ui{privacyIDEA-Verwaltung} dessen Web-GUI öffnen, LDAPS-Resolver für Samba AD, dedizierten Pilot-Realm und TOTP-Konten einrichten. \prog{otppin=none} nur für diesen isolierten Windows-Piloten, keine Ausnahmen für unbekannte/nicht registrierte Benutzer; nicht als alleinige Authentifizierung anderer Anwendungen verwenden. CA zusätzlich am Windows-Computer vertrauen.
-\item URL, Realm, AD-NetBIOS-Name und ggf. CA-Datei eingeben. \ui{TOTP-Pilot prüfen}: drei getrennte Testidentitäten (mit/ohne TOTP, unbekannt) und frischer OTP. Fehlender/falscher OTP und nicht registrierte/unbekannte Benutzer müssen abgewiesen werden; gültiges TOTP muss als solches erkannt werden. Fehlversuche können gezählt werden.
-\item Provider mit Filter für genau einen isolierten Windows-Testclient beziehen (Konfigurationsschema 3.8.0.0; Signatur und MSI-/Subscription-Bedingungen prüfen). \ui{Recovery (.reg)} vorab exportieren und Offline-Rettung testen. \ui{Pilot-Profil (.reg)} exportieren und auf dem Testclient importieren. Alternative Provider bleiben zunächst sichtbar.
-\item Lokale Anmeldung, Unlock, RDP/NLA, falsches AD-Kennwort, fehlende/falsche OTP, Serverausfall und Wiederherstellung prüfen. Erst dann \ui{Erzwingung (.reg)} ausdrücklich bestätigen, exportieren und am einzelnen Pilot-PC importieren. Der Filter gilt für Login/Unlock; CredUI lässt bewusst andere Provider sichtbar. Recovery-Datei schaltet den Filter ab.
-\item Alternativ zur manuellen MSI-Installation: \ui{GPO-MSI-Pilot (.cmd)} nach frischem API-Test. Originale signierte 64-Bit-Provider-MSI 3.8 mit geeigneter Lizenz lokal auswählen, identische Datei auf einer SMB-Lesefreigabe für das Pilot-Computerkonto bereitstellen. Exakt einen Windows-10/11-AD-Mitgliedsclient (AMD64), AD-DNS-Domäne, UNC-Pfad und geprüften 40-stelligen Authenticode-Zertifikatfingerabdruck (aus den Windows-Dateieigenschaften) angeben. Der Assistent berechnet SHA-256 und exportiert ein Startskript; kein MSI-Download und keine automatische GPO-Änderung.
-\item In \prog{gpmc} ein neues, unverknüpftes GPO anlegen. Im GPO-Editor \ui{Computerkonfiguration}, \ui{Windows-Einstellungen}, \ui{Skripts (Starten/Herunterfahren)}, \ui{Starten}, \ui{Hinzufügen}, \ui{Durchsuchen}: CMD auswählen und in den GPO-Ordner kopieren lassen, ohne Parameter. GPO ausschließlich mit isolierter Test-OU verknüpfen; keine Verknüpfung am Domänenstamm, keine DCs. Vorher CA im Computerkontospeicher und Offline-Recovery prüfen. Neustart mit Netzverbindung. Das Skript prüft SYSTEM-Kontext, Rechnername, Domäne und Clientrolle; verifiziert lokal kopierte MSI per Hash und gültiger Signatur samt Fingerabdruck. Nur Neuinstallation, kein Upgrade; keine unbeaufsichtigte Erzwingung (Filter aus). Ergebnis unter \file{C:/Windows/Logs/ice2k-privacyidea-pilot.log}; auf vorhandener/teilweiser Installation wird nicht erneut installiert. Nach Test GPO-Verknüpfung entfernen; dies deinstalliert den Provider nicht. Bei Fehlern Recovery und kontrollierte Deinstallation am Test-PC.
+\item \ui{Windows-Anmeldung\then privacyIDEA-Server\then privacyIDEA einrichten...}. Das Bauen dauert. Danach in der Weboberfläche Active Directory über LDAPS, einen eigenen Bereich und Token einrichten.
+\item \ui{privacyIDEA-Server angeben...} und \ui{privacyIDEA prüfen...} mit drei Testkonten. Das Ergebnis gilt 15 Minuten.
+\item \ui{Profil zur Wiederherstellung speichern...} und auf dem Testcomputer ohne Netz ausprobieren.
+\item Anmeldeanbieter installieren, Profil zum Testen einspielen. Oder \ui{Startskript erstellen...} und in \prog{gpmc} als Startskript eintragen, verknüpft nur mit einer Test-OU.
+\item Anmelden, Sperren, Remotedesktop, falscher Code und Ausfall des Servers testen. Erst dann das Profil zum Erzwingen.
 \end{enumerate}
-Kein automatisches GPO-Verknüpfen, keine automatische MFA-Erzwingung per GPO, keine Offline-Token-Einrichtung. Nicht auf DCs oder Produktivrechnern einsetzen. API-Test ersetzt keinen echten Windows-Test. Direkte Kerberos-, NTLM-, SMB- und LDAP-Anmeldung sowie Dienstkonten werden durch den Credential Provider nicht abgesichert. FreeIPA bleibt für native IPA-OTP-Konten zuständig; keine Smartcards. Weitere Hinweise in \file{adfs/README.md}.
+\begin{achtung}
+Erzwingen Sie den Faktor, ohne die Wiederherstellung getestet zu haben, kommt bei einem Ausfall niemand mehr an den Computer. Nicht auf Domänencontrollern einsetzen. Zugriffe über Kerberos, NTLM, SMB und LDAP brauchen weiter nur das Kennwort. Alle Teile sind bisher nur mit nachgebildeten Servern getestet.
 \end{achtung}
 
 \section{Linux-Identitätsverwaltung (ipamgr)}

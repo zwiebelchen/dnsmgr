@@ -30,7 +30,7 @@ Some features of Windows Server 2003 are available as well. The edition switch t
 \prog{dsadmin} & Active Directory Users and Computers & Samba, LDAP \\
 \prog{domadmin} & Active Directory Domains and Trusts & Samba \\
 \prog{ipamgr} & Linux identity management (extension), OTP pilot & FreeIPA, Python/Tk \\
-\prog{adfs} & Federation services (R2), Keycloak administration & Keycloak, Python/Tk \\
+\prog{adfs} & AD FS, federation services (R2) & Keycloak, privacyIDEA \\
 \prog{dssite} & Active Directory Sites and Services & Samba \\
 \prog{secpol} & Security policies (local, domain, domain controller) & Group Policy \\
 \prog{dnsmgr} & DNS & BIND 9, Samba DNS \\
@@ -467,49 +467,57 @@ The wizard separates local DC capability, schema updates, forest/domain prep and
 Every write step requires Samba 4.25+, root, a consistent single-domain forest with up to 32 writable DCs, correct FSMO owner and levels, sealed Kerberos machine-account peer connections, matching AD metadata, DRS checks and local \texttt{dbcheck --cross-ncs} without repair. RODCs, multi-domain forests, disabled replication, unclear metadata and external/registry smb.conf for DC changes block writes. A preflight, explicit verified-backup confirmation and exact local DC FQDN are required, followed by a fresh check and a single native change. This may take several minutes. Readback confirms the local state only; no automatic replication or FSMO transfer.
 On failure \texttt{/var/lib/samba/ice2k-adlevels-pending.json} remains and blocks further writes. The DC configuration backup is root-protected and timestamped in the same directory. Review AD, replication and recovery before removing the marker; do not blindly restart old AD databases. Model tests and helper package staging passed; FOX build and live multi-DC/Windows acceptance pending.
 
-\section{Federation services with Keycloak (adfs)}
-From Server 2003 R2, \prog{adfs} is a standalone management console for Keycloak. The \texttt{ice2k-adfs} package now includes a graphical local deployment wizard: select \ui{Deploy} in the console, or add the federation role in Server Manager and accept the setup prompt. An existing remote Keycloak instance can still be connected.
+\section{Federation services (adfs)}
+\shot[0.85]{adfs}{AD FS with relying parties}
+With federation services, users sign in once with their domain account and use web applications with it. \prog{adfs} is available from \prog{tools=srv03r2}. The federation server is Keycloak; it supports OpenID Connect and SAML 2.0, not WS-Federation.
 
-\begin{itemize}
-\item Docker CLI, daemon and Compose V2 are checked. Missing packages are installed from the configured APT repositories only after confirmation (Debian: docker.io, docker-compose; existing Docker CE is not replaced). Package installation may start services. If Docker is installed but stopped, the wizard offers to start and enable it at boot.
-\item Select an existing dedicated IPv4 address, matching forward/reverse DNS name, HTTPS port, image versions, valid PEM certificate chain and matching unencrypted key. Optional CA bundle for private HTTPS and LDAPS. DNS, certificates and firewall are not provisioned automatically.
-\item The wizard pulls images, pins their digests and starts production-mode Keycloak with PostgreSQL 17 and a random database password. No development HTTP mode or published database port. Compose files are protected under \texttt{/var/lib/ice2k/identity/keycloak}; an existing deployment is not overwritten. Docker administrators can inspect container secrets.
-\item Status (including verified HTTPS discovery), start, stop and the web console are available graphically. Create a permanent administrator in Keycloak, test login and delete the temporary admin; then select \ui{Remove bootstrap credentials} (Keycloak restarts; the wizard does not delete the account). Back up the database and protected configuration. Live installation and recovery still require testing on Debian.
-\end{itemize}
-
-
+\subsection*{Setting up the federation server}
+Skip this if you already run Keycloak.
 \begin{enumerate}
-\item In Keycloak, create an application realm and a confidential OIDC client with a service account. Grant only the required target-realm administration rights (realm, clients, users); creating a realm from \texttt{master} requires separate permissions. Disable interactive login flows for this service account.
-\item In \prog{adfs}, enter the HTTPS URL, authentication realm, client ID, secret and target realm, then connect. Select the public CA certificate file for a private CA. The secret is not saved to disk; enter it again after disconnecting.
-\item Under \ui{Active Directory / LDAP}, add an AD provider with the LDAPS URL, bind DN, low-privilege service account password and user base DN. Keycloak must trust the AD CA. User import is read-only, with no scheduled synchronization. User synchronization and the optional read-only group mapper are separate actions.
-\item Under \ui{Anwendungen / Applications}, add an OIDC client with an exact HTTPS callback URL (authorization code and PKCE S256), or a SAML client with entity ID, HTTPS ACS and the public SP signing certificate. SAML requests must be signed, and responses and assertions are signed. New clients start disabled: verify settings, claims and sign-in before enabling.
-\item Use the discovery or SAML metadata URL and, for confidential OIDC clients, the client secret in the corresponding application. Advanced mappers, roles, certificate rollover, auditing and deletion remain in the Keycloak web console.
+\item Requirements: a dedicated IP address on the server, a DNS name with A and PTR records, a certificate with key (PEM).
+\item \ui{Dienst\then Server\then Keycloak einrichten...} \en{Service, Server, Set up Keycloak}. If Docker is missing, the program offers to install it.
+\item Under \ui{Webverwaltung öffnen} \en{Open web administration} create a permanent administrator, sign in with it and delete the temporary one. Then choose \ui{Vorläufige Anmeldedaten entfernen...} \en{Remove temporary credentials}.
+\item Create a realm for the applications and, in it, a confidential client with a service account for this console, such as \prog{ice2k-admin-api}. \file{adfs/README.md} lists the roles it needs.
+\end{enumerate}
+Back up the database and \file{/var/lib/ice2k/identity/keycloak}.
+
+\subsection*{Connecting and adding Active Directory}
+\begin{enumerate}
+\item \ui{Mit Verbundserver verbinden...} \en{Connect to federation server}: address, realm, client ID and secret. The secret is not stored.
+\item Under \ui{Vertrauensstellungen\then Anspruchsanbieter-Vertrauensstellungen} \en{Trust relationships, Claims provider trusts} add a trust: domain controller with \prog{ldaps://}, a low-privilege service account and the user container. The federation server only reads and must trust the domain controller's certificate.
+\item \ui{Benutzer synchronisieren...} \en{Synchronize users} and, if needed, \ui{Gruppen übernehmen...} \en{Import groups}.
 \end{enumerate}
 
-\textbf{Limits:} SAML 2.0 and OpenID Connect provide modern application federation, not a complete Microsoft AD FS replacement (no WS-Federation, WS-Trust or integrated Windows logon in this console). Forest trusts remain in \prog{domadmin}. REST calls require verified HTTPS without redirects; real AD sign-in, permissions and SAML/OIDC interoperability still require lab testing.
-
-\subsection{Per-application MFA with TOTP and WebAuthn}
-In \ui{MFA / Zweifaktor}, select a disabled OIDC/SAML test client created by this console. Verify a Keycloak 26.x release with the required authenticators; independent administrator, backup and recovery are required. Check realm TOTP (not HOTP) policy and OTP/WebAuthn enrollment actions, HTTPS and WebAuthn RP ID. Securely identify the pilot user, enroll factors in the account portal and inspect counts with \ui{User credentials}. No token secrets or key data are displayed.
+\subsection*{Applications}
 \begin{enumerate}
-\item Choose TOTP, WebAuthn (second factor) or either TOTP/WebAuthn; type client ID and attest to tested enrollment, recovery and protection of alternate access/enrollment paths.
-\item The wizard builds a separate browser flow: required password, enrolled factor in a conditional subflow, explicit denial if the factor subflow did not succeed. No Cookie, SPNEGO or IdP alternate paths. The disabled client is bound only after flow verification; incomplete flows remain unbound. Realm defaults, built-in clients and AD remain unchanged.
-\item Verify policy, enable pilot under \ui{Applications}. MFA configuration is rechecked on enable. Test valid login, wrong/missing factor, existing SSO session, recovery, alternative grants, SAML ECP, token exchange and actual application authorization.
+\item \ui{Vertrauensstellung der vertrauenden Seite hinzufügen...} \en{Add relying party trust} starts the wizard (Figure~\ref{fig:adfsassistent}). The application's documentation states protocol and addresses.
+\item Enter in the application: the address from \ui{Dienst\then Endpunkte} \en{Endpoints} and, for OpenID Connect, the secret from \ui{Geheimnis anzeigen...} \en{Show secret}.
+\item New trusts are disabled. Choose \ui{Aktivieren...} \en{Enable} once everything is configured.
+\end{enumerate}
+\shot[0.7]{adfsassistent}{Adding an application}
+Only trusts created by this console can be changed. Use the web administration for deletion and details.
+
+\subsection*{Second factor for applications}
+\begin{enumerate}
+\item Test users register their factor in the account console (\ui{Endpunkte}).
+\item Disable the trust, then choose \ui{Mehrstufige Authentifizierung\then Methoden bearbeiten...} \en{Multi-factor authentication, Edit methods}: app code, security key or both.
+\item Enable it again and test with a correct, wrong and missing factor.
 \end{enumerate}
 \begin{achtung}
-The protected client is intended to deny unregistered factors; enrollment via other clients, account portal and reset paths must be secured separately. Existing sessions/refresh/offline tokens and direct backend access may bypass MFA. Revoke sessions deliberately, verify intended token audience and exchange permissions for all clients. Leave client disabled on failure; no automatic downgrade. Real Keycloak login tests pending. Native Windows logon without smart cards is prepared by the separate privacyIDEA pilot below.
+Users without a registered factor are refused. Only this application is protected: someone who can sign in elsewhere with just a password may be able to register a factor there. Existing sessions continue.
+\end{achtung}
 
-\subsection{Windows logon with privacyIDEA (pilot)}
-FreeIPA OTP does not automatically enforce MFA via AD trust at Windows domain logon. The privacyIDEA Windows Credential Provider checks an additional TOTP factor; Windows still checks the AD password. Open \ui{Windows-Anmeldung / Logon} in existing \prog{adfs}.
+\subsection*{Second factor at Windows logon (pilot)}
+privacyIDEA checks the code, Windows still checks the password. For now this is meant for a single test computer.
 \begin{enumerate}
-\item \ui{privacyIDEA lokal einrichten / Deploy}: create an isolated test server on an existing dedicated IPv4 address with matching A/PTR records, synchronized time and valid PEM certificate. Runtime check asks before installing missing Debian/APT packages or starting Docker (Docker 24+, Compose 2.24+, Git, OpenSSL). Builds pinned official release 3.14 from verified Git commit; internet access, space and build time required. MariaDB 10.11 and Caddy 2 are pinned by image digest. Only selected HTTPS port is published; HTTP and DB remain internal. No automatic firewall changes; restrict Docker published ports in the network.
-\item Verify status and HTTPS. Create and test permanent admin in web console, delete old bootstrap admin there, then \ui{Remove bootstrap credentials}. Start/stop/status in wizard. Before production, back up a consistent MariaDB dump and all files/keys under \file{/var/lib/ice2k/identity/privacyidea} and test restore. Wizard does not automatically back up or upgrade, or overwrite partial deployments. Optional CA bundle is mounted as \file{/certs/ca.crt} for LDAPS configuration. Alternatively use an existing privacyIDEA test server with valid HTTPS. Open its web UI with \ui{privacyIDEA-Verwaltung}, configure an LDAPS resolver for Samba AD, dedicated pilot realm and TOTP accounts. Use \prog{otppin=none} only for this isolated Windows pilot, no bypass for unknown/unregistered accounts; do not use it as standalone authentication for unrelated applications. Trust the CA separately on Windows.
-\item Enter URL, realm, AD NetBIOS domain and optional CA file. \ui{TOTP-Pilot prüfen}: three distinct test identities (enrolled, unenrolled, nonexistent) and fresh OTP. Missing/wrong OTP and unenrolled/unknown accounts must be denied; valid TOTP must be recognized. Failed attempts may count against the account.
-\item Obtain a provider with filter for exactly one isolated Windows test client (configuration schema 3.8.0.0; verify signature and MSI/subscription terms). Export \ui{Recovery (.reg)} beforehand and test offline recovery. Export and import \ui{Pilot-Profil (.reg)} on that client; alternative providers remain available.
-\item Test local logon, unlock, RDP/NLA, wrong AD password, missing/wrong OTP, service outage and recovery. Only then explicitly confirm, export and import \ui{Erzwingung (.reg)} on that one pilot PC. The filter covers logon/unlock; CredUI deliberately retains alternatives. Recovery file disables the filter.
-\item Alternative to manual MSI installation: \ui{GPO-MSI-Pilot (.cmd)} after a fresh API test. Select original signed provider 3.8 x64 MSI locally (appropriate license); publish the identical file on a read-only SMB share for the pilot computer account. Enter exactly one Windows 10/11 AMD64 domain member, AD DNS domain, UNC path and approved 40-digit Authenticode certificate thumbprint from Windows file properties. Wizard calculates SHA-256 and exports a startup script; no MSI download or automatic GPO change.
-\item In \prog{gpmc} create a new unlinked GPO. In its editor select Computer Configuration, Windows Settings, Scripts (Startup/Shutdown), Startup, Add, Browse: select CMD and accept copying it into the GPO folder, with no parameters. Link only to an isolated pilot OU; never the domain root or DCs. Trust CA in computer certificate store and test offline recovery first. Reboot with network access. Script checks SYSTEM context, machine, AD domain and workstation role, then checks the copied MSI hash, trusted signature and pinned thumbprint. Fresh installation only, no upgrade, no unattended enforcement (filter off). Report in \file{C:/Windows/Logs/ice2k-privacyidea-pilot.log}; existing/partial installations are skipped. Unlink pilot GPO when finished; this does not uninstall the provider. On failure use tested recovery and controlled uninstall on that PC.
+\item \ui{Windows-Anmeldung\then privacyIDEA-Server\then privacyIDEA einrichten...} \en{Windows logon, privacyIDEA server, Set up}. Building takes a while. Then configure Active Directory over LDAPS, a separate realm and tokens in the web interface.
+\item \ui{privacyIDEA-Server angeben...} \en{Specify server} and \ui{privacyIDEA prüfen...} \en{Test} with three test accounts. The result is valid for 15 minutes.
+\item \ui{Profil zur Wiederherstellung speichern...} \en{Save recovery profile}; try it on the test computer without network.
+\item Install the credential provider and import the test profile. Or use \ui{Startskript erstellen...} \en{Create startup script} and add it in \prog{gpmc}, linked to a test OU only.
+\item Test logon, lock, remote desktop, a wrong code and a server outage. Only then use the enforcement profile.
 \end{enumerate}
-No automatic GPO linking, GPO MFA enforcement or offline token setup. Do not use on DCs or production computers. The API pilot is not proof of actual Windows enforcement. Direct Kerberos, NTLM, SMB and LDAP authentication and service accounts are not covered. FreeIPA remains responsible for native IPA OTP accounts; no smartcards. See \file{adfs/README.md} for details.
+\begin{achtung}
+If you enforce the factor without having tested recovery, an outage locks everyone out of that computer. Do not use it on domain controllers. Kerberos, NTLM, SMB and LDAP access still needs only the password. All parts have been tested with simulated servers only.
 \end{achtung}
 
 \section{Linux identity management (ipamgr)}
