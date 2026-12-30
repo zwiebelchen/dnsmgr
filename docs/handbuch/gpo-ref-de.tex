@@ -1,0 +1,408 @@
+% gpo-ref-de.tex -- Gruppenrichtlinien vollständig
+\chapter{Gruppenrichtlinien im Detail}\label{ch:gporef}
+Kapitel~\ref{ch:gpo} zeigt die ersten Schritte, Abschnitt~\ref{sec:gpo} die Verwaltungskonsole. Dieses Kapitel erklärt, was dahinter geschieht, jeden Dialog des Editors und fertige Richtlinien für den Alltag. Kapitel~\ref{ch:gpowerte} beschreibt danach jede einzelne Sicherheitseinstellung.
+
+\section{Woraus eine Richtlinie besteht}
+Ein Gruppenrichtlinienobjekt (GPO) liegt an zwei Orten zugleich:
+\begin{tab}{L{34mm}L{114mm}}{\textbf{Teil} & \textbf{Ort und Inhalt}}
+im Verzeichnis (GPC) & \prog{CN=\{Kennung\},CN=Policies,CN=System} in der Domäne: Name, Version, Berechtigungen, welche Erweiterungen es benutzt \\
+in Dateien (GPT) & \file{SYSVOL/firma.example/Policies/\{Kennung\}}: die eigentlichen Einstellungen \\
+\end{tab}
+Mit dem Verzeichnis gleicht Samba den ersten Teil selbst ab, den zweiten bringt \prog{sysvolmgr} auf die anderen Domänencontroller (Abschnitt~\ref{sec:sysvolsync}). Passen beide Teile nicht zusammen, wirkt die Richtlinie je nach Server verschieden. Das ist die häufigste Ursache für \emph{mal geht es, mal nicht}.
+
+\begin{longtab}{L{72mm}L{76mm}}{\textbf{Datei im GPO} & \textbf{Inhalt}}
+\file{GPT.INI} & Versionsnummer. Der Computer vergleicht sie mit der im Verzeichnis. \\\addlinespace
+\file{Machine/Registry.pol}, \file{User/Registry.pol} & administrative Vorlagen \\\addlinespace
+\file{Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf} & alle Sicherheitseinstellungen, lesbarer Text \\\addlinespace
+\file{Machine/Scripts}, \file{User/Scripts} & Skripts und ihre Reihenfolge (\file{scripts.ini}) \\\addlinespace
+\file{Machine/Applications}, \file{User/Applications} & Beschreibung der Softwarepakete, nicht die Pakete selbst \\\addlinespace
+\file{User/Documents \& Settings/fdeploy.ini} & Ordnerumleitung \\
+\end{longtab}
+Die \emph{Version} zählt Computer- und Benutzerteil getrennt. Im Verzeichnis stehen beide in einer Zahl: Benutzerversion mal 65\,536 plus Computerversion. 196\,613 bedeutet also Benutzer 3, Computer 5.
+
+Zwei Richtlinien bringt jede Domäne mit. Ihre Kennungen sind überall gleich:
+\begin{tab}{L{54mm}L{94mm}}{\textbf{Name} & \textbf{Kennung}}
+Default Domain Policy & \prog{\{31B2F340-016D-11D2-945F-00C04FB984F9\}} \\
+Default Domain Controllers Policy & \prog{\{6AC1786C-016F-11D2-945F-00C04FB984F9\}} \\
+\end{tab}
+
+\section{In welcher Reihenfolge sie gelten}
+Ein Computer liest Richtlinien von außen nach innen. Spätere überschreiben frühere:
+\begin{enumerate}
+\item \textbf{lokal}: die Richtlinie des einzelnen Computers
+\item \textbf{Standort}: alles, was am Standort hängt, etwa \prog{Kiel}
+\item \textbf{Domäne}
+\item \textbf{Organisationseinheiten}, von der obersten bis zu der, in der das Konto liegt
+\end{enumerate}
+Hängen an einem Ort mehrere, gewinnt die, die in der Liste \emph{oben} steht.
+
+\subsection*{Ein Beispiel zum Nachrechnen}
+Clara liegt in \prog{Firma/Benutzer/Vertrieb}.
+\begin{tab}{L{44mm}L{40mm}L{62mm}}{\textbf{Richtlinie} & \textbf{Hängt an} & \textbf{Bildschirmsperre nach}}
+Bildschirm Standard & Domäne & 10 Minuten \\
+Bildschirm Benutzer & \prog{Benutzer} & nicht konfiguriert \\
+Bildschirm Vertrieb & \prog{Vertrieb} & 5 Minuten \\
+\end{tab}
+Ergebnis: fünf Minuten. \emph{Nicht konfiguriert} überschreibt nichts, es lässt den vorigen Wert stehen. Wäre \prog{Bildschirm Standard} auf \ui{Erzwungen} gesetzt, gälten zehn.
+
+\subsection*{Vier Schalter, die die Reihenfolge ändern}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Schalter} & \textbf{Wirkung}}
+\ui{Kein Vorrang}, in \prog{gpmc} \ui{Erzwungen} & Diese Verknüpfung gewinnt gegen alles darunter und lässt sich nicht abschalten. Bei mehreren erzwungenen gewinnt die \emph{äußerste}. Für Regeln, von denen es keine Ausnahme geben darf. \\\addlinespace
+\ui{Richtlinienvererbung deaktivieren} & Von oben kommt nichts mehr an, außer Erzwungenem. Praktisch für eine OU \prog{Test}, im Alltag eine Falle. \\\addlinespace
+Verknüpfung deaktiviert & Die Richtlinie ruht nur an dieser Stelle. \\\addlinespace
+Loopback & Benutzereinstellungen richten sich nach dem \emph{Computer} statt nach der Person, siehe unten \\
+\end{longtab}
+
+\subsection*{Loopback: der Computer entscheidet}
+An Georgs Werkstattcomputer soll jeder dieselbe eingeschränkte Oberfläche bekommen, auch Clara. Normalerweise folgen Benutzereinstellungen aber der Person. Die Vorlage \emph{Loopbackverarbeitungsmodus} (Computerkonfiguration, Administrative Vorlagen, System, Gruppenrichtlinien) dreht das um:
+\begin{tab}{L{30mm}L{118mm}}{\textbf{Modus} & \textbf{Ergebnis}}
+Ersetzen & Es gelten nur die Benutzereinstellungen aus den Richtlinien des Computers. \\
+Zusammenführen & Erst die der Person, dann die des Computers. Bei Widerspruch gewinnt der Computer. \\
+\end{tab}
+Der dahinterliegende Wert ist \prog{HKLM\textbackslash Software\textbackslash Policies\textbackslash Microsoft\textbackslash Windows\textbackslash System\textbackslash UserPolicyMode}: 1 heißt Zusammenführen, 2 Ersetzen.
+
+\section{Wann sie ankommen}
+\begin{longtab}{L{50mm}L{98mm}}{\textbf{Zeitpunkt} & \textbf{Was geschieht}}
+Start des Computers & Computerkonfiguration, Startskripts, Software für Computer \\\addlinespace
+Anmeldung & Benutzerkonfiguration, Anmeldeskripts, Ordnerumleitung, Software für Benutzer \\\addlinespace
+alle 90 bis 120 Minuten & Auffrischung im laufenden Betrieb. Software und Ordnerumleitung sind davon ausgenommen. \\\addlinespace
+alle 5 Minuten & dasselbe auf Windows-Domänencontrollern \\\addlinespace
+etwa alle 16 Stunden & Sicherheitseinstellungen werden auch dann neu gesetzt, wenn sich nichts geändert hat. Wer sie am Computer verstellt, findet sie am nächsten Tag wieder wie vorgegeben. \\\addlinespace
+\prog{gpupdate} & sofort, aber nur Geändertes; \prog{gpupdate /force} alles \\
+\end{longtab}
+Windows wartet beim Start nicht auf das Netz. Deshalb brauchen Software und Ordnerumleitung oft zwei Neustarts. Ändern lässt sich das mit diesem Wert, zum Beispiel per Startskript:
+\begin{lstlisting}
+reg add "HKLM\Software\Policies\Microsoft\Windows NT\CurrentVersion\Winlogon" ^
+  /v SyncForegroundPolicy /t REG_DWORD /d 1 /f
+\end{lstlisting}
+
+\subsection*{Was bleibt, wenn eine Richtlinie wegfällt?}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Einstellung} & \textbf{Nach dem Entfernen}}
+Administrative Vorlagen & verschwindet, der ursprüngliche Zustand kommt zurück (Werte unter \file{Policies}) \\
+Sicherheitseinstellungen & \textbf{bleibt} meist auf dem letzten Wert stehen. Setzen Sie den alten Wert ausdrücklich, bevor Sie die Richtlinie löschen. \\
+Software & je nach Option deinstalliert oder unverändert \\
+Ordnerumleitung & je nach Option zurückgeholt oder am neuen Ort belassen \\
+Skripts & laufen nicht mehr. Was sie eingerichtet haben, bleibt. \\
+\end{longtab}
+
+\subsection*{Für wen gilt was?}
+\begin{tab}{L{54mm}L{94mm}}{\textbf{Client} & \textbf{Wertet aus}}
+Windows Pro, Enterprise, Education, Server & alles \\
+Windows Home & nichts, es kann keiner Domäne beitreten \\
+Linux mit winbind & nichts \\
+Samba-Domänencontroller & Kennwort- und Sperrregeln der Domäne, von \prog{dsadmin} eingetragen \\
+\end{tab}
+
+% =====================================================================
+\section{Der Editor, Dialog für Dialog}
+Sie öffnen ihn in \prog{gpmc} mit \ui{Bearbeiten...} oder in \prog{dsadmin}: Eigenschaften einer OU oder der Domäne, Register \ui{Gruppenrichtlinie}, \ui{Bearbeiten}. \ui{OK} schreibt sofort. Es gibt kein Speichern und kein Rückgängig: Sichern Sie die Richtlinie vorher.
+
+\subsection*{Register Gruppenrichtlinie (Eigenschaften einer OU oder Domäne)}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Schaltfläche} & \textbf{Wirkung}}
+\ui{Neu} & neues Objekt anlegen und hier verknüpfen \\
+\ui{Hinzufügen...} & ein vorhandenes verknüpfen. Drei Register helfen beim Suchen: \ui{Domänen/Organisationseinheiten}, \ui{Standorte}, \ui{Alle}. \\
+\ui{Bearbeiten} & Editor \\
+\ui{Optionen...} & \ui{Kein Vorrang} und \ui{Deaktiviert} für diese Verknüpfung \\
+\ui{Löschen...} & fragt: \ui{Verknüpfung aus der Liste entfernen} oder das Objekt ganz löschen. Im Zweifel nur die Verknüpfung. \\
+\ui{Nach oben}, \ui{Nach unten} & Rangfolge. Oben gewinnt. \\
+\ui{Richtlinienvererbung deaktivieren} & siehe oben \\
+\end{longtab}
+
+\subsection*{Eigenschaften eines Objekts}
+\begin{longtab}{L{66mm}L{82mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Erstellt}, \ui{Geändert} & Zeitpunkte \\
+\ui{Revision} & Versionen von Computer- und Benutzerteil. Steigt eine nicht, obwohl Sie etwas geändert haben, wurde nicht gespeichert. \\
+\ui{Eindeutiger Name} & die Kennung, unter der der Ordner in SYSVOL liegt \\
+\ui{Konfigurationseinstellungen des Computers deaktivieren} & Dieser Teil wird übersprungen. Sinnvoll bei reinen Benutzerrichtlinien: Die Anmeldung wird etwas schneller. \\
+\ui{Benutzerdefinierte Konfigurationseinstellungen deaktivieren} & dasselbe für den Benutzerteil \\
+Register \ui{Links} & \ui{Suchen} zeigt alle Orte, an denen das Objekt hängt. Vor jeder Änderung ansehen. \\
+\end{longtab}
+
+\subsection*{Sicherheitseinstellung}
+Jeder Dialog beginnt mit einem Haken: \ui{Diese Richtlinieneinstellung in der Vorlage definieren}. Ohne Haken sagt die Richtlinie dazu nichts. Mit Haken gilt genau, was darunter steht, auch ein \ui{Deaktiviert} oder eine leere Liste. \textbf{Leer und nicht definiert sind zwei verschiedene Dinge.}
+
+\subsection*{Eingeschränkte Gruppen}
+Legt fest, wer in einer lokalen Gruppe der Computer ist.
+\begin{tab}{L{56mm}L{92mm}}{\textbf{Liste} & \textbf{Wirkung}}
+\ui{Mitglieder dieser Gruppe} & \textbf{ersetzt} alle vorhandenen Mitglieder. Wer nicht dasteht, fliegt hinaus, auch ein örtliches Notfallkonto. \\
+\ui{Diese Gruppe ist Mitglied von} & \textbf{ergänzt}. Der ungefährliche Weg. \\
+\end{tab}
+\ui{Diese Gruppe sollte keine Mitglieder enthalten} ist kein Hinweis, sondern eine Anweisung: Sie leert die Gruppe.
+
+\subsection*{Systemdienste}
+Doppelklick auf einen Dienst, Haken setzen, \ui{Startmodus des Diensts} wählen: \ui{Automatisch}, \ui{Manuell} oder \ui{Deaktiviert}. \ui{Sicherheit bearbeiten...} regelt, wer ihn starten und beenden darf.
+\begin{hinweis}
+Die Liste zeigt die Dienste des Computers, auf dem der Editor läuft, also die dieses Linux-Servers. Auf Windows wirkt ein Eintrag nur, wenn dort ein Dienst denselben Namen hat. Für Windows-eigene Dienste nehmen Sie ein Startskript, etwa \prog{sc config RemoteRegistry start= disabled}. Das Leerzeichen nach \prog{start=} gehört dazu.
+\end{hinweis}
+
+\subsection*{Registrierung und Dateisystem}
+Setzt Berechtigungen auf Schlüssel und Ordner aller Computer. Rechtsklick\then \ui{Schlüssel hinzufügen...} oder \ui{Datei hinzufügen...}, Pfad so eingeben, wie er auf dem Windows-Computer heißt (\prog{C:\textbackslash Werkstatt} oder \prog{HKLM\textbackslash Software\textbackslash Beispiel}), dann die Berechtigungen, dann die Vererbung:
+\begin{longtab}{L{84mm}L{64mm}}{\textbf{Auswahl} & \textbf{Wirkung}}
+\ui{vererbbare Berechtigungen an alle Unterordner und Dateien übermitteln} & ergänzt darunter, eigene Einträge bleiben. Der Normalfall. \\\addlinespace
+\ui{vorhandene Berechtigungen für alle Unterordner und Dateien mit vererbaren Berechtigungen ersetzen} & löscht darunter alles Eigene. Nie auf \file{C:\textbackslash Windows} oder \file{C:\textbackslash Program Files} anwenden. \\\addlinespace
+\ui{Ersetzen der Datei- oder Ordnerberechtigungen nicht zulassen} & Dieser Zweig bleibt unberührt, auch wenn eine Regel darüber greift. \\
+\end{longtab}
+
+\subsection*{Berechtigungsdialog}
+Oben die Konten, unten \ui{Zulassen} und \ui{Verweigern}.
+\begin{itemize}
+\item Rechte aus mehreren Gruppen addieren sich.
+\item \ui{Verweigern} schlägt \ui{Zulassen}. Verwenden Sie es fast nie; wer nirgends steht, hat ohnehin keinen Zugriff.
+\item Graue Haken sind geerbt. Ändern können Sie sie nur dort, wo sie herkommen.
+\item \ui{Vererbbare übergeordnete Berechtigungen übernehmen} abschalten: Das Programm fragt, ob die geerbten Einträge kopiert oder entfernt werden. Kopieren ist der sichere Weg.
+\end{itemize}
+
+\subsection*{Skripts}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Hinzufügen...}, \ui{Bearbeiten...} & \ui{Skriptname} und \ui{Skriptparameter}. \ui{Durchsuchen...} bietet an, die Datei in die Richtlinie zu kopieren. Das ist richtig so, dann ist sie auf jedem Domänencontroller. \\
+\ui{Nach oben}, \ui{Nach unten} & Reihenfolge \\
+\ui{Dateien anzeigen...} & Netzwerkpfad des Skriptordners \\
+\end{longtab}
+\begin{tab}{L{38mm}L{48mm}L{60mm}}{\textbf{Skript} & \textbf{Läuft unter} & \textbf{Beachten}}
+Starten, Herunterfahren & Konto des Computers & sieht keine Laufwerke der Benutzer, darf aber alles am Computer \\
+Anmelden, Abmelden & Benutzer & hat nur dessen Rechte \\
+\end{tab}
+Greift ein Startskript auf eine Freigabe zu, braucht die Gruppe \prog{Domain Computers} dort Leserecht. Verwenden Sie immer Netzwerkpfade, nie Laufwerksbuchstaben.
+
+\subsection*{Softwareinstallation}
+Neues Paket: Kapitel~\ref{ch:software}. Danach zeigt ein Doppelklick die Eigenschaften:
+\begin{longtab}{L{78mm}L{70mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Produktinformationen} & Version, Sprache, Plattform, wie sie im Paket stehen \\
+\ui{Bereitstellungsart} & \ui{Zugewiesen}: kommt von selbst. \ui{Veröffentlicht}: steht zur Auswahl bereit. \\
+\ui{Anwendung bei Dateierweiterungsaktivierung automatisch installieren} & Ein Doppelklick auf eine passende Datei holt das Programm. \\
+\ui{Anwendung deinstallieren, wenn sie außerhalb des Verwaltungsbereichs liegt} & Verlässt der Computer die OU, verschwindet das Programm. Gut für Lizenzen, die nur eine Abteilung hat. \\
+\ui{Installationsbenutzeroberfläche}: \ui{Standard}, \ui{Maximum} & wie viel der Benutzer beim Installieren sieht \\
+\end{longtab}
+
+\subsection*{Ordnerumleitung}
+\begin{longtab}{L{84mm}L{64mm}}{\textbf{Register Ziel} & \textbf{Bedeutung}}
+\ui{Es wurden keine Administratorrichtlinien angegeben} & keine Umleitung \\\addlinespace
+\ui{Standard - Leitet alle Ordner auf den gleichen Pfad um.} & ein Pfad für alle, mit \prog{\%USERNAME\%} darin \\\addlinespace
+\ui{Erweitert - Gibt Pfade für verschiedene Benutzergruppen an.} & je Gruppe ein Pfad, etwa Kiel auf \prog{kiel1} und die Zentrale auf \prog{srv2} \\\addlinespace
+\ui{Dem Ordner Eigene Dateien folgen} & nur bei \ui{Eigene Bilder}: liegt darin \\\addlinespace
+\textbf{Register Einstellungen} & \\
+\ui{Dem Benutzer exklusive Zugriffsrechte für ... erteilen} & Nur der Benutzer kommt hinein. Haben Sie den Ordner selbst angelegt und gehört er nicht dem Benutzer, scheitert die Umleitung mit diesem Haken. \\\addlinespace
+\ui{Inhalt von ... an den neuen Ort verschieben} & nimmt vorhandene Dateien mit. Bei der ersten Anmeldung Zeit einplanen. \\\addlinespace
+\ui{Ordner nach Entfernen der Richtlinie am neuen Ort belassen} & Fällt die Richtlinie weg, bleibt alles auf dem Server. \\\addlinespace
+\ui{Ordner nach Entfernen der Richtlinie zurück an den Ort des lokalen Benutzerprofils umleiten} & Dateien kommen auf den Computer zurück. \\
+\end{longtab}
+\begin{tab}{L{38mm}L{110mm}}{\textbf{Ordner} & \textbf{Empfehlung}}
+Eigene Dateien & ja, der wichtigste \\
+Desktop & ja, wenn die Leute dort Dateien ablegen \\
+Anwendungsdaten & nein, bremst viele Programme \\
+Startmenü & nein, unter aktuellem Windows ohne Nutzen \\
+\end{tab}
+Notebooks brauchen dazu \emph{Offlinedateien}, sonst ist unterwegs alles weg. Aktuelles Windows schaltet das für umgeleitete Ordner selbst ein.
+
+\subsection*{Administrative Vorlagen}
+Eine Vorlage hat drei Stellungen:
+\begin{tab}{L{36mm}L{112mm}}{\textbf{Stellung} & \textbf{Bedeutung}}
+\ui{Nicht konfiguriert} & Diese Richtlinie sagt nichts. \\
+\ui{Aktiviert} & Die Regel gilt, mit den Werten darunter. \\
+\ui{Deaktiviert} & Das Gegenteil gilt ausdrücklich. \\
+\end{tab}
+Viele Namen enthalten schon ein \emph{Nicht}. \emph{Ausführen nicht anzeigen: deaktiviert} heißt also: anzeigen. Lesen Sie das Register \ui{Erklärung}. Mit \ui{Vorherige Richtlinie} und \ui{Nächste Richtlinie} blättern Sie weiter.
+
+Die Vorlagen sind die von Windows 2000. Das genügt für die Einstellungen unten, die bis heute wirken. Für alles, was neuer ist, setzen Sie den Registrierungswert mit einem Start- oder Anmeldeskript.
+\begin{longtab}{L{58mm}L{90mm}}{\textbf{Zweck} & \textbf{Registrierungswert}}
+\multicolumn{2}{@{}l}{\textbf{Benutzer}, unter \prog{HKCU\textbackslash Software\textbackslash Policies\textbackslash Microsoft\textbackslash Windows\textbackslash Control Panel\textbackslash Desktop}} \\
+Bildschirmschoner einschalten & \prog{ScreenSaveActive} = 1 (Text) \\
+nach so vielen Sekunden & \prog{ScreenSaveTimeOut} = 600 (Text) \\
+Kennwort beim Aufwachen & \prog{ScreenSaverIsSecure} = 1 (Text) \\
+welcher & \prog{SCRNSAVE.EXE} = \prog{scrnsave.scr} \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Benutzer}, unter \prog{HKCU\textbackslash Software\textbackslash Microsoft\textbackslash Windows\textbackslash CurrentVersion\textbackslash Policies\textbackslash Explorer}} \\
+Systemsteuerung sperren & \prog{NoControlPanel} = 1 \\
+\emph{Ausführen} entfernen & \prog{NoRun} = 1 \\
+Laufwerke ausblenden & \prog{NoDrives}, Summe: A=1, B=2, C=4, D=8, E=16 \\
+Zugriff auf Laufwerke sperren & \prog{NoViewOnDrive}, gleiche Zahlen \\
+automatische Wiedergabe aus & \prog{NoDriveTypeAutoRun} = 255 \\
+Herunterfahren entfernen & \prog{NoClose} = 1 \\
+Netzlaufwerke verbinden sperren & \prog{NoNetConnectDisconnect} = 1 \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Benutzer}, unter \prog{HKCU\textbackslash Software\textbackslash Microsoft\textbackslash Windows\textbackslash CurrentVersion\textbackslash Policies\textbackslash System}} \\
+Task-Manager sperren & \prog{DisableTaskMgr} = 1 \\
+Registrierungs-Editor sperren & \prog{DisableRegistryTools} = 1 \\
+Hintergrundbild vorgeben & \prog{Wallpaper} = Netzwerkpfad zum Bild \\\addlinespace
+\multicolumn{2}{@{}l}{\textbf{Computer}, unter \prog{HKLM\textbackslash Software\textbackslash Policies\textbackslash Microsoft\textbackslash Windows}} \\
+Abstand der Auffrischung & \prog{System\textbackslash GroupPolicyRefreshTime}, Minuten \\
+Loopback & \prog{System\textbackslash UserPolicyMode} = 1 oder 2 \\
+Updates automatisch laden und installieren & \prog{WindowsUpdate\textbackslash AU\textbackslash AUOptions} = 4 \\
+an welchem Tag, um welche Uhrzeit & \prog{ScheduledInstallDay} (0 = täglich, 1 = Sonntag), \prog{ScheduledInstallTime} (Stunde), im selben Schlüssel \\
+nie neu starten, solange jemand arbeitet & \prog{NoAutoRebootWithLoggedOnUsers} = 1, im selben Schlüssel \\
+\end{longtab}
+\begin{achtung}
+Sperren wie \emph{Kein Task-Manager} sind Bequemlichkeit, kein Schutz. Wirklich begrenzt wird jemand nur dadurch, dass er kein Administrator ist.
+\end{achtung}
+
+% =====================================================================
+\section{Fertige Richtlinien für Berg \& Kurz}\label{sec:gpobeispiele}
+Jede hat genau einen Zweck und einen Namen, der ihn nennt. \textbf{C} heißt Computerteil, \textbf{B} Benutzerteil. Deaktivieren Sie jeweils den anderen Teil.
+\begin{longtab}{L{8mm}L{48mm}L{44mm}L{44mm}}{ & \textbf{Name} & \textbf{Hängt an} & \textbf{Zweck}}
+C & Default Domain Policy & Domäne & Kennwortregeln, sonst nichts \\
+C & Protokolle und Überwachung & Domäne & Größe, Anmeldungen \\
+C & Hinweis vor der Anmeldung & \prog{Computer} & Telefonnummer der Betreuung \\
+C & Lokale Administratoren & \prog{Computer} & \prog{PC-Betreuung} \\
+C & CA-Zertifikat und WLAN & \prog{Computer} & Vertrauen, WLAN-Profil \\
+C & Software 7-Zip & \prog{Computer} & Programm verteilen \\
+C & Drucker Flur & \prog{Computer} & Drucker einrichten \\
+C & Notebooks & \prog{Computer}, WMI-Filter & mehr gespeicherte Anmeldungen \\
+B & Bildschirmsperre & \prog{Benutzer} & zehn Minuten \\
+B & Laufwerke Vertrieb & \prog{Vertrieb} & \prog{V:} \\
+B & Eigene Dateien & \prog{Benutzer} & Umleitung nach \prog{srv2} \\
+C+B & Werkstattplatz & \prog{Computer/Werkstatt} & eingeschränkte Oberfläche, Loopback \\
+\end{longtab}
+
+\subsection*{1. Hinweis vor der Anmeldung}
+\begin{enumerate}
+\item Richtlinie an \prog{Computer} anlegen, \ui{Sicherheitsoptionen} öffnen.
+\item \ui{Nachrichtentitel für Benutzer, die sich anmelden wollen}: \emph{Berg \& Kurz}.
+\item \ui{Nachricht für Benutzer, die sich anmelden wollen}: \emph{Hilfe: Telefon 110 intern. Nur für Mitarbeitende.}
+\end{enumerate}
+\textbf{Prüfen:} Neustart, \key{Strg+Alt+Entf}: Das Fenster erscheint. \textbf{Zurück:} beide Texte leeren, wirken lassen, erst dann löschen.
+
+\subsection*{2. Protokolle und Überwachung}
+\begin{enumerate}
+\item \ui{Einstellungen für Ereignisprotokolle}: Anwendung und System 32\,768, Sicherheit 131\,072 Kilobytes.
+\item \ui{Überwachungsrichtlinien}: Anmeldeereignisse, Kontenverwaltung und Richtlinienänderungen, jeweils beide Haken.
+\end{enumerate}
+\textbf{Prüfen:} am Client dreimal falsch anmelden. In der Ereignisanzeige von Windows, Protokoll \emph{Sicherheit}, stehen Einträge mit der Kennung 4625, erfolgreiche Anmeldungen mit 4624.
+
+\subsection*{3. Bildschirmsperre}
+\begin{enumerate}
+\item Richtlinie an \prog{Benutzer}, Benutzerteil, \ui{Administrative Vorlagen}, \emph{Systemsteuerung}, \emph{Anzeige}.
+\item Bildschirmschoner \ui{Aktiviert}, Kennwortschutz \ui{Aktiviert}, Zeitlimit \ui{Aktiviert} mit 600.
+\end{enumerate}
+\textbf{Ohne ADM-Dateien} als Anmeldeskript:
+\begin{lstlisting}
+@echo off
+set K=HKCU\Software\Policies\Microsoft\Windows\Control Panel\Desktop
+reg add "%K%" /v ScreenSaveActive /d 1 /f
+reg add "%K%" /v ScreenSaverIsSecure /d 1 /f
+reg add "%K%" /v ScreenSaveTimeOut /d 600 /f
+reg add "%K%" /v SCRNSAVE.EXE /d scrnsave.scr /f
+\end{lstlisting}
+Darf der Benutzer in diesen Zweig nicht schreiben, scheitert das Skript; aktuelles Windows schützt ihn. Nehmen Sie dann die Vorlage.
+\textbf{Prüfen:} zehn Minuten warten. Ein Video hält den Bildschirmschoner an, das ist kein Fehler.
+
+\subsection*{4. Notebooks}
+\begin{enumerate}
+\item WMI-Filter \prog{Nur Notebooks} mit \prog{SELECT * FROM Win32\_Battery} (Kapitel~\ref{ch:gpo}).
+\item Richtlinie an \prog{Computer}, Filter zuweisen.
+\item \ui{Sicherheitsoptionen}: \ui{Anzahl zwischenzuspeichernder vorheriger Anmeldungen} 5.
+\end{enumerate}
+\textbf{Prüfen:} \prog{gpresult /r} nennt sie am Notebook unter den angewendeten, am Tisch-PC unter den herausgefilterten. Am Notebook Kabel ziehen, WLAN aus, anmelden.
+
+\subsection*{5. Dienstkonten dürfen sich nicht an den Bildschirm setzen}
+\begin{enumerate}
+\item Gruppe \prog{Dienstkonten} anlegen, \prog{scanner} aufnehmen.
+\item Richtlinie an \prog{Computer}: \ui{Zuweisen von Benutzerrechten}, \ui{Lokale Anmeldung verweigern}: \prog{Dienstkonten}.
+\end{enumerate}
+\textbf{Prüfen:} Anmelden als \prog{scanner} wird abgelehnt, der Scanner legt weiter Dateien ab. Kontrollieren Sie vorher, dass Sie selbst nicht in der Gruppe sind.
+
+\subsection*{6. Der Werkstattplatz}
+Vier Personen, ein Computer, ölige Finger. Jeder soll nur das Auftragsprogramm und den Browser sehen.
+\begin{enumerate}
+\item OU \prog{Werkstatt} unter \prog{Computer} anlegen, \prog{pc01} hineinverschieben.
+\item Richtlinie \prog{Werkstattplatz} verknüpfen. Im Computerteil Loopback auf \emph{Ersetzen}.
+\item Im Benutzerteil: Systemsteuerung sperren, \emph{Ausführen} entfernen, automatische Wiedergabe aus.
+\item \ui{Anzahl zwischenzuspeichernder vorheriger Anmeldungen}: 10.
+\end{enumerate}
+\textbf{Prüfen:} Clara meldet sich an \prog{pc01} an: Systemsteuerung gesperrt. An ihrem eigenen Computer: offen. \textbf{Zurück:} \prog{pc01} in die OU \prog{Computer} verschieben, neu starten.
+
+\subsection*{7. Ordner auf allen Computern schützen}
+Das Auftragsprogramm liegt in \file{C:\textbackslash Auftrag} und braucht dort Schreibrecht für alle, nur die Datei mit den Preisen nicht.
+\begin{enumerate}
+\item \ui{Dateisystem}, \ui{Datei hinzufügen...}: \prog{C:\textbackslash Auftrag}. Benutzer: \ui{Ändern}. Vererbung: übermitteln.
+\item Noch einmal: \prog{C:\textbackslash Auftrag\textbackslash preise.dat}. Benutzer: nur \ui{Lesen}. Vererbbare Berechtigungen nicht übernehmen.
+\end{enumerate}
+\textbf{Prüfen:} als Georg eine Datei anlegen (geht) und \file{preise.dat} ändern (geht nicht). \prog{icacls C:\textbackslash Auftrag} zeigt die Rechte.
+
+\subsection*{8. Updates nachts}
+Als Startskript, denn die alten Vorlagen kennen Windows Update noch nicht vollständig:
+\begin{lstlisting}
+@echo off
+set K=HKLM\Software\Policies\Microsoft\Windows\WindowsUpdate\AU
+reg add "%K%" /v NoAutoUpdate /t REG_DWORD /d 0 /f
+reg add "%K%" /v AUOptions /t REG_DWORD /d 4 /f
+reg add "%K%" /v ScheduledInstallDay /t REG_DWORD /d 0 /f
+reg add "%K%" /v ScheduledInstallTime /t REG_DWORD /d 12 /f
+reg add "%K%" /v NoAutoRebootWithLoggedOnUsers /t REG_DWORD /d 1 /f
+\end{lstlisting}
+Zwölf Uhr mittags, weil die Computer nachts aus sind. \textbf{Prüfen:} In den Windows-Einstellungen unter Update steht, dass die Organisation Einstellungen verwaltet.
+
+\subsection*{9. Inventar ganz nebenbei}
+Ein Startskript schreibt je Computer eine Zeile in eine Datei auf dem Server.
+\begin{lstlisting}
+@echo off
+set Z=\\srv2\Inventar$\%COMPUTERNAME%.txt
+powershell -NoProfile -Command "$c=Get-CimInstance Win32_ComputerSystem;" ^
+ "$b=Get-CimInstance Win32_BIOS;$o=Get-CimInstance Win32_OperatingSystem;" ^
+ "'{0};{1};{2};{3};{4}' -f $env:COMPUTERNAME,$c.Model,$b.SerialNumber,$o.Caption,(Get-Date)" > "%Z%"
+\end{lstlisting}
+Die Freigabe \prog{Inventar\$} braucht Schreibrecht für \prog{Domain Computers}, nicht für Benutzer. \textbf{Prüfen:} ein Neustart, eine Datei.
+
+% =====================================================================
+\section{Sicher arbeiten: die Teststrecke}
+\begin{enumerate}
+\item OU \prog{Test} mit einem Testcomputer und einem Testbenutzer.
+\item Alle Richtlinien sichern: \prog{gpmc}, \ui{Gruppenrichtlinienobjekte\then Alle sichern...}.
+\item Neue Richtlinie nur an \prog{Test} verknüpfen. Zweimal neu starten, prüfen.
+\item An eine Abteilung verknüpfen, einen Tag warten.
+\item An alle verknüpfen. Datum und Grund ins Betriebsheft.
+\end{enumerate}
+\begin{achtung}
+Drei Einstellungen können Sie selbst aussperren: \ui{Lokal anmelden}, \ui{Auf diesen Computer vom Netzwerk aus zugreifen} und \ui{Eingeschränkte Gruppen} mit leerer Mitgliederliste. Ist es passiert: Verknüpfung auf dem Server deaktivieren, den richtigen Wert in einer neuen Richtlinie ausdrücklich setzen, Computer neu starten.
+\end{achtung}
+
+\section{Fehlersuche Schritt für Schritt}
+\begin{enumerate}
+\item \textbf{Kommt überhaupt etwas an?} \prog{gpresult /r} als Benutzer und einmal als Administrator. Ohne Administratorrechte fehlt der Computerteil.
+\item \textbf{Steht sie unter den angewendeten?} Dann ist die Einstellung falsch oder wird überschrieben: \prog{gpresult /h bericht.html} nennt die \emph{ausschlaggebende} Richtlinie.
+\item \textbf{Steht sie unter den herausgefilterten?} Der Grund steht dabei.
+\item \textbf{Steht sie gar nicht da?} Falsche OU, Verknüpfung deaktiviert oder falscher Teil.
+\item \textbf{Gar keine Richtlinie?} Namen, Uhrzeit, SYSVOL prüfen.
+\end{enumerate}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{gpresult sagt} & \textbf{Bedeutung}}
+Nicht angewendet (Leer) & In diesem Teil steht nichts. Oft wurde der andere Teil bearbeitet. \\\addlinespace
+Verweigert (Sicherheit) & Das Konto darf sie nicht übernehmen: Sicherheitsfilterung. Der \emph{Computer} muss sie zusätzlich lesen dürfen. \\\addlinespace
+Verweigert (WMI-Filter) & Die Abfrage trifft nicht zu. \\\addlinespace
+Deaktiviert (GPO) & Dieser Teil ist in den Eigenschaften abgeschaltet. \\
+\end{longtab}
+\begin{longtab}{L{20mm}L{58mm}L{68mm}}{\textbf{Ereignis} & \textbf{Bedeutet} & \textbf{Prüfen}}
+1058 & \file{gpt.ini} nicht lesbar & \prog{dir \textbackslash\textbackslash firma.example\textbackslash sysvol}. Fehlt der Ordner auf \emph{einem} Server: \prog{sysvolmgr}. \\\addlinespace
+1030 & Liste der Richtlinien nicht lesbar & Anmeldung am Domänencontroller, Uhrzeit \\\addlinespace
+1129 & kein Domänencontroller erreichbar & Netz beim Start noch nicht da: Kabel statt WLAN, \prog{SyncForegroundPolicy} \\\addlinespace
+1006 & Anmeldung am Verzeichnis gescheitert & Kennwort des Benutzers während der Sitzung geändert: neu anmelden \\\addlinespace
+1085 & eine Erweiterung ist gescheitert & Der Text nennt, welche: Software, Skripts, Ordnerumleitung. \\\addlinespace
+108 & Software nicht installiert & Netzwerkpfad, Leserecht für \prog{Domain Computers}, Paket von Hand testen \\
+\end{longtab}
+Die Einträge stehen am Client in der Ereignisanzeige unter \emph{System}. Ausführlicher ist \emph{Anwendungs- und Dienstprotokolle, Microsoft, Windows, GroupPolicy, Betriebsbereit}.
+
+Am Server helfen:
+\begin{lstlisting}
+sudo samba-tool gpo listall                 # alle Objekte
+sudo samba-tool gpo getlink "OU=Vertrieb,OU=Benutzer,OU=Firma,DC=firma,DC=example"
+sudo samba-tool gpo listcontainers "{KENNUNG}"   # wo verknüpft?
+sudo samba-tool ntacl sysvolcheck           # Rechte in SYSVOL in Ordnung?
+\end{lstlisting}
+
+% =====================================================================
+\chapter{Alle Sicherheitseinstellungen}\label{ch:gpowerte}
+Dieses Kapitel ist zum Nachschlagen. Es enthält jede Einstellung, die der Editor unter \ui{Sicherheitseinstellungen} anbietet, mit dem Schlüssel, unter dem sie gespeichert wird. Die Empfehlungen passen zu einem Büro wie Berg \& Kurz mit aktuellem Windows. Verlangen Verträge oder Ihre Branche etwas anderes, gilt das.
+\begin{hinweis}
+\textbf{Weniger ist mehr.} Setzen Sie nur, was Sie begründen können. Jede Einstellung, die Sie definieren, müssen Sie später verstehen, wenn etwas nicht geht. Mit \emph{Nicht definieren} überlassen Sie Windows seine Vorgabe, und die ist heute meist gut.
+\end{hinweis}
+\subsection*{Ein guter Anfang}
+Wenn Sie nur zehn Einstellungen setzen, dann diese:
+\begin{tab}{L{92mm}L{56mm}}{\textbf{Einstellung} & \textbf{Wert}}
+Minimale Kennwortlänge & 12 \\
+Maximales Kennwortalter & 0 \\
+Kontensperrungsschwelle, Sperrdauer, Zähler & 10, 15 Minuten, 15 Minuten \\
+Anmeldeereignisse überwachen & Erfolgreich, Fehlgeschlagen \\
+Kontenverwaltung überwachen & Erfolgreich, Fehlgeschlagen \\
+Maximale Größe des Sicherheitsprotokolls & 131\,072 Kilobytes \\
+LAN Manager-Authentifizierungsebene & Nur NTLMv2-Antworten senden \\
+Weitere Einschränkungen für anonyme Verbindungen & Aufzählung nicht zulassen \\
+Serverkommunikation digital signieren (wenn möglich) & Aktiviert \\
+Lokale Anmeldung verweigern & \prog{Dienstkonten} \\
+\end{tab}
+\input{gpo-werte-de}

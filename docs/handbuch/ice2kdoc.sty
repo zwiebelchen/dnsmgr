@@ -55,3 +55,8 @@
 \newtcolorbox{firma}[1]{breakable,enhanced,colback=yellow!7,colframe=orange!75!black,boxrule=0pt,leftrule=3pt,arc=0pt,fonttitle=\sffamily\bfseries,coltitle=orange!60!black,colbacktitle=yellow!7,title={Berg \& Kurz: #1},left=8pt,top=2pt,bottom=4pt}
 % Rezept: {Ich will ...}
 \newcommand{\rezept}[1]{\needspace{45mm}\section{#1}}
+% Eine Gruppenrichtlinie: {Name}{Schlüssel}{Werte}{Was}{Empfehlung}{Vorsicht oder leer}
+\newcommand{\richtlinie}[6]{\par\needspace{26mm}\addvspace{9pt}{\sffamily\bfseries\color{ice}\raggedright #1\par}\nopagebreak\vspace{1pt}%
+{\footnotesize\raggedright\ttfamily #2\par}\nopagebreak\vspace{2pt}%
+#4\par\nopagebreak\vspace{2pt}\begin{tabular}{@{}>{\sffamily\footnotesize\bfseries}p{23mm}@{\hspace{2mm}}>{\raggedright\arraybackslash}p{126mm}@{}}%
+\if\relax\detokenize{#3}\relax\else Werte & #3 \\\fi Empfehlung & #5 \\\if\relax\detokenize{#6}\relax\else Vorsicht & #6 \\\fi\end{tabular}\par}
