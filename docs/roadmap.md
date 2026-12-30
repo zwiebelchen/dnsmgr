@@ -84,7 +84,7 @@ vorgezogen und ausdrücklich dokumentiert.
 | 11 | Fein abgestufte Kennwortrichtlinien (PSO) – in dsadmin ab 2008, native Samba-PSOs, Benutzer/globale Sicherheitsgruppen, wirksame Richtlinie, Rückleseprüfung; Modelltest bestanden, GUI-/AD-Anmeldetests offen |
 | 12 | Gruppenrichtlinien-Einstellungen und RSoP |
 | 13 | AD-Papierkorb, soweit Samba unterstützt |
-| 14 | Managed Service Accounts |
+| 14 | Einzelhost-MSA (ab 2008 R2) – lesendes Inventar in dsadmin; native Erstellung/Host-Verknüpfung nicht unterstützt durch Sambas service-account-CLI, offen |
 | 15 | NPS/RADIUS mit EAP-TLS |
 | 16 | RD-Gateway und Verbindungsbroker (RemoteApp erweitern) |
 | 17 | Failover-Cluster-Verwaltung |
@@ -104,7 +104,7 @@ vorgezogen und ausdrücklich dokumentiert.
 | 26 | Deduplizierung |
 | 27 | Arbeitsordner / Dateisynchronisation |
 | 28 | Web Application Proxy |
-| 29 | Gruppengesteuerte Dienstkonten (gMSA), soweit unterstützt |
+| 29 | Gruppengesteuerte Dienstkonten (gMSA) – native Verwaltung in dsadmin ab 2012 mit KDS-Ersteinrichtung, Anlegen, DNS-Name, Abrufberechtigungen, Löschen, Rückleseprüfung; Modelltest bestanden, GUI-/Dienstanmeldung offen |
 | 30 | AD-Claims und dynamische Zugriffssteuerung |
 | 31 | SMB3-Verschlüsselung, Multichannel, Continuous Availability (Fähigkeit prüfen) |
 

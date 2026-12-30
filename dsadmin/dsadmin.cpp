@@ -135,6 +135,7 @@ static PolicyState determinePolicyState(const AdmPolicy& pol, const std::string&
 #include "../common/mmc/ask.h"
 #include "../common/exchange/exchange.h"
 #include "../common/edition/edition.h"
+#include "msa.h"
 
 // Zwischendateien in einem eigenen Ordner, den nur der Benutzer (und root)
 // lesen kann; feste Namen in /tmp könnten andere Benutzer unterschieben.
@@ -2254,7 +2255,10 @@ static std::vector<LdapChildInfo> ldapListChildren(const FXString& containerFull
 		// multimap haengt gleiche Schluessel in Einfuegereihenfolge an --
 		// ldapsearch liefert objectClass von "top" bis zur speziellsten.
 		auto range = rec.equal_range("objectclass");
-		for (auto it = range.first; it != range.second; ++it) ci.objectClass = it->second;
+		for (auto it = range.first; it != range.second; ++it) {
+			if (!msa::managedClass(ci.objectClass) || msa::managedClass(it->second))
+				ci.objectClass = it->second;
+		}
 		out.push_back(ci);
 	};
 	for (auto& l : splitLines(raw)) {
@@ -2285,7 +2289,8 @@ static void enrichFromLdap(std::vector<DirObject>& objects, const FXString& cont
 		// Die Klassifizierung aus samba-tool kennt Container nur am Namen --
 		// die echte Objektklasse ist verlaesslicher (z.B. ist
 		// CN=Infrastructure ein infrastructureUpdate, kein Container).
-		if (obj.type == OBJ_OTHER && isContainerClass(ci.objectClass)) obj.type = OBJ_CONTAINER;
+		if (msa::managedClass(ci.objectClass)) obj.type = OBJ_OTHER;
+		else if (obj.type == OBJ_OTHER && isContainerClass(ci.objectClass)) obj.type = OBJ_CONTAINER;
 		else if (obj.type == OBJ_CONTAINER && !ci.objectClass.empty() && !isContainerClass(ci.objectClass)) obj.type = OBJ_OTHER;
 	}
 }
@@ -10449,7 +10454,7 @@ public:
 	long onFind(FXObject*, FXSelector, void*) {
 		std::string name = trimStr(nameField->getText().text());
 		std::string desc = trimStr(descField->getText().text());
-		std::string filter = "(&(|(objectClass=user)(objectClass=group)(objectClass=contact))(!(objectClass=computer))";
+		std::string filter = "(&(|(objectClass=user)(objectClass=group)(objectClass=contact))(!(objectClass=computer))(!(objectClass=msDS-ManagedServiceAccount))(!(objectClass=msDS-GroupManagedServiceAccount))(!(objectClass=msDS-DelegatedManagedServiceAccount))";
 		if (!name.empty()) {
 			std::string n = ldapFilterEscape(name);
 			filter += "(|(cn=*" + n + "*)(sAMAccountName=*" + n + "*)(displayName=*" + n + "*))";
@@ -10629,6 +10634,7 @@ static std::string rdnEscape(const std::string& v) {
 #include "w2003.h"
 
 #include "psopanel.h"
+#include "msapanel.h"
 
 static bool isOU(const FXString& relDN);
 
@@ -10682,7 +10688,7 @@ public:
 		ID_FIND,
 		ID_ADD_TO_GROUP, ID_NEW_CONTACT, ID_NEW_DYNGROUP, ID_CONTACT_PROPS, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK,
 		ID_ENABLE_ACCOUNT, ID_DISABLE_ACCOUNT, ID_RESET_COMPUTER, ID_COPY_USER, ID_OPSMASTER, ID_FILTER,
-		ID_NEW_QUERY, ID_NEW_QFOLDER, ID_EDIT_QUERY, ID_EXPORT_QUERY, ID_IMPORT_QUERY, ID_DELETE_QUERY, ID_RENAME_QUERY, ID_MULTI_PROPS, ID_PSO
+		ID_NEW_QUERY, ID_NEW_QFOLDER, ID_EDIT_QUERY, ID_EXPORT_QUERY, ID_IMPORT_QUERY, ID_DELETE_QUERY, ID_RENAME_QUERY, ID_MULTI_PROPS, ID_PSO, ID_MSA
 	};
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -10709,6 +10715,7 @@ public:
 	long onCopyUser(FXObject*, FXSelector, void*);
 	long onOpsMaster(FXObject*, FXSelector, void*);
 	long onPso(FXObject*, FXSelector, void*);
+	long onMsa(FXObject*, FXSelector, void*);
 	long onFilter(FXObject*, FXSelector, void*);
 	long onNewQuery(FXObject*, FXSelector, void*);
 	long onNewQueryFolder(FXObject*, FXSelector, void*);
@@ -10740,6 +10747,7 @@ public:
 
 FXDEFMAP(DsAdminWindow) DsAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_PSO, DsAdminWindow::onPso),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_MSA, DsAdminWindow::onMsa),
 	FXMAPFUNC(SEL_CHANGED, DsAdminWindow::ID_TREE, DsAdminWindow::onTreeChanged),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, DsAdminWindow::ID_TREE, DsAdminWindow::onTreeRightClick),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, DsAdminWindow::ID_LIST, DsAdminWindow::onListRightClick),
@@ -11021,7 +11029,9 @@ void DsAdminWindow::fillList() {
 			case OBJ_CONTAINER: typeName = "Container"; ic = icoFolder; break;
 			default: {
 				std::string cls = lowerCopy(obj.objectClass.text());
-				if (cls == "contact") { typeName = "Kontakt"; ic = icoUser; }
+				if (cls == "msds-groupmanagedserviceaccount") { typeName = "Gruppenverwaltetes Dienstkonto (gMSA)"; ic = icoServer; }
+				else if (msa::managedClass(cls)) { typeName = "Verwaltetes Dienstkonto"; ic = icoServer; }
+				else if (cls == "contact") { typeName = "Kontakt"; ic = icoUser; }
 				else if (cls == "volume") { typeName = "Freigegebener Ordner"; ic = icoFolder; }
 				else if (cls == "printqueue") { typeName = "Drucker"; ic = icoServer; }
 				else { typeName = obj.objectClass.empty() ? "Objekt" : obj.objectClass.text(); ic = icoFolder; }
@@ -11112,6 +11122,9 @@ void DsAdminWindow::treeMenu(FXMenuPane* menu) {
 	if (relDN.empty()) new FXMenuCommand(menu, "Betriebs&master...", NULL, this, ID_OPSMASTER);
 	if (domain.isDC && relDN.empty() && ice2kedition::tools() >= ice2kedition::Srv08)
 		new FXMenuCommand(menu, "Kennwortrichtlinien (&PSO)...", NULL, this, ID_PSO);
+	if (domain.isDC && ice2kedition::tools() >= ice2kedition::Srv08R2 &&
+	    (relDN.empty() || lowerCopy(relDN.text()) == "cn=managed service accounts"))
+		new FXMenuCommand(menu, "Verwaltete &Dienstkonten...", NULL, this, ID_MSA);
 	if (isOU(relDN)) {
 		new FXMenuCommand(menu, "V&erschieben...", NULL, this, ID_MOVE_OBJECT);
 		new FXMenuCommand(menu, "&Löschen", NULL, this, ID_DELETE_OBJECT);
@@ -11125,6 +11138,11 @@ void DsAdminWindow::treeMenu(FXMenuPane* menu) {
 
 void DsAdminWindow::listMenu(FXMenuPane* menu) {
 	const std::vector<DirObject> many = selectedObjects();
+	if (std::any_of(many.begin(),many.end(),[](const auto& o){return msa::managedClass(o.objectClass.text());})) {
+		if (ice2kedition::tools() >= ice2kedition::Srv08R2)
+			new FXMenuCommand(menu, "Verwaltete &Dienstkonten...", NULL, this, ID_MSA);
+		return;
+	}
 	if (many.size() > 1) {   // nur, was sich auf alle anwenden lässt
 		bool accounts = true, members = true, users = true;
 		for (auto& o : many) {
@@ -11145,6 +11163,10 @@ void DsAdminWindow::listMenu(FXMenuPane* menu) {
 	const int idx = selectedListIndex();
 	if (idx < 0) return;
 	const DirObject& obj = currentObjects[idx];
+	if (msa::managedClass(obj.objectClass.text())) {
+		if (ice2kedition::tools() >= ice2kedition::Srv08R2) new FXMenuCommand(menu, "Verwaltete &Dienstkonten...", NULL, this, ID_MSA);
+		return;
+	}
 	const std::string kind = adops::kindOf(obj);
 	const bool known = obj.type == OBJ_USER || obj.type == OBJ_GROUP || obj.type == OBJ_COMPUTER || obj.type == OBJ_OU ||
 	                   kind == "contact" || kind == "volume" || kind == "printqueue";
@@ -11269,6 +11291,14 @@ long DsAdminWindow::onResetComputer(FXObject*, FXSelector, void*) {
 	return 1;
 }
 
+long DsAdminWindow::onMsa(FXObject*, FXSelector, void*) {
+	if (ice2kedition::tools() >= ice2kedition::Srv08R2) {
+		msapanel::manage(this, domain);
+		onRefresh(NULL, 0, NULL);
+	}
+	return 1;
+}
+
 long DsAdminWindow::onPso(FXObject*, FXSelector, void*) {
 	if (ice2kedition::tools() >= ice2kedition::Srv08) psopanel::manage(this, domain);
 	return 1;
@@ -11356,6 +11386,10 @@ long DsAdminWindow::onDeleteObject(FXObject*, FXSelector, void*) {
 		DirObject obj;
 		if (!selectedObject(obj)) return 1;
 		objs.push_back(obj);
+	}
+	if (std::any_of(objs.begin(),objs.end(),[](const auto& o){return msa::managedClass(o.objectClass.text());})) {
+		ice2kui::error(this, MBOX_OK, "Active Directory", "Verwaltete Dienstkonten nur über die spezialisierte Dienstkontenverwaltung bearbeiten.");
+		return 1;
 	}
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts gelöscht werden."); return 1; }
 	if (objs.size() > 1) {
@@ -11453,6 +11487,7 @@ long DsAdminWindow::onListDoubleClick(FXObject*, FXSelector, void*) {
 		{ console->openChild(list->rowText(idx).section('\t', 0)); return 1; }
 	if (idx < 0 || idx >= (int)currentObjects.size()) return 1;
 	DirObject obj = currentObjects[idx];
+	if (msa::managedClass(obj.objectClass.text())) return onMsa(NULL,0,NULL);
 	switch (obj.type) {
 		case OBJ_USER:
 			return onUserProperties(NULL, 0, NULL);
@@ -11482,6 +11517,10 @@ long DsAdminWindow::onMoveObject(FXObject*, FXSelector, void*) {
 		DirObject obj;
 		if (!selectedObject(obj)) return 1;
 		objs.push_back(obj);
+	}
+	if (std::any_of(objs.begin(),objs.end(),[](const auto& o){return msa::managedClass(o.objectClass.text());})) {
+		ice2kui::error(this, MBOX_OK, "Active Directory", "Verwaltete Dienstkonten nur über die spezialisierte Dienstkontenverwaltung bearbeiten.");
+		return 1;
 	}
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts verschoben werden."); return 1; }
 
@@ -11518,6 +11557,10 @@ long DsAdminWindow::onMoveObject(FXObject*, FXSelector, void*) {
 long DsAdminWindow::onRenameObject(FXObject*, FXSelector, void*) {
 	DirObject obj;
 	if (!selectedObject(obj)) return 1;
+	if (msa::managedClass(obj.objectClass.text())) {
+		ice2kui::error(this, MBOX_OK, "Active Directory", "Verwaltete Dienstkonten nur über die spezialisierte Dienstkontenverwaltung bearbeiten.");
+		return 1;
+	}
 	const bool inTree = !console->listSide();
 	if (!g_haveRoot) { ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte kann nichts umbenannt werden."); return 1; }
 

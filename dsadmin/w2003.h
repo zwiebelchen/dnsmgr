@@ -53,7 +53,8 @@ static std::vector<DirObject> run(const DomainInfo& dom, const sq::Query& q, std
 	for (auto& r : recs) {
 		std::string cls;
 		auto range = r.equal_range("objectclass");
-		for (auto it = range.first; it != range.second; ++it) cls = lowerCopy(it->second);
+		for (auto it = range.first; it != range.second; ++it)
+			if (!msa::managedClass(cls) || msa::managedClass(it->second)) cls = lowerCopy(it->second);
 		ObjType t = cls == "user" ? OBJ_USER : cls == "computer" ? OBJ_COMPUTER : cls == "group" ? OBJ_GROUP : cls == "organizationalunit" ? OBJ_OU
 		          : isContainerClass(cls) ? OBJ_CONTAINER : OBJ_OTHER;
 		DirObject o = dirObjectFromDn(ldifFirst(r, "dn"), dom, t, ldifFirst(r, "sAMAccountName"));

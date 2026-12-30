@@ -843,3 +843,71 @@ confirmation, safe-name restrictions, pre-write local reread and
 post-write verification apply; no cross-DC transaction or changes to
 the default domain policy. See the English manual for operation and
 limitations. Model tests pass; FOX build and real domain testing pending.
+
+### Verwaltete Dienstkonten (MSA/gMSA)
+
+**Domänenwurzel oder Managed Service Accounts → Vorgang → Verwaltete
+Dienstkonten...** (Werkzeugprofil ab Server 2008 R2; ab 2012 gMSA).
+Vorhandene Einzelhost-MSA ausschließlich lesen. Sambas native
+`service-account`-CLI in 4.25 erstellt nur gruppenverwaltete Konten, keine
+klassischen sMSA. Keine Simulation als normale Benutzer/Computer.
+gMSA-Schreibaktionen benötigen tatsächliche Domänen- und
+Gesamtstrukturfunktionsebene 2012 oder höher, lokalen lesbaren AD-DC,
+Root-Rechte und vorhandene native Samba-Befehle. Keine automatische
+Funktionsebenenerhöhung oder Paketänderung.
+
+1. KDS-Schlüssel: nur Metadaten lesen/anzeigen, keinen Schlüsselinhalt.
+   Wenn eindeutig kein Schlüssel existiert, nach ausdrücklicher
+   Bestätigung den ersten mit `samba-tool domain kds root-key create`
+   erzeugen. Gesamtstrukturweit koordinieren, nicht auf jedem DC
+   erstellen. Keine Rückdatierung, Schlüsselrotation oder Löschung.
+   Vor Neuanlage von gMSA mindestens zehn Stunden seit Erstellung und
+   native Nutzbarkeitszeit abwarten; Replikation/Zeit auf allen DCs separat
+   prüfen. Unlesbare oder mehrdeutige Metadaten sperren die Neuanlage.
+2. Neue gMSA: Name ohne Dollarzeichen (1–15 ASCII-Buchstaben, Ziffern,
+   innere Bindestriche), eindeutiger DNS-Hostname in der Domäne,
+   Kennwortintervall 1–365 Tage (Vorschlag 30). Samba erzeugt die
+   verwalteten Kennwörter; die GUI zeigt sie nie. Native Standard-ACL
+   für den Domänenadministrator bleibt, zusätzliche Hosts werden nicht
+   automatisch berechtigt.
+3. Abruf erlauben/entziehen: sAMAccountName (Computer mit abschließendem
+   Dollarzeichen). Neue Freigaben nur an lokale Domänencomputer oder
+   eigens angelegte globale Sicherheitsgruppen mit höchstens 256
+   direkten Computermitgliedern, keine verschachtelten Gruppen,
+   primären Gruppenmitgliedschaften oder integrierten Gruppen (RID <1000).
+   Vor der Zuweisung DN und SID prüfen. Die künftige Gruppenmitgliedschaft
+   muss administrativ geschützt werden. Entzug einer direkt zugewiesenen,
+   eindeutig lesbaren lokalen Identität schließt weitere Zugriffswege,
+   gecachte Kennwörter oder bereits ausgestellte Tickets nicht aus.
+4. Details: Anmeldename, DN, DNS-Hostname, Intervall, SPNs und native
+   direkte Abrufberechtigungen. Keine Kennwörter, Hashes, KDS-Geheimnisse,
+   Keytabs oder beliebigen SDDL-Eingaben. DNS-Hostname ist änderbar;
+   Kennwortintervall nach Erstellung nicht. Löschung mit expliziter
+   Eingabe des Kontonamens (Dienstabhängigkeiten vorher prüfen).
+5. Lokale Vor-/Rückleseprüfung mit GUID, Änderungsstand und
+   Berechtigungsabgleich; keine verteilte Transaktion. Keine automatische
+   DNS-/SPN-Erstellung, Dienstinstallation, Windows-GPO oder Linux-
+   Dienstanmeldung. dMSA, sMSA-Schreibverwaltung und Integration von
+   Windows-/Linux-Diensten bleiben offen.
+
+Tests: `make test_msa && ./test_msa` und `make test_pso && ./test_pso`.
+Live-Abnahme: Testdomäne mit zwei DCs und Samba 4.25, Funktionsebenen
+mindestens 2012; KDS-Bestand prüfen, bei Bedarf einmalig Schlüssel
+erzeugen, Replikation und Wartezeit prüfen. Test-gMSA ohne neue
+Abrufberechtigte erstellen; getrennten Computer/eigene Computergruppe
+berechtigen, nicht berechtigten Computer und normale Benutzer ablehnen,
+Zugriff als Windows-Dienst oder Linux-Kerberos-Dienst testen. Berechtigungen
+entziehen, Dienst stoppen, gMSA gezielt löschen, Replikation prüfen. Kein
+Kennwort ausgeben. FOX-GUI-Build und Live-Abnahme stehen noch aus.
+
+English: use **Action → Verwaltete Dienstkonten** on the domain or
+Managed Service Accounts container. Standalone MSAs are inventory-only
+(2008 R2 profile); native gMSAs require the 2012+ profile, actual
+domain/forest levels and local Samba support. Explicit first KDS
+root-key creation (no backdating), ten-hour minimum waiting period,
+local verification, gMSA creation/DNS hostname edit/deletion and
+restricted computer/dedicated global computer-group retrieval grants.
+Never expose passwords, hashes, keytabs or root-key data. No automatic
+SPN/DNS provisioning, service enrollment, standalone-MSA or dMSA creation.
+Coordinate and test replication, credential use and removal on real
+Windows/Linux services. Model tests passed; FOX build/live test pending.
