@@ -781,22 +781,21 @@ Basisdatenträger sind Platten mit Partitionen, dynamische Datenträger entsprec
 Vor jeder Änderung zeigt das Programm die Befehle, die es ausführen wird. Lesen Sie diese Vorschau. Gelöschte oder formatierte Datenträger lassen sich nicht wiederherstellen. Die LVM-Befehle sind noch nicht auf echter Hardware erprobt.
 \end{achtung}
 
-\subsection*{SAN-Speicher, iSCSI und NVMe-oF}
-Die Schaltfläche \ui{SAN-Speicher / iSCSI / NVMe-oF...} in \prog{diskmgmt} und der Computerverwaltung zeigt FC-/iSCSI-Geräte, Multipath-Maps mit WWID, Größe, Zustand und Anzahl aktiver Pfade sowie einzelne Pfade mit Checker-Status. Voraussetzung sind je nach Umgebung separat eingerichtete \prog{open-iscsi} und \prog{multipath-tools}; die Konsole schaltet keine Dienste ungefragt ein.
+\subsection*{iSCSI-Initiator}
+\shot[0.55]{iscsi}{Eigenschaften von iSCSI-Initiator}
+Öffnen Sie \ui{Vorgang\then iSCSI-Initiator...}, ohne dass ein Datenträger markiert ist. Das Fenster entspricht dem von Windows Server 2008 R2.
 \begin{enumerate}
-\item Unter \ui{iSCSI-Ziele} das Portal angeben und \ui{Suchen / SendTargets} wählen. Neue Node-Einträge werden angelegt, vorhandene Einträge nicht überschrieben; keine automatische Anmeldung.
-\item Ziel und konfiguriertes iSCSI-Interface wählen und \ui{Ausgewähltes Ziel verbinden} bestätigen. Anmeldung nur an für diesen Initiator freigegebenen LUNs. CHAP und automatische Anmeldung beim Systemstart separat konfigurieren.
-\item Unter \ui{iSCSI-Sitzungen} eine aktive Sitzung auswählen und bei Bedarf neu einlesen. \ui{Aktualisieren} liest auch den Multipath-Zustand erneut.
+\item Geben Sie den Initiatornamen aus dem Register \ui{Konfiguration} auf dem Speicher frei.
+\item Unter \ui{Ziele} die Adresse des Speichers eintragen und \ui{Schnell verbinden...}. Bietet er mehrere Ziele an, wählen Sie eines aus und klicken auf \ui{Verbinden}.
+\item CHAP, einen bestimmten Adapter oder ein bestimmtes Portal stellen Sie beim Verbinden unter \ui{Erweitert...} ein. \ui{Multipfad aktivieren} verbindet über alle Portale.
 \end{enumerate}
-Erkannte FC-/iSCSI-/NVMe-oF-Pfade, unbekannte NVMe-Transporte, Multipath-Maps und beteiligte LVM-Gruppen (auch lokale PV-Platten in diesen Gruppen) sind in der normalen Datenträgerverwaltung bewusst nicht bearbeitbar. Vor einem Befehlsplan wird die Topologie nochmals geprüft; bei unklarer Lage wird die Aktion gesperrt. Das ist keine globale Storage-Sperre. LUN-Erstellung, Array-Verwaltung, FC-Zoning, Logout, Map-Flush und Cluster-Koordination erfolgen außerhalb dieser Konsole. Der Praxistest an echtem SAN steht aus.
+Ziele unter \ui{Bevorzugte Ziele} verbindet der Server nach jedem Neustart wieder. Einträge in \file{/etc/fstab} brauchen dafür die Option \prog{\_netdev}. \ui{Trennen} geht erst, wenn nichts mehr vom Ziel verwendet wird.
 
-\subsection*{NVMe-oF-Initiator}
-Im selben SAN-Dialog unter \ui{NVMe-oF-Pfade} Subsystem/NQN, Controller, Transport, Pfadadresse, State und ANA (soweit gemeldet), Host-NQN sowie Kernel-Multipath prüfen. Ausgewählten Controller über SMART/Health lesen. Namespace-/Partitionsinventar unter SAN-Geräte. Fehlendes nvme-cli nach APT-Vorschau und Bestätigung installieren.
-\begin{enumerate}
-\item Unter \ui{NVMe-oF-Ziele} Transport tcp oder rdma, literale Discovery-IP, Port (meist 4420) und optional lokale Quell-IP eingeben. Discovery ausdrücklich ausführen.
-\item Ausschließlich ausgewähltes zulässiges NVMe-Subsystem verbinden. Der Eintrag wird erneut geprüft. Nur für diesen Host zugewiesene Namespace-LUNs, weitere Pfade einzeln. Keine automatische Persistenz, Multipath-Umschaltung, Connect-All oder Disconnect.
-\end{enumerate}
-Nur isolierte vertrauenswürdige SAN-Netze ohne erforderliche TLS-/DH-CHAP-Einrichtung; unklare Sicherheit blockiert. FC-NVMe nur Inventar. Sysfs-Transportprüfung schützt Fabric-/unbekannte NVMe und beteiligte VGs; nachweislich lokale PCIe-NVMe bleiben bearbeitbar. Im Admin Center unter Speicher -- SAN / NVMe-oF nur Inventar. Keine LUN-Provisionierung, kein Zoning. Reale NVMe-oF-, ANA-/Failover- und GUI-Tests offen.
+\subsection*{MPIO, SAN-Datenträger und NVMe over Fabrics}
+\ui{MPIO...} zeigt Geräte mit mehreren Pfaden und den Zustand jedes Pfads; eingerichtet wird das in \file{/etc/multipath.conf}. \ui{SAN-Datenträger...} listet alles, was über Fibre Channel, iSCSI oder NVMe angeschlossen ist. \ui{NVMe over Fabrics...} sucht und verbindet Subsysteme über TCP oder RDMA, ohne Anmeldung und Verschlüsselung und nur bis zum nächsten Neustart.
+\begin{achtung}
+Datenträger aus dem SAN lassen sich in der Datenträgerverwaltung nicht partitionieren oder formatieren, weil andere Server sie ebenfalls verwenden können. Verbinden Sie nur, was für diesen Server freigegeben ist. Mit echten Zielen ist dieser Teil noch nicht getestet.
+\end{achtung}
 
 \section{Ressourcen-Manager für Dateiserver (fsrm)}\label{sec:fsrm}
 Das Programm kam mit Windows Server 2003 R2. Es begrenzt den Platz von Ordnern, hält unerwünschte Dateitypen fern und erstellt Berichte über den Bestand.
