@@ -61,19 +61,10 @@ verwalten, nicht die Cluster-Entscheidung selbst neu implementieren.
 
 ## Samba: konkrete Storage- und HA-Profile (Punkt 31)
 
-> **CTDB auf OCFS2/O2CB ist gesperrt.** CTDB hält seinen Cluster-Lock mit
-> POSIX-Sperren (`fcntl`). OCFS2 gibt sie mit dem Stack O2CB nur auf dem
-> eigenen Knoten weiter; clusterweit sind dort allein `flock`-Sperren. Zwei
-> getrennte Knoten könnten den Lock also gleichzeitig halten (Split-Brain).
-> Assistent, Worker und Admin Center richten deshalb weder O2CB noch CTDB
-> noch die davon abhängige Continuous Availability ein und starten CTDB
-> nicht. Status, Vorschau und Beenden gehen weiter. Frei wird die Sperre nur
-> mit dem Cluster-Stack `pcmk` (Pacemaker/DLM) in
-> `/sys/fs/ocfs2/cluster_stack`; den richtet ice2k noch nicht ein. Belege:
-> [ocfs2-users 2011](https://oss.oracle.com/pipermail/ocfs2-users/2011-January/004911.html),
-> [ocfs2-devel 2013](https://oss.oracle.com/pipermail/ocfs2-devel/2013-August/009270.html).
+> **Umgesetzt** als Assistent in den SMB-Einstellungen: [SMB.md](../common/haops/SMB.md). Der frühere
+> Sperrgrund (`fcntl` wirkt mit O2CB nur lokal) ist durch einen eigenen `flock`-Helfer behoben.
 
-CTDB + OCFS2 (mit DLM-Stack statt O2CB) ist ein bevorzugtes Active/Active-Profil bei bereits
+CTDB + OCFS2 mit O2CB ist ein bevorzugtes Active/Active-Profil bei bereits
 redundantem, gemeinsamem SAN-Speicher; der Projektinhaber hat diese
 Kombination bereits eingesetzt. Die Profile sind Alternativen, keine
 gleichzeitig auf dieselbe Ressource anzuwendenden Mechanismen.

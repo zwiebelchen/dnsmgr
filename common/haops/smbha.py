@@ -751,6 +751,9 @@ def status(_=None):
     if any(smb.testparam(k) not in v for k, v in (("persistent handles", ("Yes",)), ("clustering", ("Yes",)), ("rpc start on demand helpers", ("No",)), ("strict sync", ("Yes", None)))):
         warn.append("In der smb.conf fehlen Einstellungen des Clusters.")
     if unit("ctdb") == "active" and unit("samba-dcerpcd") != "active": warn.append("Der Witness-Dienst läuft nicht. Clients bemerken einen Umzug dann später.")
+    elif unit("ctdb") == "active" and not run(["ss", "-Hltn", "sport = :135"], check=False).stdout.strip():
+        # Samba öffnet die RPC-Anschlüsse für IPv4 und IPv6 zusammen; fehlt IPv6 im Kernel, bleiben alle zu
+        warn.append("Der Witness-Dienst ist im Netz nicht erreichbar." + ("" if Path("/proc/sys/net/ipv6").is_dir() else " IPv6 ist im Kernel abgeschaltet (ipv6.disable=1); Samba braucht es dafür.") + " Clients bemerken einen Umzug dann später.")
     shares = []
     try:
         for sec in smb.read_sections(SMB.read_text()):

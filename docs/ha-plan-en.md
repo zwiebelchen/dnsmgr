@@ -60,18 +60,10 @@ mechanisms, not reimplement cluster decision-making.
 
 ## Samba: concrete storage and HA profiles (item 31)
 
-> **CTDB on OCFS2/O2CB is blocked.** CTDB holds its cluster lock with POSIX
-> locks (`fcntl`). With the O2CB stack, OCFS2 honours them on the local node
-> only; just `flock` is cluster-wide. Two partitioned nodes could hold the
-> lock at once (split brain). Wizard, worker and Admin Center therefore do not
-> configure O2CB, CTDB or dependent continuous availability and do not start
-> CTDB. Status, preview and stop still work. Only the `pcmk` stack
-> (Pacemaker/DLM) in `/sys/fs/ocfs2/cluster_stack` lifts the block; ice2k does
-> not set it up yet. Sources:
-> [ocfs2-users 2011](https://oss.oracle.com/pipermail/ocfs2-users/2011-January/004911.html),
-> [ocfs2-devel 2013](https://oss.oracle.com/pipermail/ocfs2-devel/2013-August/009270.html).
+> **Implemented** as a wizard in the SMB settings: [SMB.md](../common/haops/SMB.md). The earlier reason
+> for blocking (`fcntl` is local with O2CB) is solved by a dedicated `flock` helper.
 
-CTDB + OCFS2 (with a DLM stack, not O2CB) is a preferred active/active profile when redundant
+CTDB + OCFS2 with O2CB is a preferred active/active profile when redundant
 shared SAN storage already exists; the project owner has used it before.
 These are alternative profiles, not competing mechanisms on one resource.
 
