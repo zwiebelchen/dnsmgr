@@ -1,4 +1,4 @@
-// Validation and argument planning for a writable replica DC.
+// Validation and argument planning for writable and read-only replica DCs.
 #pragma once
 #include "../common/ad/credentials.h"
 #include <algorithm>
@@ -48,10 +48,71 @@ inline bool hasInboundReplication(const std::string& output) {
     if (begin==std::string::npos || end==std::string::npos) return false;
     return output.substr(begin,end-begin).find("Last success @")!=std::string::npos;
 }
+// Conservative RODC join gate: both levels at least 2008 (no implicit raise).
+inline bool rodcLevel(const std::string& v) {
+    return v=="(Windows) 2008" || v=="(Windows) 2008 R2" || v=="(Windows) 2012" ||
+        v=="(Windows) 2012 R2" || v=="(Windows) 2016" || v=="(Windows) higher than 2016";
+}
+inline bool rodcLevels(const std::string& out) {
+    return rodcLevel(infoValue(out,"Forest function level")) &&
+           rodcLevel(infoValue(out,"Domain function level")) &&
+           rodcLevel(infoValue(out,"Lowest function level of a DC"));
+}
+inline bool writableSource(const std::string& out,const std::string& source) {
+    std::string hostname,uac;
+    std::istringstream lines(out); std::string line;
+    while (std::getline(lines,line)) {
+        auto sep=line.find(':');
+        if (sep==std::string::npos) continue;
+        auto key=lower(trim(line.substr(0,sep)));
+        if (key=="dnshostname") {
+            if (!hostname.empty()) return false;
+            hostname=trim(line.substr(sep+1));
+        } else if (key=="useraccountcontrol") {
+            if (!uac.empty()) return false;
+            uac=trim(line.substr(sep+1));
+        }
+    }
+    if (lower(hostname)!=lower(source)) return false;
+    if (uac.empty() || uac.size()>10 || uac.find_first_not_of("0123456789")!=std::string::npos) return false;
+    auto flags=std::stoull(uac);
+    return flags<=0xffffffffUL && (flags&0x2000) && !(flags&0x04000002);
+}
+inline bool validSite(const std::string& s) {
+    if (s.empty()) return true; // Samba chooses the discovered site.
+    if (s.size()>64 || s.front()=='-' || s.front()==' ' || s.back()==' ') return false;
+    for (unsigned char c:s)
+        if (!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.'||c==' ')) return false;
+    return true;
+}
+// Only edit the freshly generated SYSVOL/NETLOGON definitions. Effective
+// read-only settings are also checked by testparm before starting Samba.
+inline std::string readOnlySysvol(const std::string& conf) {
+    std::istringstream lines(conf); std::string line,out;
+    bool target=false;
+    while (std::getline(lines,line)) {
+        auto t=lower(trim(line));
+        if (!t.empty() && t.front()=='[') {
+            target=t=="[sysvol]"||t=="[netlogon]";
+            out+=line+"\n";
+            if (target) out+="\tread only = yes\n";
+            continue;
+        }
+        auto p=t.find('=');
+        auto key=p==std::string::npos?"":trim(t.substr(0,p));
+        if (target && (key=="read only"||key=="writable"||key=="writeable"||key=="write list"||key=="admin users")) continue;
+        out+=line+"\n";
+    }
+    return out;
+}
 inline std::vector<std::string> joinArgs(const std::string& domain,const std::string& source,
-    const std::string& host,const std::string& account,const std::string& authFile) {
-    if (!validTarget(domain,source,host)||!ice2kad::validAccount(account)||authFile.empty()) return {};
-    return {"timeout","1800","samba-tool","domain","join",domain,"DC","--server="+source,
+    const std::string& host,const std::string& account,const std::string& authFile,
+    bool rodc=false,const std::string& site={}) {
+    if (!validTarget(domain,source,host)||!ice2kad::validAccount(account)||authFile.empty()||!validSite(site)) return {};
+    std::vector<std::string> args={"timeout","1800","samba-tool","domain","join",domain,rodc?"RODC":"DC","--server="+source,
         "--dns-backend=BIND9_DLZ","-U",ice2kad::qualifiedAccount(account,domain),"-A",authFile};
+    if (!site.empty()) args.push_back("--site="+site);
+    if (rodc) args.push_back("--use-kerberos=required");
+    return args;
 }
 } // namespace ice2kjoin

@@ -65,3 +65,14 @@ backdating, minimum ten-hour wait and separate replication check).
 No credential material, automatic service enrollment, SPN writing or
 dMSA. Model tests passed; FOX build and real Windows/Linux service
 acceptance outstanding.
+
+
+Item 10: native Samba RODC join in existing dcpromo, 2008+ profile
+and conservative 2008+ forest/domain/lowest DC levels, verified writable
+source, Kerberos authentication, optional existing site, local role
+verification, read-only SYSVOL/NETLOGON and receiver setup. Direct PRP
+allow/deny management on a writable DC in dsadmin, protected default
+denies, single-value authenticated LDAP writes and readback. No password
+preload, cache/usage inspection, staged RODC or RODC demotion. Model
+tests passed; FOX build and real Samba/Windows replication and offline
+logon acceptance pending.

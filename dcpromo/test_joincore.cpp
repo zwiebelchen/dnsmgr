@@ -1,3 +1,4 @@
+#include "../common/ad/dcrole.h"
 #include "joincore.h"
 #include <cassert>
 #include <iostream>
@@ -20,5 +21,23 @@ int main() {
     assert(args.size()==13 && args[5]=="ad.example.org" && args[6]=="DC" && args[8]=="--dns-backend=BIND9_DLZ");
     assert(args[10]=="Administrator@ad.example.org" && args[12]=="/tmp/auth");
     assert(joinArgs("ad.example.org","dc01.ad.example.org","dc02","admin%secret","/tmp/auth").empty());
+    auto ro=joinArgs("ad.example.org","dc01.ad.example.org","dc02","Administrator","/tmp/auth",true,"Branch Office");
+    assert(ro.size()==15 && ro[6]=="RODC" && ro[13]=="--site=Branch Office" && ro.back()=="--use-kerberos=required");
+    assert(joinArgs("ad.example.org","dc01.ad.example.org","dc02","Administrator","/tmp/auth",true,"a,CN=Sites").empty());
+    assert(!validSite("--help") && !validSite("a\nsite"));
+    const std::string levels="Forest function level: (Windows) 2008\nDomain function level: (Windows) 2008 R2\nLowest function level of a DC: (Windows) 2016\n";
+    assert(rodcLevels(levels));
+    assert(!rodcLevels("Forest function level: (Windows) 2003\n"+levels));
+    assert(!rodcLevels("Forest function level: (Windows) 2008\nDomain function level: (Windows) 2008\n"));
+    assert(writableSource("dNSHostName: dc01.ad.example.org\nuserAccountControl: 8192\n","dc01.ad.example.org"));
+    assert(!writableSource("dNSHostName: dc01.ad.example.org\nuserAccountControl: 67112960\n","dc01.ad.example.org"));
+    assert(!writableSource("dNSHostName: dc01.ad.example.org\nuserAccountControl: 8194\n","dc01.ad.example.org"));
+    assert(!writableSource("dNSHostName: dc01.ad.example.org\nuserAccountControl: 8192\nuserAccountControl: 8192\n","dc01.ad.example.org"));
+    auto roconf=readOnlySysvol("[global]\nread only = no\n[sysvol]\nread only = No\nwrite list = @users\n[netlogon]\nwritable = yes\n[other]\nread only = no\n");
+    assert(roconf=="[global]\nread only = no\n[sysvol]\n\tread only = yes\n[netlogon]\n\tread only = yes\n[other]\nread only = no\n");
+    assert(ice2kdc::parse(0,"ICE2K_DC_ROLE=RODC\n")==ice2kdc::ReadOnly);
+    assert(ice2kdc::parse(0,"ICE2K_DC_ROLE=WRITABLE\n")==ice2kdc::Writable);
+    assert(ice2kdc::parse(1,"ICE2K_DC_ROLE=WRITABLE\n")==ice2kdc::Unknown);
+    assert(ice2kdc::parse(0,"ICE2K_DC_ROLE=RODC\nICE2K_DC_ROLE=WRITABLE\n")==ice2kdc::Unknown);
     std::cout<<"Replica join planning tests passed.\n";
 }

@@ -300,6 +300,12 @@ Run \prog{dcpromo} on the domain controller again. It then offers to:
 \item remove Active Directory: \ui{Active Directory entfernen...}, only for an identifiable single DC. \textbf{All accounts and policies of the domain are lost.} Local deletion is blocked for replica DCs, multiple DCs or uncertain topology; use the regular demotion wizard below.
 \end{itemize}
 
+
+\subsection*{Read-only domain controller (RODC, 2008 and later)}
+With the 2008+ profile select \ui{Schreibgeschützter Domänencontroller (RODC)} in the existing join wizard. This conservative BIND9-DLZ workflow requires forest, domain and lowest DC functional levels of at least 2008, a Kerberos-authenticated writable source, working DNS and synchronized clocks. No automatic functional-level raise. Optionally enter an existing AD site configured in \prog{dssite}; otherwise Samba selects the site. Source, levels and specified site are checked before joining.
+Samba creates a real RODC; the wizard verifies the actual local database role and makes SYSVOL and NETLOGON read-only before service startup. Configure the RODC as a PDC receiver using \prog{sysvolmgr}. Retain the upstream AD resolver until acceptance; no automatic local Linux domain login configuration. Manage password replication on a writable DC in \prog{dsadmin}. Privileged local AD, group policy, site, trust and DNS management in the corresponding consoles is blocked on an RODC. Do not use other tools to write local AD/SYSVOL on the RODC.
+No RODC prestaging, delegated local administration, password preload or RODC demotion wizard. On failure retain the marker/backup and verify service state and source metadata instead of retrying blindly. Model tests passed; FOX build and live acceptance pending.
+
 \subsection*{Regular demotion of an additional DC}
 Only for writable Samba DCs joined with \prog{dcpromo}, using BIND9-DLZ, the original standalone configuration and a single-domain forest. Not the last DC, not an RODC, and not forced removal of a failed DC.
 \begin{enumerate}
@@ -354,6 +360,13 @@ Select several entries while holding down \key{Ctrl} or \key{Shift}. The context
 \item Select \ui{Übernehmen} \en{Apply}. Empty fields remove attributes. Duplicate UIDs or group GIDs are rejected by the check on the local DC; multiple users may share the same group GID. IDs 0 and 65534 are blocked. Coordinate simultaneous allocation across DCs.
 \end{enumerate}
 The attributes alone do not configure Winbind/SSSD or local accounts. All participating computers must use a consistent, collision-free ID range and appropriate RFC 2307 mapping. Changing existing IDs may affect file access; file ownership, GID references and Windows groups are unchanged. Computer Management handles NFS shares (section~\ref{sec:nfs}); configure Kerberos separately. Real LDAP/Winbind testing remains outstanding.
+
+
+\subsection*{RODC password replication policy (PRP, 2008 and later)}
+On a writable DC with 2008+ profile and domain level, select the domain or Domain Controllers OU in \prog{dsadmin}. \ui{Action\then RODC-Kennwortreplikation...} opens the RODC selector. View direct allows and denies; add/remove a single entry by logon name (computer names end with a dollar sign).
+New direct allows are restricted to ordinary local-domain users or member computers with a verifiable group token, no protected membership, delegation, SID history or AdminCount. Deny takes precedence. Default denies and built-in/foreign identities are protected against removal; global group membership is not edited. Administrator credentials, required loopback StartTLS, single-value LDAP writes and readback of both lists are used. Missing default denies, unreadable or changed data block modifications.
+PRP controls future replication, not actual password cache contents. Removing an allow does not purge already replicated credentials; use a separate password-reset/incident plan for a lost RODC. No password material, cache history or preloading.
+Acceptance: allow a test user and test computer explicitly; reject protected accounts; verify AD and SYSVOL replication; test Windows logon online and disconnected from the central DC (previously authenticated allowed account versus denied/uncached account). Account for group membership changes and existing client-side caches.
 
 \subsection*{Fine-grained password policies (PSO, from 2008)}
 With a Server 2008 or later tool profile and an actual domain functional level of 2008 or later, \prog{dsadmin} manages native Samba AD Password Settings Objects. Policies do not apply to organizational units; the default domain policy is unchanged.

@@ -13,6 +13,7 @@
 // die UPN-Suffixe (Attribut uPNSuffixes an CN=Partitions).
 
 #include <fx.h>
+#include "../common/ad/dcrole.h"
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
 #include "res/foxres.h"
@@ -921,6 +922,16 @@ int main(int argc, char* argv[]) {
 	app = &application;
 	application.init(argc, argv);
 	g_haveRoot = (runAsRoot({ "true" }) == 0);
+	if (g_haveRoot) {
+		std::string raw;
+		int rc=runAsRootCaptured({"timeout","30","/usr/bin/python3","-I","-c",ice2kdc::probe},raw);
+		if (ice2kdc::parse(rc,raw)!=ice2kdc::Writable) {
+			FXMainWindow shell(&application,"Active Directory",nullptr,nullptr,DECOR_ALL,0,0,1,1);
+			application.create();
+			ice2kui::error(&shell,MBOX_OK,"Active Directory","RODC oder unklarer DC-Typ. Diese Verwaltung nur auf einem schreibbaren DC verwenden.");
+			return 1;
+		}
+	}
 	DomAdminWindow* win = new DomAdminWindow(&application);
 	application.create();
 	if (!g_haveRoot)

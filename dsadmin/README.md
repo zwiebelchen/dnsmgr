@@ -911,3 +911,39 @@ Never expose passwords, hashes, keytabs or root-key data. No automatic
 SPN/DNS provisioning, service enrollment, standalone-MSA or dMSA creation.
 Coordinate and test replication, credential use and removal on real
 Windows/Linux services. Model tests passed; FOX build/live test pending.
+
+
+## RODC-Kennwortreplikationsrichtlinie / Password Replication Policy (2008+)
+
+Auf einem schreibbaren DC, ab Profil 2008 und Domänenfunktionsebene
+2008: Domäne oder OU Domain Controllers markieren, **Vorgang →
+RODC-Kennwortreplikation...**. RODC auswählen, direkte Erlaubnis- und
+Verweigerungs-DNs anzeigen oder einen einzelnen Eintrag hinzufügen /
+entfernen (sAMAccountName, Computer mit Dollarzeichen). Direkte neue
+Erlaubnis ausschließlich für normale Benutzer/Computer der eigenen
+Domäne mit nachweisbarem Gruppentoken, ohne privilegierte Standardgruppen,
+AdminCount, SID-History oder Delegation. Verweigerung gewinnt immer;
+Sambas Standard-Verweigerungen/RIDs und fremde Identitäten sind geschützt.
+Nur benutzerdefinierte lokale Konten/Gruppen können aus direkten Listen
+entfernt werden. Keine Änderung der Mitgliedschaft der globalen
+RODC-Gruppen. Änderungen nach Administrator-Anmeldung über LDAP
+(Loopback, StartTLS erforderlich), Einzelwert-Add/Delete und Rückleseprüfung.
+Kennwortcache, Authentifizierungshistorie, Vorabladung und
+Kennwortmaterial werden nicht gelesen oder verändert; Entfernen einer
+Erlaubnis löscht bereits gespeicherte Kennwörter nicht. Gruppenänderungen
+können die effektive Richtlinie später beeinflussen. Bei verdächtigem
+oder verlorenem RODC Kennwörter nach einem gesonderten Incident-Plan
+zurücksetzen. Lokal auf dem RODC keine privilegierte AD-/GPO-Verwaltung.
+Bei nicht lesbaren Richtlinien/Standard-Verweigerungen keine Änderungen.
+
+English: on a writable DC with 2008+ profile/domain level, choose the
+domain or Domain Controllers OU, Action → RODC password replication.
+Inspect direct allow/deny DNs; add/remove individual linked values using
+the logon name. New direct allows are restricted to ordinary local users
+or member computers with a verifiable group token and no protected
+membership, delegation, adminCount or SID history. Preserve default
+deny identities, no global group membership editing. Native authenticated
+LDAP single-value operations with required loopback StartTLS and readback.
+No password preload, credential cache/usage history or secret retrieval.
+Removing an allow does not purge already cached credentials. Live
+replication/offline logon and FOX acceptance are pending.

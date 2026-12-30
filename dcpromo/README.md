@@ -365,3 +365,44 @@ gesicherte `smb.conf` und `/etc/hosts` zurück.
   (z.B. reine Testcontainer) muss man `bind9`/`samba-ad-dc` danach
   manuell starten.
 - Kein "Domäne wieder entfernen" (`dcpromo /forceremoval`-Äquivalent).
+
+
+## Schreibgeschützter Domänencontroller (RODC, ab 2008) / Read-only DC
+
+Ab `tools=srv08` im bisherigen Beitrittsassistenten **Schreibgeschützter
+Domänencontroller (RODC)** wählen. Der Quell-DC muss authentifiziert
+schreibbar sein; der Assistent verlangt für diesen konservativen
+Samba-BIND9-DLZ-Pfad mindestens 2008 für Gesamtstruktur, Domäne und
+niedrigste DC-Funktionsebene. Keine automatische Anhebung. Kerberos,
+DNS, Zeit und eindeutiger Rechnername müssen bereits funktionieren.
+Optional vorhandenen AD-Standort angeben (vorher über dssite einrichten);
+leer verwendet Sambas Standortwahl. Der Assistent prüft Standort und
+Quelle vor Änderungen, nutzt `samba-tool domain join … RODC` und verifiziert
+den realen lokalen Datenbanktyp. Der AD-Dienst bleibt bis zur
+Konfigurationsprüfung gesperrt. SYSVOL und NETLOGON werden
+schreibgeschützt konfiguriert; anschließend im vorhandenen sysvolmgr
+als Empfänger vom PDC einrichten. Der bisherige AD-DNS bleibt als
+Resolver erhalten. Keine lokale Linux-Domänenanmeldung eingerichtet.
+
+Kennwortreplikationsrichtlinie (PRP) **auf dem schreibbaren DC** in
+dsadmin → Domäne/Domain Controllers → Vorgang → RODC-Kennwortreplikation.
+Die Verwaltungsprogramme dsadmin, gpmc, secpol, domadmin, dssite und
+dnsmgr blockieren privilegierte lokale Verwaltung auf einem RODC.
+Andere administrative Werkzeuge nicht für lokale AD-/SYSVOL-Änderungen
+am RODC benutzen. Kein RODC-Demotion-/Staging-Assistent, keine delegierte
+Filialadministration oder Kennwort-Vorabladung. Der bisherige
+Beitritts-/Sicherungsmarker bleibt bestehen; bei Fehlern nicht blind
+erneut beitreten. Keine behauptete vollständige Windows-RODC-Parität.
+
+English: select **Read-only domain controller (RODC)** in the existing
+join assistant (2008+ profile). This conservative BIND9-DLZ workflow
+requires forest/domain/lowest DC level 2008+, a Kerberos-authenticated
+writable source and an optional existing site. No automatic functional
+level raise. Native Samba join, real local role verification and
+read-only SYSVOL/NETLOGON before service start; use sysvolmgr as a PDC
+receiver. The upstream AD resolver is retained. No local Linux domain
+login setup. Manage PRP on a writable DC in dsadmin. Local privileged
+directory/DNS policy consoles listed above are blocked on an RODC.
+No RODC demotion, prestaging, delegated administration or password
+preload. Model tests passed; full FOX build and real multi-DC/Windows
+acceptance remain outstanding.

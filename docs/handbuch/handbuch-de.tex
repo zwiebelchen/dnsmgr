@@ -300,6 +300,12 @@ Rufen Sie \prog{dcpromo} auf dem Domänencontroller erneut auf. Es bietet dann a
 \item \ui{Active Directory entfernen...} nur bei nachweisbarem Einzel-DC. \textbf{Alle Konten und Richtlinien der Domäne gehen verloren.} Bei Replikat-DCs, mehreren DCs oder unklarer Topologie ist die lokale Löschung gesperrt; stattdessen den regulären Assistenten unten verwenden.
 \end{itemize}
 
+
+\subsection*{Schreibgeschützter Domänencontroller (RODC, ab 2008)}
+Ab Profil 2008 im bisherigen Beitrittsassistenten die Option \ui{Schreibgeschützter Domänencontroller (RODC)} wählen. Der konservative BIND9-DLZ-Pfad benötigt Gesamtstruktur-, Domänen- und niedrigste DC-Funktionsebene mindestens 2008, einen authentifiziert schreibbaren Quell-DC und funktionierende Kerberos-Authentifizierung, DNS und Zeitsynchronisation. Keine automatische Anhebung. Optional einen bereits in \prog{dssite} vorhandenen Standort eintragen; ohne Angabe wählt Samba den Standort. Der Assistent prüft Quelle, Funktionsebenen und angegebenen Standort vor dem Beitritt.
+Samba legt einen tatsächlichen RODC an; der Assistent überprüft den lokalen Datenbanktyp und setzt SYSVOL/NETLOGON vor dem Dienststart schreibgeschützt. Danach über \prog{sysvolmgr} den RODC als Empfänger des PDC einrichten. Den vorhandenen AD-DNS-Resolver bis zur Abnahme beibehalten; keine automatische lokale Linux-Domänenanmeldung. Kennwortreplikation auf dem schreibbaren DC in \prog{dsadmin} verwalten. Privilegierte lokale AD-, Gruppenrichtlinien-, Standort-, Vertrauens- und DNS-Verwaltung auf dem RODC ist in den entsprechenden Konsolen gesperrt. Andere Werkzeuge nicht für AD-/SYSVOL-Schreibzugriffe am RODC verwenden.
+Kein RODC-Staging, keine delegierte lokale Administration, keine Kennwort-Vorabladung und keine RODC-Herabstufung im Assistenten. Bei Fehlern Marker/Sicherung erhalten, Dienstzustand und Metadaten am Quell-DC prüfen; nicht erneut beitreten. Modelltests bestanden, FOX-GUI-Build und Live-Abnahme stehen noch aus.
+
 \subsection*{Zusätzlichen DC regulär herabstufen}
 Nur für mit \prog{dcpromo} hinzugefügte schreibbare Samba-DCs mit BIND9-DLZ, ursprünglicher Standalone-Konfiguration und genau einer Domäne in der Gesamtstruktur. Kein letzter DC, kein RODC und keine erzwungene Entfernung eines ausgefallenen DCs.
 \begin{enumerate}
@@ -354,6 +360,13 @@ Markieren Sie mehrere Einträge mit gedrückter \key{Strg}- oder \key{Umschalt}-
 \item Mit \ui{Übernehmen} speichern. Leere Felder entfernen Attribute. Bereits vergebene UID oder Gruppen-GID werden bei der Prüfung am lokalen DC abgelehnt; mehrere Benutzer dürfen dieselbe Gruppen-GID verwenden. UID/GID 0 und 65534 sind gesperrt. Gleichzeitige Vergaben auf mehreren DCs müssen organisatorisch verhindert werden.
 \end{enumerate}
 Die Attribute allein konfigurieren weder Winbind/SSSD noch lokale Konten. Alle beteiligten Rechner müssen denselben, kollisionsfreien ID-Bereich und eine passende RFC-2307-Zuordnung verwenden. Ändern bestehender IDs kann Dateizugriffe verändern; Dateibesitz, GID-Verweise und Windows-Gruppen bleiben unverändert. NFS-Freigaben verwaltet die Computerverwaltung (Abschnitt~\ref{sec:nfs}); Kerberos muss gesondert eingerichtet werden. Der LDAP-/Winbind-Praxistest steht noch aus.
+
+
+\subsection*{RODC-Kennwortreplikationsrichtlinie (PRP, ab 2008)}
+Auf einem schreibbaren DC mit Profil und Domänenfunktionsebene ab 2008 in \prog{dsadmin} die Domäne oder die OU Domain Controllers markieren. \ui{Vorgang\then RODC-Kennwortreplikation...} öffnet die RODC-Auswahl. Direkte Erlaubnisse und Verweigerungen anzeigen; einzelne Einträge über den Anmeldenamen (Computer mit Dollarzeichen) hinzufügen/entfernen.
+Neue direkte Erlaubnisse nur für gewöhnliche Benutzer oder Mitgliedscomputer der lokalen Domäne mit nachweisbarem Gruppentoken ohne geschützte Mitgliedschaft, Delegation, SID-History oder AdminCount. Verweigerung hat Vorrang. Standard-Verweigerungen und eingebaute/fremde Identitäten sind vor Entfernung geschützt; keine Bearbeitung globaler Gruppenmitgliedschaften. Der Assistent verlangt Administrator-Anmeldedaten, schreibt einen einzelnen LDAP-Verweis über zwingendes StartTLS auf Loopback und liest beide Listen zurück. Bei fehlenden Standard-Verweigerungen, nicht lesbaren oder veränderten Daten keine Änderung.
+Die Richtlinie steuert zukünftige Replikation, nicht die tatsächliche Belegung des Kennwortcaches. Entfernen einer Erlaubnis löscht bereits replizierte Kennwörter nicht; deshalb bei Verlust eines RODC gesonderten Kennwort-Reset-/Incident-Plan verwenden. Keine Anzeige von Kennwortmaterial, Cache-Historie oder Vorabladung.
+Abnahme: Testbenutzer und Testcomputer gezielt erlauben, geschützte Konten ablehnen, Replikation und SYSVOL prüfen, Windows-Anmeldung online und bei getrennter Verbindung zur Zentrale testen (erlaubtes zuvor erfolgreich authentifiziertes Konto gegenüber verweigertem/nicht gecachtem Konto). Änderungen der Gruppenmitgliedschaften und bereits vorhandene Client-Caches bei der Prüfung berücksichtigen.
 
 \subsection*{Fein abgestufte Kennwortrichtlinien (PSO, ab 2008)}
 Mit dem Server-2008- oder einem neueren Werkzeugprofil und einer tatsächlichen Domänenfunktionsebene ab 2008 kann \prog{dsadmin} native Password Settings Objects in Samba AD verwalten. Die Richtlinien gelten nicht für Organisationseinheiten; die normale Domänenrichtlinie bleibt unverändert.

@@ -130,10 +130,10 @@ dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, win
 dfs|Verteiltes Dateisystem (Samba msdfs, Active Directory, Replikation)|samba, python3-samba, syncthing
 dhcpmgr|DHCP-Verwaltung (Kea)|kea-dhcp4-server
 diskmgmt|Datenträgerverwaltung (Partitionen, LVM)|parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
-dnsmgr|DNS-Verwaltung (BIND9, AD-integrierte Zonen)|bind9, bind9-utils, samba-common-bin
-domadmin|Active Directory-Domänen und -Vertrauensstellungen|samba, ldb-tools, ldap-utils
-dsadmin|Active Directory-Benutzer und -Computer mit Gruppenrichtlinienobjekt-Editor|samba, ldb-tools, ldap-utils
-dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils, ice2k-sysvol
+dnsmgr|DNS-Verwaltung (BIND9, AD-integrierte Zonen)|bind9, bind9-utils, samba-common-bin, python3-samba
+domadmin|Active Directory-Domänen und -Vertrauensstellungen|samba, ldb-tools, ldap-utils, python3-samba
+dsadmin|Active Directory-Benutzer und -Computer mit Gruppenrichtlinienobjekt-Editor|samba, ldb-tools, ldap-utils, python3-samba
+dssite|Active Directory-Standorte und -Dienste|samba, ldb-tools, ldap-utils, ice2k-sysvol, python3-samba
 sysvol|SYSVOL-Synchronisation vom PDC-Emulator|openssh-server
 eventvwr|Ereignisanzeige (systemd-Journal)|
 exadmin|Exchange System-Manager und Installations-Assistent (SMTP/POP3/IMAP4 über Postfix und Dovecot, Instant Messaging über Prosody)|prosody, lua-ldap, postfix, dovecot-imapd, dovecot-pop3d, dovecot-lmtpd, dovecot-ldap, dovecot-sieve, rspamd, ldap-utils, ldb-tools, openssl

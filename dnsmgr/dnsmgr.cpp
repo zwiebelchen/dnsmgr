@@ -8,6 +8,7 @@
 // FXTreeList links, Detailansicht rechts, MMC-Toolbar-Icons.
 
 #include <fx.h>
+#include "../common/ad/dcrole.h"
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
 #include "res/foxres.h"
@@ -2555,6 +2556,16 @@ int main(int argc, char* argv[]) {
 	// (Zonen/Hosts anlegen, IPs aendern, rndc reload) fragen dann nicht mehr.
 	g_haveRoot = (runAsRoot({ FXString("true") }) == 0);
 
+	if (g_haveRoot && runAsRoot({"test","-e","/var/lib/samba/private/sam.ldb"})==0) {
+		std::string raw;
+		int rc=runAsRootCaptured({"timeout","30","/usr/bin/python3","-I","-c",ice2kdc::probe},raw);
+		if (ice2kdc::parse(rc,raw)!=ice2kdc::Writable) {
+			FXMainWindow shell(&application,"Active Directory",nullptr,nullptr,DECOR_ALL,0,0,1,1);
+			application.create();
+			ice2kui::error(&shell,MBOX_OK,"Active Directory","RODC oder unklarer DC-Typ. Diese Verwaltung nur auf einem schreibbaren DC verwenden.");
+			return 1;
+		}
+	}
 	DnsManager* win = new DnsManager(&application);
 	application.create();
 	win->show(PLACEMENT_SCREEN);

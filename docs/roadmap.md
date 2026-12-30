@@ -80,7 +80,7 @@ vorgezogen und ausdrücklich dokumentiert.
 
 | Nr. | Arbeitspaket |
 |---:|---|
-| 10 | RODC, soweit Samba unterstützt |
+| 10 | RODC – dcpromo-Beitritt ab 2008 mit nativer Samba-Rollenprüfung, SYSVOL schreibgeschützt; dsadmin direkte PRP-Verwaltung auf schreibbarem DC; Modelltests bestanden, keine Vorabladung, RODC-Herabstufung oder Live-Abnahme |
 | 11 | Fein abgestufte Kennwortrichtlinien (PSO) – in dsadmin ab 2008, native Samba-PSOs, Benutzer/globale Sicherheitsgruppen, wirksame Richtlinie, Rückleseprüfung; Modelltest bestanden, GUI-/AD-Anmeldetests offen |
 | 12 | Gruppenrichtlinien-Einstellungen und RSoP |
 | 13 | AD-Papierkorb, soweit Samba unterstützt |

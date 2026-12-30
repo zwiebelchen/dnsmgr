@@ -100,3 +100,5 @@ dcpromo/test_joincore
 /dsadmin/test_unixids
 /dsadmin/test_pso
 /dsadmin/test_msa
+
+/dsadmin/test_rodc

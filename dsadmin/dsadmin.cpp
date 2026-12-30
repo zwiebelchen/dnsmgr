@@ -19,6 +19,7 @@
 #include "aas.h"
 #include "../common/svc/svcpanel.h"
 #include "countries_w2k.h"
+#include "../common/ad/dcrole.h"
 #include <algorithm>
 #include <map>
 #include <tuple>
@@ -287,6 +288,12 @@ static FXString smbConfValue(const std::string& conf, const char* key) {
 		return FXString(trimStr(line.substr(p + 1)).c_str());
 	}
 	return "";
+}
+
+static ice2kdc::Role localAdRole() {
+	std::string raw;
+	int rc=runAsRootCaptured({"timeout","30","/usr/bin/python3","-I","-c",ice2kdc::probe},raw);
+	return ice2kdc::parse(rc,raw);
 }
 
 struct DomainInfo {
@@ -912,7 +919,7 @@ static bool ensureLdapTools(FXWindow* owner) {
 // Fuehrt ldapadd/ldapmodify mit einer LDIF-Datei gegen den lokalen
 // Samba-AD-DC aus. Admin-Anmeldedaten wie bei GPOs/geschuetzten
 // Gruppen -- root reicht fuer diese LDAP-Schreibzugriffe nicht.
-static bool runLdapChange(FXWindow* owner, const FXString& realm, const std::string& ldif, bool isAdd, std::string& log, FXString& errorMsg) {
+static bool runLdapChange(FXWindow* owner, const FXString& realm, const std::string& ldif, bool isAdd, std::string& log, FXString& errorMsg, bool requireTLS=false) {
 	if (!ensureLdapTools(owner)) { errorMsg = "Ohne die LDAP-Werkzeuge (Paket \"ldap-utils\") ist diese Änderung nicht möglich."; return false; }
 	if (ensureAdminCreds(owner).empty()) { errorMsg = "Ohne Administrator-Anmeldedaten kann nichts in AD angelegt werden."; return false; }
 
@@ -930,7 +937,7 @@ static bool runLdapChange(FXWindow* owner, const FXString& realm, const std::str
 	int rc = runAsRootCaptured({
 		FXString("env"), FXString("LDAPTLS_REQCERT=never"),
 		FXString(isAdd ? "ldapadd" : "ldapmodify"),
-		FXString("-H"), FXString("ldap://127.0.0.1"), FXString("-Z"), FXString("-x"),
+		FXString("-H"), FXString("ldap://127.0.0.1"), FXString(requireTLS?"-ZZ":"-Z"), FXString("-x"),
 		FXString("-D"), g_adminUser + "@" + realm,
 		FXString("-y"), pwPath,
 		FXString("-f"), ldifPath
@@ -10635,6 +10642,7 @@ static std::string rdnEscape(const std::string& v) {
 
 #include "psopanel.h"
 #include "msapanel.h"
+#include "rodcpanel.h"
 
 static bool isOU(const FXString& relDN);
 
@@ -10688,7 +10696,7 @@ public:
 		ID_FIND,
 		ID_ADD_TO_GROUP, ID_NEW_CONTACT, ID_NEW_DYNGROUP, ID_CONTACT_PROPS, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK,
 		ID_ENABLE_ACCOUNT, ID_DISABLE_ACCOUNT, ID_RESET_COMPUTER, ID_COPY_USER, ID_OPSMASTER, ID_FILTER,
-		ID_NEW_QUERY, ID_NEW_QFOLDER, ID_EDIT_QUERY, ID_EXPORT_QUERY, ID_IMPORT_QUERY, ID_DELETE_QUERY, ID_RENAME_QUERY, ID_MULTI_PROPS, ID_PSO, ID_MSA
+		ID_NEW_QUERY, ID_NEW_QFOLDER, ID_EDIT_QUERY, ID_EXPORT_QUERY, ID_IMPORT_QUERY, ID_DELETE_QUERY, ID_RENAME_QUERY, ID_MULTI_PROPS, ID_PSO, ID_MSA, ID_RODC
 	};
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -10716,6 +10724,7 @@ public:
 	long onOpsMaster(FXObject*, FXSelector, void*);
 	long onPso(FXObject*, FXSelector, void*);
 	long onMsa(FXObject*, FXSelector, void*);
+	long onRodc(FXObject*, FXSelector, void*);
 	long onFilter(FXObject*, FXSelector, void*);
 	long onNewQuery(FXObject*, FXSelector, void*);
 	long onNewQueryFolder(FXObject*, FXSelector, void*);
@@ -10748,6 +10757,7 @@ public:
 FXDEFMAP(DsAdminWindow) DsAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_PSO, DsAdminWindow::onPso),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_MSA, DsAdminWindow::onMsa),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_RODC, DsAdminWindow::onRodc),
 	FXMAPFUNC(SEL_CHANGED, DsAdminWindow::ID_TREE, DsAdminWindow::onTreeChanged),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, DsAdminWindow::ID_TREE, DsAdminWindow::onTreeRightClick),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, DsAdminWindow::ID_LIST, DsAdminWindow::onListRightClick),
@@ -11122,6 +11132,9 @@ void DsAdminWindow::treeMenu(FXMenuPane* menu) {
 	if (relDN.empty()) new FXMenuCommand(menu, "Betriebs&master...", NULL, this, ID_OPSMASTER);
 	if (domain.isDC && relDN.empty() && ice2kedition::tools() >= ice2kedition::Srv08)
 		new FXMenuCommand(menu, "Kennwortrichtlinien (&PSO)...", NULL, this, ID_PSO);
+	if (domain.isDC && ice2kedition::tools() >= ice2kedition::Srv08 &&
+	    (relDN.empty() || lowerCopy(relDN.text())=="ou=domain controllers"))
+		new FXMenuCommand(menu, "RODC-Kennwortreplikation...", NULL, this, ID_RODC);
 	if (domain.isDC && ice2kedition::tools() >= ice2kedition::Srv08R2 &&
 	    (relDN.empty() || lowerCopy(relDN.text()) == "cn=managed service accounts"))
 		new FXMenuCommand(menu, "Verwaltete &Dienstkonten...", NULL, this, ID_MSA);
@@ -11288,6 +11301,11 @@ long DsAdminWindow::onResetComputer(FXObject*, FXSelector, void*) {
 	FXString errorMsg;
 	if (adops::resetComputer(obj, errorMsg)) ice2kui::information(this, MBOX_OK, "Active Directory", "Das Konto %s wurde ordnungsgemäß zurückgesetzt.", obj.name.text());
 	else ice2kui::error(this, MBOX_OK, "Active Directory", "Das Konto %s konnte aufgrund folgenden Problems nicht zurückgesetzt werden:\n%s", obj.name.text(), errorMsg.text());
+	return 1;
+}
+
+long DsAdminWindow::onRodc(FXObject*, FXSelector, void*) {
+	if (ice2kedition::tools()>=ice2kedition::Srv08) rodcpanel::manage(this,domain);
 	return 1;
 }
 
@@ -12064,6 +12082,10 @@ int main(int argc, char* argv[]) {
 		return 1;
 	}
 
+	if (g_haveRoot && localAdRole()!=ice2kdc::Writable) {
+		ice2kui::error(shell,MBOX_OK,"Active Directory","RODC oder unklarer DC-Typ. Sicherheitsrichtlinien nur auf einem schreibbaren DC verwalten.");
+		return 1;
+	}
 	GpoEditorOptions opts;
 	opts.securityOnly = true;
 	std::string guid;
@@ -12106,6 +12128,13 @@ int main(int argc, char* argv[]) {
 	application.init(argc, argv);
 	ice2kui::dialogTitle() = gpmc::TITLE;
 	g_haveRoot = (runAsRoot({ FXString("true") }) == 0);
+	if (g_haveRoot && detectDomain().isDC && localAdRole()!=ice2kdc::Writable) {
+		FXMainWindow shell(&application,"Active Directory",nullptr,nullptr,DECOR_ALL,0,0,1,1);
+		application.create();
+		ice2kui::error(&shell,MBOX_OK,"Active Directory","RODC oder unklarer DC-Typ. Diese Verwaltungsfunktionen nur auf einem schreibbaren DC verwenden.");
+		return 1;
+	}
+
 	gpmc::Window* win = new gpmc::Window(&application);
 	application.create();
 	win->show(PLACEMENT_SCREEN);
@@ -12121,6 +12150,13 @@ int main(int argc, char* argv[]) {
 	application.init(argc, argv);
 
 	g_haveRoot = (runAsRoot({ FXString("true") }) == 0);
+
+	if (g_haveRoot && detectDomain().isDC && localAdRole()!=ice2kdc::Writable) {
+		FXMainWindow shell(&application,"Active Directory",nullptr,nullptr,DECOR_ALL,0,0,1,1);
+		application.create();
+		ice2kui::error(&shell,MBOX_OK,"Active Directory","RODC oder unklarer DC-Typ. Diese Verwaltungsfunktionen nur auf einem schreibbaren DC verwenden.");
+		return 1;
+	}
 
 	DsAdminWindow* win = new DsAdminWindow(&application);
 	application.create();

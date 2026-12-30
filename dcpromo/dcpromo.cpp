@@ -33,6 +33,7 @@
 #include <netdb.h>
 #include <ifaddrs.h>
 #include "joincore.h"
+#include "../common/ad/dcrole.h"
 #include <atomic>
 #include <vector>
 #include <string>
@@ -263,7 +264,14 @@ static bool fileExistsAsRoot(const FXString& path) {
 // Aktuellen Domaenenstatus ermitteln -- reines Auslesen von smb.conf,
 // unprivilegiert (die Datei ist nach der Provisionierung 644).
 // ---------------------------------------------------------------------
+static ice2kdc::Role localDcRole() {
+	std::string out;
+	int rc=runAsRootCaptured({"timeout","30","/usr/bin/python3","-I","-c",ice2kdc::probe},out);
+	return ice2kdc::parse(rc,out);
+}
+
 struct DomainState {
+	ice2kdc::Role dcRole = ice2kdc::Unknown;
 	bool isProvisioned = false;
 	bool win2kCompatible = false; // true = SAMBA_INTERNAL + dns forwarder, false = BIND9_DLZ
 	FXString realm, workgroup;
@@ -298,6 +306,7 @@ static DomainState detectDomainState() {
 	FXString role = smbConfValue(conf, "server role");
 	if (role.find("domain controller") < 0) return st;
 	st.isProvisioned = true;
+	if (g_haveRoot) st.dcRole=localDcRole();
 	st.realm = smbConfValue(conf, "realm");
 	st.workgroup = smbConfValue(conf, "workgroup");
 	FXString forwarder = smbConfValue(conf, "dns forwarder");
@@ -1075,10 +1084,11 @@ static int captureJoinCommand(const std::vector<std::string>& args, std::string&
 static const char* JOIN_MARKER = "/var/lib/samba/ice2k-replica-join";
 
 static bool replicaJoin(const FXString& domain, const FXString& source, const FXString& account,
-                        const FXString& secret, std::string& log, FXString& errorMsg) {
+                        const FXString& secret, bool rodc, const FXString& site, std::string& log, FXString& errorMsg) {
 	const std::string dom=domain.text(), dc=source.text(), host=shortHostName(), user=account.text();
 	auto fail = [&](const char* msg) { errorMsg = msg; return false; };
-	if (!ice2kjoin::validTarget(dom,dc,host) || !ice2kad::validAccount(user))
+	if (!ice2kjoin::validTarget(dom,dc,host) || !ice2kad::validAccount(user) || !ice2kjoin::validSite(site.text()) ||
+	    (rodc && ice2kedition::tools()<ice2kedition::Srv08))
 		return fail("Ungültige Domäne, Quell-DC, Kontoname oder eigener Computername.");
 	ice2kad::AuthFile auth(secret.text());
 	if (!auth) return fail("Geschützte Kennwortdatei konnte nicht erstellt werden.");
@@ -1117,34 +1127,71 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 	if (!ice2kjoin::accountExists(out, dc.substr(0,dc.find('.'))) || ice2kjoin::accountExists(out,host))
 		return fail("Computername bereits in AD vorhanden oder Quell-DC-Konto fehlt in der Liste. Einen eindeutigen Namen verwenden.");
 
+	if (rodc) {
+		// Native authenticated reads; do not make a local change until the
+		// source is verified as writable and the functional levels qualify.
+		const auto qualified=ice2kad::qualifiedAccount(user,dom);
+		out.clear();
+		if (captureJoinCommand({"timeout","90","samba-tool","computer","show",dc.substr(0,dc.find('.')),
+			"--attributes=dNSHostName,userAccountControl","-H","ldap://"+dc,
+			"--use-kerberos=required","-U",qualified,"-A",auth.path()},out)!=0 ||
+		    !ice2kjoin::writableSource(out,dc))
+			return fail("RODC benötigt einen authentifiziert bestätigten schreibbaren Quell-DC (Kerberos).");
+		out.clear();
+		if (captureJoinCommand({"timeout","90","samba-tool","domain","level","show","-H","ldap://"+dc,
+			"--use-kerberos=required","-U",qualified,"-A",auth.path()},out)!=0 || !ice2kjoin::rodcLevels(out))
+			return fail("RODC-Assistent benötigt Gesamtstruktur, Domäne und DCs ab Funktionsebene 2008; keine automatische Anhebung.");
+		log += out+"\n";
+	}
+
+	if (!site.empty()) {
+		out.clear();
+		if (captureJoinCommand({"timeout","90","samba-tool","sites","list","-H","ldap://"+dc,
+			"--use-kerberos=required","-U",ice2kad::qualifiedAccount(user,dom),"-A",auth.path()},out)!=0 ||
+		    !ice2kjoin::containsLine(out,site.text()))
+			return fail("AD-Standort ist auf dem Quell-DC nicht eindeutig vorhanden oder nicht lesbar.");
+	}
+
 	// The root-owned marker is also an atomic guard against simultaneous
 	// join attempts. Keep it even on errors to prevent blind retries.
 	if (runAsRoot({"mkdir","-m","700",JOIN_MARKER})!=0 ||
-	    !writeFileAsRoot(FXString(JOIN_MARKER)+"/details","Replica of "+dom+" via "+dc+"\n"))
+	    !writeFileAsRoot(FXString(JOIN_MARKER)+"/details",std::string(rodc?"RODC of ":"Replica of ")+dom+" via "+dc+"\n"))
 		return fail("Beitrittsmarker konnte nicht exklusiv angelegt werden.");
 	log += "Sichere lokale Samba-Konfiguration und stoppe klassische Samba-Dienste...\n";
 	if (runAsRoot({"cp","-a","--",SMB_CONF,FXString(SMB_CONF)+BACKUP_SUFFIX})!=0)
 		return fail("smb.conf konnte nicht gesichert werden.");
 	if (runAsRoot({"systemctl","stop","smbd","nmbd","winbind"})!=0)
 		return fail("Klassische Samba-Dienste konnten nicht gestoppt werden.");
+	if (rodc && runAsRoot({"systemctl","mask","--now","samba-ad-dc"})!=0)
+		return fail("RODC: AD-Dienst konnte vor dem Beitritt nicht gesperrt werden.");
 	if (runAsRoot({"rm","--",SMB_CONF})!=0) return fail("Alte smb.conf konnte nicht entfernt werden.");
 
 	log += "Führe Samba-DC-Beitritt mit AD-Replikation aus...\n";
 	out.clear();
-	auto args=ice2kjoin::joinArgs(dom,dc,host,user,auth.path());
+	auto args=ice2kjoin::joinArgs(dom,dc,host,user,auth.path(),rodc,site.text());
 	int rc=captureJoinCommand(args,out);
 	log += out+"\n";
 	if (rc!=0)
 		return fail("Beitritt fehlgeschlagen. Daten und Sicherung bleiben erhalten; AD-Metadaten am Quell-DC prüfen. Nicht erneut beitreten oder löschen.");
 	DomainState state=detectDomainState();
-	if (!state.isProvisioned || ice2kjoin::lower(state.realm.text())!=ice2kjoin::lower(dom))
+	if (!state.isProvisioned || ice2kjoin::lower(state.realm.text())!=ice2kjoin::lower(dom) ||
+	    state.dcRole!=(rodc?ice2kdc::ReadOnly:ice2kdc::Writable))
 		return fail("Samba-Beitritt meldet Erfolg, aber lokale AD-Konfiguration ist nicht eindeutig.");
 	installKrb5Conf(log);
 	std::string conf=readFile(SMB_CONF);
 	conf=smbConfSetOrRemove(conf,"template shell","/bin/bash");
 	conf=smbConfSetOrRemove(conf,"template homedir","/home/%D/%U");
+	if (rodc) conf=ice2kjoin::readOnlySysvol(conf);
 	if (!writeFileAsRoot(SMB_CONF,conf)) return fail("smb.conf konnte nicht ergänzt werden.");
-	enableDomainLogon(state.workgroup,log);
+	if (rodc) {
+		for (const char* section:{"sysvol","netlogon"}) {
+			out.clear();
+			if (runAsRootCaptured({"testparm","-s",FXString("--section-name=")+section,"--parameter-name=read only"},out)!=0 ||
+			    !ice2kjoin::containsLine(out,"yes"))
+				return fail("SYSVOL/NETLOGON nicht nachweislich schreibgeschützt. AD-Dienst bleibt aus.");
+		}
+		log+="RODC bestätigt. SYSVOL und NETLOGON sind schreibgeschützt; keine lokale Domänenanmeldung eingerichtet.\n";
+	} else enableDomainLogon(state.workgroup,log);
 	if (!configureBindForModernAd(domain,errorMsg,true)) return false;
 	out.clear();
 	if (runAsRootCaptured({"named-checkconf"},out)!=0) {
@@ -1183,6 +1230,7 @@ static bool replicaJoin(const FXString& domain, const FXString& source, const FX
 // The existing destructive local removal is only permitted if Samba can
 // prove there is exactly one NTDS Settings object in the local forest.
 static bool singleDcRemovalAllowed() {
+	if (localDcRole()!=ice2kdc::Writable) return false;
 	if (runAsRoot({"test","!","-e",JOIN_MARKER})!=0 ||
 	    runAsRoot({"test","!","-e",DEMOTE_MARKER})!=0) return false;
 	std::string out;
@@ -1207,6 +1255,7 @@ static bool singleDcRemovalAllowed() {
 // BIND9-DLZ-Integration wechseln.
 // ---------------------------------------------------------------------
 static bool migrateToModernAd(const FXString& dnsName, std::string& log, FXString& errorMsg) {
+	if (localDcRole()!=ice2kdc::Writable) { errorMsg="Nur auf einem nachweislich schreibbaren DC zulässig."; return false; }
 	if (runAsRoot({"test","!","-e",DEMOTE_MARKER})!=0) {
 		errorMsg="Herabstufungsmarker vorhanden. Keine Migration oder Provisionierung vor manueller Prüfung."; return false;
 	}
@@ -1330,7 +1379,8 @@ class ProvisionWorker : public FXThread {
 public:
 	bool isMigration = false;
 	bool isRemoval = false;
-	bool isJoin = false;
+	bool isJoin = false, joinRodc = false;
+	FXString joinSite;
 	bool isDemotion = false, demotionCheck = true;
 	FXString dnsName, netbios, adminPw, realm, sourceDc, joinAccount, confirmHost;
 	bool win2kCompatible = false;
@@ -1347,7 +1397,7 @@ public:
 			if (isDemotion) ok = demoteReplica(sourceDc,joinAccount,adminPw,confirmHost,demotionCheck,log,errorMsg);
 			else if (isRemoval) ok = removeActiveDirectory(log, errorMsg);
 			else if (isMigration) ok = migrateToModernAd(realm, log, errorMsg);
-			else if (isJoin) ok = replicaJoin(dnsName, sourceDc, joinAccount, adminPw, log, errorMsg);
+			else if (isJoin) ok = replicaJoin(dnsName, sourceDc, joinAccount, adminPw, joinRodc, joinSite, log, errorMsg);
 			else ok = provisionDomain(dnsName, netbios, adminPw, win2kCompatible, log, errorMsg);
 		}
 		adminPw.clear();
@@ -1842,11 +1892,12 @@ void DcPromoWizard::gotoPage(int page) {
 		FXString txt = "Domäne: " + domainState.realm + "  (NetBIOS: " + domainState.workgroup + ")\n"
 			+ FXString("DNS-Modus: ") + (domainState.win2kCompatible ? FXString("Windows-2000-kompatibel (Sambas eigener DNS-Server)")
 			                                                          : FXString("Moderne AD-Integration (BIND9-DLZ)"));
+		txt += FXString("\nDC-Typ: ") + (domainState.dcRole==ice2kdc::ReadOnly?"RODC (schreibgeschützt)":domainState.dcRole==ice2kdc::Writable?"Schreibbar":"Unbekannt (Änderungen gesperrt)");
 		statusLabel->setText(txt);
 		btnMigrate->show();
-		if (!domainState.win2kCompatible) btnMigrate->disable(); else btnMigrate->enable();
+		if (!domainState.win2kCompatible || domainState.dcRole!=ice2kdc::Writable) btnMigrate->disable(); else btnMigrate->enable();
 		btnRemoveAD->show();
-		btnRemoveAD->enable();
+		if (domainState.dcRole==ice2kdc::Writable) btnRemoveAD->enable(); else btnRemoveAD->disable();
 		btnBack->hide(); btnNext->hide(); btnCancel->hide();
 		btnFinish->show();
 	} else if (page == PAGE_WELCOME) {
@@ -2239,7 +2290,9 @@ long DcPromoWizard::onJoin(FXObject*, FXSelector, void*) {
 	if (!checkHostName()) return 1;
 	FXDialogBox dialog(this,"Zusätzlichen Domänencontroller einrichten",DECOR_TITLE|DECOR_BORDER|DECOR_CLOSE,0,0,570,0);
 	FXVerticalFrame* body = new FXVerticalFrame(&dialog,LAYOUT_FILL_X|LAYOUT_FILL_Y,0,0,0,0,16,16,16,16,0,8);
-	new FXLabel(body,"Bestehende AD-Domäne – schreibbarer Replikat-DC",nullptr,JUSTIFY_LEFT);
+	new FXLabel(body,"Bestehende AD-Domäne – zusätzlicher Replikat-DC",nullptr,JUSTIFY_LEFT);
+	FXCheckButton* rodc=nullptr;
+	if (ice2kedition::tools()>=ice2kedition::Srv08) rodc=new FXCheckButton(body,"Schreibgeschützter Domänencontroller (RODC)");
 	new FXLabel(body,"Voraussetzungen: frischer eigenständiger Server, statische IP, eigener FQDN,\n"
 		"AD-DNS zum Quell-DC, synchronisierte Uhr und Sicherung.\n"
 		"Bestehende Dateifreigaben werden nicht übernommen. SYSVOL anschließend über die Statusseite einrichten.",nullptr,JUSTIFY_LEFT);
@@ -2253,6 +2306,8 @@ long DcPromoWizard::onJoin(FXObject*, FXSelector, void*) {
 	auto* source=field("Vorhandener DC (FQDN):","");
 	auto* account=field("Domänenadministrator:","Administrator");
 	auto* password=field("Kennwort:","",TEXTFIELD_PASSWD);
+	FXTextField* site=nullptr;
+	if (rodc) site=field("AD-Standort (optional):","");
 	FXHorizontalFrame* buttons=new FXHorizontalFrame(body,LAYOUT_FILL_X|PACK_UNIFORM_WIDTH);
 	new FXFrame(buttons,LAYOUT_FILL_X);
 	new FXButton(buttons,"Beitritt starten",nullptr,&dialog,FXDialogBox::ID_ACCEPT,BUTTON_NORMAL|BUTTON_DEFAULT);
@@ -2260,16 +2315,18 @@ long DcPromoWizard::onJoin(FXObject*, FXSelector, void*) {
 	if (!dialog.execute(PLACEMENT_OWNER)) return 1;
 	FXString dom=domain->getText().trim().lower(), dc=source->getText().trim().lower(), user=account->getText().trim(), pw=password->getText();
 	password->setText("");
-	if (!ice2kjoin::validTarget(dom.text(),dc.text(),shortHostName()) ||
+	const bool readOnly=rodc && rodc->getCheck();
+	FXString adSite=site?site->getText().trim():FXString("");
+	if (!ice2kjoin::validSite(adSite.text()) || !ice2kjoin::validTarget(dom.text(),dc.text(),shortHostName()) ||
 	    !ice2kad::validAccount(user.text()) || !ice2kad::validSecret(pw.text())) {
 		ice2kui::error(this,MBOX_OK,"Angaben prüfen","Bitte gültige DNS-Namen, einen eindeutigen Rechnernamen, ein Konto und Kennwort angeben.");
 		return 1;
 	}
 	if (ice2kui::question(this,MBOX_YES_NO,"DC-Beitritt bestätigen",
-	    "Dieser Server wird ein schreibbarer DC von %s.\n"
+	    "Dieser Server wird ein %s DC von %s.\n"
 	    "Der Quell-DC ist %s. SYSVOL ist noch separat zu synchronisieren.\n"
 	    "Nur in einem vorbereiteten Test-/Wartungsfenster fortfahren.",
-	    dom.text(),dc.text())!=MBOX_CLICKED_YES) return 1;
+	    readOnly?"schreibgeschützter (RODC)":"schreibbarer",dom.text(),dc.text())!=MBOX_CLICKED_YES) return 1;
 	std::vector<FXString> missing=findMissingPackages();
 	if (!missing.empty()) {
 		FXString list; for (const auto& pkg:missing) list+=pkg+"\n";
@@ -2277,7 +2334,7 @@ long DcPromoWizard::onJoin(FXObject*, FXSelector, void*) {
 	}
 	migrating=false; wasRemoval=false; wasJoin=true;
 	worker=new ProvisionWorker();
-	worker->isJoin=true; worker->dnsName=dom; worker->sourceDc=dc; worker->joinAccount=user;
+	worker->isJoin=true; worker->joinRodc=readOnly; worker->joinSite=adSite; worker->dnsName=dom; worker->sourceDc=dc; worker->joinAccount=user;
 	worker->adminPw=pw; pw.clear(); worker->missingPkgs=missing;
 	g_workerDone=false; g_servicesRunning=false; g_servicesEnabled=false;
 	gotoPage(PAGE_RUNNING);
@@ -2364,6 +2421,9 @@ long DcPromoWizard::onRemoveAD(FXObject*, FXSelector, void*) {
 
 long DcPromoWizard::onDemote(FXObject*, FXSelector, void*) {
 	if (!g_haveRoot || !domainState.isProvisioned || worker) return 1;
+	if (localDcRole()!=ice2kdc::Writable) {
+		ice2kui::error(this,MBOX_OK,"Herabstufung gesperrt","RODC/unklarer DC-Typ: Dieser Assistent unterstützt ausschließlich schreibbare DCs."); return 1;
+	}
 	if (runAsRoot({"test","!","-e",DEMOTE_MARKER})!=0) {
 		ice2kui::error(this,MBOX_OK,"Herabstufung gesperrt","Ein Herabstufungsmarker ist vorhanden. Protokoll und Handbuch prüfen; nicht wiederholen.");
 		return 1;
