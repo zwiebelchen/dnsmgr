@@ -852,7 +852,7 @@ Vorhandene Einzelhost-MSA ausschließlich lesen. Sambas native
 `service-account`-CLI in 4.25 erstellt nur gruppenverwaltete Konten, keine
 klassischen sMSA. Keine Simulation als normale Benutzer/Computer.
 gMSA-Schreibaktionen benötigen tatsächliche Domänen- und
-Gesamtstrukturfunktionsebene 2012 oder höher, lokalen lesbaren AD-DC,
+Gesamtstrukturfunktionsebene 2012 oder höher, lokalen, nachweislich schreibbaren AD-DC,
 Root-Rechte und vorhandene native Samba-Befehle. Keine automatische
 Funktionsebenenerhöhung oder Paketänderung.
 

@@ -80,6 +80,11 @@ inline bool guidName(const std::string& s) {
 }
 inline bool validInterval(int days) { return days>=1 && days<=365; }
 inline bool writeLevels(int64_t domain,int64_t forest) { return domain>=5 && forest>=5; }
+inline bool writableDC(const std::string& rodc,int64_t uac) {
+    // Writable DC trust account; reject disabled/partial-secrets accounts.
+    return (rodc.empty()||fold(rodc)=="false") && uac>=0 && uac<=4294967295LL &&
+           (uac&0x2000) && !(uac&(0x04000000|0x2));
+}
 inline bool keyMetadata(const Record& r,int64_t& start,int64_t& created) {
     return guidName(first(r,"name")) && pso::integer(first(r,"mskds-usestarttime"),start) && start>0 &&
            pso::integer(first(r,"mskds-createtime"),created) && created>0;

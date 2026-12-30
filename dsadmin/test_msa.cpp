@@ -13,6 +13,9 @@ int main() {
     assert(update("svc$","svc.example.org","example.org").size()==5);
     assert(msa::remove("svc$").back()=="--name=svc$" && msa::remove("svc").empty());
     assert(writeLevels(5,5) && !writeLevels(4,5) && !writeLevels(5,4));
+    assert(writableDC("FALSE",0x2000) && writableDC("",0x2000));
+    assert(!writableDC("TRUE",0x2000) && !writableDC("FALSE",0x04002000) &&
+           !writableDC("FALSE",0x2002) && !writableDC("FALSE",0x1000));
     assert(domainPrincipal("S-1-5-21-1-2-3-1000","S-1-5-21-1-2-3"));
     assert(!domainPrincipal("S-1-5-21-1-2-3-515","S-1-5-21-1-2-3"));
     assert(!domainPrincipal("S-1-5-21-1-2-30-1000","S-1-5-21-1-2-3"));

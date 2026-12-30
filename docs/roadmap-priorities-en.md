@@ -58,7 +58,7 @@ tests passed; FOX GUI build and live AD/Windows tests outstanding.
 Items 14/29: managed service accounts in existing dsadmin. Standalone
 MSAs (2008 R2) are inventory-only; the verified Samba 4.25 native
 service-account CLI creates group MSAs, not standalone MSAs. From the
-2012 profile and actual domain/forest level 2012, native gMSA creation,
+2012 profile and actual domain/forest level 2012 on a verified writable DC, native gMSA creation,
 DNS hostname modification, restricted password-retrieval trustee
 management, verified deletion and first KDS root-key creation (no
 backdating, minimum ten-hour wait and separate replication check).

@@ -68,7 +68,7 @@ inline bool loadState(const DomainInfo& domain,State& state) {
     std::string raw;
     if (runAsRootCaptured({"ldapsearch","-x","-LLL","-o","ldif-wrap=no","-H",SAMBA_LDAPI_URL,
             "-b","","-s","base","(objectClass=*)","defaultNamingContext","configurationNamingContext",
-            "domainFunctionality","forestFunctionality"},raw)!=0) return false;
+            "domainFunctionality","forestFunctionality","dsServiceName"},raw)!=0) return false;
     Record root=parseLdifRecord(raw); // RootDSE has an empty DN.
     state.config=first(root,"configurationnamingcontext");
     if (state.config.empty() || fold(first(root,"defaultnamingcontext"))!=fold(state.base)) return false;
@@ -80,7 +80,20 @@ inline bool loadState(const DomainInfo& domain,State& state) {
     if (state.domainSid.compare(0,9,"S-1-5-21-")!=0) return false;
     // The feature is gated by profile, actual domain AND forest level, and the
     // real native CLI on this host. No implicit upgrade or level raise.
-    if (ice2kedition::tools()>=ice2kedition::Srv12 && msa::writeLevels(state.domainLevel,state.forestLevel)) {
+    bool dcWritable=false;
+    const auto ntds=first(root,"dsservicename");
+    if (!ntds.empty() && search(ntds,"base","(objectClass=nTDSDSA)",{"msDS-isRODC"},rows) && rows.size()==1) {
+        auto rodc=first(rows[0],"msds-isrodc");
+        if (rows[0].count("msds-isrodc")<=1 &&
+            search(adops::dnRest(ntds),"base","(objectClass=server)",{"serverReference"},rows) && rows.size()==1) {
+            const auto computer=first(rows[0],"serverreference");
+            int64_t uac;
+            if (!computer.empty() && search(computer,"base","(objectClass=computer)",{"userAccountControl"},rows) &&
+                rows.size()==1 && pso::integer(first(rows[0],"useraccountcontrol"),uac))
+                dcWritable=msa::writableDC(rodc,uac);
+        }
+    }
+    if (dcWritable && ice2kedition::tools()>=ice2kedition::Srv12 && msa::writeLevels(state.domainLevel,state.forestLevel)) {
         raw.clear();
         state.writable=runAsRootCaptured({"samba-tool","service-account","list"},raw)==0;
     }
@@ -96,7 +109,7 @@ inline bool loadState(const DomainInfo& domain,State& state) {
     return true;
 }
 inline std::string keyStatus(const State& state) {
-    if (!state.writable) return "Nur Lesen: gMSA benötigt Profil und AD-Funktionsebenen ab 2012 sowie native Samba-Unterstützung.";
+    if (!state.writable) return "Nur Lesen: gMSA benötigt Profil und AD-Funktionsebenen ab 2012 sowie einen schreibbaren DC mit nativer Samba-Unterstützung.";
     if (!state.keysReadable) return "KDS-Stammschlüssel nicht lesbar – neue gMSA gesperrt.";
     if (state.keys.empty()) return "Keine KDS-Stammschlüssel vorhanden.";
     if (!state.usable()) return "KDS-Schlüssel vorhanden, aber noch nicht verwendbar (Wartezeit mindestens 10 Stunden).";
