@@ -43,7 +43,7 @@ Alle prüfen Anmeldungen am Active Directory. Ein Benutzer hat deshalb überall 
 
 \section{Vorher klären}
 \begin{itemize}
-\item Der Server ist Domänencontroller (Kapitel~\ref{ch:dc}) und hat eine feste Adresse.
+\item Der Server ist Domänencontroller (Kapitel~\ref{ch:dc}) und hat eine feste Adresse. Bei Berg \& Kurz ist das \prog{srv1}; \prog{mail.firma.example} ist nur ein zweiter Name dafür.
 \item Die \textbf{E-Mail-Domäne} steht fest, also der Teil hinter dem @. Sie darf anders heißen als die Windows-Domäne: Windows-Domäne \prog{firma.example}, Mail an \prog{@firma-gmbh.example}.
 \item Für Mail aus dem Internet brauchen Sie Zugriff auf das öffentliche DNS dieser Domäne und einen Anschluss mit fester Adresse, dessen Port 25 offen ist.
 \end{itemize}
@@ -51,7 +51,7 @@ Soll der Server zunächst nur intern arbeiten, können Sie den öffentlichen Tei
 
 \section{Installieren}
 \begin{enumerate}
-\item \prog{exsetup} starten.
+\item \ui{Start\then Ausführen...}, \prog{exsetup}.
 \item \ui{Komponentenauswahl}: \ui{Typisch} übernehmen. Das umfasst Mail, Outlook Web Access und die Verwaltungsprogramme. Den Chatserver wählen Sie einzeln dazu (Abschnitt~\ref{sec:chatinstall}).
 \item \ui{Organisationsname}: etwa der Firmenname. Er lässt sich später nicht ändern und erscheint nur in der Verwaltung.
 \item \ui{E-Mail-Domäne}: der Teil hinter dem @.
@@ -337,6 +337,10 @@ Tragen Sie bei den Relaybeschränkungen einzelne Geräte ein, nie ganze fremde N
 
 % =====================================================================
 \chapter{Outlook Web Access}\label{ch:owa}
+\steckbrief{E-Mail, Kalender, Kontakte und Aufgaben im Browser, an jedem Computer der Welt.}{keiner; im Browser \prog{https://mail.firma.example/exchange}}{exsetup richtet es ein}{alle Versionen}{Apache, \prog{ice2k-owa}, Dovecot, SOGo}
+\begin{firma}{Clara auf der Messe}
+Claras Akku ist leer. Sie setzt sich an den Computer am Messestand, öffnet eine Adresse, wählt \ui{Öffentlicher Computer} und liest ihre Post. Danach meldet sie sich ab.
+\end{firma}
 \shot{owa}{Outlook Web Access im Aussehen von Exchange 2000}
 Unter \prog{/exchange} läuft wahlweise die Fassung von Exchange 2000 oder 2003. Umschalten mit einer Zeile in \file{/etc/ice2k/edition}:
 \begin{lstlisting}
@@ -441,6 +445,10 @@ Ausgehende E-Mail deaktivieren & bei Verdacht auf ein missbrauchtes Konto: Nicht
 
 % =====================================================================
 \chapter{Chat (Instant Messaging)}\label{ch:chat}
+\begin{firma}{\emph{Kommst du mal?}}
+Zwischen Werkstatt und Büro liegen zwei Treppen. Für \emph{Der Kunde ist da} ist eine E-Mail zu langsam und ein Anruf zu laut.
+\end{firma}
+\steckbrief{Kurznachrichten in Echtzeit innerhalb der Firma, mit Anzeige, wer da ist.}{\menuweg{Exchange System-Manager}, \ui{Protokolle\then Instant Messaging (RVP)}}{exadmin}{alle Versionen}{Prosody (XMPP)}
 Der Chatserver gehört wie im Original zu Exchange und heißt dort Instant Messaging. Dahinter arbeitet Prosody mit dem offenen Protokoll XMPP. Deshalb passt fast jeder XMPP-Client dazu, zum Beispiel Pidgin unter Windows und Linux. Auch der MSN Messenger Service aus Windows 2000 kann sich anmelden. Alle sehen und erreichen sich gegenseitig. Die Adresse sieht aus wie eine E-Mail-Adresse: \prog{cberg@firma.example}.
 
 \section{Dienst installieren}\label{sec:chatinstall}

@@ -3,6 +3,9 @@
 
 % =====================================================================
 \chapter{Planung}\label{ch:planung}
+\begin{firma}{ein Büro, zwei Notebooks}
+Clara und David haben den Mietvertrag unterschrieben. Der Router des Anbieters blinkt, der Drucker des Vorgängers steht im Flur. Bevor Sie etwas installieren, legen Sie mit den beiden eine halbe Stunde lang Namen und Adressen fest. Diese Entscheidungen lassen sich später kaum ändern.
+\end{firma}
 Dieser Teil führt vom leeren Server zum fertigen Firmennetz. Die Kapitel bauen aufeinander auf. Was ein Programm sonst noch kann, steht in Teil~III.
 
 \section{Was ist Active Directory?}
@@ -36,17 +39,21 @@ Drei Angaben lassen sich später kaum noch ändern:
 \section{Aufgaben verteilen}
 Für ein kleines Netz genügt ein Server. Trennen Sie trotzdem, was sich trennen lässt. Der Domänencontroller ist der wichtigste Rechner, und jeder weitere Dienst darauf vergrößert die Angriffsfläche. Gut bewährt hat sich ein Server mit Hyper-V-Manager (Kapitel~\ref{ch:hyperv}) und darauf ein virtueller Computer je Aufgabe:
 \begin{tab}{L{30mm}L{120mm}}{\textbf{Computer} & \textbf{Aufgaben}}
-\prog{srv1} & Domänencontroller, DNS, DHCP \\
+\prog{srv1} & Domänencontroller, DNS, DHCP, später E-Mail (\prog{exsetup} verlangt einen Domänencontroller) \\
 \prog{srv2} & Dateien und Drucker \\
-\prog{srv3} & Websites, E-Mail \\
+\prog{srv3} & Websites, Intranet \\
+\prog{srv4} & Programme für alle (RemoteApp) \\
 \end{tab}
 Die Konsolen auf \prog{srv1} können die anderen Server mitverwalten (Abschnitt~\ref{sec:remote}).
 \begin{hinweis}
-\prog{dcpromo} kann zusätzliche schreibbare Domänencontroller aufnehmen. Die SYSVOL-Synchronisation muss separat eingerichtet werden; der Betrieb mit zwei Samba-Servern ist geprüft, mit Windows-Clients noch nicht. Eine geprüfte Sicherung (Kapitel~\ref{ch:sicherung}) bleibt Pflicht.
+Fällt \prog{srv1} aus, kann sich niemand mehr anmelden. Planen Sie deshalb früh einen zweiten Domänencontroller ein (Abschnitt~\ref{sec:zweiterdc}), am besten auf einem anderen Gerät. Er ersetzt keine Sicherung (Kapitel~\ref{ch:sicherung}).
 \end{hinweis}
 
 % =====================================================================
 \chapter{Der erste Domänencontroller}\label{ch:dc}
+\begin{firma}{Woche 1}
+Der Server steht im Schrank. Am Ende dieses Kapitels gibt es die Domäne \prog{firma.example}, jedes Gerät bekommt von selbst eine Adresse, und Namen wie \prog{srv1} funktionieren überall.
+\end{firma}
 
 \section{Server vorbereiten}
 Installieren Sie Debian 13 und die Programme wie in Teil~I. Dann:
@@ -68,7 +75,7 @@ iface ens18 inet static
 \section{Domäne anlegen}
 \shot{dcpromo}{dcpromo fragt nach der Art der DNS-Anbindung}
 \begin{enumerate}
-\item \prog{dcpromo} starten.
+\item \ui{Start\then Ausführen...}, \prog{dcpromo} eingeben, \key{Eingabe}. Oder \menuweg{Konfiguration des Servers} (\prog{srvcfg}), Bereich \ui{Active Directory}.
 \item Domänennamen \prog{firma.example} und Kurznamen \prog{FIRMA} eingeben.
 \item Betriebsart wählen: \ui{Moderne AD-Integration}. Die Windows-2000-kompatible Art brauchen Sie nur für Windows-2000-Clients. Ab \prog{tools=srv03} entfällt die Frage.
 \item Kennwort für \prog{Administrator} festlegen. Bewahren Sie es sicher auf, es öffnet das ganze Netz.
@@ -88,13 +95,13 @@ systemctl --failed                               # läuft alles?
 
 \section{DNS vervollständigen}
 \begin{enumerate}
-\item \prog{dnsmgr} öffnen, \ui{Reverse-Lookupzonen} wählen, \ui{Vorgang\then Neue Zone...}: Active Directory-integriert, Netzwerkkennung \prog{192.168.1}. Damit lassen sich Adressen in Namen auflösen.
+\item \menuweg{DNS} (\prog{dnsmgr}) öffnen, \ui{Reverse-Lookupzonen} wählen, \ui{Vorgang\then Neue Zone...}: Active Directory-integriert, Netzwerkkennung \prog{192.168.1}. Damit lassen sich Adressen in Namen auflösen.
 \item Rechtsklick auf den Server\then \ui{Eigenschaften\then Weiterleitungen}: DNS-Server des Routers oder Anbieters prüfen.
 \item Für Geräte mit fester Adresse \ui{Neuer Host...} anlegen, etwa \prog{drucker1}.
 \end{enumerate}
 
 \section{DHCP einrichten}
-Schalten Sie zuerst den DHCP-Server des Routers ab. Dann in \prog{dhcpmgr}:
+DHCP gibt jedem Gerät beim Einschalten eine Adresse. Davon darf es nur einen Dienst geben: Schalten Sie zuerst den im Router ab. Dann \menuweg{DHCP} (\prog{dhcpmgr}):
 \begin{enumerate}
 \item \ui{Vorgang\then Neuer Bereich...}: \prog{192.168.1.100} bis \prog{192.168.1.199}, Maske \prog{255.255.255.0}.
 \item Unter \ui{Bereichsoptionen}:
@@ -107,9 +114,14 @@ Schalten Sie zuerst den DHCP-Server des Routers ab. Dann in \prog{dhcpmgr}:
 \begin{achtung}
 Tragen Sie bei Option 006 nie zusätzlich den Router oder einen öffentlichen DNS-Server ein. Windows fragt irgendwann den zweiten, der die Domäne nicht kennt. Anmeldung und Richtlinien fallen dann scheinbar zufällig aus.
 \end{achtung}
+\textbf{Testen:} Claras Notebook einstecken und \prog{ipconfig /all} ansehen. IP-Adresse ab \prog{192.168.1.100}, DHCP-Server und DNS-Server \prog{192.168.1.10}. In \prog{dhcpmgr} steht es unter \ui{Adressleases}. Alle weiteren Befehle beider Programme: Abschnitte~\ref{sec:dns} und \ref{sec:dhcp}.
 
 % =====================================================================
 \chapter{Benutzer und Gruppen}\label{ch:benutzer}
+\begin{firma}{fünf Personen, fünf Konten}
+Clara, David, Fatma, Erik und Georg bekommen je ein Konto. Clara gehört zum Vertrieb, David zur Verwaltung. Sie selbst bekommen zwei: eines zum Arbeiten, eines zum Verwalten.
+\end{firma}
+Alles in diesem Kapitel geschieht in \menuweg{Active Directory-Benutzer und -Computer} (\prog{dsadmin}). Das Programm mit allen Befehlen beschreibt Kapitel~\ref{ch:ad}.
 
 \section{Ordnung schaffen: Organisationseinheiten}
 An den vorhandenen Behältern \ui{Users} und \ui{Computers} können keine Gruppenrichtlinien hängen. Legen Sie deshalb gleich eigene Organisationseinheiten an. Bewährt hat sich:
@@ -183,7 +195,7 @@ Das sind Vorschläge. Verlangen Verträge oder Ihre Branche andere Werte, gelten
 
 \section{Administratoren}
 \begin{itemize}
-\item Arbeiten Sie nicht mit \prog{Administrator}. Geben Sie jeder Person mit Verwaltungsaufgaben ein eigenes zweites Konto, etwa \prog{adm-cberg}, und nehmen Sie es in \prog{Domain Admins} auf.
+\item Arbeiten Sie nicht mit \prog{Administrator}. Geben Sie jeder Person mit Verwaltungsaufgaben ein eigenes zweites Konto, etwa \prog{adm-sie}, und nehmen Sie es in \prog{Domain Admins} auf.
 \item Das normale Konto derselben Person bleibt ohne besondere Rechte.
 \item Melden Sie sich mit einem Verwaltungskonto nie an normalen Arbeitsplätzen an. Schadsoftware dort könnte es übernehmen.
 \end{itemize}
@@ -198,6 +210,10 @@ Austritt, später & Daten übergeben, Konto nach der vereinbarten Frist löschen
 
 % =====================================================================
 \chapter{Clients in die Domäne aufnehmen}\label{ch:clients}
+\begin{firma}{Woche 2, Georgs Computer}
+In der Werkstatt teilen sich vier Leute \prog{pc01}. Nach dem Beitritt meldet sich jeder mit seinem eigenen Konto an, und niemand sieht die Dateien der anderen.
+\end{firma}
+Ein Computer \emph{tritt der Domäne bei}, indem er dort ein eigenes Konto bekommt. Danach vertraut er den Anmeldungen des Domänencontrollers und holt sich dessen Richtlinien.
 
 \section{Vorher prüfen}
 \begin{itemize}
@@ -287,6 +303,18 @@ Die Vertrauensstellung zwischen dieser Arbeitsstation und der primären Domäne 
 
 % =====================================================================
 \chapter{Dateien für alle}\label{ch:dateien}
+\begin{firma}{Claras Angebote}
+Clara schreibt ein Angebot, Erik ändert es im Zug, David sucht die richtige Fassung in vierzehn E-Mails. Ab heute gibt es eine Datei an einem Ort.
+\end{firma}
+Der Ort ist \prog{srv2}. Mit nur einem Server nehmen Sie \prog{srv1} und überspringen den ersten Abschnitt.
+
+\section{Den Dateiserver vorbereiten}
+\begin{enumerate}
+\item Debian und die ice2k-Pakete installieren, Name \prog{srv2}, feste Adresse \prog{192.168.1.11}, DNS-Server \prog{192.168.1.10}.
+\item Der Domäne beitreten wie in Abschnitt~\ref{sec:linuxclient}, dazu \prog{sudo apt install samba acl}.
+\item Computerkonto in \prog{dsadmin} nach \prog{Firma/Server} verschieben.
+\item \textbf{Testen:} \prog{getent group 'FIRMA\textbackslash Vertrieb'} muss die Gruppe zeigen. Erst dann lassen sich Rechte vergeben.
+\end{enumerate}
 
 \section{Ordner und Rechte}
 Unter Windows gibt es Freigabe- und Dateirechte. Hier entscheiden die Dateirechte des Ordners unter Linux. Die Freigabe selbst kennt nur \ui{Schreibgeschützt}. Domänengruppen lassen sich wie lokale verwenden.
@@ -300,10 +328,11 @@ sudo setfacl -m  'g:FIRMA\Vertrieb:rwx' \
 \end{lstlisting}
 Der erste Eintrag gilt für den Ordner, die mit \prog{d:} beginnenden vererben sich auf alles, was darin entsteht. Wer nicht zur Gruppe gehört, kommt nicht hinein. Das Paket heißt \prog{acl}.
 
-Danach freigeben: \prog{compmgmt}, \ui{Freigegebene Ordner\then Freigaben}, \ui{Neue Dateifreigabe...}: Ordner \file{/srv/daten/vertrieb}, Name \prog{Vertrieb}. Benutzer erreichen ihn als \prog{\textbackslash\textbackslash srv1\textbackslash Vertrieb}.
+Danach freigeben: \menuweg{Computerverwaltung} (\prog{compmgmt}), \ui{Freigegebene Ordner\then Freigaben}, \ui{Neue Dateifreigabe...}: Ordner \file{/srv/daten/vertrieb}, Name \prog{Vertrieb}. Benutzer erreichen ihn als \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb}.
 \begin{hinweis}
 Eine neue Gruppenmitgliedschaft wirkt erst nach dem nächsten Anmelden am Client.
 \end{hinweis}
+\textbf{Testen Sie immer beide Seiten:} Clara muss eine Datei anlegen können. Georg, der nicht zum Vertrieb gehört, muss \emph{Zugriff verweigert} sehen.
 
 \section{Basisordner}\label{sec:basisordner}
 Ein eigener Ordner je Benutzer auf dem Server, der gesichert wird:
@@ -320,14 +349,14 @@ sudo setfacl -d -m u::rwx,g::---,o::--- /srv/daten/benutzer
 \begin{lstlisting}
 sudo install -d -o 'FIRMA\cberg' -m 700 /srv/daten/benutzer/cberg
 \end{lstlisting}
-\item In \prog{dsadmin}, \ui{Eigenschaften\then Profil}, unter \ui{Basisordner} \ui{Verbinden von} wählen: Laufwerk \prog{H:}, \prog{\textbackslash\textbackslash srv1\textbackslash Benutzer\$\textbackslash cberg}.
+\item In \prog{dsadmin}, \ui{Eigenschaften\then Profil}, unter \ui{Basisordner} \ui{Verbinden von} wählen: Laufwerk \prog{H:}, \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}.
 \end{enumerate}
 
 \section{Laufwerke verbinden}\label{sec:laufwerke}
 Ein Anmeldeskript verbindet die Ordner der Abteilung. Speichern Sie es als \file{laufwerke.bat}:
 \begin{lstlisting}
 @echo off
-net use V: \\srv1\Vertrieb /persistent:no
+net use V: \\srv2\Vertrieb /persistent:no
 \end{lstlisting}
 \begin{enumerate}
 \item Eigenschaften der OU \prog{Vertrieb}, \ui{Gruppenrichtlinie\then Neu}: \prog{Laufwerke Vertrieb}, \ui{Bearbeiten}.
@@ -340,12 +369,15 @@ Mit der \ui{Ordnerumleitung} liegen \ui{Eigene Dateien} und \ui{Desktop} auf dem
 \begin{enumerate}
 \item In der Richtlinie: \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Ordnerumleitung}.
 \item Rechtsklick auf \ui{Eigene Dateien}\then \ui{Eigenschaften}, Einstellung \ui{Standard}.
-\item Zielordner: \prog{\textbackslash\textbackslash srv1\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Eigene Dateien}
+\item Zielordner: \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Eigene Dateien}
 \end{enumerate}
 Probieren Sie das mit einem Testbenutzer aus. Beim ersten Anmelden kopiert Windows alle Dateien, das kann dauern.
 
 % =====================================================================
 \chapter{Gruppenrichtlinien}\label{ch:gpo}
+\begin{firma}{Monat 2}
+Es sind jetzt zwölf Computer. Bisher sind Sie für jede Einstellung herumgelaufen. Eine Gruppenrichtlinie schreiben Sie einmal, und alle Computer halten sich daran, auch die, die erst nächstes Jahr dazukommen.
+\end{firma}
 
 \section{So wirken sie}
 \begin{itemize}
@@ -390,7 +422,7 @@ Die Gruppe \prog{PC-Betreuung} soll auf allen Arbeitsplätzen Administrator sein
 
 \section{Alle Richtlinien an einer Stelle (gpmc)}\label{sec:gpmc}
 \shot{gpmc}{Der Bericht zeigt, was eine Richtlinie festlegt}
-\prog{gpmc} zeigt die ganze Domäne mit allen Richtlinien auf einen Blick. Ab einer Handvoll Richtlinien arbeiten Sie damit schneller als über die Eigenschaften jeder OU.
+\menuweg{Gruppenrichtlinienverwaltung} (\prog{gpmc}) zeigt die ganze Domäne mit allen Richtlinien auf einen Blick. Ab einer Handvoll Richtlinien arbeiten Sie damit schneller als über die Eigenschaften jeder OU.
 \begin{tab}{L{56mm}L{94mm}}{\textbf{Frage oder Aufgabe} & \textbf{Weg}}
 Neue Richtlinie für eine OU & Rechtsklick auf die OU\then \ui{Gruppenrichtlinienobjekt hier erstellen und verknüpfen...} \\
 Welche Richtlinien gelten hier? & OU wählen, Register \ui{Gruppenrichtlinienvererbung}. Rang~1 gewinnt. \\
@@ -458,6 +490,9 @@ Rechte an SYSVOL beschädigt & \prog{sudo samba-tool ntacl sysvolreset} auf dem 
 
 % =====================================================================
 \chapter{Software verteilen}\label{ch:software}
+\begin{firma}{7-Zip auf zwölf Computern}
+David bekommt gepackte Rechnungen und kann sie nicht öffnen. Statt zwölfmal \emph{Weiter, Weiter, Fertig stellen} zu klicken, legen Sie ein Paket ab. Morgen früh ist das Programm überall.
+\end{firma}
 
 \section{Voraussetzungen}
 Verteilen lassen sich Pakete im Format \textbf{MSI}. Viele Hersteller bieten neben der \file{setup.exe} eins an, oft als \emph{Enterprise}- oder \emph{Offline}-Fassung.
@@ -476,7 +511,7 @@ In \prog{compmgmt} als \prog{Software} freigeben, \ui{Schreibgeschützt} anhaken
 \item An der OU \prog{Computer} die Richtlinie \prog{Software 7-Zip} anlegen und bearbeiten.
 \item \ui{Computerkonfiguration\then Softwareeinstellungen\then Softwareinstallation}.
 \item Rechtsklick in die Liste rechts\then \ui{Neu\then Paket...}.
-\item Lokalen Pfad auswählen. Der Netzwerkpfad muss so lauten, wie ihn die Clients erreichen: \prog{\textbackslash\textbackslash srv1\textbackslash Software\textbackslash 7z2409-x64.msi}. Ein Pfad wie \file{/srv/...} funktioniert dort nicht.
+\item Lokalen Pfad auswählen. Der Netzwerkpfad muss so lauten, wie ihn die Clients erreichen: \prog{\textbackslash\textbackslash srv2\textbackslash Software\textbackslash 7z2409-x64.msi}. Ein Pfad wie \file{/srv/...} funktioniert dort nicht.
 \item \ui{Zugewiesen} wählen, \ui{OK}.
 \end{enumerate}
 Beim nächsten Start installieren die Computer das Paket, noch vor der Anmeldung. Manchmal ist ein zweiter Neustart nötig, weil Windows beim ersten nicht auf das Netz wartet.
@@ -500,7 +535,7 @@ Ein Startskript führt das Setup ohne Rückfragen aus. Den passenden Schalter ne
 \begin{lstlisting}
 @echo off
 if exist "C:\Program Files\Beispiel\beispiel.exe" exit /b
-\\srv1\Software\beispiel\setup.exe /S
+\\srv2\Software\beispiel\setup.exe /S
 \end{lstlisting}
 Eintragen unter \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (Start/Herunterfahren)\then Starten}. Die Zeile mit \prog{if exist} verhindert, dass bei jedem Start neu installiert wird.
 
@@ -518,6 +553,11 @@ Eintragen unter \ui{Computerkonfiguration\then Windows-Einstellungen\then Skript
 \chapter{Weitere Dienste}\label{ch:weitere}
 Diese Dienste bauen auf dem Grundgerüst auf:
 \begin{longtab}{L{38mm}L{76mm}L{34mm}}{\textbf{Bedarf} & \textbf{Vorgehen} & \textbf{Nachschlagen}}
+Zweiter Domänencontroller & \prog{dcpromo}, \prog{sysvolmgr} & Abschnitt~\ref{sec:zweiterdc} \\\addlinespace
+Außenstelle & \prog{dssite} & Abschnitt~\ref{sec:dssite} \\\addlinespace
+Dateiserver mit Ausfallschutz & \prog{compmgmt}, \ui{Dateiservercluster} & Abschnitt~\ref{sec:smbcluster} \\\addlinespace
+Speicherplatz begrenzen & \prog{fsrm} & Abschnitt~\ref{sec:fsrm} \\\addlinespace
+Zugriff aus dem Internet ohne VPN & \prog{rdgateway} & Abschnitt~\ref{sec:rdgateway} \\\addlinespace
 Intranet, Website, FTP & \prog{inetmgr} & Abschnitt~\ref{sec:inetmgr} \\\addlinespace
 Eigene Zertifikate & \prog{certsrv}, CA-Zertifikat verteilen wie in Abschnitt~\ref{sec:caverteilen} & Abschnitt~\ref{sec:certsrv} \\\addlinespace
 E-Mail und Kalender & \prog{exsetup}, danach Adressen in \prog{dsadmin} & Teil~IV ab Kapitel~\ref{ch:exchange} \\\addlinespace
@@ -529,7 +569,7 @@ Virtuelle Computer & \prog{hvmgr} & Kapitel~\ref{ch:hyperv} \\
 % =====================================================================
 \chapter{Regelmäßige Aufgaben}\label{ch:routine}
 \begin{longtab}{L{24mm}L{66mm}L{58mm}}{\textbf{Wann} & \textbf{Aufgabe} & \textbf{Womit}}
-täglich & Ist die Sicherung gelaufen? & Protokoll der Sicherung \\
+täglich & Ist die Sicherung gelaufen? & \prog{ntbackup}, \ui{Extras\then Bericht...} \\
 täglich & Fehlgeschlagene Dienste, freier Speicherplatz & \prog{systemctl --failed}, \prog{df -h} \\\addlinespace
 wöchentlich & Fehler in der Ereignisanzeige & \prog{eventvwr}, \ui{System} \\
 wöchentlich & Sicherheitsaktualisierungen einspielen, danach neu starten, falls verlangt & \prog{apt update \&\& apt upgrade} \\\addlinespace

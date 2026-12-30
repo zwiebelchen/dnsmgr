@@ -1,12 +1,15 @@
 % dienste-de.tex -- Drucker, WLAN und VPN Schritt für Schritt; wird von netz-de.tex eingebunden
 % =====================================================================
 \chapter{Drucker für alle}\label{ch:drucker}
+\begin{firma}{Woche 3}
+Der Drucker hängt per USB an Davids Notebook. Ist David beim Steuerberater, druckt niemand.
+\end{firma}
 Ziel: Jeder Computer der Domäne kennt den Drucker im Flur, ohne dass jemand etwas einrichtet.
 
 \section{Drucker am Server einrichten}
 \begin{enumerate}
 \item Dem Gerät eine feste Adresse geben, etwa \prog{192.168.1.30}, und in \prog{dnsmgr} den Namen \prog{drucker1} anlegen.
-\item \prog{printmgr} starten, \ui{Neuer Drucker}. Adresse \prog{drucker1.firma.example}, Protokoll \ui{IPP}, dann \ui{Generic} und \ui{IPP Everywhere}. Ältere Geräte: Protokoll \ui{RAW} und das passende Modell.
+\item Auf \prog{srv2}: \menuweg{Drucker} (\prog{printmgr}), \ui{Neuer Drucker}. Adresse \prog{drucker1.firma.example}, Protokoll \ui{IPP}, dann \ui{Generic} und \ui{IPP Everywhere}. Ältere Geräte: Protokoll \ui{RAW} und das passende Modell.
 \item Name \prog{Drucker1}, Freigabename ebenfalls \prog{Drucker1}. Testseite drucken.
 \end{enumerate}
 
@@ -29,15 +32,15 @@ set D=Beispiel Universal PCL6
 set P=powershell -NoProfile -ExecutionPolicy Bypass -Command
 %P% "if (Get-Printer Drucker1 -ErrorAction SilentlyContinue) {exit 1}"
 if errorlevel 1 exit /b 0
-pnputil /add-driver \\srv1\Software\drucker1\*.inf /install
+pnputil /add-driver \\srv2\Software\drucker1\*.inf /install
 %P% "Add-PrinterDriver -Name '%D%'"
-%P% "Add-PrinterPort -Name '\\srv1\Drucker1'"
-%P% "Add-Printer -Name Drucker1 -DriverName '%D%' -PortName '\\srv1\Drucker1'"
+%P% "Add-PrinterPort -Name '\\srv2\Drucker1'"
+%P% "Add-Printer -Name Drucker1 -DriverName '%D%' -PortName '\\srv2\Drucker1'"
 \end{lstlisting}
 \item An der OU \prog{Computer} eine Richtlinie \prog{Drucker Flur} anlegen und das Skript unter \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (Start/Herunterfahren)\then Starten} eintragen (Kapitel~\ref{ch:gpo}).
 \item Einen Testcomputer neu starten und eine Testseite drucken.
 \end{enumerate}
-Bei wenigen Computern geht es schneller von Hand: Treiber installieren, dann im Explorer \prog{\textbackslash\textbackslash srv1} öffnen und den Drucker doppelt anklicken.
+Bei wenigen Computern geht es schneller von Hand: Treiber installieren, dann im Explorer \prog{\textbackslash\textbackslash srv2} öffnen und den Drucker doppelt anklicken.
 
 Linux-Rechner finden den Drucker selbst, wenn Sie ihn zusätzlich über IPP freigeben.
 
@@ -51,6 +54,9 @@ Seiten voller Zeichensalat & Falscher Treiber auf dem Computer. \\
 
 % =====================================================================
 \chapter{WLAN mit eigenem Konto}\label{ch:wlan}
+\begin{firma}{Monat 2, der Zettel am Kühlschrank}
+Das WLAN-Kennwort hängt in der Küche. Der Praktikant vom Frühjahr hat es noch auf dem Handy.
+\end{firma}
 Ziel: Jeder meldet sich am WLAN mit seinem Domänenkonto an. Geht jemand, sperren Sie nur sein Konto und müssen kein gemeinsames WLAN-Kennwort ändern.
 
 \section{Was Sie brauchen}
@@ -65,15 +71,15 @@ In \prog{dsadmin} die Sicherheitsgruppe \prog{WLAN-Benutzer} anlegen und die Abt
 
 \section{Schritt 2: Zertifikat für den Server}
 \begin{enumerate}
-\item \prog{certsrv}, falls noch nicht geschehen: \ui{Zertifizierungsstelle einrichten...}.
+\item \menuweg{Zertifizierungsstelle} (\prog{certsrv}), falls noch nicht geschehen: \ui{Zertifizierungsstelle einrichten...}.
 \item \ui{Neues Zertifikat...}, Name \prog{srv1.firma.example}, Verwendungszweck \ui{Serverauthentifizierung}. Schlüssel und Zertifikat speichern.
-\item \ui{CA-Zertifikat exportieren...}, speichern als \file{/srv/software/ca.crt}.
+\item \ui{CA-Zertifikat exportieren...}, auf \prog{srv2} speichern als \file{/srv/software/ca.crt}.
 \end{enumerate}
 
 \section{Schritt 3: RADIUS einrichten}
 \begin{enumerate}
-\item \prog{ias} starten, Eigenschaften des Servers, \ui{Zertifikat\then Zertifikat wählen...}: die beiden Dateien aus Schritt 2.
-\item \ui{Clients\then Neu\then Client...}: Name \prog{ap1}, Adresse \prog{192.168.1.31}, Schlüssel mit \ui{Erzeugen...}. Der \emph{Client} ist hier der Zugangspunkt, nicht das Notebook.
+\item \menuweg{Internetauthentifizierungsdienst} (\prog{ias}), Eigenschaften des Servers, \ui{Zertifikat\then Zertifikat wählen...}: die beiden Dateien aus Schritt 2.
+\item \ui{Clients} (ab \prog{tools=srv03} \ui{RADIUS-Clients})\ui{\then Neu\then Client...}: Name \prog{ap1}, Adresse \prog{192.168.1.31}, Schlüssel mit \ui{Erzeugen...}. Der \emph{Client} ist hier der Zugangspunkt, nicht das Notebook.
 \item \ui{RAS-Richtlinien\then Neu\then RAS-Richtlinie...}: Name \prog{WLAN}, Bedingung \ui{Windows-Groups} mit \prog{WLAN-Benutzer}, Zugriff erteilen.
 \item Im Profil unter \ui{Authentifizierung} nur den Eintrag mit \ui{PEAP} und EAP-TTLS anhaken.
 \item Die Frage nach MS-CHAP v2 in Samba mit \ui{Ja} beantworten. Ohne diese Einstellung lehnt der Server jede PEAP-Anmeldung ab.
@@ -91,7 +97,7 @@ Behalten Sie bis zum erfolgreichen Test ein zweites WLAN mit gewöhnlichem Kennw
 \section{Schritt 5: CA-Zertifikat verteilen}\label{sec:caverteilen}
 Die Computer müssen Ihrer Zertifizierungsstelle vertrauen. Ein Startskript an der OU \prog{Computer} erledigt das:
 \begin{lstlisting}
-certutil -addstore -f Root \\srv1\Software\ca.crt
+certutil -addstore -f Root \\srv2\Software\ca.crt
 \end{lstlisting}
 Dieselbe Verteilung nützt auch Mail und Intranet-Seiten mit eigenen Zertifikaten. Firefox verwendet den Windows-Speicher in neueren Versionen ebenfalls.
 
@@ -109,7 +115,7 @@ netsh wlan export profile name="Firma" folder=C:\Temp
 \end{lstlisting}
 Kopieren Sie die XML-Datei als \file{/srv/software/wlan.xml} und ergänzen Sie das Startskript:
 \begin{lstlisting}
-netsh wlan add profile filename="\\srv1\Software\wlan.xml" user=all
+netsh wlan add profile filename="\\srv2\Software\wlan.xml" user=all
 \end{lstlisting}
 
 \needspace{70mm}
@@ -124,6 +130,11 @@ Gerät bricht ohne Meldung ab & Gerät vertraut dem Zertifikat nicht, oder der N
 
 % =====================================================================
 \chapter{Zugriff von außen (VPN)}\label{ch:vpn}
+\begin{firma}{Monat 3, Erik fährt zum Kunden}
+Erik sitzt in Lübeck im Hotel und braucht die aktuelle Preisliste. Bisher rief er David an, der sie ihm mailte.
+\end{firma}
+Ein \emph{VPN} ist ein verschlüsselter Tunnel durch das Internet. Eriks Notebook verhält sich darin, als stünde es im Büro.
+
 Ziel: Ein Notebook erreicht im Homeoffice Freigaben und Programme der Firma. Geben Sie Freigaben oder Remotedesktop nie direkt ins Internet frei.
 
 Diese Anleitung verwendet WireGuard. Welche Dienste es sonst gibt, steht in Abschnitt~\ref{sec:rras}.
@@ -133,7 +144,7 @@ WireGuard kennt keine Benutzer, nur Schlüssel. Deaktivieren Sie ein Konto, blei
 
 \section{Schritt 1: Server einrichten}
 \begin{enumerate}
-\item \prog{rras} starten, Rechtsklick auf den Server\then \ui{Routing und RAS konfigurieren und aktivieren}, \ui{VPN-Server}.
+\item \menuweg{Routing und RAS} (\prog{rras}), Rechtsklick auf den Server\then \ui{Routing und RAS konfigurieren und aktivieren}, \ui{VPN-Server}.
 \item \ui{WireGuard}, Name \prog{vpn0}, Port \prog{51820}, VPN-Netzwerk \prog{10.8.0.0/24}, Adresse des Servers \prog{10.8.0.1}. Das VPN-Netz darf weder in der Firma noch bei den Benutzern zu Hause vorkommen.
 \item Die Frage nach der Firewall mit \ui{Ja} beantworten.
 \end{enumerate}
@@ -147,7 +158,7 @@ WireGuard kennt keine Benutzer, nur Schlüssel. Deaktivieren Sie ein Konto, blei
 
 \section{Schritt 3: Client anlegen}
 \begin{enumerate}
-\item \ui{RAS-Clients\then Neuer Client...}: Name der Person \emph{und} des Geräts, etwa \prog{cberg-notebook}. Jedes Gerät bekommt einen eigenen Client.
+\item \ui{RAS-Clients\then Neuer Client...}: Name der Person \emph{und} des Geräts, etwa \prog{elang-notebook}. Jedes Gerät bekommt einen eigenen Client.
 \item Beim ersten Mal fragt das Programm nach den \ui{Angaben für Clients}. Netze, DNS-Server und Domäne schlägt es vor. Ihre öffentliche Adresse kennt es nicht, tragen Sie sie ein, etwa \prog{vpn.firma.example}. Ändern können Sie das später mit Rechtsklick auf \ui{RAS-Clients}.
 \item Die Konfiguration sofort speichern. Der Server behält den privaten Schlüssel nicht.
 \item So sieht die Datei aus:
@@ -184,7 +195,7 @@ Testen Sie über den Hotspot eines Handys, nicht im Firmennetz:
 ping 10.8.0.1             VPN-Server erreichbar?
 ping 192.168.1.11         ein anderer Server im Firmennetz?
 nslookup srv1.firma.example
-dir \\srv1.firma.example\Vertrieb
+dir \\srv2.firma.example\Vertrieb
 \end{lstlisting}
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Befund} & \textbf{Ursache}}
 Kein Handshake im Programm & Portweiterleitung, \prog{Endpoint}, oder das fremde WLAN sperrt UDP. \\\addlinespace

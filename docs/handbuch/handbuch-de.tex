@@ -172,6 +172,7 @@ make
 \prog{sudo make install} kopiert es nach \file{/usr/local/bin}. Diese Fassung hat im Suchpfad Vorrang vor der aus dem Paket. Entfernen Sie sie mit \prog{sudo make uninstall}, bevor Sie auf Pakete umsteigen.
 
 \section{Der Anmeldebildschirm}
+\steckbrief{Anmeldebildschirm im Aussehen von Windows; \prog{ice2k-plymouth} zeigt dazu das passende Startbild.}{keiner; erscheint beim Start}{ice2k-logon}{alle Versionen, Aussehen nach \prog{windows=}}{LightDM, Plymouth}
 \shot[0.5]{logon}{Anmeldung mit aufgeklappten Optionen}
 \prog{ice2k-logon} ersetzt die Anmeldung durch die von Windows 2000: \ui{Strg+Alt+Entf}, dann Benutzername, Kennwort und unter \ui{Anmelden an} der Rechner oder die Domäne. Die Einstellungen stehen in \file{/etc/lightdm/ice2k-logon.conf}, Abschnitt \prog{[greeter]}:
 \begin{tab}{L{42mm}L{20mm}L{88mm}}{\textbf{Schlüssel} & \textbf{Vorgabe} & \textbf{Bedeutung}}
@@ -503,6 +504,8 @@ Läuft der Server als virtuelle Maschine, ist eine Sicherung der ganzen Maschine
 % =====================================================================
 \chapter{Fehlersuche}\label{ch:fehler}
 
+Beginnen Sie mit der Liste \emph{Etwas geht nicht, und ich weiß nicht, was} im Kochbuch. Fast jedes Programm in Teil~III hat außerdem eine eigene Fehlertabelle.
+
 \section{Häufige Probleme}
 \begin{longtab}{L{55mm}L{93mm}}{\textbf{Problem} & \textbf{Prüfen}}
 Keine Änderungen möglich, \ui{Keine Root-Rechte} & Darf Ihr Konto \prog{sudo} verwenden? Programm neu starten und Kennwort eingeben. \\\addlinespace
@@ -535,6 +538,8 @@ Melden Sie Fehler unter \url{https://github.com/zwiebelchen/dnsmgr/issues}. Hilf
 \begin{itemize}
 \item \textbf{Andere Server:} Jedes Fenster verwaltet einen Server, und nicht alle Programme können sich verbinden (Abschnitt~\ref{sec:remote}).
 \item \textbf{AD-Replikation:} \prog{dcpromo} unterstützt zusätzliche schreibbare DCs; SYSVOL-Dateisynchronisation vom PDC ist vorhanden, FRS-/DFS-R-Kompatibilität fehlt. Beitritt, Abgleich, Herabstufung und Austragen eines ausgefallenen DCs sind mit zwei Samba-Servern geprüft, noch nicht mit Windows-Clients. Unterdomänen fehlen.
+\item \textbf{Dateiservercluster:} Übernahme bei Ausfall und Wartung ist mit Samba 4.25, zwei Knoten in einer Testumgebung und laufenden Kopien geprüft. Offen sind OCFS2 auf einem echten SAN, Fencing, Windows-Clients und das Upgrade auf einem echten Debian~13.
+\item \textbf{DHCP-Failover, RD-Gateway, AD FS, Linux-Identitätsverwaltung, Failovercluster, Speicherreplikat:} Konfiguration und Oberfläche sind geprüft, der Betrieb mit mehreren echten Servern nicht.
 \item \textbf{Oberfläche nur auf Deutsch.}
 \item \textbf{Hyper-V-Manager:} geprüft in Emulation mit Linux, nicht mit KVM, Windows-Gästen oder einem echten Proxmox-Knoten.
 \item \textbf{Teil II:} Benutzer, Gruppen, Rechte an Freigaben, Softwarepaket und Beitritt eines Linux-Rechners sind an einer Testdomäne nachvollzogen (Samba 4.19). Die Schritte auf aktuellen Windows-Clients beschreiben das übliche Vorgehen und sind nicht nachgeprüft.
@@ -549,7 +554,7 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 % =====================================================================
 \chapter{Dateien und Ports}
 \section{Dateien}
-\begin{tab}{L{78mm}L{72mm}}{\textbf{Datei oder Ordner} & \textbf{Inhalt}}
+\begin{longtab}{L{78mm}L{70mm}}{\textbf{Datei oder Ordner} & \textbf{Inhalt}}
 \file{/etc/ice2k/edition} & Versionsschalter (optional, Abschnitt~\ref{sec:edition}) \\
 \file{/etc/ice2k/ca/} & Zertifizierungsstelle \\
 \file{/etc/ice2k/dfsr.conf} & Replikationsgruppen (DFS) \\
@@ -565,22 +570,27 @@ Die vollständige und aktuelle Liste steht in der \file{README.md} des Projekts 
 \file{/etc/ice2k/exchange-policies.conf} & Empfängerrichtlinien \\
 \file{/etc/ice2k/exchange-filter.conf} & Mailfilter \\
 \file{/etc/ice2k/owa.conf} & Outlook Web Access \\
+\file{/etc/ice2k/smbha.json} & Dateiservercluster \\
+\file{/etc/ctdb/} & CTDB: Knoten und Clusteradressen \\
+\file{/var/backups/ice2k-samba/} & Samba-Konfiguration vor Upgrade und Migration \\
 \file{/etc/lightdm/ice2k-logon.conf} & Anmeldebildschirm \\
 \file{/etc/weston-rail/apps.conf} & RemoteApp-Programme \\
 \file{/etc/apache2/sites-available/ice2k-webaccess.conf} & Website für Web Access \\
 \file{/var/lib/ice2k/inetmgr/} & Sicherungen der Website- und FTP-Konfiguration \\
 \file{/var/lib/ice2k/secpol/local.inf} & lokale Sicherheitsrichtlinie \\
 \file{/var/vmail/} & Postfächer \\
-\end{tab}
+\end{longtab}
 \section{Ports}
 Öffnen Sie in der Firewall nur, was gebraucht wird. Active Directory und Freigaben gehören nicht ins Internet.
-\begin{tab}{L{75mm}L{75mm}}{\textbf{Dienst} & \textbf{Ports}}
+\begin{longtab}{L{74mm}L{74mm}}{\textbf{Dienst} & \textbf{Ports}}
 DNS & 53 TCP/UDP \\
 DHCP & 67 UDP \\
 Kerberos & 88, 464 TCP/UDP \\
 LDAP, LDAPS, globaler Katalog & 389 TCP/UDP, 636, 3268, 3269 TCP \\
 Freigaben (SMB) & 445, 139 TCP \\
 DFS-Replikation & 22000 TCP, nur zwischen den Mitgliedern \\
+Dateiservercluster, nur zwischen den Knoten & 4379 TCP (CTDB), 7777 TCP (OCFS2) \\
+DHCP-Failover, nur zwischen den Partnern & 8005 TCP \\
 RPC & 135 und 49152--65535 TCP \\
 Zeitdienst & 123 UDP \\
 FTP & 21 TCP, dazu der Bereich für passive Verbindungen; SFTP (Zusatz) 2222 TCP \\
@@ -593,6 +603,6 @@ Chat (XMPP, MSN Messenger, Kapitel~\ref{ch:chat}) & 5222, 5280 und 1863 TCP \\
 RADIUS & 1812, 1813 UDP, ältere Geräte 1645, 1646 \\
 Drucken über IPP & 631 TCP \\
 Admin Center (nur im Firmennetz) & 9090 TCP \\
-VPN & siehe Abschnitt Routing, VPN und Paketfilter \\
-\end{tab}
+VPN & 51820 UDP (WireGuard), weitere in Abschnitt~\ref{sec:rras} \\
+\end{longtab}
 \end{document}
