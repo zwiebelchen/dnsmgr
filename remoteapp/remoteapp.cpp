@@ -23,6 +23,7 @@
 #include <strings.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -228,36 +229,65 @@ public:
 
 // Verwaltung der logischen Anwendungsgruppen, nicht der AD-Mitglieder.
 class AccessDialog : public FXDialogBox {
-	FXCheckButton *webRestricted, *appRestricted;
-	FXTextField *webGroups;
+	FXCheckButton *webRestricted, *rdpRestricted, *appRestricted;
+	FXTextField *webGroups, *rdpGroups;
+	FXLabel *rdpNote;
+	enum { ID_RDPSWITCH = FXDialogBox::ID_LAST };
+	void showRdp() {
+		const bool on = rdpRestricted->getCheck();
+		if (on) rdpGroups->enable(); else rdpGroups->disable();
+		rdpNote->setText(on
+			? "Nur Mitglieder dieser Gruppen dürfen sich per RDP anmelden. Das gilt auch für Administratoren.\nLaufende Sitzungen bleiben bestehen. Web Access hat seine eigene Regel (oben)."
+			: "Hinweis: Zurzeit darf sich jedes gültige Konto per RDP anmelden, auch ohne zugewiesene\nProgramme. Windows verlangt dafür die Gruppe \"Remotedesktopbenutzer\".");
+	}
 	FXText *groupList;
 public:
 	rail::AppsFile policy;
 	AccessDialog(FXWindow* owner, const rail::AppsFile& file)
-		: FXDialogBox(owner, "Web Access und Anwendungsgruppen", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE | DECOR_RESIZE,
-			0,0,580,420,12,12,12,12,0,8), policy(file) {
-		FXHorizontalFrame* b = new FXHorizontalFrame(this, LAYOUT_SIDE_BOTTOM | LAYOUT_RIGHT | PACK_UNIFORM_WIDTH);
-		new FXButton(b, "OK", NULL, this, ID_ACCEPT, BUTTON | BUTTON_DEFAULT | BUTTON_INITIAL);
-		new FXButton(b, "Abbrechen", NULL, this, ID_CANCEL, BUTTON);
-		webRestricted = new FXCheckButton(this, "Web Access auf folgende NSS-/AD-Gruppen beschränken");
+		: FXDialogBox(owner, "Gruppen und Rechte", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE | DECOR_RESIZE,
+			0,0,600,540,12,12,12,12,0,8), policy(file) {
+		FXHorizontalFrame* b = new FXHorizontalFrame(this, LAYOUT_SIDE_BOTTOM | LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,4,0, 6,0);
+		new FXButton(b, "OK", NULL, this, ID_ACCEPT, BUTTON | BUTTON_DEFAULT | BUTTON_INITIAL, 0,0,0,0, 14,14,3,3);
+		new FXButton(b, "Abbrechen", NULL, this, ID_CANCEL, BUTTON, 0,0,0,0, 14,14,3,3);
+		FXVerticalFrame* f = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,6);
+		webRestricted = new FXCheckButton(f, "Web Access auf folgende NSS-/AD-Gruppen beschränken");
 		webRestricted->setCheck(file.restrictWeb);
-		webGroups = new FXTextField(this, 50, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		webGroups = new FXTextField(f, 50, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 		webGroups->setText(file.webGroups.c_str());
-		appRestricted = new FXCheckButton(this, "Anwendungsrechte erzwingen (nicht zugewiesene Apps sperren)");
+		rdpRestricted = new FXCheckButton(f, "RDP-Anmeldung am Sitzungshost auf folgende NSS-/AD-Gruppen beschränken", this, ID_RDPSWITCH);
+		rdpRestricted->setCheck(file.restrictRdp);
+		rdpGroups = new FXTextField(f, 50, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
+		rdpGroups->setText(file.rdpGroups.c_str());
+		rdpNote = new FXLabel(f, " \n ", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
+		showRdp();
+		appRestricted = new FXCheckButton(f, "Anwendungsrechte erzwingen (nicht zugewiesene Apps sperren)");
 		bool implicit = !file.groups.empty();
 		for (const auto& a : file.apps) implicit = implicit || !a.group.empty() || a.restrictGroups;
 		appRestricted->setCheck(file.requireAppGroups || implicit);
-		new FXLabel(this, "Anwendungsgruppen: eine Zeile je Gruppe, Format Alias=AD-Gruppe1, AD-Gruppe2", NULL, JUSTIFY_LEFT);
-		groupList = new FXText(this, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		new FXLabel(f, "Anwendungsgruppen: eine Zeile je Gruppe, Format Alias=AD-Gruppe1, AD-Gruppe2", NULL, JUSTIFY_LEFT);
+		groupList = new FXText(f, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y);
 		std::string entries;
 		for (const auto& g : file.groups) entries += g.name + "=" + g.allowedGroups + "\n";
 		groupList->setText(entries.c_str());
-		new FXLabel(this, "* = alle authentifizierten Konten, leer = niemand.\n"
+		new FXLabel(f, "* = alle authentifizierten Konten, leer = niemand.\n"
 			"AD-Gruppen müssen auf dem Server mit getent group NAME verfügbar sein.\n"
 			"Weisen Sie Programme in ihren Eigenschaften einer Anwendungsgruppe zu.", NULL, JUSTIFY_LEFT);
 	}
 	long handle(FXObject* sender, FXSelector sel, void* data) override {
+		if (sel == FXSEL(SEL_COMMAND, ID_RDPSWITCH)) {
+			// Vorschlag wie bei Windows, wenn es die Gruppe hier gibt
+			if (rdpRestricted->getCheck() && rdpGroups->getText().empty())
+				for (const char* g : { "Remotedesktopbenutzer", "Remote Desktop Users", "BUILTIN\\Remote Desktop Users" })
+					if (getgrnam(g)) { rdpGroups->setText(g); break; }
+			showRdp();
+			if (rdpRestricted->getCheck()) rdpGroups->setFocus();
+			return 1;
+		}
 		if (sel == FXSEL(SEL_COMMAND, ID_ACCEPT)) {
+			const std::string rdp = FXString(rdpGroups->getText()).trim().text();
+			if (rdpRestricted->getCheck() && rdp.empty() &&
+			    ice2kui::question(this, MBOX_YES_NO, programTitle().text(),
+				"Für die RDP-Anmeldung ist keine Gruppe eingetragen. Dann kann sich niemand mehr per RDP anmelden.\n\nMöchten Sie fortfahren?") != MBOX_CLICKED_YES) return 1;
 			std::vector<rail::AppGroup> groups;
 			std::istringstream input(groupList->getText().text());
 			for (std::string line; std::getline(input, line); ) {
@@ -285,6 +315,8 @@ public:
 			if (required && !policy.requireAppGroups &&
 			    ice2kui::question(this, MBOX_YES_NO, programTitle().text(),
 				"Programme ohne Anwendungsgruppe oder eigene Rechte werden gesperrt. Fortfahren?") != MBOX_CLICKED_YES) return 1;
+			policy.restrictRdp = rdpRestricted->getCheck();
+			policy.rdpGroups = rdp;
 			policy.setAccess(webRestricted->getCheck(), FXString(webGroups->getText()).trim().text(), required, groups);
 		}
 		return FXDialogBox::handle(sender, sel, data);
@@ -351,7 +383,7 @@ class RemoteApp : public FXMainWindow {
 	FXDECLARE(RemoteApp)
 	mmc::List *parts = NULL, *apps = NULL;
 	FXTextField* portField = NULL;
-	FXLabel *portNote = NULL, *webNote = NULL, *status = NULL;
+	FXLabel *portNote = NULL, *webNote = NULL, *rdpNote = NULL, *status = NULL;
 	rail::WebSite web;
 	bool published = false;
 	FXIcon *icoProg, *icoOn, *icoOff, *icoNone;
@@ -427,6 +459,7 @@ RemoteApp::RemoteApp(FXApp* a) : FXMainWindow(a, programTitle(), NULL, NULL, DEC
 	button(h, "Im Browser öff&nen", ID_BROWSER);
 	button(h, "RD-&Gateway...", ID_GATEWAY);
 	webNote = new FXLabel(h, " ", NULL, JUSTIFY_LEFT | LAYOUT_CENTER_Y);
+	rdpNote = new FXLabel(g, " ", NULL, JUSTIFY_LEFT | LAYOUT_FILL_X);
 
 	g = new FXGroupBox(this, "RemoteApp-Programme", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,6,10, 0,6);
 	h = new FXHorizontalFrame(g, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 8,0);
@@ -472,6 +505,7 @@ void RemoteApp::refresh() {
 	published = rail::readWebSite(slurp(rail::WEB_SITE), web) && access("/etc/apache2/sites-enabled/ice2k-webaccess.conf", F_OK) == 0;
 	webNote->setText(!installed(WEB) ? FXString("Web Access ist nicht installiert.") : published ? FXString("Adresse: ") + web.url().c_str() + (state[WEB].running() ? "" : "  (Dienst beendet)") : FXString("Web Access ist noch nicht veröffentlicht und nur auf diesem Server erreichbar."));
 	file = rail::AppsFile(slurp(APPS));
+	rdpNote->setText(!file.restrictRdp ? FXString("RDP-Anmeldung: jedes gültige Konto. Einschränken unter \"Gruppen und Rechte...\"") : FXString("RDP-Anmeldung: ") + (file.rdpGroups.empty() ? "niemand" : file.rdpGroups == "*" ? "alle Konten außer root" : ("nur Mitglieder von " + file.rdpGroups).c_str()));
 	apps->clearItems();
 	for (auto& x : file.apps) apps->appendItem(FXString(x.title.empty() ? x.name.c_str() : x.title.c_str()) + "\t" + x.name.c_str() + "\t" + x.command.c_str() + "\t" + (x.group.empty() ? (x.restrictGroups ? "Einzelrechte" : "-") : x.group.c_str()) + "\t" + (x.clientArguments ? "Zugelassen" : "Nicht zugelassen"), icoProg, icoProg);
 	parts->selectRow(p < 0 ? 0 : p);
@@ -651,7 +685,7 @@ void RemoteApp::publishWeb() {
 	port_ = field(r, std::to_string(published ? web.port : 443), 6);
 	redirect = new FXCheckButton(&d, "Aufrufe mit http:// auf https:// &umleiten");
 	redirect->setCheck(!published || web.redirect);
-	FXVerticalFrame* g = group(&d, "Zertifikat");
+	FXVerticalFrame* g = ice2kui::group(&d, "Zertifikat");
 	byCa = new FXRadioButton(g, "Von der &Zertifizierungsstelle dieses Servers ausstellen");
 	own = new FXRadioButton(g, "&Eigenes ausstellen (der Browser warnt beim ersten Mal)");
 	have = new FXRadioButton(g, "&Vorhandenes verwenden (PEM):");

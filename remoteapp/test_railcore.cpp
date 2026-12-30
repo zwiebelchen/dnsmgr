@@ -45,7 +45,13 @@ int main() {
 	AppsFile loaded(acl.text());
 	CHECK(loaded.apps[0].group == "office" && loaded.apps[0].restrictGroups && loaded.groups[0].allowedGroups == "Office Users");
 	CHECK(loaded.policyConfigured() && loaded.has("FIREFOX"));
+	CHECK(!loaded.restrictRdp && loaded.text().find("rdp-groups") == std::string::npos);
+	loaded.restrictRdp = true; loaded.rdpGroups = "Remote Desktop Users";
 	loaded.setAccess(false, "", true, loaded.groups);
+	CHECK(loaded.restrictRdp && loaded.rdpGroups == "Remote Desktop Users");
+	loaded.setAccess(loaded.restrictWeb, loaded.webGroups, true, loaded.groups);
+	CHECK(AppsFile(loaded.text()).rdpGroups == "Remote Desktop Users");
+	{ AppsFile only(t); only.restrictRdp = true; only.setAccess(false, "", false, {}); CHECK(AppsFile(only.text()).restrictRdp && only.policyConfigured() && only.text().find("rdp-groups=\n") != std::string::npos); }
 	CHECK(!loaded.restrictWeb && loaded.requireAppGroups && loaded.groups.size() == 2);
 
 	App d;

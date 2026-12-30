@@ -58,6 +58,12 @@ Befehl, Eigenschaften, Entfernen, RDP-Datei erstellen.
    zugelassenen Benutzergruppen eintragen; Anwendungsrechte aktivieren.
    Anwendungsgruppen zeilenweise als `office=RemoteApp-Office`,
    `finanzen=RemoteApp-Finanzen` definieren.
+   **RDP-Anmeldung (optional):** Ausgeschaltet darf sich jedes gültige Konto
+   per RDP am Sitzungshost anmelden, auch ohne zugewiesene Programme; der
+   RemoteApp-Manager weist darauf hin. Eingeschaltet (`rdp-groups` in
+   `[access]`) brauchen alle, auch Administratoren, eine der Gruppen, wie bei
+   Windows "Remotedesktopbenutzer". Abgelehnte Clients melden fehlende
+   Berechtigungen. Web Access hat seine eigene Regel.
 4. In den Programmeigenschaften den Anwendungsgruppenalias eintragen. Eine
    optionale zusätzliche Benutzergruppenliste schränkt die geerbte Regel
    weiter ein (UND). Kommas in einer Liste bedeuten ODER; `*` = alle
@@ -119,6 +125,12 @@ and define one logical application group per line, e.g.
 in the program properties. The optional additional group restriction is an
 intersection (AND); comma-separated group names within one rule are OR.
 `*` permits all authenticated non-root accounts; an empty list denies access.
+
+**RDP logon (optional):** when switched off, every valid account may log on to
+the session host by RDP, even without assigned programs; the manager shows a
+note. When switched on (`rdp-groups` in `[access]`), everybody including
+administrators needs one of the groups, like "Remote Desktop Users" in Windows.
+Refused clients report insufficient privileges. Web Access has its own rule.
 
 The existing PAM login remains. For web login, the broker checks PAM
 (password and account status) first, then the web groups through NSS, allowing
@@ -208,8 +220,6 @@ host, not a replacement for the existing RAIL broker or direct RDP path.
   eigenem Zertifikat gehört dort `2` hin
 - Kennwörter für den Arbeitsbereich (`weston-rail-passwd`) und der Port von
   `weston-rail-feed`
-- `guacd` läuft als root und schreibt in das Home des Benutzers (Laufwerk im
-  Browser); besser je Sitzung unter dem Konto des Benutzers
 - Vollständige Integration mit Windows-Clients ist noch ungeprüft. Ein direkter
   unberechtigter RAIL-Start wurde mit `xfreerdp` geprüft und abgelehnt
 

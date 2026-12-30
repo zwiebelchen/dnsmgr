@@ -52,7 +52,7 @@ AppsFile::AppsFile(const std::string& text) {
 void AppsFile::parse() {
 	apps.clear();
 	workspaceName.clear();
-	groups.clear(); webGroups.clear(); restrictWeb = requireAppGroups = false;
+	groups.clear(); webGroups.clear(); rdpGroups.clear(); restrictRdp = restrictWeb = requireAppGroups = false;
 	address.clear();
 	std::string section;
 	for (size_t i = 0; i < lines.size(); i++) {
@@ -70,6 +70,7 @@ void AppsFile::parse() {
 		if (section == "[workspace]") { if (k == "name") workspaceName = v; else if (k == "address") address = v; }
 		if (section == "[access]") {
 			if (k == "web-groups") { restrictWeb = true; webGroups = v; }
+			else if (k == "rdp-groups") { restrictRdp = true; rdpGroups = v; }
 			else if (k == "app-policy" && v == "required") requireAppGroups = true;
 		}
 		if (section == "[app-group]") {
@@ -145,7 +146,7 @@ void AppsFile::setWorkspace(const std::string& key, const std::string& value) {
 }
 
 bool AppsFile::policyConfigured() const {
-	if (restrictWeb || requireAppGroups || !groups.empty()) return true;
+	if (restrictWeb || restrictRdp || requireAppGroups || !groups.empty()) return true;
 	for (const auto& a : apps) if (!a.group.empty() || a.restrictGroups) return true;
 	return false;
 }
@@ -161,9 +162,10 @@ void AppsFile::setAccess(bool restrict, const std::string& web, bool required, c
 		if (!skip) kept.push_back(line);
 	}
 	lines.swap(kept);
-	if (restrict || required) {
+	if (restrict || restrictRdp || required) {
 		lines.insert(lines.end(), {"", "[access]"});
 		if (restrict) lines.push_back("web-groups=" + web);
+		if (restrictRdp) lines.push_back("rdp-groups=" + rdpGroups);
 		if (required) lines.push_back("app-policy=required");
 	}
 	for (const auto& g : newGroups) {

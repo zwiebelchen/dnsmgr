@@ -25,10 +25,11 @@ class AppsFile {
 	void parse();
 public:
 	std::vector<App> apps;
-	std::string workspaceName, address, webGroups;
+	std::string workspaceName, address, webGroups, rdpGroups;
 	std::vector<AppGroup> groups;
-	bool restrictWeb = false, requireAppGroups = false;
+	bool restrictWeb = false, restrictRdp = false, requireAppGroups = false;
 	bool policyConfigured() const;
+	// RDP-Anmeldung am Sitzungshost; vor setAccess setzen
 	void setAccess(bool restrictWeb, const std::string& webGroups, bool requireAppGroups, const std::vector<AppGroup>& groups);
 	explicit AppsFile(const std::string& text = "");
 	std::string text() const;
