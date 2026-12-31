@@ -324,29 +324,40 @@ Clara, David, Fatma, Erik und Georg bekommen je ein Konto. Clara gehört zum Ver
 Angemeldet sind Sie weiterhin mit Ihrem Debian-Benutzer (Abschnitt~\ref{sec:welcheskonto}). Alles in diesem Kapitel geschieht in \menuweg{Active Directory-Benutzer und -Computer} (\prog{dsadmin}). Das Programm mit allen Befehlen beschreibt Kapitel~\ref{ch:ad}.
 
 \section{Ordnung schaffen: Organisationseinheiten}
-An den vorhandenen Behältern \ui{Users} und \ui{Computers} können keine Gruppenrichtlinien hängen. Legen Sie deshalb gleich eigene Organisationseinheiten an. Bewährt hat sich:
+Eine Organisationseinheit, kurz OU, ist ein Ordner in der Domäne. Sie nimmt Konten auf, ist aber selbst keines. Die vorhandenen Behälter \ui{Users} und \ui{Computers} sehen genauso aus, doch an ihnen können keine Gruppenrichtlinien hängen. Legen Sie deshalb gleich eigene OUs an. Bewährt hat sich dieser Baum:
 \begin{lstlisting}
 firma.example
   Firma
     Benutzer
       Vertrieb
       Verwaltung
+      Werkstatt
+      Konstruktion
     Computer
     Gruppen
     Server
 \end{lstlisting}
+\begin{achtung}
+\textbf{Alle neun Einträge sind Organisationseinheiten}, auch \prog{Benutzer}, \prog{Computer} und \prog{Gruppen}. Wählen Sie im Menü \ui{Neu} also jedes Mal \ui{Organisationseinheit} und tippen Sie \prog{Benutzer} als \emph{Namen} ein. Die gleichlautenden Menüpunkte \ui{Benutzer}, \ui{Computer} und \ui{Gruppe} legen etwas anderes an: ein einzelnes Konto oder eine einzelne Gruppe.
+\end{achtung}
+\shot[0.72]{ad-oumenue}{Rechtsklick auf Firma: immer Organisationseinheit wählen}
+\shot[0.42]{ad-ouname}{Erst hier steht der Name, zum Beispiel Benutzer}
 \begin{enumerate}
-\item In \prog{dsadmin} links die Domäne \prog{FIRMA.EXAMPLE} anklicken, \ui{Vorgang\then Neu\then Organisationseinheit}, \ui{Name}: \prog{Firma}, \ui{OK}.
-\item Die neue OU \prog{Firma} anklicken und darin auf demselben Weg \prog{Benutzer}, \prog{Computer}, \prog{Gruppen} und \prog{Server} anlegen.
-\item \prog{Benutzer} anklicken, darin \prog{Vertrieb} und \prog{Verwaltung}. Entscheidend ist immer, was links markiert ist: Dort entsteht das Neue.
+\item \textbf{Firma:} Links Rechtsklick auf die Domäne \prog{FIRMA.EXAMPLE}\then \ui{Neu\then Organisationseinheit}. Bei \ui{Name} \prog{Firma} eintippen, \ui{OK}.
+\item \textbf{Vier OUs in Firma:} Rechtsklick auf \prog{Firma}\then \ui{Neu\then Organisationseinheit}, Name \prog{Benutzer}, \ui{OK}. Dasselbe noch dreimal, wieder mit Rechtsklick auf \prog{Firma}: \prog{Computer}, \prog{Gruppen}, \prog{Server}.
+\item \textbf{Die Abteilungen in Benutzer:} \prog{Firma} mit dem Pluszeichen aufklappen. Rechtsklick auf die OU \prog{Benutzer}\then \ui{Neu\then Organisationseinheit}, Name \prog{Vertrieb}, \ui{OK}. Ebenso \prog{Verwaltung}, \prog{Werkstatt} und \prog{Konstruktion}.
 \end{enumerate}
+Das Neue entsteht immer in dem Ordner, den Sie mit rechts angeklickt haben. Der Weg über \ui{Vorgang\then Neu} macht dasselbe mit dem links markierten Ordner.
+
+\textbf{Testen:} \prog{Firma} anklicken. Rechts stehen vier Einträge, und in der Spalte \ui{Typ} steht bei jedem \ui{Organisationseinheit}. Steht dort \ui{Benutzer}, \ui{Computer} oder eine \ui{Sicherheitsgruppe}, war es der falsche Menüpunkt: Rechtsklick\then \ui{Löschen} und noch einmal. Liegt eine OU nur am falschen Ort, hilft Rechtsklick\then \ui{Verschieben...}
+
 Gliedern Sie nach dem, was unterschiedliche Einstellungen braucht, nicht nach dem Organigramm. Zwei Abteilungen mit gleichen Richtlinien brauchen keine eigene OU, dafür gibt es Gruppen.
 
 \bild[0.75]{ad-gruppen}{Der fertige Baum von Berg \& Kurz, OU Gruppen}
 \section{Benutzer anlegen}
 \shot[0.52]{newuser}{Neuer Benutzer in der Organisationseinheit Vertrieb}
 \begin{enumerate}
-\item Links die OU \prog{Vertrieb} anklicken, \ui{Vorgang\then Neu\then Benutzer}. Oben im Fenster steht unter \ui{Erstellen in}, wo der Benutzer landet.
+\item Links Rechtsklick auf die OU \prog{Vertrieb}\then \ui{Neu\then Benutzer}. Diesmal ist es wirklich dieser Menüpunkt, denn jetzt entsteht das Konto einer Person. Oben im Fenster steht unter \ui{Erstellen in}, wo der Benutzer landet.
 \item Ausfüllen:
 \begin{tab}{L{52mm}L{88mm}}{\textbf{Feld} & \textbf{Eingabe}}
 \ui{Vorname}, \ui{Nachname} & Clara, Berg \\
@@ -385,11 +396,15 @@ done < "$1"
 Löschen Sie die Kennwortdatei, sobald die Kennwörter verteilt sind.
 
 \section{Gruppen}
-Legen Sie für jede Aufgabe eine Gruppe an: \ui{Vorgang\then Neu\then Gruppe}, Bereich \ui{Global}, Typ \ui{Sicherheit}.
-\begin{tab}{L{45mm}L{105mm}}{\textbf{Gruppe} & \textbf{Wofür}}
-\prog{Vertrieb}, \prog{Verwaltung} & Zugriff auf den Ordner der Abteilung \\
-\prog{WLAN-Benutzer} & Anmeldung am WLAN über RADIUS \\
-\end{tab}
+Eine OU ist der \emph{Ort}, an dem ein Konto liegt. Eine Gruppe ist eine \emph{Liste von Mitgliedern}, der Sie Rechte geben. Deshalb gibt es \prog{Vertrieb} gleich zweimal: als OU unter \prog{Benutzer} und als Gruppe in der OU \prog{Gruppen}. Wer in der OU liegt, ist nicht von selbst in der Gruppe.
+\begin{enumerate}
+\item Links Rechtsklick auf die OU \prog{Gruppen}\then \ui{Neu\then Gruppe}.
+\item \ui{Gruppenname}: \prog{Vertrieb}. \ui{Global} und \ui{Sicherheit} sind schon gewählt, die E-Mail-Adresse bleibt leer. \ui{OK}.
+\item Rechts Doppelklick auf die neue Gruppe, Reiter \ui{Mitglieder}, \ui{Hinzufügen...}
+\item Unten den Anmeldenamen eintippen, mehrere mit Semikolon: \prog{cberg}. \ui{OK}, und das Eigenschaftenfenster ebenfalls mit \ui{OK} schließen. Erst dann ist gespeichert.
+\item Für jede weitere Gruppe wiederholen.
+\end{enumerate}
+\shot[0.42]{ad-grmitglieder}{Reiter Mitglieder der Gruppe Vertrieb}
 Vergeben Sie Rechte nie direkt an Personen. Wechselt jemand die Abteilung, ändern Sie dann nur die Gruppen.
 
 \bild[0.5]{ad-neugruppe}{Neue Gruppe: Global und Sicherheit sind schon gewählt}
