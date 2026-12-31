@@ -28,21 +28,15 @@ static std::string trim(std::string s) { while (!s.empty() && isspace((unsigned 
 static bool load(json::value& v, std::string& err) {
 	const std::string t = readFile(CONF);
 	if (trim(t).empty()) {
-		v = json::object{ { "Dhcp4", json::object{ { "interfaces-config", json::object{ { "interfaces", json::array{ "*" } } } }, { "lease-database", json::object{ { "type", "memfile" }, { "lfc-interval", 3600 } } },
-			{ "valid-lifetime", 86400 }, { "subnet4", json::array{} } } } };
+		v = dhcp::skeleton();
 		return true;
 	}
-	json::parse_options opt;
-	opt.allow_comments = true;
-	opt.allow_trailing_commas = true;
 	boost::system::error_code ec;
-	std::string clean;      // Kea kennt auch Kommentarzeilen mit #
-	std::istringstream in(t);
-	for (std::string l; std::getline(in, l);) clean += (trim(l)[0] == '#' ? "" : l) + "\n";
-	v = json::parse(clean, ec, {}, opt);
+	v = json::parse(dhcp::strictJson(t), ec);
 	if (ec || !v.is_object() || !v.as_object().if_contains("Dhcp4") || !v.at("Dhcp4").is_object()) { err = CONF + " ist nicht lesbar (" + (ec ? ec.message() : "der Abschnitt Dhcp4 fehlt") + "). Es wurde nichts geändert."; return false; }
 	json::object& d = v.at("Dhcp4").as_object();
 	if (!d.if_contains("subnet4") || !d.at("subnet4").is_array()) d["subnet4"] = json::array{};
+	if (dhcp::isExample(v)) v = dhcp::skeleton();
 	return true;
 }
 // 0 = gespeichert, 1 = Fehler (nichts geändert), 3 = gespeichert, aber der Dienst startet nicht
@@ -65,6 +59,8 @@ static bool save(const json::value& v, std::string& err) {
 		err = "Kea lehnt die Änderung ab, sie wurde nicht gespeichert:\n" + trim(why);
 		return false;
 	}
+	const std::string original = CONF + ".original";   // mit den Kommentaren
+	if (had && access(original.c_str(), F_OK) != 0 && link(CONF.c_str(), original.c_str())) {}
 	if (rename(tmp.c_str(), CONF.c_str())) { unlink(tmp.c_str()); err = CONF + " konnte nicht ersetzt werden."; return false; }
 	out.clear();
 	if (runCommand({ "systemctl", "restart", SERVICE }, out)) { err = "Die Änderung ist gespeichert, der Dienst " + SERVICE + " ließ sich aber nicht neu starten:\n" + trim(out); notRestarted = true; return false; }

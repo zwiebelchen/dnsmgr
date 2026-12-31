@@ -66,6 +66,8 @@ def parse(raw, family="Dhcp4"):
     s = raw.decode("utf-8")
     pattern = r'"(?:\\.|[^"\\])*"|//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/'
     s = re.sub(pattern, lambda m: m[0] if m[0].startswith('"') else " ", s)
+    # Kea allows a trailing comma; Debian's packaged example contains one.
+    s = re.sub(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])', lambda m: m[0] if m[0].startswith('"') else "", s)
     try:
         result = json.loads(s, object_pairs_hook=unique)
     except (ValueError, UnicodeError) as e:
@@ -73,6 +75,22 @@ def parse(raw, family="Dhcp4"):
     if not isinstance(result, dict) or not isinstance(result.get(family), dict):
         raise Error(f"In der Konfiguration fehlt der Abschnitt {family}.")
     return result
+
+
+def without_example(config, family):
+    # The packaged example serves no interface and only documentation networks.
+    # Its invented options and reservations must never reach real clients.
+    d = config[family]
+    v = family[-1]
+    subnets = d.get("subnet" + v)
+    ic = d.get("interfaces-config")
+    if not (isinstance(ic, dict) and ic.get("interfaces") == [] and isinstance(subnets, list) and len(subnets) == 1
+            and isinstance(subnets[0], dict) and subnets[0].get("subnet") in ("192.0.2.0/24", "2001:db8:1::/64")):
+        return config
+    return {family: {"interfaces-config": {"interfaces": ["*"] if v == "4" else []},
+                     "control-socket": {"socket-type": "unix", "socket-name": f"/run/kea/kea{v}-ctrl-socket"},
+                     "lease-database": {"type": "memfile", "lfc-interval": 3600},
+                     "valid-lifetime": 86400, "renew-timer": 43200, "rebind-timer": 75600, "subnet" + v: []}}
 
 
 def read_config():
@@ -84,7 +102,7 @@ def read_config():
         raw = file.read(16 * 1024 * 1024 + 1)
         if len(raw) > 16 * 1024 * 1024:
             raise Error("Die Kea-Konfiguration ist zu groß.")
-    return raw, parse(raw, FAMILY), info
+    return raw, without_example(parse(raw, FAMILY), FAMILY), info
 
 
 def hooks(dhcp, name):

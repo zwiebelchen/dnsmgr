@@ -92,6 +92,66 @@ inline std::string str(const json::object& o, const char* key) {
 	return v && v->is_string() ? std::string(v->as_string()) : "";
 }
 
+// Kea liest mehr als strenges JSON: Kommentare mit //, # und /* */ sowie ein
+// überzähliges Komma vor } oder ]. Beides steht in der Beispieldatei, die das
+// Debian-Paket nach /etc/kea legt. In Zeichenketten bleibt alles, wie es ist.
+inline std::string strictJson(const std::string& in) {
+	std::string out;
+	size_t comma = std::string::npos;   // letztes Komma, dem nur Leerraum folgt
+	for (size_t i = 0; i < in.size(); ) {
+		const char c = in[i], n = i + 1 < in.size() ? in[i + 1] : 0;
+		if (c == '#' || (c == '/' && n == '/')) { while (i < in.size() && in[i] != '\n') i++; continue; }
+		if (c == '/' && n == '*') { const size_t e = in.find("*/", i + 2); i = e == std::string::npos ? in.size() : e + 2; out += ' '; continue; }
+		if (c == '"') {
+			const size_t a = i++;
+			while (i < in.size() && in[i] != '"') i += in[i] == '\\' ? 2 : 1;
+			i = std::min(i + 1, in.size());
+			out.append(in, a, i - a);
+			comma = std::string::npos;
+			continue;
+		}
+		if ((c == '}' || c == ']') && comma != std::string::npos) out[comma] = ' ';
+		if (c == ',') comma = out.size();
+		else if (!isspace((unsigned char)c)) comma = std::string::npos;
+		out += c;
+		i++;
+	}
+	return out;
+}
+
+// Die unveränderte Beispieldatei des Pakets: Sie bedient keine Netzwerkkarte
+// und kennt nur das für Anleitungen reservierte Netz 192.0.2.0/24. Ihre
+// erfundenen Optionen und Reservierungen dürfen nie bei Clients ankommen;
+// die Programme fangen deshalb statt mit ihr mit einer leeren Vorlage an.
+inline bool isExample(const json::value& conf) {
+	if (!conf.is_object()) return false;
+	auto* d = conf.as_object().if_contains("Dhcp4");
+	if (!d || !d->is_object()) return false;
+	auto* ic = d->as_object().if_contains("interfaces-config");
+	auto* ifs = ic && ic->is_object() ? ic->as_object().if_contains("interfaces") : NULL;
+	auto* s = d->as_object().if_contains("subnet4");
+	return ifs && ifs->is_array() && ifs->as_array().empty() && s && s->is_array() && s->as_array().size() == 1 &&
+		s->as_array()[0].is_object() && str(s->as_array()[0].as_object(), "subnet") == "192.0.2.0/24";
+}
+
+inline json::value skeleton() {
+	return json::object{ { "Dhcp4", json::object{
+		{ "interfaces-config", json::object{ { "interfaces", json::array{ "*" } } } },
+		{ "control-socket", json::object{ { "socket-type", "unix" }, { "socket-name", "/run/kea/kea4-ctrl-socket" } } },
+		{ "lease-database", json::object{ { "type", "memfile" }, { "lfc-interval", 3600 } } },
+		{ "valid-lifetime", 86400 }, { "renew-timer", 43200 }, { "rebind-timer", 75600 },
+		{ "subnet4", json::array{} } } } };
+}
+
+// Ohne Netzwerkkarte verteilt Kea nichts, auch nicht mit einem Bereich.
+inline void ensureInterfaces(json::value& conf) {
+	auto& d = conf.as_object().at("Dhcp4").as_object();
+	auto* ic = d.if_contains("interfaces-config");
+	if (!ic || !ic->is_object()) { d["interfaces-config"] = json::object{ { "interfaces", json::array{ "*" } } }; return; }
+	auto* ifs = ic->as_object().if_contains("interfaces");
+	if (!ifs || (ifs->is_array() && ifs->as_array().empty())) ic->as_object()["interfaces"] = json::array{ "*" };
+}
+
 inline json::object* subnet(json::value& conf, const std::string& cidr) {
 	if (!conf.is_object()) return NULL;
 	auto* d = conf.as_object().if_contains("Dhcp4");

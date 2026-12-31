@@ -41,6 +41,14 @@ int main() {
 	json::object leer;
 	setOptions(leer, { { "routers", "" } });
 	CHECK(!leer.if_contains("option-data"));
+
+	// Beispieldatei des Pakets: Kommentare und ein Komma zu viel
+	json::value ex = json::parse(strictJson("{ // a \"b\n# c\n\"Dhcp4\": { /* , */ \"interfaces-config\": { \"interfaces\": [ ] },\n"
+		"\"x\": \"http://h/#,]\\\\\", \"y\": \"a\\\",}\",\n\"subnet4\": [ { \"subnet\": \"192.0.2.0/24\", \n// \"flush\": false\n } , ]\n}}"));
+	CHECK(str(ex.at("Dhcp4").as_object(), "x") == "http://h/#,]\\" && str(ex.at("Dhcp4").as_object(), "y") == "a\",}");
+	CHECK(isExample(ex) && !isExample(skeleton()) && !isExample(c));
+	ensureInterfaces(ex);
+	CHECK(!isExample(ex) && json::serialize(ex.at("Dhcp4").at("interfaces-config").at("interfaces")) == "[\"*\"]");
 	printf("dhcpcore: %d Prüfungen, %d Fehler\n", checks, fails);
 	return fails != 0;
 }

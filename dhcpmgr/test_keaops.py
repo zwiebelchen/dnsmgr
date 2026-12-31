@@ -18,6 +18,20 @@ class PingTests(unittest.TestCase):
         parsed = k.parse(b'{"Dhcp4": {/* comment */ "x": "https://host/#x", #comment\n "subnet4": [] // x\n}}')
         self.assertEqual(parsed["Dhcp4"]["x"], "https://host/#x")
 
+    def test_packaged_example(self):
+        raw = b'''{ // Beispiel
+"Dhcp4": {"interfaces-config": {"interfaces": [ ]}, "option-data": [{"name": "x", "data": "a\\\\,]"},],
+ "subnet4": [{"id": 1, "subnet": "192.0.2.0/24"}],
+ // "maxver": 8
+}}'''
+        parsed = k.parse(raw)
+        self.assertEqual(parsed["Dhcp4"]["option-data"][0]["data"], "a\\,]")
+        clean = k.without_example(parsed, "Dhcp4")["Dhcp4"]
+        self.assertEqual(clean["subnet4"], [])
+        self.assertNotIn("option-data", clean)
+        own = {"Dhcp4": {"interfaces-config": {"interfaces": ["eth0"]}, "subnet4": [{"subnet": "192.0.2.0/24"}]}}
+        self.assertIs(k.without_example(own, "Dhcp4"), own)
+
     def test_duplicate_and_include_rejected(self):
         for raw in (b'{"Dhcp4":{"x":1,"x":2}}', b'{"Dhcp4": <?include "x"?>}'):
             with self.assertRaises(k.Error):

@@ -101,6 +101,7 @@ def parse_kea(raw, version):
     pattern = r'"(?:\\.|[^"\\])*"|//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/'
     try:
         s = re.sub(pattern, lambda m:m[0] if m[0].startswith('"') else " ", raw.decode("utf-8"))
+        s = re.sub(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])', lambda m: m[0] if m[0].startswith('"') else "", s)
         d = json.loads(s,object_pairs_hook=unique)["Dhcp"+str(version)]
         if not isinstance(d,dict):
             raise ValueError()

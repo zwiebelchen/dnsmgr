@@ -126,27 +126,7 @@ static bool writeFileAsRoot(const FXString& path, const std::string& content) {
 
 // ---------------------------------------------------------------------
 // Kea-Konfiguration lesen/schreiben ueber Boost.JSON.
-// Keas Standard-Beispielkonfiguration enthaelt "//"-Kommentare, die
-// striktes JSON (und damit Boost.JSON) nicht akzeptiert -- deshalb
-// entfernen wir Zeilenkommentare vor dem Parsen (grob: alles nach
-// einem "//" ausserhalb von Anfuehrungszeichen).
 // ---------------------------------------------------------------------
-static std::string stripJsonComments(const std::string& in) {
-	std::string out;
-	out.reserve(in.size());
-	bool inString = false;
-	for (size_t i = 0; i < in.size(); ++i) {
-		if (!inString && i + 1 < in.size() && in[i] == '/' && in[i+1] == '/') {
-			while (i < in.size() && in[i] != '\n') ++i;
-			out += '\n';
-			continue;
-		}
-		if (in[i] == '"' && (i == 0 || in[i-1] != '\\')) inString = !inString;
-		out += in[i];
-	}
-	return out;
-}
-
 // Laedt die Kea-Konfiguration. Gibt bei Parse-Fehlern/leerer Config ein
 // leeres json::object zurueck (Aufrufer prueft ueber isValidConfig()).
 static json::value loadKeaConfig() {
@@ -158,9 +138,9 @@ static json::value loadKeaConfig() {
 		if (!in.is_open()) return json::object();
 		content.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 	}
-	content = stripJsonComments(content);
 	try {
-		return json::parse(content);
+		json::value v = json::parse(dhcp::strictJson(content));
+		return dhcp::isExample(v) ? dhcp::skeleton() : v;
 	} catch (...) {
 		return json::object();
 	}
@@ -215,6 +195,11 @@ static bool saveKeaConfig(const json::value& v) {
 			return false;
 		}
 	}
+	// Beim ersten Speichern gehen die Kommentare verloren; das Original bleibt daneben.
+	const FXString original = FXString(KEA_CONF) + ".original";
+	if (runAsRoot({ "test", "-e", KEA_CONF }) == 1)   // neu: Kea läuft als _kea und muss sie lesen dürfen
+		runAsRoot({ "install", "-m", "644", "/dev/null", KEA_CONF });
+	else if (runAsRoot({ "test", "-e", original }) == 1) runAsRoot({ "cp", "-p", KEA_CONF, original });
 	return writeFileAsRoot(KEA_CONF, content);
 }
 
@@ -463,30 +448,6 @@ static std::vector<dhcp::Lease> readLeases() {
 		}
 	}
 	return dhcp::parseLeases(files, time(NULL));
-}
-
-// ---------------------------------------------------------------------
-// Baut eine gueltige Kea-Grundkonfiguration (Skeleton) mit leerem
-// subnet4-Array -- fuer den Fall, dass /etc/kea/kea-dhcp4.conf fehlt
-// oder nur die unveraenderte, auskommentierte Beispieldatei ist.
-// ---------------------------------------------------------------------
-static json::value buildSkeletonConfig() {
-	json::object dhcp4;
-	dhcp4["interfaces-config"] = json::object{ {"interfaces", json::array{"*"}} };
-	dhcp4["control-socket"] = json::object{
-		{"socket-type", "unix"}, {"socket-name", "/run/kea/kea4-ctrl-socket"}
-	};
-	dhcp4["lease-database"] = json::object{
-		{"type", "memfile"}, {"lfc-interval", 3600}
-	};
-	dhcp4["valid-lifetime"] = 86400;
-	dhcp4["renew-timer"] = 43200;
-	dhcp4["rebind-timer"] = 75600;
-	dhcp4["subnet4"] = json::array{};
-
-	json::object root;
-	root["Dhcp4"] = dhcp4;
-	return root;
 }
 
 static int nextFreeSubnetId(const json::value& conf) {
@@ -1474,10 +1435,11 @@ long DhcpManager::onNewScope(FXObject*, FXSelector, void*) {
 			    !conf.as_object().at("Dhcp4").as_object().if_contains("shared-networks"))
 				conf.as_object().at("Dhcp4").as_object()["subnet4"] = json::array();
 			else {
-				ice2kui::error(this, MBOX_OK, "DHCP", "Vorhandene Konfiguration nicht unterstützt. Sie bleibt unverändert.");
+				ice2kui::error(this, MBOX_OK, "DHCP", "Die Datei %s ist fehlerhaft oder bindet andere Dateien ein. Sie bleibt unverändert.\n\n"
+					"Den Fehler zeigt: sudo kea-dhcp4 -t %s", KEA_CONF, KEA_CONF);
 				return 1;
 			}
-		} else conf = buildSkeletonConfig();
+		} else conf = dhcp::skeleton();
 	}
 
 	for (auto& sv : conf.as_object().at("Dhcp4").as_object().at("subnet4").as_array()) {
@@ -1498,6 +1460,7 @@ long DhcpManager::onNewScope(FXObject*, FXSelector, void*) {
 	subnet["user-context"] = json::object{ {"name", name.text()}, {"description", desc.text()} };
 
 	conf.as_object().at("Dhcp4").as_object().at("subnet4").as_array().push_back(subnet);
+	dhcp::ensureInterfaces(conf);
 
 	if (saveKeaConfig(conf)) {
 		bool restarted = restartKeaService();
