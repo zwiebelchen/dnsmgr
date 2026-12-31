@@ -61,17 +61,7 @@ static bool updateFile(const Runner& root, const std::string& path, const std::s
 	return !changed || writeFile(root, path, content, error, mode);
 }
 
-static std::string fqdn(const Runner& root) {
-	std::string out;
-	root({ "hostname", "-f" }, out);
-	out = lower(trim(out));
-	if (out.empty()) {
-		char host[256] = { 0 };
-		gethostname(host, sizeof(host) - 1);
-		out = lower(host);
-	}
-	return out;
-}
+static std::string fqdn(const Runner& root) { return exch::hostName(root); }
 
 // ---------------------------------------------------------------------
 // /etc/ice2k/exchange.conf

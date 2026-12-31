@@ -87,17 +87,7 @@ static std::string randomSecret(int n = 24) {
 	return s;
 }
 
-static std::string fqdn(const Runner& root) {
-	std::string out;
-	root({ "hostname", "-f" }, out);
-	out = lower(trim(out));
-	if (out.empty()) {
-		char host[256] = { 0 };
-		gethostname(host, sizeof(host) - 1);
-		out = lower(host);
-	}
-	return out;
-}
+static std::string fqdn(const Runner& root) { return exch::hostName(root); }
 
 static std::string systemTimezone(const Runner& root) {
 	std::string tz = trim(readFile(root, "/etc/timezone"));

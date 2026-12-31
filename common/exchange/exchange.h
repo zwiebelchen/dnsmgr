@@ -22,6 +22,7 @@
 // Programm, direkt im Test).
 // ---------------------------------------------------------------------
 #pragma once
+#include <unistd.h>
 #include <string>
 #include <vector>
 #include <map>
@@ -459,6 +460,21 @@ inline std::vector<ImHome> listImHomes(const Runner& root, const std::string& co
 		if (!h.domain.empty()) out.push_back(h);
 	}
 	return out;
+}
+
+// Rechnername mit Domäne aus "hostname -f". Kennt /etc/hosts den Namen nicht,
+// stehen in der Ausgabe auch Warnungen von sudo und hostname: Es zählt nur
+// eine Zeile, die wirklich ein Rechnername ist, sonst der Name des Kerns.
+inline std::string hostName(const Runner& root) {
+	std::string out;
+	root({ "hostname", "-f" }, out);
+	for (auto& l : lines(out)) {
+		std::string h = lower(trim(l));
+		if (!h.empty() && h.compare(0, 9, "localhost") != 0 && h.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.-") == std::string::npos) return h;
+	}
+	char host[256] = { 0 };
+	gethostname(host, sizeof(host) - 1);
+	return lower(host);
 }
 
 } // namespace exch

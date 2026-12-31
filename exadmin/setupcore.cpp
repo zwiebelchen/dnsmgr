@@ -117,15 +117,14 @@ OrgState readState(const Runner& root, const exch::AdInfo& ad, const std::string
 }
 
 std::string legacyOrgName(const Runner& root) {
-	std::string text, out;
+	std::string text;
 	if (root({ "cat", exch::confFile() }, text) != 0) text.clear();
 	for (auto& l : exch::lines(text)) {
 		std::string t = trim(l);
 		if (t.compare(0, 13, "organisation=") == 0 && t.size() > 13) return trim(t.substr(13));
 	}
 	// wie organisationName() in exadmin.cpp
-	root({ "hostname", "-f" }, out);
-	std::string f = lower(trim(out));
+	std::string f = exch::hostName(root);
 	size_t dot = f.find('.');
 	if (dot != std::string::npos) {
 		std::string rest = f.substr(dot + 1);
