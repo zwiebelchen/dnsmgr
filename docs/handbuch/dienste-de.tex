@@ -12,6 +12,7 @@ Ziel: Jeder Computer der Domäne kennt den Drucker im Flur, ohne dass jemand etw
 \item Auf \prog{srv2}: \menuweg{Drucker} (\prog{printmgr}), \ui{Neuer Drucker}. Adresse \prog{drucker1.firma.example}, Protokoll \ui{IPP}, dann \ui{Generic} und \ui{IPP Everywhere}. Ältere Geräte: Protokoll \ui{RAW} und das passende Modell.
 \item Name \prog{Drucker1}, Freigabename ebenfalls \prog{Drucker1}. Testseite drucken.
 \end{enumerate}
+\textbf{Welches Protokoll?} \ui{IPP} kann fast jedes Gerät seit etwa 2012. Der Server fragt es dann selbst nach Papierformaten und Farbe, einen Treiber braucht er nicht. \ui{RAW} (Port 9100) können alle Netzwerkdrucker, dafür brauchen Sie das richtige Modell.
 
 \section{Wer darf drucken?}
 Ohne Einstellung dürfen alle. Um den Drucker auf eine Abteilung zu beschränken:
@@ -76,6 +77,8 @@ In \prog{dsadmin} die Sicherheitsgruppe \prog{WLAN-Benutzer} anlegen und die Abt
 \item \ui{CA-Zertifikat exportieren...}, auf \prog{srv2} speichern als \file{/srv/software/ca.crt}.
 \end{enumerate}
 
+\bild[0.5]{ca-neu}{Neues Zertifikat. Für das WLAN tragen Sie den Namen von srv1 ein.}
+
 \section{Schritt 3: RADIUS einrichten}
 \begin{enumerate}
 \item \menuweg{Internetauthentifizierungsdienst} (\prog{ias}), Eigenschaften des Servers, \ui{Zertifikat\then Zertifikat wählen...}: die beiden Dateien aus Schritt 2.
@@ -84,6 +87,9 @@ In \prog{dsadmin} die Sicherheitsgruppe \prog{WLAN-Benutzer} anlegen und die Abt
 \item Im Profil unter \ui{Authentifizierung} nur den Eintrag mit \ui{PEAP} und EAP-TTLS anhaken.
 \item Die Frage nach MS-CHAP v2 in Samba mit \ui{Ja} beantworten. Ohne diese Einstellung lehnt der Server jede PEAP-Anmeldung ab.
 \end{enumerate}
+
+\bild[0.55]{ia-client}{Der Zugangspunkt als RADIUS-Client}
+\bild[0.6]{ia-p2}{Bedingungen der Richtlinie: Hier kommt die Gruppe WLAN-Benutzer hinein}
 
 \section{Schritt 4: Zugangspunkt}
 \begin{tab}{L{50mm}L{100mm}}{\textbf{Einstellung} & \textbf{Wert}}
@@ -151,6 +157,8 @@ WireGuard kennt keine Benutzer, nur Schlüssel. Deaktivieren Sie ein Konto, blei
 \item \ui{WireGuard}, Name \prog{vpn0}, Port \prog{51820}, VPN-Netzwerk \prog{10.8.0.0/24}, Adresse des Servers \prog{10.8.0.1}. Das VPN-Netz darf weder in der Firma noch bei den Benutzern zu Hause vorkommen.
 \item Die Frage nach der Firewall mit \ui{Ja} beantworten.
 \end{enumerate}
+
+\bild[0.55]{rr-assistent}{Setup-Assistent: für diesen Zweck VPN-Server wählen}
 
 \section{Schritt 2: Router}
 \begin{enumerate}

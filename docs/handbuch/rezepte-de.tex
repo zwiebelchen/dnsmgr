@@ -91,6 +91,33 @@ Geprüft an einer Testdomäne mit Samba 4.19.
 \item \textbf{Test:} \ui{Resultierende...} für beide Kontoarten ansehen.
 \end{enumerate}
 
+\rezept{Jemand fährt drei Wochen in Urlaub}
+\begin{enumerate}
+\item Die Person richtet selbst ein: Outlook Web Access, \ui{Optionen}, Abwesenheit einschalten, Text und Zeitraum.
+\item Soll jemand vertreten: \prog{dsadmin}, \ui{Eigenschaften\then Exchange Allgemein\then Übermittlungsoptionen...}, Weiterleitung an die Vertretung, Kopie im Postfach behalten.
+\item Braucht die Vertretung Ordner, die sie sonst nicht sieht: vorübergehend in die Gruppe aufnehmen. Tragen Sie sich einen Termin zum Entfernen ein.
+\item \textbf{Test:} Mail an die Person senden. Sie landet bei der Vertretung, und die Abwesenheitsnachricht kommt zurück.
+\end{enumerate}
+Geben Sie nie das Kennwort weiter. Sonst lässt sich später nicht mehr sagen, wer was getan hat.
+
+\rezept{Das Kennwort von Administrator ist weg}
+Solange Sie root auf einem Domänencontroller sind, ist nichts verloren:
+\begin{lstlisting}
+sudo samba-tool user setpassword Administrator
+sudo samba-tool user unlock Administrator
+\end{lstlisting}
+Neues Kennwort in den Tresor. Umgekehrt heißt das: Wer root auf \prog{srv1} ist, beherrscht die ganze Domäne. Behandeln Sie diesen Zugang entsprechend. \textbf{Test:} \prog{kinit Administrator}.
+
+\rezept{Die Firma heißt jetzt anders}
+\emph{Aus Berg \& Kurz wird Berg \& Kurz Radbau. Neue Internetadresse, neues Logo.}
+\begin{enumerate}
+\item \textbf{Den Domänennamen nicht ändern.} Kein Benutzer sieht ihn, und das Umbenennen ist mit Samba praktisch ein Neubau.
+\item Neue Mail-Domäne als zweite Adresse in der Empfängerrichtlinie (Abschnitt~\ref{sec:richtlinien}). MX, SPF und DKIM für den neuen Namen anlegen.
+\item Neue Adresse zur Hauptadresse machen. Die alte bleibt jahrelang als Zweitadresse.
+\item Website: zweiter Name in \prog{inetmgr}, vom alten umleiten, Zertifikat für beide.
+\item \textbf{Test:} Mail an beide Adressen, Absender einer neuen Mail prüfen.
+\end{enumerate}
+
 % =====================================================================
 \chapter{Rezepte: Computer und Drucker}
 
@@ -150,6 +177,40 @@ reg add HKLM\SYSTEM\CurrentControlSet\Services\USBSTOR /v Start /t REG_DWORD /d 
 \end{lstlisting}
 \prog{4} sperrt, \prog{3} erlaubt wieder. Maus und Tastatur sind nicht betroffen. \textbf{Test} mit einem Stick, der an diesem Computer noch nie steckte.
 
+\rezept{Ein Programm verlangt Administratorrechte}
+\emph{Georgs Auftragsprogramm startet nur, wenn man Administrator ist.}
+Meist stimmt das nicht: Es will nur in seinen eigenen Ordner schreiben.
+\begin{enumerate}
+\item Als normaler Benutzer starten und die Fehlermeldung lesen. Steht dort eine Datei unter \prog{C:\textbackslash Auftrag} oder \prog{C:\textbackslash Program Files}?
+\item Genau diesem Ordner Schreibrecht für die Gruppe geben, per Richtlinie: \ui{Sicherheitseinstellungen\then Dateisystem} (Kapitel~\ref{ch:gporef}).
+\item Manchmal ist es ein Schlüssel unter \prog{HKLM\textbackslash Software}. Dasselbe unter \ui{Registrierung}.
+\item \textbf{Test} mit Georgs Konto nach einem Neustart.
+\end{enumerate}
+Machen Sie Georg \emph{nicht} zum Administrator. Jede Schadsoftware, die er öffnet, wäre es dann auch.
+
+\rezept{Der DHCP-Bereich ist voll}
+\emph{Neue Handys bekommen keine Adresse, Windows zeigt 169.254.}
+\begin{enumerate}
+\item \prog{dhcpmgr}, Rechtsklick auf den Bereich\then \ui{Statistiken anzeigen...}: Wie viele sind vergeben?
+\item \ui{Adressleases}: Stehen dort viele fremde Handys? Dann brauchen Gäste ein eigenes WLAN (Rezept weiter hinten), und das Problem ist gelöst.
+\item Leasedauer senken, etwa auf einen Tag. Alte Einträge verschwinden dann schneller.
+\item Reicht es nicht, Bereich vergrößern: \ui{Eigenschaften}, End-Adresse. Vorher im Adressplan prüfen, dass dort kein Drucker steht.
+\end{enumerate}
+
+\rezept{Zwei Geräte haben dieselbe Adresse}
+\begin{enumerate}
+\item Windows meldet einen IP-Adresskonflikt, oder ein Drucker ist mal da und mal nicht.
+\item An einem dritten Computer: \prog{ping 192.168.1.30}, dann \prog{arp -a}. Die MAC-Adresse notieren.
+\item Ein Gerät ausschalten, \prog{arp -d *} als Administrator, noch einmal. Erscheint eine andere MAC-Adresse, haben Sie das zweite Gerät. Ihre ersten sechs Zeichen verraten den Hersteller.
+\item Dem Gerät per Reservierung eine eigene Adresse geben, statt sie am Gerät einzustellen.
+\end{enumerate}
+
+\rezept{Das alte Windows der Fräse}
+Nicht in die Domäne. Eigenes Netz, Dateien über FTP holen: Abschnitt~\ref{sec:win2000} zeigt beide Wege mit Skript.
+
+\rezept{Nach dem Update fragt das WLAN nach dem Kennwort}
+Windows 11 ab 24H2 gibt das Windows-Kennwort seit Oktober 2026 nicht mehr von selbst an das WLAN. Einmal \prog{cberg} und Kennwort eingeben, merken lassen. Hintergrund: Abschnitt~\ref{sec:win11}.
+
 % =====================================================================
 \chapter{Rezepte: Unterwegs und außer Haus}
 
@@ -181,11 +242,14 @@ reg add HKLM\SYSTEM\CurrentControlSet\Services\USBSTOR /v Start /t REG_DWORD /d 
 Alles Weitere, auch wer was darf: Abschnitt~\ref{sec:remoteapp}.
 
 \rezept{Die Programme des Servers im Windows-Startmenü}
-Zertifikat für den Dienst einrichten und auf jedem Computer einmal \ui{Systemsteuerung\then RemoteApp- und Desktopverbindungen} mit dieser Adresse:
-\begin{lstlisting}
-https://srv4.firma.example/RDWeb/Feed/webfeed.aspx
-\end{lstlisting}
-Schritt für Schritt: Abschnitt~\ref{sec:rdweb}.
+\emph{Fatmas Zeichenprogramm soll bei allen stehen, ohne dass Sie herumlaufen.}
+\begin{enumerate}
+\item Auf \prog{srv4} in \prog{remoteapp} die \ui{RemoteApp- und Desktopverbindung} starten, Zertifikat eintragen (Abschnitt~\ref{sec:remoteapp}, Schritt 2).
+\item Probe im Browser eines Clients: \file{https://srv4.firma.example/RDWeb/Feed/webfeed.aspx} fragt nach dem Kennwort und zeigt \emph{keine} Zertifikatswarnung.
+\item Für drei oder vier Leute: \key{Windows}+\key{R}, \prog{control /name Microsoft.RemoteAppAndDesktopConnections}, Adresse eintragen.
+\item Für alle: Verbindungsdatei verschicken oder RDP-Dateien per Anmeldeskript verteilen. Beides steht fertig zum Abschreiben in Abschnitt~\ref{sec:startmenue}.
+\item \textbf{Test:} \key{Windows} drücken, \emph{Zeichn} tippen. Das Programm erscheint und startet.
+\end{enumerate}
 
 \rezept{Gäste sollen ins Internet, aber nicht ins Firmennetz}
 \begin{enumerate}
@@ -213,6 +277,47 @@ Schritt für Schritt: Abschnitt~\ref{sec:rdweb}.
 \item \textbf{Selbst, mit Schattenkopien:} im Explorer Rechtsklick auf den Ordner, \ui{Eigenschaften\then Vorherige Versionen}, Zeitpunkt öffnen, Datei herauskopieren.
 \item \textbf{Aus der Sicherung:} \prog{ntbackup}, \ui{Wiederherstellungs-Assistent}, Datum, Datei ankreuzen, \ui{Alternativer Bereich}. Dann an die richtige Stelle kopieren.
 \end{enumerate}
+
+\rezept{Die Datei ist von einem anderen Benutzer gesperrt}
+\emph{Excel meldet, Erik habe die Preisliste geöffnet. Erik ist seit gestern im Urlaub.}
+\begin{enumerate}
+\item \prog{compmgmt} auf \prog{srv2}, \ui{Freigegebene Ordner\then Geöffnete Dateien}: Die Liste nennt Datei und Benutzer.
+\item Läuft Eriks Computer noch, dort abmelden. Das ist der saubere Weg.
+\item Sonst die Datei in der Liste schließen. \textbf{Ungespeicherte Änderungen von Erik sind dann verloren.}
+\item Bleibt die Meldung, liegt neben der Datei eine versteckte Sperrdatei (\prog{\textasciitilde\$Preisliste.xlsx}). Löschen.
+\end{enumerate}
+
+\rezept{Verschlüsselungstrojaner}
+\emph{Dateien heißen plötzlich \prog{.locked}, in jedem Ordner liegt eine Textdatei mit einer Forderung.}
+\begin{enumerate}
+\item \textbf{Sofort Netzwerkkabel ziehen}, am betroffenen Computer \emph{und} am Dateiserver. Nicht ausschalten: Der Arbeitsspeicher kann Spuren enthalten.
+\item Wer war es? Besitzer der neuen Dateien ansehen: \prog{ls -l}. Das Konto deaktivieren.
+\item Sicherungsmedien trennen, bevor irgendetwas anderes geschieht.
+\item Hilfe holen: Polizei, Versicherung, Fachfirma. Der Datenschutz verlangt unter Umständen eine Meldung binnen 72 Stunden.
+\item Betroffene Computer neu installieren, nicht säubern. Alle Kennwörter ändern, zuerst die der Administratoren.
+\item Dateien aus der Sicherung \emph{vor} dem Befall zurückholen. Schattenkopien genügen nicht, wenn der Server selbst betroffen war.
+\end{enumerate}
+\textbf{Vorher üben:} Haben Sie eine Sicherung, die ein Angreifer mit dem Kennwort von \prog{Administrator} nicht löschen kann? Wenn nicht, richten Sie sie heute ein.
+
+\rezept{Eine Platte im Spiegel ist kaputt}
+Bei einem Linux-Software-RAID zeigt \prog{cat /proc/mdstat} statt \prog{[UU]} nur \prog{[U\_]}.
+\begin{enumerate}
+\item Sicherung von heute prüfen. Erst dann weiter.
+\item Seriennummer der defekten Platte aufschreiben, damit Sie die richtige ziehen: \prog{lsblk -o NAME,SERIAL,SIZE}
+\item Platte aus dem Verbund nehmen, tauschen, Einteilung übernehmen, neue aufnehmen. Hier ist \prog{sda} gesund und \prog{sdb} neu:
+\begin{lstlisting}
+sudo mdadm /dev/md0 --fail /dev/sdb1 --remove /dev/sdb1
+# Server aus, Platte tauschen, Server an
+sudo sfdisk -d /dev/sda | sudo sfdisk /dev/sdb
+sudo mdadm /dev/md0 --add /dev/sdb1
+watch cat /proc/mdstat
+\end{lstlisting}
+\item Den Startsektor auf die neue Platte schreiben: bei BIOS \prog{sudo grub-install /dev/sdb}, bei UEFI die EFI-Partition kopieren.
+\item \textbf{Test:} \prog{[UU]}. Bis dahin arbeitet der Server langsamer, aber er arbeitet.
+\end{enumerate}
+\begin{achtung}
+Bei \prog{sfdisk} entscheidet die Reihenfolge: links die \emph{gesunde}, rechts die \emph{neue} Platte. Vertauscht ist alles weg.
+\end{achtung}
 
 \rezept{Schattenkopien einschalten}
 Braucht btrfs oder LVM mit Thin-Pool und \prog{tools=srv03}. \prog{compmgmt}, \ui{Freigegebene Ordner}, \ui{Schattenkopien konfigurieren...}, Volume wählen, \ui{Aktivieren}. \textbf{Test:} Datei ändern, nächste Kopie abwarten oder sofort erstellen, \ui{Vorherige Versionen} ansehen.
@@ -266,6 +371,35 @@ Abschnitt~\ref{sec:inetmgr}, \emph{Das Intranet in zehn Minuten}. Für \prog{htt
 \item Ist das Zertifikat abgelaufen? Neu ausstellen und einspielen.
 \end{enumerate}
 
+\rezept{Neuer Internetanbieter, neuer Router}
+\begin{enumerate}
+\item Alten Router aufschreiben oder fotografieren: Portweiterleitungen, feste Routen, WLAN, VPN.
+\item Neuen Router \emph{vorher} einrichten: Adresse \prog{192.168.1.1}, \textbf{DHCP aus}. Dann merkt im Netz niemand etwas.
+\item Routen und Weiterleitungen übertragen, zum Beispiel die für WireGuard (Kapitel~\ref{ch:vpn}).
+\item \prog{dnsmgr}, \ui{Eigenschaften\then Weiterleitungen}: Zeigten sie auf den alten Anbieter? Ändern.
+\item Neue öffentliche Adresse: DNS-Einträge für \prog{vpn} und \prog{mail}, dazu SPF und der PTR-Eintrag beim neuen Anbieter.
+\item \textbf{Test:} \prog{host debian.org}, VPN über den Handy-Hotspot, Mail hinaus und herein.
+\end{enumerate}
+
+\rezept{Ein Zertifikat läuft ab}
+\begin{enumerate}
+\item \prog{certsrv}, \ui{Ausgestellte Zertifikate}: Spalte mit dem Ablaufdatum ansehen.
+\item Neues mit \emph{demselben} Namen ausstellen, an dieselbe Stelle speichern.
+\item Den Dienst neu starten, der es benutzt:
+\begin{tab}{L{50mm}L{90mm}}{\textbf{Wofür} & \textbf{Dienst}}
+Websites, OWA, Web Access & \prog{apache2} \\
+Mail & \prog{postfix} und \prog{dovecot} \\
+WLAN & \prog{freeradius} \\
+RemoteApp im Startmenü & \prog{weston-rail-feed} \\
+\end{tab}
+\item \textbf{Test} von außen, hier für die Website:
+\begin{lstlisting}
+echo | openssl s_client -connect srv3.firma.example:443 2>/dev/null \
+  | openssl x509 -noout -enddate
+\end{lstlisting}
+\end{enumerate}
+Tragen Sie das neue Ablaufdatum gleich in den Kalender ein, zwei Wochen früher.
+
 \rezept{WLAN ohne gemeinsames Kennwort}
 Kapitel~\ref{ch:wlan}. Kurz: Gruppe \prog{WLAN-Benutzer}, Zertifikat, \prog{ias} mit Client und Richtlinie, Zugangspunkt auf WPA2/WPA3-Enterprise.
 
@@ -307,6 +441,24 @@ Vertrauensstellung, Abschnitt~\ref{sec:domadmin}. Danach fremde Gruppen in eine 
 \item Bei zwei Domänencontrollern einen nach dem anderen, dazwischen die Anmeldung testen. Beim Dateiservercluster vorher \ui{Wartung beginnen...}.
 \item \prog{sudo apt update \&\& sudo apt upgrade}, neu starten, \prog{systemctl -{}-failed}.
 \item Nach zwei Tagen ohne Beschwerden den Snapshot löschen.
+\end{enumerate}
+
+\rezept{Stromabschaltung am Samstag}
+\begin{enumerate}
+\item Ankündigen. Alle melden sich am Freitag ab.
+\item Zusätzliche Sicherung am Freitagabend, Bericht ansehen.
+\item Ausschalten von außen nach innen: Arbeitsplätze, RemoteApp-Server, Web, Mail, Dateien, \emph{zuletzt} der Domänencontroller, dann der Hyper-V-Server.
+\item Einschalten umgekehrt: Switches und Router, Hyper-V-Server, Domänencontroller. Fünf Minuten warten. Dann die übrigen.
+\item \textbf{Test:} auf jedem Server \prog{systemctl -{}-failed}, an einem Client anmelden, \prog{V:} öffnen, drucken, Mail senden.
+\end{enumerate}
+
+\rezept{Einmal im Jahr den Ernstfall üben}
+\begin{enumerate}
+\item Virtuelles Netz ohne Verbindung nach außen anlegen: \prog{hvmgr}, \ui{Manager für virtuelle Switches...}, \ui{Privat}.
+\item Die letzte Sicherung von \prog{srv1} dort in einem neuen virtuellen Computer wiederherstellen (Kapitel~\ref{ch:sicherung}).
+\item Einen Testclient im selben Netz anmelden. Geht das, haben Sie eine Sicherung. Vorher hatten Sie eine Hoffnung.
+\item Dauer aufschreiben: So lange steht die Firma im Ernstfall.
+\item Testcomputer löschen. Er darf \textbf{nie} ins echte Netz.
 \end{enumerate}
 
 \rezept{Von einem Computer aus alle Server verwalten}

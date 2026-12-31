@@ -34,6 +34,7 @@
 \newcommand{\key}[1]{\fbox{\footnotesize\sffamily #1}}
 \newcommand{\en}[1]{(\emph{#1})}                     % Übersetzung einer Beschriftung
 \newcommand{\shot}[3][0.7]{\begin{figure}[H]\centering\includegraphics[width=#1\linewidth]{#2}\caption{#3}\label{fig:#2}\end{figure}}
+\newcommand{\bild}[3][0.7]{\begin{figure}[H]\centering\includegraphics[width=#1\linewidth]{#2}\caption{#3}\end{figure}}   % wie shot, ohne Marke: Bild kommt ein zweites Mal vor
 \newtcolorbox{notebox}[1]{breakable,enhanced,colback=icelight,colframe=ice,boxrule=0pt,leftrule=3pt,arc=0pt,fonttitle=\sffamily\bfseries,coltitle=ice,colbacktitle=icelight,title={#1},left=8pt,top=2pt,bottom=4pt}
 \newtcolorbox{warnbox}[1]{breakable,enhanced,colback=warn!6,colframe=warn,boxrule=0pt,leftrule=3pt,arc=0pt,fonttitle=\sffamily\bfseries,coltitle=warn,colbacktitle=warn!6,title={#1},left=8pt,top=2pt,bottom=4pt}
 \lstset{basicstyle=\small\ttfamily,backgroundcolor=\color{icelight},frame=none,columns=fullflexible,keepspaces=true,breaklines=true,

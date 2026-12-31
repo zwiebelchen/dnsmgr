@@ -49,6 +49,49 @@ Die Konsolen auf \prog{srv1} können die anderen Server mitverwalten (Abschnitt~
 Fällt \prog{srv1} aus, kann sich niemand mehr anmelden. Planen Sie deshalb früh einen zweiten Domänencontroller ein (Abschnitt~\ref{sec:zweiterdc}), am besten auf einem anderen Gerät. Er ersetzt keine Sicherung (Kapitel~\ref{ch:sicherung}).
 \end{hinweis}
 
+\section{Was der Server können muss}
+Samba, DNS und DHCP sind genügsam. Platz und Speicher brauchen die Dateien und die virtuellen Computer.
+\begin{longtab}{L{44mm}L{30mm}L{30mm}L{42mm}}{\textbf{Aufgabe} & \textbf{Speicher} & \textbf{Platte} & \textbf{Bemerkung}}
+Domänencontroller, bis 100 Personen & 2 GB & 20 GB & 2 Prozessoren reichen \\
+Dateiserver & 4 GB & nach Datenmenge, doppelt planen & zwei gespiegelte Platten sind das Minimum \\
+Mailserver & 4 GB & 2 GB je Person & Spamfilter braucht Speicher \\
+RemoteApp, je Person gleichzeitig & 1 bis 2 GB & 40 GB & ein halber Prozessor je Person \\
+Hyper-V-Manager & Summe der virtuellen Computer plus 4 GB & Summe plus Reserve & Prozessor mit VT-x oder AMD-V \\
+\end{longtab}
+Das sind Anhaltswerte zum Planen. Messen Sie nach einem Monat mit \prog{perfmon} (Abschnitt~\ref{sec:perfmon}) nach.
+
+Dazu gehören eine unterbrechungsfreie Stromversorgung (USV) und ein Ort für die Sicherung, der \emph{nicht} im selben Gehäuse steckt.
+
+\section{Der Zettel, den Sie vorher ausfüllen}
+Mit diesen Angaben kommen Sie durch alle Assistenten dieses Teils, ohne nachzudenken. Rechts steht, was Berg \& Kurz eingetragen hat.
+\begin{longtab}{L{52mm}L{46mm}L{48mm}}{\textbf{Angabe} & \textbf{Ihre Firma} & \textbf{Berg \& Kurz}}
+Domänenname & \dotfill & \prog{firma.example} \\
+Kurzname (NetBIOS) & \dotfill & \prog{FIRMA} \\
+Name des ersten Servers & \dotfill & \prog{srv1} \\
+Seine Adresse / Netzmaske & \dotfill & \prog{192.168.1.10/24} \\
+Router (Gateway) & \dotfill & \prog{192.168.1.1} \\
+DNS-Server des Anbieters & \dotfill & \prog{192.168.1.1} \\
+Bereich für Computer (DHCP) & \dotfill & \prog{.100} bis \prog{.199} \\
+Drucker, Zugangspunkte & \dotfill & \prog{.30} bis \prog{.49} \\
+Muster für Anmeldenamen & \dotfill & \prog{cberg} \\
+Muster für Computernamen & \dotfill & \prog{pc01}, \prog{nb-elang} \\
+Abteilungen mit eigenen Regeln & \dotfill & Vertrieb, Verwaltung, Werkstatt \\
+Ort der Sicherung & \dotfill & NAS im Keller, S3-Speicher \\
+Wo liegt das Administratorkennwort? & \dotfill & versiegelt im Tresor \\
+\end{longtab}
+
+\section{Der Ablauf im Überblick}
+\begin{longtab}{L{10mm}L{70mm}L{28mm}L{38mm}}{ & \textbf{Schritt} & \textbf{Dauer etwa} & \textbf{Kapitel}}
+1 & Debian installieren, Name und Adresse setzen & 45 Minuten & \ref{ch:dc} \\
+2 & Domäne anlegen und prüfen & 20 Minuten & \ref{ch:dc} \\
+3 & DNS und DHCP einrichten, DHCP am Router aus & 20 Minuten & \ref{ch:dc} \\
+4 & Organisationseinheiten, Gruppen, Benutzer & 30 Minuten & \ref{ch:benutzer} \\
+5 & Einen \emph{Test}computer aufnehmen & 15 Minuten & \ref{ch:clients} \\
+6 & \textbf{Sicherung einrichten und eine Datei zurückholen} & 45 Minuten & \ref{ch:sicherung} \\
+7 & Erst jetzt: die übrigen Computer, Freigaben, Richtlinien & je Computer 15 Minuten & ab \ref{ch:dateien} \\
+\end{longtab}
+Schritt 6 steht absichtlich so früh. Eine Domäne ohne Sicherung ist eine Zeitfrage.
+
 % =====================================================================
 \chapter{Der erste Domänencontroller}\label{ch:dc}
 \begin{firma}{Woche 1}
@@ -93,12 +136,28 @@ sudo samba-tool dbcheck                          # ist die Datenbank in Ordnung?
 systemctl --failed                               # läuft alles?
 \end{lstlisting}
 
+So sieht es aus, wenn alles stimmt, und das ist zu tun, wenn nicht:
+\begin{longtab}{L{34mm}L{54mm}L{58mm}}{\textbf{Prüfung} & \textbf{Richtig} & \textbf{Sonst}}
+SRV-Eintrag & \prog{... has SRV record 0 100 389 srv1.firma.example.} & DNS läuft nicht: \prog{systemctl status named samba-ad-dc} \\\addlinespace
+Weiterleitung & eine Adresse von \prog{debian.org} & In \prog{dnsmgr} unter \ui{Weiterleitungen} den DNS-Server des Routers eintragen \\\addlinespace
+\prog{klist} & \prog{krbtgt/FIRMA.EXAMPLE@...} & Kennwort oder Uhrzeit falsch: \prog{timedatectl} \\\addlinespace
+\prog{dbcheck} & \prog{0 errors} & \prog{sudo samba-tool dbcheck -{}-fix} \\\addlinespace
+\prog{systemctl -{}-failed} & \prog{0 loaded units listed.} & \prog{journalctl -u NAME} für den genannten Dienst \\
+\end{longtab}
+
 \section{DNS vervollständigen}
 \begin{enumerate}
 \item \menuweg{DNS} (\prog{dnsmgr}) öffnen, \ui{Reverse-Lookupzonen} wählen, \ui{Vorgang\then Neue Zone...}: Active Directory-integriert, Netzwerkkennung \prog{192.168.1}. Damit lassen sich Adressen in Namen auflösen.
 \item Rechtsklick auf den Server\then \ui{Eigenschaften\then Weiterleitungen}: DNS-Server des Routers oder Anbieters prüfen.
 \item Für Geräte mit fester Adresse \ui{Neuer Host...} anlegen, etwa \prog{drucker1}.
 \end{enumerate}
+
+\bild[0.42]{dn-neuezone}{Eine Reverse-Lookupzone anlegen: unten auf Reverse umschalten}
+\bild[0.5]{dn-host}{Ein Gerät mit fester Adresse bekommt einen Namen}
+\textbf{Testen:} \prog{host drucker1.firma.example} zeigt die Adresse, \prog{host 192.168.1.30} den Namen. Klappt nur der erste Weg, fehlt der PTR-Eintrag oder die Reverse-Zone.
+\begin{hinweis}
+Computer der Domäne tragen sich selbst ins DNS ein. Von Hand legen Sie nur Drucker, Zugangspunkte, Switches und ähnliche Geräte an.
+\end{hinweis}
 
 \section{DHCP einrichten}
 DHCP gibt jedem Gerät beim Einschalten eine Adresse. Davon darf es nur einen Dienst geben: Schalten Sie zuerst den im Router ab. Dann \menuweg{DHCP} (\prog{dhcpmgr}):
@@ -111,6 +170,8 @@ DHCP gibt jedem Gerät beim Einschalten eine Adresse. Davon darf es nur einen Di
 015 Domänenname & \prog{firma.example} \\
 \end{tab}
 \end{enumerate}
+\bild[0.5]{dh-neu}{Assistent für neuen Bereich, hier für die Außenstelle Kiel}
+\bild[0.75]{dhcp}{Wer hat welche Adresse? Die Liste der Adressleases}
 \begin{achtung}
 Tragen Sie bei Option 006 nie zusätzlich den Router oder einen öffentlichen DNS-Server ein. Windows fragt irgendwann den zweiten, der die Domäne nicht kennt. Anmeldung und Richtlinien fallen dann scheinbar zufällig aus.
 \end{achtung}
@@ -141,6 +202,7 @@ firma.example
 \end{enumerate}
 Gliedern Sie nach dem, was unterschiedliche Einstellungen braucht, nicht nach dem Organigramm. Zwei Abteilungen mit gleichen Richtlinien brauchen keine eigene OU, dafür gibt es Gruppen.
 
+\bild[0.75]{ad-gruppen}{Der fertige Baum von Berg \& Kurz, OU Gruppen}
 \section{Benutzer anlegen}
 \shot[0.52]{newuser}{Neuer Benutzer in der Organisationseinheit Vertrieb}
 \begin{enumerate}
@@ -182,6 +244,19 @@ Legen Sie für jede Aufgabe eine Gruppe an: \ui{Vorgang\then Neu\then Gruppe}, B
 \prog{WLAN-Benutzer} & Anmeldung am WLAN über RADIUS \\
 \end{tab}
 Vergeben Sie Rechte nie direkt an Personen. Wechselt jemand die Abteilung, ändern Sie dann nur die Gruppen.
+
+\bild[0.5]{ad-neugruppe}{Neue Gruppe: Global und Sicherheit sind schon gewählt}
+\subsection*{Beispiel: die Gruppen von Berg \& Kurz}
+\begin{longtab}{L{36mm}L{44mm}L{66mm}}{\textbf{Gruppe} & \textbf{Mitglieder} & \textbf{Wozu berechtigt}}
+\prog{Vertrieb} & Clara, Erik & Ordner \prog{Vertrieb}, Laufwerk \prog{V:} \\
+\prog{Verwaltung} & David & Ordner \prog{Buchhaltung} \\
+\prog{Werkstatt} & Georg und Kollegen & Auftragsprogramm, Drucker in der Halle \\
+\prog{Konstruktion} & Fatma & Zeichnungen schreiben. Alle anderen lesen. \\
+\prog{WLAN-Benutzer} & die vier Gruppen darüber & WLAN \\
+\prog{RemoteApp-Konstruktion} & \prog{Konstruktion}, \prog{Vertrieb} & Zeichenprogramm auf \prog{srv4} \\
+\prog{PC-Betreuung} & \prog{adm-sie} & Administrator auf den Arbeitsplätzen \\
+\end{longtab}
+Gruppen dürfen andere Gruppen enthalten, wie bei \prog{WLAN-Benutzer}. Kommt Nele in den Vertrieb, hat sie mit \emph{einem} Eintrag auch WLAN und das Zeichenprogramm. Fragen Sie sich bei jeder Berechtigung: Würde der Nachfolger dieser Person sie auch brauchen? Dann gehört sie an eine Gruppe.
 
 \section{Kennwortregeln}\label{sec:kennwort}
 Rechtsklick auf die Domäne\then \ui{Eigenschaften\then Gruppenrichtlinie}, \ui{Default Domain Policy} bearbeiten:\\ \ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen\then Kontorichtlinien}.
@@ -294,6 +369,26 @@ Sollen Domänenadministratoren den Rechner verwalten, legen Sie mit \prog{sudo v
 %domain\ admins ALL=(ALL:ALL) ALL
 \end{lstlisting}
 
+\section{Die erste Anmeldung}
+Beim ersten Anmelden legt Windows ein neues Benutzerprofil an. Das dauert eine Minute. Der Benutzer findet einen leeren Desktop vor, auch wenn er an diesem Computer vorher schon mit einem lokalen Konto gearbeitet hat.
+\begin{longtab}{L{48mm}L{98mm}}{\textbf{Frage der Benutzer} & \textbf{Antwort}}
+Wo sind meine Dateien? & Im alten Profil: \prog{C:\textbackslash Users\textbackslash ALTERNAME}. Als Administrator die Ordner \emph{Dokumente}, \emph{Bilder} und \emph{Desktop} in das neue Profil kopieren. \\\addlinespace
+Wo sind Lesezeichen und Mailkonten? & Vorher im alten Konto exportieren. Einfaches Kopieren des ganzen Profils macht Ärger, weil Berechtigungen und Schlüssel nicht passen. \\\addlinespace
+Muss ich \prog{FIRMA\textbackslash} tippen? & Nein. Steht unter dem Kennwortfeld \emph{Anmelden an: FIRMA}, genügt \prog{cberg}. \\\addlinespace
+Wie melde ich mich lokal an? & \prog{.\textbackslash einrichtung}. Der Punkt steht für diesen Computer. \\\addlinespace
+Geht das auch ohne Verbindung? & Ja, wenn sich die Person an diesem Gerät schon einmal in der Firma angemeldet hat. \\
+\end{longtab}
+Löschen Sie das alte lokale Konto erst nach zwei Wochen.
+
+\section{Umbenennen, umziehen, herausnehmen}
+\begin{longtab}{L{44mm}L{102mm}}{\textbf{Aufgabe} & \textbf{Schritte}}
+Computer umbenennen & am Client in \prog{sysdm.cpl} oder \prog{Rename-Computer pc08 -DomainCredential FIRMA\textbackslash adm-sie -Restart}. Das Konto im Verzeichnis zieht mit. Nie in \prog{dsadmin} umbenennen, der Client erfährt davon nichts. \\\addlinespace
+Gerät neu installieren, gleicher Name & zuerst \prog{dsadmin}, Rechtsklick auf den Computer\then \ui{Konto zurücksetzen}, dann neu beitreten. Gruppen und OU bleiben. \\\addlinespace
+Andere Abteilung & in \prog{dsadmin} in die andere OU verschieben, am Client neu starten \\\addlinespace
+Gerät ausmustern & am Client einer Arbeitsgruppe beitreten, danach das Konto in \prog{dsadmin} löschen. Festplatte löschen. \\\addlinespace
+Gerät ist weg & Konto deaktivieren, nicht löschen. So sehen Sie später noch, was es war. \\
+\end{longtab}
+
 \section{Wenn der Beitritt scheitert}
 \begin{longtab}{L{62mm}L{88mm}}{\textbf{Meldung oder Beobachtung} & \textbf{Ursache}}
 Es konnte keine Verbindung mit einem Active Directory-Domänencontroller hergestellt werden & Fast immer DNS: Der Client fragt den Router statt den Domänencontroller. \\\addlinespace
@@ -333,10 +428,25 @@ sudo setfacl -m  'g:FIRMA\Vertrieb:rwx' \
 Der erste Eintrag gilt für den Ordner, die mit \prog{d:} beginnenden vererben sich auf alles, was darin entsteht. Wer nicht zur Gruppe gehört, kommt nicht hinein. Das Paket heißt \prog{acl}.
 
 Danach freigeben: \menuweg{Computerverwaltung} (\prog{compmgmt}), \ui{Freigegebene Ordner\then Freigaben}, \ui{Neue Dateifreigabe...}: Ordner \file{/srv/daten/vertrieb}, Name \prog{Vertrieb}. Benutzer erreichen ihn als \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb}.
+\bild[0.5]{cm-neu}{Neue Freigabe}
+\bild[0.8]{cm-freigaben}{Die Freigaben von Berg \& Kurz}
 \begin{hinweis}
 Eine neue Gruppenmitgliedschaft wirkt erst nach dem nächsten Anmelden am Client.
 \end{hinweis}
 \textbf{Testen Sie immer beide Seiten:} Clara muss eine Datei anlegen können. Georg, der nicht zum Vertrieb gehört, muss \emph{Zugriff verweigert} sehen.
+
+\subsection*{Übliche Fälle zum Abschreiben}
+\begin{longtab}{L{46mm}L{100mm}}{\textbf{Ziel} & \textbf{Rechte (statt Vertrieb Ihre Gruppe)}}
+Gruppe schreibt, sonst niemand & \prog{setfacl -m 'g:FIRMA\textbackslash Vertrieb:rwx,d:g:FIRMA\textbackslash Vertrieb:rwx'} \\\addlinespace
+Eine schreibt, eine zweite liest & zusätzlich \prog{-m 'g:FIRMA\textbackslash Werkstatt:r-x,d:g:FIRMA\textbackslash Werkstatt:r-x'} \\\addlinespace
+Alle lesen, niemand schreibt & \prog{chmod 755}, Freigabe \ui{Schreibgeschützt} \\\addlinespace
+Alle legen ab, jeder löscht nur Eigenes & \prog{chmod 1777}. Die 1 vorn sorgt dafür. \\\addlinespace
+Recht wieder wegnehmen & \prog{setfacl -x 'g:FIRMA\textbackslash Vertrieb,d:g:FIRMA\textbackslash Vertrieb'} \\
+\end{longtab}
+Was gerade gilt, zeigt \prog{getfacl /srv/daten/vertrieb}. Für vorhandene Dateien darunter fügen Sie \prog{-R} hinzu und nehmen \prog{X} statt \prog{x}, damit Dokumente nicht ausführbar werden: \prog{setfacl -R -m 'g:FIRMA\textbackslash Vertrieb:rwX' ...}
+
+\subsection*{Wie viele Freigaben?}
+Wenige. Bewährt hat sich eine je Abteilung, eine für alle und eine für die Software. Unterordner mit abweichenden Rechten verwirren: Lieber eine zweite Freigabe als eine Ausnahme in der dritten Ebene.
 
 \section{Basisordner}\label{sec:basisordner}
 Ein eigener Ordner je Benutzer auf dem Server, der gesichert wird:
@@ -376,6 +486,19 @@ Mit der \ui{Ordnerumleitung} liegen \ui{Eigene Dateien} und \ui{Desktop} auf dem
 \item Zielordner: \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Eigene Dateien}
 \end{enumerate}
 Probieren Sie das mit einem Testbenutzer aus. Beim ersten Anmelden kopiert Windows alle Dateien, das kann dauern.
+\bild[0.5]{ge-ziel}{Ordnerumleitung: Standard leitet alle Benutzer auf denselben Pfad}
+\textbf{Notebooks:} Windows hält umgeleitete Ordner automatisch offline bereit. Erik arbeitet im Zug weiter, abgeglichen wird, sobald das Netz wieder da ist. Haben zwei Geräte dieselbe Datei geändert, fragt das Synchronisierungscenter, welche Fassung bleibt.
+
+\section{Das sollten die Benutzer wissen}
+Hängen Sie diese fünf Sätze neben den Drucker. Sie ersparen Ihnen die Hälfte der Anrufe.
+\begin{enumerate}
+\item Alles unter \prog{V:}, \prog{H:} und \emph{Dokumente} wird gesichert. Was auf \prog{C:} oder \emph{Downloads} liegt, nicht.
+\item Hat ein Kollege die Datei offen, können Sie sie nur lesen. Das ist Absicht.
+\item Etwas versehentlich gelöscht? Rechtsklick auf den Ordner, \emph{Vorherige Versionen}. Erst danach anrufen.
+\item Legen Sie keine Kopien mit \emph{neu}, \emph{neu2} und \emph{endgültig} an.
+\item Melden Sie sich abends ab, sonst bleiben Dateien gesperrt.
+\end{enumerate}
+
 
 % =====================================================================
 \chapter{Gruppenrichtlinien}\label{ch:gpo}
@@ -533,6 +656,17 @@ Am einfachsten mit einer eigenen OU unter \prog{Computer}, etwa \prog{Grafikplä
 \item \textbf{Neue Version:} neues Paket unter eigenem Dateinamen hinzufügen. Die meisten Pakete ersetzen die ältere Version selbst. Sonst das alte Paket entfernen und dabei deinstallieren lassen. Tauschen Sie nie die Datei unter demselben Namen aus.
 \item \textbf{Entfernen:} Rechtsklick auf das Paket\then \ui{Entfernen...}. \ui{Software sofort von Benutzern und Computern deinstallieren} wirkt beim nächsten Start. Bei der zweiten Möglichkeit bleibt vorhandene Software stehen.
 \end{itemize}
+
+\section{Beispiele für übliche Programme}
+\begin{longtab}{L{36mm}L{34mm}L{76mm}}{\textbf{Programm} & \textbf{Paket} & \textbf{Hinweis}}
+7-Zip & MSI & 64-Bit-Fassung nehmen \\
+Firefox ESR & MSI & die ESR-Ausgabe ändert sich seltener. Aktualisiert sich selbst. \\
+LibreOffice & MSI & Sprachpaket \emph{Hilfe} ist eine eigene Datei \\
+Google Chrome, Edge & MSI, \emph{Enterprise} & aktualisieren sich selbst \\
+Adobe Reader & EXE oder MSI mit MSP & Lizenzbedingungen für die Verteilung lesen \\
+Druckertreiber & INF & Startskript, Kapitel~\ref{ch:drucker} \\
+\end{longtab}
+Verteilen Sie nur, was wirklich alle brauchen. Jedes Programm muss auch aktualisiert werden.
 
 \section{Programme ohne MSI}
 Ein Startskript führt das Setup ohne Rückfragen aus. Den passenden Schalter nennt der Hersteller, häufig \prog{/S}, \prog{/quiet} oder \prog{/VERYSILENT}:
