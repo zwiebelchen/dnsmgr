@@ -218,6 +218,17 @@ Der Neustart ist nötig: \prog{ice2k-logon} hat den Anmeldebildschirm eingericht
 \item Benutzername und Kennwort Ihres \emph{Debian}-Benutzers eingeben. Nicht root. Eine Domäne steht noch nicht zur Auswahl.
 \item Es erscheint der Desktop mit \ui{Start} unten links.
 \end{enumerate}
+\shot[0.85]{desktop}{Nach der ersten Anmeldung als Administrator}
+Bei Administratoren öffnet sich dabei \ui{Konfiguration des Servers}, wie unter Windows 2000 Server. Mit \prog{tools=srv03} ist es die Serververwaltung, ab \prog{srv08} der Server-Manager. Stört das Fenster, nehmen Sie unten den Haken bei \ui{Dialog beim Start anzeigen} heraus, im Server-Manager wählen Sie \ui{Diese Konsole bei der Anmeldung nicht anzeigen}.
+
+Neben der Uhr zeigt ein Symbol mit zwei kleinen Computern die Netzwerkverbindung. Die Bildschirme leuchten auf, wenn Daten fließen, ein rotes Kreuz heißt: keine Verbindung. Ein Klick öffnet den Status mit Adresse und Geschwindigkeit.
+
+\subsection*{Abmelden, neu starten, herunterfahren}
+\bild[0.45]{beenden}{Start\then Beenden...}
+\ui{Start\then Beenden...} öffnet diese Auswahl. Einen Server fahren Sie nur herunter, wenn niemand mehr arbeitet: Freigaben, Anmeldung und E-Mail sind sonst sofort weg. Zum Verlassen genügt \ui{Abmelden}.
+\begin{hinweis}
+Steht dort \emph{Professional}, oder fehlt das Netzwerksymbol, ist der Desktop älter als vom 31.12.2026. Aktualisieren: \prog{cd \textasciitilde/ice2k \&\& git pull \&\& ./update-startmenu.sh}, dann ab- und wieder anmelden.
+\end{hinweis}
 
 \subsection*{4. Umsehen}
 \begin{enumerate}
