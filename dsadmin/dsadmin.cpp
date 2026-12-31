@@ -1912,15 +1912,16 @@ protected:
 	NewOUDialog() {}
 public:
 	NewOUDialog(FXWindow* owner)
-		: FXDialogBox(owner, "Neues Objekt - Organisationseinheit", DECOR_TITLE | DECOR_BORDER, 0,0,360,0) {
+		: FXDialogBox(owner, "Neues Objekt - Organisationseinheit", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,360,0) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 		new FXLabel(main, "Name:");
-		nameField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		nameField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
 		new FXFrame(btnf, LAYOUT_FILL_X);
 		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 		new FXButton(btnf, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	}
+	virtual void create() { FXDialogBox::create(); nameField->setFocus(); }
 	FXString getName() const { return nameField->getText(); }
 	virtual ~NewOUDialog() {}
 };
@@ -9551,8 +9552,9 @@ public:
 		list->appendHeader("Name", NULL, 160);
 		list->appendHeader("Active Directory-Ordner", NULL, 220);
 		FXHorizontalFrame* btns = new FXHorizontalFrame(this, LAYOUT_FILL_X, 0,0,0,0, 0,0,4,0);
-		new FXButton(btns, "Hin&zufügen...", NULL, this, ID_ADD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 10,10,3,3);
-		new FXButton(btns, "En&tfernen", NULL, this, ID_REMOVE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 10,10,3,3);
+		// Zwei Reiter, ein Fenster: Alt+Z träfe sonst den verdeckten Reiter "Mitglied von"
+		new FXButton(btns, groupsOnly ? "Hinzufügen..." : "Hin&zufügen...", NULL, this, ID_ADD, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 10,10,3,3);
+		new FXButton(btns, groupsOnly ? "Entfernen" : "En&tfernen", NULL, this, ID_REMOVE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 10,10,3,3);
 		reload();
 	}
 	const unsigned char* iconFor(const std::string& dn) const {
