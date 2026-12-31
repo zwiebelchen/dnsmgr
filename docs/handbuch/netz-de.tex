@@ -289,14 +289,12 @@ Nach drei Ziffern springt die Eingabe von selbst ins nächste Feld, sonst mit \k
 Debian liefert den DHCP-Dienst Kea mit einer Beispieldatei aus, die erfundene Netze enthält und keine Netzwerkkarte bedient. Beim ersten Bereich ersetzt \prog{dhcpmgr} sie durch eine leere und hebt das Original als \file{/etc/kea/kea-dhcp4.conf.original} auf.
 \end{hinweis}
 \begin{achtung}
-\textbf{\emph{Vorhandene Konfiguration nicht unterstützt}?} So meldet es ein Paket von vor dem 31.12.2026, 13~Uhr. Es kommt mit der Beispieldatei nicht zurecht. Neues Paket installieren, oder die Datei einmal von Hand leeren:
+\textbf{Der Bereich lässt sich nicht anlegen?} Zwei Meldungen kommen nur von Paketen, die vor dem 31.12.2026, 13:30~Uhr gebaut wurden: \emph{Vorhandene Konfiguration nicht unterstützt} und \emph{Unable to open file /etc/kea/.ice2k-pruefung...}. An Ihren Eingaben liegt es dann nicht. Bauen und installieren Sie \prog{dhcpmgr} neu.
+
+Bei jeder anderen Meldung von Kea prüfen Sie die Datei selbst. Das geht nur als Benutzer \prog{\_kea}. Als \prog{root} heißt es unter Debian immer \emph{Unable to open file}:
 \begin{lstlisting}
-sudo cp -p /etc/kea/kea-dhcp4.conf /etc/kea/kea-dhcp4.conf.original
-echo '{"Dhcp4":{"interfaces-config":{"interfaces":["*"]},
-"lease-database":{"type":"memfile","lfc-interval":3600},
-"subnet4":[]}}' | sudo tee /etc/kea/kea-dhcp4.conf
+sudo -u _kea kea-dhcp4 -t /etc/kea/kea-dhcp4.conf
 \end{lstlisting}
-Danach in \prog{dhcpmgr} \ui{Aktualisieren} wählen und den Bereich noch einmal anlegen. Nur tun, wenn dort noch kein eigener Bereich eingerichtet ist.
 \end{achtung}
 
 \subsection*{2. Bereichsoptionen}

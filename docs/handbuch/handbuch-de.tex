@@ -688,7 +688,7 @@ journalctl -u samba-ad-dc -b            # Meldungen eines Dienstes
 testparm -s                             # smb.conf prüfen
 samba-tool dbcheck                      # AD-Datenbank prüfen
 named-checkconf                         # BIND prüfen
-kea-dhcp4 -t /etc/kea/kea-dhcp4.conf    # Kea prüfen
+sudo -u _kea kea-dhcp4 -t /etc/kea/kea-dhcp4.conf    # Kea prüfen
 apache2ctl configtest                   # Apache prüfen
 \end{lstlisting}
 

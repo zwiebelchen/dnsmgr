@@ -1431,7 +1431,7 @@ journalctl -u samba-ad-dc -b            # messages of one service
 testparm -s                             # check smb.conf
 samba-tool dbcheck                      # check the AD database
 named-checkconf                         # check BIND
-kea-dhcp4 -t /etc/kea/kea-dhcp4.conf    # check Kea
+sudo -u _kea kea-dhcp4 -t /etc/kea/kea-dhcp4.conf    # check Kea
 apache2ctl configtest                   # check Apache
 \end{lstlisting}
 
