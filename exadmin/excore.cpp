@@ -697,6 +697,18 @@ bool setup(const Runner& root, const MailConfig& cfg, const exch::AdInfo& ad, co
 	for (auto& f : { "/ice2k-domains", "/ice2k-mailboxes" }) {
 		if (root({ "test", "-f", p.postfixDir + f }, out) != 0 && !writeFile(root, p.postfixDir + f, "", error)) return false;
 	}
+	// "Keine Konfiguration" bei der Paketinstallation: main.cf fehlt oder
+	// Postfix läuft nicht -- mit der Vorlage von Debian nachholen, sonst
+	// bricht schon "postconf -e" ab.
+	if (root({ "test", "-s", p.postfixDir + "/main.cf" }, out) != 0) {
+		std::string base;
+		if (root({ "cat", "/usr/share/postfix/main.cf.debian" }, base) != 0) base = "compatibility_level = 3.6\n";
+		if (!writeFile(root, p.postfixDir + "/main.cf", base, error)) return false;
+	}
+	if (root({ "test", "-s", p.postfixDir + "/master.cf" }, out) != 0) {
+		std::string base;
+		if (root({ "cat", "/usr/share/postfix/master.cf.dist" }, base) == 0 && !writeFile(root, p.postfixDir + "/master.cf", base, error)) return false;
+	}
 	out.clear();
 	std::vector<std::string> args = { "postconf", "-e" };
 	for (auto& kv : pc) args.push_back(kv.first + "=" + kv.second);
