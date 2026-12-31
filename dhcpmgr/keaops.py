@@ -11,6 +11,7 @@ import ipaddress
 import socket
 import os
 import pathlib
+import pwd
 import re
 import stat
 import subprocess
@@ -97,8 +98,8 @@ def read_config():
     fd = os.open(CONF, os.O_RDONLY | os.O_NOFOLLOW)
     with os.fdopen(fd, "rb") as file:
         info = os.fstat(file.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0:
-            raise Error("Die Kea-Konfiguration muss eine normale Datei sein, die root gehört.")
+        if not stat.S_ISREG(info.st_mode) or info.st_uid not in service_uids():
+            raise Error("Die Kea-Konfiguration muss eine normale Datei sein, die root oder _kea gehört.")
         raw = file.read(16 * 1024 * 1024 + 1)
         if len(raw) > 16 * 1024 * 1024:
             raise Error("Die Kea-Konfiguration ist zu groß.")
@@ -243,12 +244,30 @@ def installed_and_running():
     return state == "active"
 
 
+def as_service():
+    # AppArmor strips root's file privileges from Kea, and Debian 13 ships
+    # /etc/kea as _kea 0750: only the service user can read it there.
+    try:
+        pwd.getpwnam("_kea")
+    except KeyError:
+        return []
+    return ["setpriv", "--reuid=_kea", "--regid=_kea", "--init-groups"]
+
+
+def service_uids():
+    # Debian's package may hand the file itself to the service user.
+    try:
+        return (0, pwd.getpwnam("_kea").pw_uid)
+    except KeyError:
+        return (0,)
+
+
 def check_config(path):
     # "-T" öffnet auch die Leasedatei und legt sie als root an, wenn sie fehlt.
     # Der Dienst läuft als _kea und könnte sie dann nicht beschreiben.
     before = set(LEASES.glob("kea-leases*")) if LEASES.is_dir() else set()
     try:
-        run([BIN, "-T", str(path)])
+        run(as_service() + [BIN, "-T", str(path)])
     finally:
         if LEASES.is_dir():
             owner = LEASES.stat()

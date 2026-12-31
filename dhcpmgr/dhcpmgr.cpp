@@ -184,7 +184,13 @@ static bool saveKeaConfig(const json::value& v) {
 		if (runAsRootCaptured({"mktemp", "/etc/kea/.ice2k-pruefung.XXXXXX"}, probeName) != 0) return false;
 		const FXString probe = FXString(probeName.c_str()).trim();
 		if (!writeFileAsRoot(probe, content)) { runAsRoot({"rm", "-f", probe}); return false; }
-		const int rc = runAsRootCaptured({ FXString("/usr/sbin/kea-dhcp4"), FXString("-t"), probe }, out);
+		// Als _kea wie der Dienst: AppArmor nimmt Kea die Sonderrechte von root,
+		// und /etc/kea gehört unter Debian 13 _kea (0750). root käme nicht hinein.
+		std::string none;
+		std::vector<FXString> check = { "/usr/sbin/kea-dhcp4", "-t", probe };
+		if (runAsRootCaptured({ "chown", "_kea", probe }, none) == 0)
+			check.insert(check.begin(), { "setpriv", "--reuid=_kea", "--regid=_kea", "--init-groups" });
+		const int rc = runAsRootCaptured(check, out);
 		runAsRoot({ FXString("rm"), FXString("-f"), probe });
 		if (rc != 0) {
 			std::string why;
@@ -1436,7 +1442,7 @@ long DhcpManager::onNewScope(FXObject*, FXSelector, void*) {
 				conf.as_object().at("Dhcp4").as_object()["subnet4"] = json::array();
 			else {
 				ice2kui::error(this, MBOX_OK, "DHCP", "Die Datei %s ist fehlerhaft oder bindet andere Dateien ein. Sie bleibt unverändert.\n\n"
-					"Den Fehler zeigt: sudo kea-dhcp4 -t %s", KEA_CONF, KEA_CONF);
+					"Den Fehler zeigt: sudo -u _kea kea-dhcp4 -t %s", KEA_CONF, KEA_CONF);
 				return 1;
 			}
 		} else conf = dhcp::skeleton();

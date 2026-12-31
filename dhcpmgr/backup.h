@@ -35,7 +35,8 @@ set -e
 [ -f "$1/kea-dhcp4.conf" ] || { echo "In $1 liegt keine DHCP-Sicherung."; exit 1; }
 if [ -x /usr/sbin/kea-dhcp4 ]; then
   probe="$2.ice2k-pruefung"; cat "$1/kea-dhcp4.conf" > "$probe"
-  if ! out=$(/usr/sbin/kea-dhcp4 -t "$probe" 2>&1); then rm -f "$probe"; echo "Kea lehnt die gesicherte Konfiguration ab:"; echo "$out" | grep -i error | tail -3; exit 1; fi
+  als=; ! chown _kea "$probe" 2>/dev/null || als="setpriv --reuid=_kea --regid=_kea --init-groups"   # wie der Dienst
+  if ! out=$($als /usr/sbin/kea-dhcp4 -t "$probe" 2>&1); then rm -f "$probe"; echo "Kea lehnt die gesicherte Konfiguration ab:"; echo "$out" | grep -i error | tail -3; exit 1; fi
   rm -f "$probe"
 fi
 systemctl stop kea-dhcp4-server >/dev/null 2>&1 || true

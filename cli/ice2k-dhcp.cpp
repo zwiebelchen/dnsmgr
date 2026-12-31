@@ -4,6 +4,7 @@
 #include "../dhcpmgr/dhcpcore.h"
 #include <fstream>
 #include <sys/stat.h>
+#include <pwd.h>
 
 static const char* const USAGE =
 	"Aufruf (als root):\n"
@@ -50,7 +51,11 @@ static bool save(const json::value& v, std::string& err) {
 	chmod(tmp.c_str(), had ? st.st_mode & 07777 : 0644);
 	if (had && chown(tmp.c_str(), st.st_uid, st.st_gid)) {}
 	std::string out;
-	const int rc = runCommand({ "kea-dhcp4", "-t", tmp }, out);
+	// Als _kea wie der Dienst: AppArmor nimmt Kea die Sonderrechte von root,
+	// und /etc/kea gehört unter Debian 13 _kea (0750).
+	std::vector<std::string> check = { "kea-dhcp4", "-t", tmp };
+	if (geteuid() == 0 && getpwnam("_kea") && CONF.rfind("/etc/kea/", 0) == 0) check.insert(check.begin(), { "setpriv", "--reuid=_kea", "--regid=_kea", "--init-groups" });
+	const int rc = runCommand(check, out);
 	if (rc != 0 && rc != 127) {
 		std::string why = out;
 		std::istringstream in(out);
