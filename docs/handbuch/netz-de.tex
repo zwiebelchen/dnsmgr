@@ -282,6 +282,23 @@ DHCP gibt jedem Gerät beim Einschalten eine Adresse. Davon darf es in einem Net
 \end{longtab}
 Nach drei Ziffern springt die Eingabe von selbst ins nächste Feld, sonst mit \key{Tab}. \ui{Fertig stellen} legt den Bereich an, er ist sofort aktiv.
 
+\textbf{Anderes Netz?} Dann nehmen Sie Ihre eigenen Zahlen. Start und Ende müssen im selben Netz liegen wie die feste Adresse von \prog{srv1}, diese selbst darf nicht dazwischen liegen. Beispiel: \prog{srv1} hat \prog{10.10.10.10}, der Bereich reicht von \prog{10.10.10.51} bis \prog{10.10.10.61}.
+
+\textbf{Richtig ist es}, wenn links \ui{Bereich [192.168.1.0/24] Buero} erscheint und unten in der Statusleiste \emph{Bereich Buero (192.168.1.0/24) angelegt.} steht. Kommt dort der Zusatz \emph{Achtung: kea-dhcp4-server konnte nicht neu gestartet werden}, zeigt \prog{systemctl status kea-dhcp4-server} den Grund.
+\begin{hinweis}
+Debian liefert den DHCP-Dienst Kea mit einer Beispieldatei aus, die erfundene Netze enthält und keine Netzwerkkarte bedient. Beim ersten Bereich ersetzt \prog{dhcpmgr} sie durch eine leere und hebt das Original als \file{/etc/kea/kea-dhcp4.conf.original} auf.
+\end{hinweis}
+\begin{achtung}
+\textbf{\emph{Vorhandene Konfiguration nicht unterstützt}?} So meldet es ein Paket von vor dem 31.12.2026, 13~Uhr. Es kommt mit der Beispieldatei nicht zurecht. Neues Paket installieren, oder die Datei einmal von Hand leeren:
+\begin{lstlisting}
+sudo cp -p /etc/kea/kea-dhcp4.conf /etc/kea/kea-dhcp4.conf.original
+echo '{"Dhcp4":{"interfaces-config":{"interfaces":["*"]},
+"lease-database":{"type":"memfile","lfc-interval":3600},
+"subnet4":[]}}' | sudo tee /etc/kea/kea-dhcp4.conf
+\end{lstlisting}
+Danach in \prog{dhcpmgr} \ui{Aktualisieren} wählen und den Bereich noch einmal anlegen. Nur tun, wenn dort noch kein eigener Bereich eingerichtet ist.
+\end{achtung}
+
 \subsection*{2. Bereichsoptionen}
 Eine Adresse allein genügt nicht. Die Computer müssen auch Router und DNS-Server erfahren.
 \begin{enumerate}
