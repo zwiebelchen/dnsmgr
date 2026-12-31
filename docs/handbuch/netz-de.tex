@@ -131,15 +131,57 @@ ping -c1 debian.org  # Internet und DNS gehen
 Erst wenn alle drei Zeilen stimmen, geht es weiter.
 
 \section{Domäne anlegen}
-\shot{dcpromo}{dcpromo fragt nach der Art der DNS-Anbindung}
+\subsection*{Den Assistenten öffnen}
+Es gibt zwei Wege, sie führen zum selben Assistenten:
+\begin{itemize}
+\item \textbf{Schnell:} \ui{Start\then Ausführen...}, \prog{dcpromo} eintippen, \key{Eingabe}.
+\item \textbf{Über das Fenster nach der Anmeldung}, \ui{Konfiguration des Servers}. Ist es geschlossen: \menuweg{Konfiguration des Servers}.
 \begin{enumerate}
-\item \ui{Start\then Ausführen...}, \prog{dcpromo} eingeben, \key{Eingabe}. Oder \menuweg{Konfiguration des Servers} (\prog{srvcfg}), Bereich \ui{Active Directory}.
-\item Domänennamen \prog{firma.example} und Kurznamen \prog{FIRMA} eingeben.
-\item Betriebsart wählen: \ui{Moderne AD-Integration}. Die Windows-2000-kompatible Art brauchen Sie nur für Windows-2000-Clients. Ab \prog{tools=srv03} entfällt die Frage.
-\item Kennwort für \prog{Administrator} festlegen. Bewahren Sie es sicher auf, es öffnet das ganze Netz.
-\item Zusammenfassung lesen, starten, danach den Server neu starten.
+\item Links \ui{Active Directory} anklicken.
+\item Rechts den Verweis \ui{Installieren oder Entfernen von Active Directory (dcpromo)} anklicken.
 \end{enumerate}
-Der Assistent installiert Samba und BIND, richtet Kerberos und den Zeitdienst ein und merkt sich den bisherigen DNS-Server als Weiterleitung.
+\end{itemize}
+\shot[0.72]{dc-weg}{Erst links Active Directory, dann rechts der mittlere Verweis}
+Mit einem neueren Versionsschalter sieht dieses Fenster anders aus. Bei \prog{tools=srv03} klicken Sie auf \ui{Funktion hinzufügen oder entfernen} und wählen \ui{Domänencontroller (Active Directory)}. Ab \prog{srv08} nehmen Sie \ui{Ausführen...}.
+
+Fragt das Programm nach einem Kennwort, ist das Ihres vom Debian-Benutzer gemeint. Das Domänenkennwort kommt erst auf der zweiten Seite.
+
+\subsection*{Seite 1: Willkommen}
+\ui{Weiter} legt eine neue Domäne an. \ui{Zusätzlicher Domänencontroller...} brauchen Sie erst beim zweiten Server.
+
+\subsection*{Seite 2: Name und Kennwort}
+\shot[0.6]{dc-name}{Alle vier Felder werden gebraucht}
+\begin{longtab}{L{58mm}L{90mm}}{\textbf{Feld} & \textbf{Eingabe}}
+\ui{Gesamter DNS-Name für die neue Domäne} & \prog{firma.example}. Mit Punkt, ein einzelnes Wort lehnt der Assistent ab. \textbf{Lässt sich später nicht ändern.} \\\addlinespace
+\ui{NetBIOS-Domänenname} & füllt sich von selbst: \prog{FIRMA}. Höchstens 15 Zeichen. \\\addlinespace
+\ui{Administrator-Kennwort} & neues Kennwort für den Benutzer \prog{Administrator} der Domäne. Der Assistent verlangt 7 Zeichen und drei der vier Arten Kleinbuchstabe, Großbuchstabe, Ziffer, Sonderzeichen. Nehmen Sie mindestens 14. \\\addlinespace
+\ui{Kennwort bestätigen} & dasselbe noch einmal \\
+\end{longtab}
+Schreiben Sie das Kennwort auf und legen Sie es in den Tresor. Es öffnet das ganze Netz.
+
+\subsection*{Seite 3: DNS-Integration}
+\shot[0.6]{dcpromo}{Hier umschalten auf Moderne AD-Integration}
+\begin{achtung}
+Vorausgewählt ist \ui{Windows-2000-kompatibel}. Stellen Sie um auf \ui{Moderne AD-Integration}, wenn Ihre Clients Windows 7 oder neuer haben. Die andere Einstellung erlaubt veraltete, angreifbare Protokolle und ist nur für echte Windows-2000- und XP-Computer da (Abschnitt~\ref{sec:win2000}).
+\end{achtung}
+Schon falsch gewählt? \prog{dcpromo} erneut starten und \ui{Windows-2000-Kompatibilität aufheben...} wählen. Umgekehrt geht es nicht.
+
+Ab \prog{tools=srv03} fehlt diese Seite, die Domäne ist dann immer modern. Dafür fragt der Assistent wie unter Server 2003 einzeln nach Typ des Domänencontrollers, Domänentyp, Ordnern und Berechtigungen. Die Vorgaben passen, Sie können jeweils \ui{Weiter} wählen.
+
+\subsection*{Seite 4: Zusammenfassung}
+\shot[0.6]{dc-zusammen}{Letzte Gelegenheit zum Prüfen}
+Bis hierher hat sich nichts geändert. Lesen Sie Domänenname und DNS-Integration noch einmal, \ui{Zurück} korrigiert. \ui{Weiter} startet die Einrichtung. Fehlen Pakete, bietet der Assistent an, sie zu installieren: \ui{Ja}.
+
+\subsection*{Seite 5: Einrichten und fertig}
+Die Einrichtung dauert einige Minuten, das Protokoll läuft mit. Der Assistent installiert Samba und BIND, richtet Kerberos, Zeitdienst und \file{/etc/hosts} ein und merkt sich den bisherigen DNS-Server als Weiterleitung.
+\begin{longtab}{L{66mm}L{82mm}}{\textbf{Am Ende steht} & \textbf{Dann}}
+\emph{Active Directory wurde konfiguriert.} & \ui{Schließen}. Geschafft. \\\addlinespace
+\emph{... aber nicht alle Dienste sind bereit.} & Den genannten Befehl ausführen: \prog{systemctl status bind9 samba-ad-dc} \\\addlinespace
+\emph{Vorgang fehlgeschlagen ...} & Protokoll lesen, die erste Fehlermeldung zählt. Bei einem Fehler beim Anlegen stellt der Assistent \file{smb.conf} und \file{/etc/hosts} wieder her. Sie können es noch einmal versuchen. \\
+\end{longtab}
+Ein Neustart ist nicht nötig. Starten Sie trotzdem einmal neu: So wissen Sie jetzt und nicht erst beim nächsten Stromausfall, dass alles von selbst hochkommt.
+
+Am Anmeldebildschirm steht danach unter \ui{Anmelden an} auch \prog{FIRMA} zur Wahl. Ihr Debian-Benutzer funktioniert weiterhin, dazu wählen Sie den Namen des Rechners.
 
 \section{Ergebnis prüfen}
 Nehmen Sie sich diese fünf Minuten. Fehler an dieser Stelle zeigen sich sonst erst beim Beitritt der Clients.
