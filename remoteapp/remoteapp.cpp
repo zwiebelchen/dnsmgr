@@ -503,7 +503,7 @@ void RemoteApp::refresh() {
 	const bool foreign = !who.empty() && who.compare(0, 11, "weston-rail") != 0;
 	portNote->setText(foreign ? FXString("Achtung: Diesen Port belegt bereits \"") + who.c_str() + "\"." : port == 3389 ? FXString("Standard; xrdp braucht dann einen anderen.") : FXString("Clients verbinden sich mit ") + host.c_str() + ":" + FXStringVal(port));
 	published = rail::readWebSite(slurp(rail::WEB_SITE), web) && access("/etc/apache2/sites-enabled/ice2k-webaccess.conf", F_OK) == 0;
-	webNote->setText(!installed(WEB) ? FXString("Web Access ist nicht installiert.") : published ? FXString("Adresse: ") + web.url().c_str() + (state[WEB].running() ? "" : "  (Dienst beendet)") : FXString("Web Access ist noch nicht veröffentlicht und nur auf diesem Server erreichbar."));
+	webNote->setText(!installed(WEB) ? FXString("Web Access ist nicht installiert.") : published ? FXString("Adresse: ") + web.url().c_str() + (state[WEB].running() ? "" : "  (Dienst beendet)") : FXString("Web Access ist noch nicht veröffentlicht."));
 	file = rail::AppsFile(slurp(APPS));
 	rdpNote->setText(!file.restrictRdp ? FXString("RDP-Anmeldung: jedes gültige Konto. Einschränken unter \"Gruppen und Rechte...\"") : FXString("RDP-Anmeldung: ") + (file.rdpGroups.empty() ? "niemand" : file.rdpGroups == "*" ? "alle Konten außer root" : ("nur Mitglieder von " + file.rdpGroups).c_str()));
 	apps->clearItems();

@@ -1,7 +1,12 @@
 \subsection*{Jedes Feld}
 \begin{longtab}{L{84mm}L{64mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Anzeigename} & steht im Startmenü der Clients und im Browser \\
+\ui{Alias} & Kurzname ohne Leerzeichen, den die RDP-Datei benutzt. Später nicht ändern, verteilte Dateien brechen sonst. \\
+\ui{Befehl} & Programm auf dem Server mit vollem Pfad \\
 \ui{Symbol (Name oder Datei)} & Bild im Startmenü und im Browser \\
-\ui{Anwendungsgruppe (Alias)} & Kurzname ohne Leerzeichen, den die RDP-Datei benutzt. Später nicht ändern, verteilte Dateien brechen sonst. \\\addlinespace
+\ui{Anwendungsgruppe (Alias)} & Gruppe aus \ui{Gruppen und Rechte...}. Wer dort eingetragen ist, darf dieses Programm starten. \\
+\ui{Zusätzliche Gruppenprüfung} & verlangt außerdem die Mitgliedschaft in einer dieser Gruppen \\
+\ui{Befehlszeilenargumente des Clients zulassen} & der Client darf zum Beispiel eine Datei mitgeben. Nur einschalten, wenn nötig. \\\addlinespace
 \ui{Web Access auf folgende NSS-/AD-Gruppen beschränken} & wer die Webseite benutzen darf \\
 \ui{RDP-Anmeldung am Sitzungshost auf folgende NSS-/AD-Gruppen beschränken} & wer sich überhaupt verbinden darf. Das ist die eigentliche Schranke. \\
 \ui{Anwendungsrechte erzwingen (nicht zugewiesene Apps sperren)} & Ohne den Haken blendet die Webseite ein Programm nur aus. \\\addlinespace

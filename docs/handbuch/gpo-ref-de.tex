@@ -145,7 +145,7 @@ Die Liste zeigt die Dienste des Computers, auf dem der Editor läuft, also die d
 Setzt Berechtigungen auf Schlüssel und Ordner aller Computer. Rechtsklick\then \ui{Schlüssel hinzufügen...} oder \ui{Datei hinzufügen...}, Pfad so eingeben, wie er auf dem Windows-Computer heißt (\prog{C:\textbackslash Werkstatt} oder \prog{HKLM\textbackslash Software\textbackslash Beispiel}), dann die Berechtigungen, dann die Vererbung:
 \begin{longtab}{L{84mm}L{64mm}}{\textbf{Auswahl} & \textbf{Wirkung}}
 \ui{vererbbare Berechtigungen an alle Unterordner und Dateien übermitteln} & ergänzt darunter, eigene Einträge bleiben. Der Normalfall. \\\addlinespace
-\ui{vorhandene Berechtigungen für alle Unterordner und Dateien mit vererbaren Berechtigungen ersetzen} & löscht darunter alles Eigene. Nie auf \file{C:\textbackslash Windows} oder \file{C:\textbackslash Program Files} anwenden. \\\addlinespace
+\ui{vorhandene Berechtigungen für alle Unterordner und Dateien mit vererbaren Berechtigungen ersetzen} & löscht darunter alles Eigene. Nie auf \prog{C:\textbackslash Windows} oder \prog{C:\textbackslash Program Files} anwenden. \\\addlinespace
 \ui{Ersetzen der Datei- oder Ordnerberechtigungen nicht zulassen} & Dieser Zweig bleibt unberührt, auch wenn eine Regel darüber greift. \\
 \end{longtab}
 
@@ -300,7 +300,7 @@ Vier Personen, ein Computer, ölige Finger. Jeder soll nur das Auftragsprogramm 
 \textbf{Prüfen:} Clara meldet sich an \prog{pc01} an: Systemsteuerung gesperrt. An ihrem eigenen Computer: offen. \textbf{Zurück:} \prog{pc01} in die OU \prog{Computer} verschieben, neu starten.
 
 \subsection*{7. Ordner auf allen Computern schützen}
-Das Auftragsprogramm liegt in \file{C:\textbackslash Auftrag} und braucht dort Schreibrecht für alle, nur die Datei mit den Preisen nicht.
+Das Auftragsprogramm liegt in \prog{C:\textbackslash Auftrag} und braucht dort Schreibrecht für alle, nur die Datei mit den Preisen nicht.
 \begin{enumerate}
 \item \ui{Dateisystem}, \ui{Datei hinzufügen...}: \prog{C:\textbackslash Auftrag}. Benutzer: \ui{Ändern}. Vererbung: übermitteln.
 \item Noch einmal: \prog{C:\textbackslash Auftrag\textbackslash preise.dat}. Benutzer: nur \ui{Lesen}. Vererbbare Berechtigungen nicht übernehmen.

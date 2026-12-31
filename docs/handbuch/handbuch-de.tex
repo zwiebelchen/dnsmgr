@@ -342,6 +342,9 @@ Mit dieser Meldung können Sie nichts anfangen, bis Sie nachsehen. Drei Programm
 \end{firma}
 
 \section{Dienste (services)}\label{sec:services}
+\shot[0.94]{dienste}{Alle Dienste mit Zustand und Autostart}
+\shot[0.49]{dienst-eig}{Eigenschaften des Webservers}
+
 \steckbrief{Zeigt alle Programme, die im Hintergrund laufen, und startet oder beendet sie.}{\menuweg{Dienste}}{services}{alle Versionen}{systemd}
 Ein Dienst läuft ohne Fenster und ohne angemeldeten Benutzer: DNS, Samba, der Webserver. Die Liste zeigt alle installierten.
 \begin{longtab}{L{46mm}L{102mm}}{\textbf{Befehl} & \textbf{Wirkung}}
@@ -359,6 +362,9 @@ Deaktiviert & lässt sich nicht starten & \prog{systemctl mask} \\
 Änderungen an Konto und Wiederherstellung stehen in \file{/etc/systemd/system/<dienst>.d/ice2k.conf}. Mitgelieferte Dateien bleiben unberührt.
 
 \section{Ereignisanzeige (eventvwr)}\label{sec:eventvwr}
+\shot[0.95]{ereignisse}{Protokoll Anwendung, neueste Ereignisse zuerst}
+\shot[0.55]{ereignis-eig}{Ein Doppelklick zeigt das ganze Ereignis}
+
 \steckbrief{Das Tagebuch des Servers: jede Meldung, jeder Fehler, mit Uhrzeit.}{\menuweg{Ereignisanzeige}}{eventvwr}{alle Versionen}{systemd-Journal}
 \begin{enumerate}
 \item Protokoll wählen: \ui{System} (Dienste und Geräte), \ui{Anwendung} (Programme) oder \ui{Sicherheit} (Anmeldungen).

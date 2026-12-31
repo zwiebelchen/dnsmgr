@@ -5,7 +5,7 @@
 \begin{firma}{ein Gerät, vier Server}
 Nach dem Umzug steht nur noch ein großer Server im Schrank. Darauf laufen \prog{srv1} bis \prog{srv4} als virtuelle Computer. Jeder hat eine Aufgabe, jeder lässt sich einzeln neu starten, sichern und auf ein anderes Gerät verschieben.
 \end{firma}
-\shot[0.85]{hyperv}{Hyper-V-Manager mit dem Verbindungsfenster eines virtuellen Computers}
+\shot[0.85]{hyperv}{Hyper-V-Manager mit vier virtuellen Computern}
 Windows Server bringt den Hyper-V-Manager seit 2008 mit; hier gibt es ihn in jeder Version. Die virtuellen Computer laufen mit QEMU/KVM. Der Prozessor muss Virtualisierung unterstützen, und im BIOS muss sie eingeschaltet sein. Ohne sie wird alles sehr langsam; der Assistent warnt dann.
 
 Links stehen mehrere Server nebeneinander. Klicken Sie \ui{Hyper-V-Manager} an und wählen Sie rechts \ui{Verbindung mit dem Server herstellen...}. Fehlt die Virtualisierung auf einem Server, bietet das Programm die Installation an.
@@ -23,6 +23,8 @@ Für Windows als Gast haken Sie \ui{Ältere Netzwerkkarte verwenden} an, oder Si
 \end{hinweis}
 
 \subsection*{Netzwerke}
+\shot[0.76]{hv-switch}{Manager für virtuelle Switches}
+
 \ui{Manager für virtuelle Netzwerke...} kennt diese Arten:
 \begin{tab}{L{26mm}L{124mm}}{\textbf{Art} & \textbf{Verbindet}}
 Extern & die virtuellen Computer mit Ihrem Netz. Sollen sie auch den Server selbst erreichen, brauchen Sie auf ihm eine Bridge. \\
@@ -33,6 +35,8 @@ NAT (Zusatz) & wie intern, dazu Zugang nach außen über die Adresse des Servers
 Beim Starten eines virtuellen Computers startet das Programm sein Netzwerk mit. Läuft auf dem Server schon ein DHCP-Server, etwa Kea aus \prog{dhcpmgr}, richtet das Programm für die virtuellen Computer von selbst einen zweiten, getrennten ein. Er bedient nur dieses eine Netzwerk; die Bereiche in \prog{dhcpmgr} bleiben unberührt. Er braucht das Paket \prog{kea-dhcp4-server} und läuft als Dienst \prog{ice2k-vmdhcp-virbr0}.
 
 \subsection*{Snapshots}
+\shot[0.95]{hv-pruef}{Prüfpunkte eines virtuellen Computers, darunter seine Bildschirmvorschau}
+
 \ui{Snapshot} hält den ganzen Computer fest, auch im Betrieb. \ui{Wiederherstellen...} kehrt zum letzten zurück, \ui{Anwenden...} zu einem beliebigen. Mit \prog{tools=srv12r2} oder höher heißen sie \ui{Prüfpunkte}.
 \begin{achtung}
 Ein Snapshot ist keine Sicherung: Er liegt in derselben Datei wie die Festplatte. Löschen Sie ihn, wenn Sie ihn nicht mehr brauchen, denn er kostet Platz und Geschwindigkeit.

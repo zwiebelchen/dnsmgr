@@ -50,6 +50,13 @@ Alle prüfen Anmeldungen am Active Directory. Ein Benutzer hat deshalb überall 
 Soll der Server zunächst nur intern arbeiten, können Sie den öffentlichen Teil (Abschnitt~\ref{sec:maildns}) später nachholen.
 
 \section{Installieren}
+\shot[0.53]{ex-willkommen}{Der Installations-Assistent}
+\shot[0.53]{ex-komponenten}{Komponenten auswählen}
+\shot[0.53]{ex-org}{Organisationsname, hier der Name der Firma}
+\shot[0.53]{ex-domaene}{E-Mail-Domäne und Protokolle}
+\shot[0.53]{ex-owa}{Aussehen von Outlook Web Access}
+\shot[0.53]{ex-zusammen}{Zusammenfassung vor dem Start}
+
 \begin{enumerate}
 \item \ui{Start\then Ausführen...}, \prog{exsetup}.
 \item \ui{Komponentenauswahl}: \ui{Typisch} übernehmen. Das umfasst Mail, Outlook Web Access und die Verwaltungsprogramme. Den Chatserver wählen Sie einzeln dazu (Abschnitt~\ref{sec:chatinstall}).
@@ -181,6 +188,9 @@ systemctl start ice2k-exchange-rus.service
 Ein Postfach kann beliebig viele Adressen haben. Weitere fügen Sie auf demselben Register mit \ui{Neu...} hinzu. Die mit \ui{Hauptadresse} gewählte erscheint als Absender und steht mit großem \prog{SMTP} in der Liste. Alle anderen empfangen nur.
 
 \section{Empfängerrichtlinien}\label{sec:richtlinien}
+\shot[0.95]{ex-richtlinie}{Die Standardrichtlinie gilt für alle Postfächer}
+\shot[0.49]{ex-regel}{Aus dieser Regel entstehen die Adressen}
+
 Eine Richtlinie vergibt Adressen automatisch nach einem Muster: \prog{exadmin}, \ui{Empfänger\then Empfängerrichtlinien}.
 \begin{tab}{L{50mm}L{45mm}L{55mm}}{\textbf{Muster} & \textbf{Ergebnis für Clara Berg} & \textbf{Bedeutung}}
 \prog{@firma.example} & \prog{cberg@...} & Anmeldename \\
@@ -353,9 +363,15 @@ Danach \prog{sudo systemctl restart ice2k-owa}.
 \shot{owa2003}{Outlook Web Access 2003 mit Lesebereich}
 
 \subsection*{Anmelden}
+\shot[0.95]{owa2003-anmeldung}{Anmeldung an Outlook Web Access 2003}
+
 Auf der Anmeldeseite geben Sie \prog{Domäne\textbackslash Benutzername} und Kennwort ein. \ui{Öffentlicher oder gemeinsam genutzter Computer} meldet nach 15 Minuten ohne Aktivität ab, \ui{Privater Computer} nach 24 Stunden. \ui{Basic} verzichtet für langsame Leitungen auf Lesebereich und HTML-Editor.
 
 \subsection*{Arbeiten}
+\shot[0.95]{owa-tag}{Kalender, Tagesansicht}
+\shot[0.95]{owa-monat}{Kalender, Monatsansicht}
+\shot[0.95]{owa-kontakt}{Einen Kontakt anlegen}
+
 \begin{tab}{L{50mm}L{100mm}}{\textbf{Aufgabe} & \textbf{Weg}}
 Ansicht wechseln & auf den Text neben dem Ordnernamen klicken \\
 Lesebereich & Symbol in der Leiste: \ui{Rechts}, \ui{Unten}, \ui{Aus} \\
@@ -565,6 +581,9 @@ Zum Sichern gehören \file{/etc/prosody} und \file{/var/lib/prosody} (Konten, Ko
 \chapter{Mail betreiben}\label{ch:mailbetrieb}
 
 \section{System-Manager im Überblick}
+\shot[0.95]{ex-postfaecher}{Postfachspeicher mit den Postfächern der Firma}
+\shot[0.95]{ex-smtp}{Zustand des SMTP-Servers}
+
 \begin{tab}{L{66mm}L{84mm}}{\textbf{Ort im Baum} & \textbf{Aufgabe}}
 Globale Einstellungen\then Nachrichtenübermittlung & Grenzen und Filter \\
 Empfänger\then Empfängerrichtlinien & Regeln für E-Mail-Adressen \\

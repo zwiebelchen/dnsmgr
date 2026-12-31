@@ -71,6 +71,9 @@ Verbinden, ein Programm öffnen, das Fenster schließen, wieder verbinden: Das P
 Es gibt eine Sitzung je Benutzer, mehrere Benutzer gleichzeitig, Laufwerke und Drucker des Clients. \textbf{Ton fehlt.}
 
 \subsection*{Schritt 1: Sitzungshost und Programme}
+\shot[0.55]{ra-hinzu}{Programme aus dem Startmenü des Servers auswählen}
+\shot[0.58]{ra-eig}{Eigenschaften eines Programms}
+
 \begin{enumerate}
 \item \ui{RemoteApp-Sitzungshost} markieren, \ui{Installieren...}.
 \item Port festlegen. Läuft xrdp schon auf 3389, schlägt das Programm 3390 vor.
@@ -122,6 +125,8 @@ Der Dienst selbst lauscht nur auf \prog{127.0.0.1:8081}. Ein Unterordner einer v
 \end{hinweis}
 
 \subsection*{Schritt 4: Wer darf was?}
+\shot[0.63]{ra-rechte}{Drei Türen, drei Schlösser: Webseite, RDP-Anmeldung, Programme}
+
 Ohne Einstellung darf jeder mit gültigem Konto alle Programme starten. \ui{Gruppen und Rechte...} ändert das. Es gibt drei Türen, und jede hat ihr eigenes Schloss:
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Tür} & \textbf{Schloss}}
 Anmeldung an der Webseite & Web Access auf Gruppen beschränken, etwa \prog{RemoteApp-Web} \\\addlinespace
