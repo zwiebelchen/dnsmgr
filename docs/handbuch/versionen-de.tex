@@ -1,0 +1,203 @@
+% versionen-de.tex -- Windows-Versionen am Client, Sonderwege und Ausnahmen; wird von netz-de.tex eingebunden
+% =====================================================================
+\chapter{Welches Windows am Client?}\label{ch:versionen}
+\begin{firma}{elfmal neu, einmal uralt}
+Bei Berg \& Kurz stehen Notebooks und Computer mit \textbf{Windows 11 Pro}, dazu in der Werkstatt \prog{pc01} mit \textbf{Windows 10 Pro}. Alle Anleitungen in diesem Handbuch gelten für diese beiden. Dann ist da noch die Fräse: Ihr Steuerrechner läuft seit 2001 mit Windows 2000 und lässt sich nicht aktualisieren.
+\end{firma}
+Die Verwaltungsprogramme auf dem Server sehen aus wie die von Windows 2000. \textbf{Das sagt nichts über die Clients.} Der Server spricht aktuelle Protokolle und ist für Windows 10 und 11 eingerichtet. Ältere Versionen brauchen Sonderwege, und Windows 11 hat einige Schalter neu gestellt, an denen ältere Anleitungen scheitern. Beides steht in diesem Kapitel.
+
+\section{Übersicht}
+Welche Version ein Computer hat, zeigt \key{Windows}+\key{R}, \prog{winver}.
+\begin{longtab}{L{25mm}L{17mm}L{17mm}L{17mm}L{17mm}L{20mm}L{20mm}}{ & \textbf{2000} & \textbf{XP} & \textbf{7} & \textbf{8.1} & \textbf{10} & \textbf{11}}
+Domäne, moderne Betriebsart & nein & nein & ja & ja & ja & ja \\\addlinespace
+Domäne, Betriebsart Windows 2000 & ja & ja & ja & ja & ja & ja, vorher testen \\\addlinespace
+Freigaben (SMB) & 1 & 1 & 2.1 & 3.0.2 & 3.1.1 & 3.1.1, Signatur Pflicht ab 24H2 \\\addlinespace
+Nahtloser Wechsel im Dateiserver-Cluster & nein & nein & nein & ja & ja & ja \\\addlinespace
+Gruppen\-richtlinien & ja, eigene Befehle & ja & ja & ja & ja & ja \\\addlinespace
+RemoteApp im Startmenü & nein & nein & von Hand, Datei & ja & ja & ja \\\addlinespace
+Web Access im Browser & nein & nein & nur mit aktuellem Browser & nur mit aktuellem Browser & ja & ja \\\addlinespace
+WireGuard & nein & nein & nicht mehr empfohlen & nicht mehr empfohlen & ja & ja \\\addlinespace
+Updates von Microsoft & nein & nein & nein & nein & nur bezahlt (ESU), längstens bis Oktober 2028 & ja \\
+\end{longtab}
+Home-Ausgaben können in keiner Version einer Domäne beitreten. Sie erreichen Freigaben, Drucker und RemoteApps trotzdem, mit Benutzername und Kennwort.
+\begin{hinweis}
+\textbf{Vista} verhält sich wie Windows 7, kann der Domäne in der modernen Betriebsart aber nicht beitreten: Es beherrscht für den sicheren Kanal zum Domänencontroller noch kein AES. Aus demselben Grund scheitern 2000 und XP.
+\end{hinweis}
+
+% ---------------------------------------------------------------------
+\section{Windows 11: was anders ist}\label{sec:win11}
+\subsection*{Bei der Einrichtung}
+Windows 11 Pro drängt bei der Ersteinrichtung zu einem Microsoft-Konto. Für einen Firmencomputer brauchen Sie keines:
+\begin{enumerate}
+\item Auf die Frage nach der Verwendung die Einrichtung für \emph{Arbeit oder Schule} wählen.
+\item \ui{Anmeldeoptionen}, dann \ui{Stattdessen Domäne beitreten}.
+\item Der Text führt in die Irre: Windows tritt hier \emph{nicht} bei, sondern legt ein lokales Konto an. Nennen Sie es zum Beispiel \prog{einrichtung}.
+\item Erst danach beitreten wie in Kapitel~\ref{ch:clients}: \prog{sysdm.cpl}.
+\end{enumerate}
+\begin{achtung}
+Unter \ui{Einstellungen\then Konten\then Auf Arbeits- oder Schulkonto zugreifen\then Verbinden} fragt Windows nach einer E-Mail-Adresse. Das führt zu Microsoft Entra, nicht zu Ihrem Server. Der richtige Eintrag ist der kleine Verweis darunter: \ui{Dieses Gerät einer lokalen Active Directory-Domäne hinzufügen}. \prog{sysdm.cpl} ist der kürzere Weg.
+\end{achtung}
+
+\subsection*{Seit Version 24H2: Freigaben}
+\begin{longtab}{L{46mm}L{50mm}L{50mm}}{\textbf{Was sich geändert hat} & \textbf{Woran Sie es merken} & \textbf{Was zu tun ist}}
+Jede SMB-Verbindung muss signiert sein. & Der Dateiserver geht, ein altes NAS oder ein Scanner nicht mehr. & Bei Samba nichts, es signiert von selbst. Dem anderen Gerät neue Firmware geben. \\\addlinespace
+Gastzugriff ist abgeschaltet, nun auch in Pro. & Freigaben ohne Kennwort: \emph{Zugriff verweigert} oder Fehler \prog{0x80070035} & Kein Gast. Ein Konto anlegen und Rechte über eine Gruppe vergeben. \\\addlinespace
+NTLMv1 ist entfernt. & Sehr alte Server lehnen jedes Kennwort ab. & Ihre Domäne benutzt Kerberos und NTLMv2. Nichts zu tun. \\\addlinespace
+SMB~1 fehlt. & Der Steuerrechner der Fräse ist nicht erreichbar. & Nicht nachinstallieren, siehe Abschnitt~\ref{sec:win2000}. \\
+\end{longtab}
+Den Stand einer Verbindung zeigt die PowerShell am Client:
+\begin{lstlisting}
+Get-SmbConnection | select ServerName, ShareName, Dialect, Signed
+\end{lstlisting}
+
+\subsection*{Seit Oktober 2026: WLAN fragt nach dem Kennwort}
+Bisher meldete sich ein Domänencomputer mit dem Windows-Kennwort des Benutzers von selbst am WLAN an (PEAP mit MS-CHAP~v2). Windows 11 ab 24H2 gibt diese Kennwörter seit dem Update vom 13.~Oktober 2026 nicht mehr heraus.
+\begin{itemize}
+\item \textbf{Anzeichen:} Das WLAN verbindet nach dem Anmelden nicht mehr von selbst. In der Ereignisanzeige des Clients steht unter \ui{Microsoft\then Windows\then NTLM\then Operational} die Kennung 4025.
+\item \textbf{Lösung:} Benutzername und Kennwort einmal von Hand eingeben und merken lassen. Das geht weiterhin. Nach jedem Kennwortwechsel ist es erneut nötig.
+\item \textbf{Übergang:} Ein Schalter erlaubt das alte Verhalten. Er schwächt den Schutz der Kennwörter, setzen Sie ihn nur auf Zeit:
+\begin{lstlisting}
+reg add HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0 ^
+  /v BlockNtlmv1SSO /t REG_DWORD /d 0 /f
+\end{lstlisting}
+\end{itemize}
+Windows 10 ist davon nicht betroffen.
+
+\subsection*{Remotedesktop und RemoteApp}
+Seit April 2026 zeigen Windows 10 und 11 beim Öffnen einer RDP-Datei ein Sicherheitsfenster und schalten Laufwerke, Zwischenablage und Drucker zunächst ab. Was Sie dagegen tun, steht in Abschnitt~\ref{sec:startmenue}.
+
+\subsection*{Werkzeuge, die fehlen}
+\begin{tab}{L{44mm}L{104mm}}{\textbf{Fehlt} & \textbf{Stattdessen}}
+\prog{wmic} & \prog{Get-CimInstance Win32\_OperatingSystem} in der PowerShell. WMI-Filter in Gruppenrichtlinien funktionieren weiter. \\
+PowerShell 2.0 & \prog{powershell} startet Version 5.1. Alte Skripte mit \prog{-Version 2} anpassen. \\
+VBScript & noch vorhanden, wird aber entfernt. Neue Anmeldeskripte als \file{.bat} oder PowerShell schreiben. \\
+\end{tab}
+
+% ---------------------------------------------------------------------
+\section{Windows 10}
+Alles in diesem Handbuch gilt. Zwei Besonderheiten:
+\begin{itemize}
+\item Der Support endete am 14.~Oktober 2025. Firmen bekommen Sicherheitsupdates nur noch mit dem kostenpflichtigen ESU-Vertrag, längstens drei Jahre. Planen Sie den Umstieg. Ein Computer lässt sich ohne neuen Beitritt aktualisieren, Konto und Richtlinien bleiben.
+\item SMB-Signatur ist noch nicht Pflicht. Verlangen Sie sie per Richtlinie, dann verhalten sich alle Computer gleich: \ui{Clientkommunikation digital signieren (immer)}, Kapitel~\ref{ch:gpowerte}.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\section{Windows 7 und 8.1}
+Beide treten der Domäne in der modernen Betriebsart bei und werten Gruppenrichtlinien aus. Updates gibt es nicht mehr. Lassen Sie sie nicht ins Internet und ersetzen Sie sie.
+\begin{longtab}{L{50mm}L{98mm}}{\textbf{Thema} & \textbf{Ausnahme}}
+Verschlüsselte Freigaben & Windows 7 kann keine SMB-Verschlüsselung. Haben Sie in \prog{servermgr} \emph{Nur SMB 3.0 und neuer} oder die Verschlüsselung erzwungen, bleibt es draußen. \\\addlinespace
+Webseiten, Web Access, OWA & Zertifikate und TLS~1.2 brauchen alle Updates und einen Browser, der noch gepflegt wird. Der Internet Explorer zeigt die Seiten nicht. \\\addlinespace
+RemoteApp im Startmenü & Windows 7 kennt die Funktion, nicht aber die Richtlinie dafür. Nehmen Sie die Verbindungsdatei aus Abschnitt~\ref{sec:startmenue}. \\\addlinespace
+Drucker einrichten & \prog{Get-Printer}, \prog{Add-Printer} gibt es erst ab Windows 8, \prog{pnputil /add-driver} erst ab Windows 10. Unter Windows 7 den Drucker mit \prog{rundll32 printui.dll,PrintUIEntry /in /n \textbackslash\textbackslash srv2\textbackslash Drucker1} verbinden, unter 8.1 den Treiber mit \prog{pnputil -i -a} einspielen. \\\addlinespace
+Beitritt mit der PowerShell & In der PowerShell 2.0 von Windows 7 fehlt bei \prog{Add-Computer} der Schalter \prog{-Restart}. Von Hand neu starten. \\
+\end{longtab}
+
+% ---------------------------------------------------------------------
+\section{Windows 2000 und XP}\label{sec:win2000}
+\subsection*{Erst fragen: Muss er in die Domäne?}
+Ein Maschinenrechner braucht meist nur eines: Dateien hinein und hinaus. Dafür lohnt es sich nicht, für die ganze Firma alte Protokolle einzuschalten.
+\begin{tab}{L{40mm}L{52mm}L{54mm}}{ & \textbf{Weg A: außerhalb lassen} & \textbf{Weg B: in die Domäne}}
+Geeignet für & einzelne Maschinen in einer echten Firma & Museum, Labor, reines Altnetz \\
+Preis & Dateien laufen über einen Umweg. & Die ganze Domäne erlaubt SMB~1 und NTLMv1. \\
+Anmeldung & lokales Konto am Gerät & Domänenkonto \\
+Richtlinien & keine & ja \\
+\end{tab}
+
+\subsection*{Weg A: die Fräse von Berg \& Kurz}
+\begin{enumerate}
+\item Eigenes Netz für das Gerät, etwa ein VLAN \prog{192.168.90.0/24}. In der Firewall ist nur eine Verbindung erlaubt: von der Fräse zu \prog{srv3}, FTP. Kein Internet, kein Zugriff auf andere Server.
+\item Auf \prog{srv3} mit \prog{inetmgr} eine FTP-Site \prog{Fraese} anlegen, eigener Ordner, eigenes Konto, das nur dort hineindarf (Abschnitt~\ref{sec:inetmgr}).
+\item Windows 2000 bringt den Befehl \prog{ftp} mit. Ein Skript auf dem Desktop holt die Aufträge:
+\begin{lstlisting}
+rem holen.bat
+cd /d C:\Auftraege
+ftp -s:holen.txt 192.168.1.12
+\end{lstlisting}
+In \file{holen.txt} stehen Benutzername, Kennwort und die Befehle, je Zeile einer:
+\begin{lstlisting}
+fraese
+KENNWORT
+binary
+prompt
+cd auftraege
+mget *.nc
+quit
+\end{lstlisting}
+\item \textbf{Testen:} Datei in den Ordner legen, Skript starten. Danach von der Fräse aus \prog{ping 192.168.1.10}: Es darf keine Antwort kommen.
+\end{enumerate}
+FTP überträgt das Kennwort lesbar. Deshalb das getrennte Netz und ein Konto, das sonst nichts darf.
+
+\subsection*{Weg B: Domäne für Windows 2000}\label{sec:win2kdomaene}
+Die Entscheidung fällt \emph{vor} dem Anlegen der Domäne:
+\begin{enumerate}
+\item In \file{/etc/ice2k/edition} die Zeile \prog{tools=2k} eintragen.
+\item \prog{dcpromo} starten und \ui{Windows-2000-kompatibel} wählen.
+\end{enumerate}
+Der Assistent stellt dann in Samba ein:
+\begin{longtab}{L{66mm}L{82mm}}{\textbf{Einstellung} & \textbf{Warum}}
+\prog{server min protocol = NT1} & Windows 2000 und XP sprechen nur SMB~1. \\
+\prog{ntlm auth = ntlmv1-permitted} & Windows 2000 antwortet ohne Nachhilfe nur mit NTLMv1. \\
+\prog{reject md5 clients = no} & Der sichere Kanal zum Domänencontroller geht nur ohne AES. \\
+\prog{server schannel require seal = no} & Fehlt das, klappt der Beitritt, aber keine einzige Richtlinie kommt an. Der Client meldet nur \emph{Userenv 1000}. \\
+\end{longtab}
+Neuere Computer dürfen in dieselbe Domäne. Sie handeln mit dem Server weiterhin SMB~3 aus, denn NT1 ist nur die \emph{unterste} erlaubte Stufe. Kerberos arbeitet in dieser Betriebsart allerdings nur mit dem alten Verfahren RC4. Nehmen Sie deshalb zuerst einen einzelnen Computer mit Windows 11 auf und melden Sie sich daran an, bevor Sie sich festlegen.
+
+\subsubsection*{Den Client vorbereiten}
+\begin{enumerate}
+\item Windows 2000: Service Pack 4. XP: Service Pack 3.
+\item Adresse vom DHCP-Server der Domäne, DNS-Server \emph{nur} \prog{192.168.1.10}. Prüfen mit \prog{ipconfig /all}.
+\item Uhrzeit auf fünf Minuten genau: \prog{net time \textbackslash\textbackslash srv1 /set /yes}
+\end{enumerate}
+\subsubsection*{Beitreten}
+\begin{enumerate}
+\item Windows 2000: Rechtsklick auf \ui{Arbeitsplatz}\then \ui{Eigenschaften}, Register \ui{Netzwerkidentifikation}, Schaltfläche \ui{Eigenschaften}. XP: Register \ui{Computername}, \ui{Ändern...}.
+\item \ui{Domäne}: \prog{firma.example}. Als \prog{Administrator} der Domäne anmelden, neu starten.
+\item Bei der Anmeldung steht ein drittes Feld: \ui{Anmelden an}, dort \prog{FIRMA} wählen. Ist es nicht zu sehen, \ui{Optionen >{}>} anklicken.
+\end{enumerate}
+
+\subsubsection*{Was dort anders heißt}
+\begin{longtab}{L{52mm}L{50mm}L{46mm}}{\textbf{Aufgabe} & \textbf{Windows 2000} & \textbf{ab XP}}
+Richtlinien sofort holen & \prog{secedit /refreshpolicy machine\_policy /enforce} und \prog{user\_policy} & \prog{gpupdate /force} \\\addlinespace
+Wirksame Richtlinien & Protokoll \prog{\%windir\%\textbackslash\allowbreak{}debug\textbackslash\allowbreak{}usermode\textbackslash\allowbreak{}userenv.log} & XP: \prog{gpresult}, ab Vista: \prog{gpresult /r} \\\addlinespace
+CA-Zertifikat einspielen & Datei doppelklicken, \ui{Zertifikat installieren...}, in den Computerspeicher über \prog{mmc} & ab Vista: \prog{certutil -addstore Root ca.crt} \\\addlinespace
+WMI-Filter & werden nicht beachtet, die Richtlinie gilt & werden beachtet \\\addlinespace
+Remotedesktop zum Server & Programm von Microsoft nachinstallieren, nur ganzer Desktop & \prog{mstsc} \\\addlinespace
+Eigene Dateien, Ordner\-umleitung & \prog{C:\textbackslash\allowbreak{}Dokumente und Einstellungen} & ab Vista \prog{C:\textbackslash\allowbreak{}Users} \\
+\end{longtab}
+\begin{achtung}
+\textbf{WMI-Filter und Windows 2000:} Eine Richtlinie \emph{Nur für Windows 11} trifft Windows 2000 trotzdem, weil es den Filter nicht kennt. Legen Sie alte Computer in eine eigene OU.
+\end{achtung}
+
+\subsubsection*{Was nicht geht}
+\begin{itemize}
+\item \textbf{RemoteApp, Web Access, OWA:} Die alten Systeme beherrschen die heutige Verschlüsselung (TLS~1.2) nicht.
+\item \textbf{WLAN mit eigenem Konto:} am besten Kabel verwenden.
+\item \textbf{WireGuard:} gibt es dafür nicht.
+\item \textbf{Drucker:} über die Freigabe mit einem Treiber für Windows 2000. Fehlt er, hilft oft ein beliebiger PostScript-Treiber, wenn das Gerät PostScript kann.
+\end{itemize}
+\subsubsection*{Wieder abschalten}
+Ist der letzte alte Computer weg, starten Sie \prog{dcpromo} erneut und wählen \ui{Windows-2000-Kompatibilität aufheben...}. Der Assistent nimmt die vier Ausnahmen zurück. Einen Rückweg gibt es nicht.
+
+% ---------------------------------------------------------------------
+\section{Benutzerprofile bei gemischten Versionen}
+Mit servergespeicherten Profilen wandert der Desktop mit (Abschnitt \emph{Profil} in Kapitel~\ref{ch:dsaref}). Jede Generation legt aber einen eigenen Ordner an, weil die Profile nicht zueinanderpassen:
+\begin{tab}{L{60mm}L{60mm}}{\textbf{Windows} & \textbf{Ordner auf dem Server}}
+2000, XP & \prog{gholt} \\
+Vista, 7 & \prog{gholt.V2} \\
+8.1 & \prog{gholt.V4} \\
+10 ab 1607, 11 & \prog{gholt.V6} \\
+\end{tab}
+Wechselt Georg zwischen einem Computer mit Windows 7 und einem mit 11, sieht er zwei verschiedene Desktops. Nehmen Sie statt servergespeicherter Profile die Ordnerumleitung: Dateien sind dann überall dieselben.
+
+\section{Merkzettel: Welcher Weg für welches Windows?}
+\begin{longtab}{L{52mm}L{30mm}L{62mm}}{\textbf{Schritt im Handbuch} & \textbf{Gilt für} & \textbf{Sonst}}
+Beitritt mit \prog{sysdm.cpl} & alle & 2000: anderes Register, Abschnitt~\ref{sec:win2000} \\
+Beitritt mit \prog{Add-Computer} & ab 8.1 & 7: ohne \prog{-Restart} \\
+\prog{laufwerke.bat} mit \prog{net use} & alle & \\
+Softwareverteilung mit MSI & alle & Das Programm selbst muss die Version unterstützen. \\
+\prog{drucker1.bat} & 10, 11 & Abschnitt oben: Windows 7 und 8.1 \\
+CA verteilen mit \prog{certutil} & ab Vista & 2000, XP: von Hand \\
+WLAN-Profil mit \prog{netsh wlan} & ab Vista & 11: Kennwort einmal eingeben \\
+WireGuard & 10, 11 & \\
+RemoteApp im Startmenü & ab 7 & Abschnitt~\ref{sec:startmenue} \\
+\end{longtab}

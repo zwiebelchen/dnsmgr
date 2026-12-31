@@ -1,0 +1,154 @@
+% felder/startmenue-de.tex -- RemoteApp-Programme auf dem Client: Startmenü, Desktop, Verteilung; wird von prg-ts-de.tex eingebunden
+\section{RemoteApp im Startmenü der Clients}\label{sec:startmenue}
+\begin{firma}{Clara sucht das Programm}
+Clara möchte keine Webseite öffnen und keine Datei suchen. \emph{Zeichnungen} soll im Startmenü stehen wie jedes andere Programm, und wenn ein neues dazukommt, soll es einfach da sein.
+\end{firma}
+\begin{longtab}{L{50mm}L{50mm}L{46mm}}{\textbf{Weg} & \textbf{Vorteil} & \textbf{Nachteil}}
+\textbf{1. Verbindung einrichten}, je Benutzer einmal & Programme kommen und gehen von selbst & Jeder tippt einmal Adresse und Kennwort. \\\addlinespace
+\textbf{2. Verbindungsdatei} (\file{.wcx}) & wie 1, die Adresse ist schon eingetragen & Kennwort einmal eingeben \\\addlinespace
+\textbf{3. RDP-Dateien per Anmeldeskript} & niemand muss etwas tun & Neue Programme müssen Sie selbst nachtragen. \\\addlinespace
+\textbf{4. Richtlinie} & wie 1, ganz ohne Zutun gedacht & hier noch nicht bestätigt, siehe unten \\
+\end{longtab}
+\textbf{Voraussetzung für 1, 2 und 4:} Der Dienst \ui{RemoteApp- und Desktopverbindung} läuft, und der Computer vertraut seinem Zertifikat. Prüfen Sie zuerst \file{https://srv4.firma.example/RDWeb/Feed/webfeed.aspx} im Browser des Clients. Kommt dort eine Warnung, scheitert auch das Startmenü.
+
+\subsection*{Weg 1: von Hand (Windows 7 bis 11)}
+\begin{enumerate}
+\item Die Systemsteuerung ist gut versteckt. Schneller geht es mit \key{Windows}+\key{R}:
+\begin{lstlisting}
+control /name Microsoft.RemoteAppAndDesktopConnections
+\end{lstlisting}
+\item Links \ui{Auf RemoteApp und Desktops zugreifen}. In Windows 7 heißt der Eintrag \ui{Neue Verbindung mit RemoteApp- und Desktopverbindungen einrichten}.
+\item Adresse eintragen: \file{https://srv4.firma.example/RDWeb/Feed/webfeed.aspx}, zweimal \ui{Weiter}.
+\item Anmelden mit \prog{FIRMA\textbackslash cberg}, \ui{Kennwort speichern} ankreuzen. Ohne das Häkchen kommt die Liste nie von selbst auf den neuen Stand.
+\item Windows meldet, wie viele Programme es gefunden hat. \ui{Fertig stellen}.
+\end{enumerate}
+
+\subsection*{Wo stehen die Programme jetzt?}
+\begin{longtab}{L{34mm}L{114mm}}{\textbf{Windows} & \textbf{Ort im Startmenü}}
+11 & \ui{Alle}, dann der Ordner mit dem Namen des Arbeitsbereichs und dem Zusatz \emph{(RADC)}. Oder einfach \key{Windows} drücken und \emph{Zeichn} tippen. \\\addlinespace
+10 & Programmliste links, derselbe Ordner \\\addlinespace
+8.1 & Startbildschirm, Pfeil nach unten: alle Apps \\\addlinespace
+7 & \ui{Alle Programme\then RemoteApp- und Desktopverbindungen} \\
+\end{longtab}
+Den Namen des Ordners legt der Server fest: \file{/etc/weston-rail/apps.conf}, Abschnitt \prog{[workspace]}, Zeile \prog{name=Berg und Kurz}. Die Verknüpfungen liegen hier, das brauchen Sie für die nächsten Schritte:
+\begin{lstlisting}
+%APPDATA%\Microsoft\Windows\Start Menu\Programs
+\end{lstlisting}
+
+\subsection*{Anheften, Desktop, Autostart}
+\begin{longtab}{L{44mm}L{104mm}}{\textbf{Wunsch} & \textbf{So geht es}}
+Oben im Startmenü & Rechtsklick auf das Programm\then \ui{An „Start“ anheften} \\\addlinespace
+Auf dem Desktop & \key{Windows}+\key{R}, den Pfad von oben öffnen, die Verknüpfung mit der \emph{rechten} Maustaste auf den Desktop ziehen, \ui{Hierher kopieren} \\\addlinespace
+In der Taskleiste & Verknüpfung im Startmenü rechts anklicken, \ui{An Taskleiste anheften}. Heften Sie nicht das \emph{laufende} Fenster an: Dahinter steht für Windows das Programm \prog{mstsc}. \\\addlinespace
+Beim Anmelden starten & \key{Windows}+\key{R}, \prog{shell:startup}, Verknüpfung hineinkopieren \\
+\end{longtab}
+Eine Kopie bleibt liegen, wenn das Programm vom Server verschwindet. Im Startmenü räumt Windows selbst auf, auf dem Desktop nicht.
+
+\subsection*{Aktualisieren und entfernen}
+Windows sieht einmal am Tag nach, meist nachts, sonst beim nächsten Anmelden. Sofort geht es so: Systemsteuerung wie oben, \ui{Eigenschaften} der Verbindung, \ui{Jetzt aktualisieren}. Dort steht auch, wann es zuletzt geklappt hat. \ui{Entfernen} löscht die Verbindung und alle Einträge im Startmenü.
+
+\subsection*{Weg 2: Verbindungsdatei verteilen}
+Speichern Sie diese Datei als \file{apps.wcx} in der Freigabe \prog{Software}:
+\begin{lstlisting}
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<workspace name="Berg und Kurz"
+           xmlns="http://schemas.microsoft.com/ts/2008/09/tswcx">
+  <defaultFeed
+    url="https://srv4.firma.example/RDWeb/Feed/webfeed.aspx" />
+</workspace>
+\end{lstlisting}
+Ein Doppelklick öffnet den Assistenten mit ausgefüllter Adresse. Der Benutzer gibt nur noch sein Kennwort ein. Schicken Sie den Verweis per E-Mail herum: \prog{\textbackslash\textbackslash srv2\textbackslash Software\textbackslash apps.wcx}.
+
+\subsection*{Weg 3: RDP-Dateien per Anmeldeskript}
+Dieser Weg braucht den Verbindungsdienst nicht und fragt den Benutzer nichts.
+\begin{enumerate}
+\item In \prog{remoteapp} für jedes Programm \ui{RDP-Datei erstellen...}. Kopieren Sie die Dateien nach \file{/srv/software/apps} auf \prog{srv2}. Der Dateiname ist der Name im Startmenü: \file{Zeichnungen.rdp}.
+\item Anmeldeskript \file{apps.bat}:
+\begin{lstlisting}
+@echo off
+set Z=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Berg und Kurz
+robocopy \\srv2\Software\apps "%Z%" *.rdp /MIR /R:1 /W:1 >nul
+exit /b 0
+\end{lstlisting}
+\item In \prog{gpmc} eine Richtlinie \prog{RemoteApps} an die OU \prog{Benutzer} hängen, Skript unter \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Skripts (Anmelden/Abmelden)\then Anmelden} eintragen (Kapitel~\ref{ch:gpo}).
+\item \textbf{Testen:} ab- und anmelden, im Startmenü nach \emph{Zeichnungen} suchen. Legen Sie eine zweite Datei in den Ordner: Nach der nächsten Anmeldung ist sie da. Löschen Sie sie: \prog{/MIR} entfernt sie auch am Client.
+\end{enumerate}
+Sollen Vertrieb und Konstruktion verschiedene Programme sehen, legen Sie zwei Ordner und zwei Richtlinien an, je eine pro OU. Ein eigenes Symbol zeigt eine RDP-Datei nicht. Wer das möchte, legt statt der Datei eine Verknüpfung auf \prog{mstsc.exe \textbackslash\textbackslash srv2\textbackslash Software\textbackslash apps\textbackslash Zeichnungen.rdp} mit einer \file{.ico}-Datei in den Ordner. Das Symbol liefert der Verbindungsdienst: \file{https://srv4.firma.example/RDWeb/Feed/icon/NAME.ico}.
+
+\subsection*{Weg 4: Richtlinie (Windows 8 und neuer)}
+Windows Server verteilt die Verbindung mit \ui{Standardverbindungs-URL angeben}. Zwei Dinge sprechen hier zurzeit dagegen:
+\begin{itemize}
+\item Die Einstellung fehlt in den Vorlagen, die \prog{dsadmin} kennt. Der Registrierungswert allein genügt nicht, denn eine eigene Erweiterung am Client muss ihn verarbeiten. Setzen lässt sie sich mit der Gruppenrichtlinienverwaltung von Windows (RSAT) an einem Computer der Domäne: \ui{Benutzerkonfiguration\then Administrative Vorlagen\then Windows-Komponenten\then Remotedesktopdienste\then RemoteApp- und Desktopverbindungen}.
+\item Windows meldet sich dabei mit den Anmeldedaten des Benutzers von selbst an. Der Dienst auf \prog{srv4} nimmt aber nur Benutzername und Kennwort entgegen.
+\end{itemize}
+Das Zusammenspiel ist nicht geprüft. Rechnen Sie damit, dass Windows nach dem Kennwort fragt oder die Verbindung leer bleibt. Weg 2 und 3 funktionieren ohne diese Unsicherheit. Eine so verteilte Verbindung kann der Benutzer nicht selbst entfernen.
+
+\subsection*{Das Sicherheitsfenster seit April 2026}\label{sec:rdpwarnung}
+Öffnet jemand eine RDP-Datei, fragt Windows 10 und 11 jedes Mal nach. Ohne Signatur steht dort \emph{Unbekannter Herausgeber}, und Laufwerke, Zwischenablage und Drucker sind abgeschaltet, bis der Benutzer sie ankreuzt. Klagt also jemand, dass \emph{Kopieren und Einfügen nicht mehr geht}, liegt es daran.
+
+So verschwindet das Fenster für Ihre eigenen Programme:
+\begin{enumerate}
+\item Mit \prog{certsrv} ein Zertifikat nur zum Signieren ausstellen, etwa \prog{RemoteApp Berg und Kurz}, mit langer Laufzeit. Die Computer müssen Ihrer Zertifizierungsstelle vertrauen (Abschnitt~\ref{sec:caverteilen}).
+\item Dem Verbindungsdienst angeben, zusätzlich zum Zertifikat der Webseite:
+\begin{lstlisting}
+sudo systemctl edit weston-rail-feed
+[Service]
+Environment="FEED_ARGS=--cert=/etc/ice2k/srv4.pem --key=/etc/ice2k/srv4.key \
+  --sign-cert=/etc/ice2k/sign.pem --sign-key=/etc/ice2k/sign.key"
+\end{lstlisting}
+\begin{lstlisting}
+sudo systemctl restart weston-rail-feed
+\end{lstlisting}
+\item Fingerabdruck ablesen:
+\begin{lstlisting}
+openssl x509 -in /etc/ice2k/sign.pem -noout -fingerprint -sha1 | tr -d ':'
+\end{lstlisting}
+\item Den Computern diesen Herausgeber bekannt machen, eine Zeile im Anmeldeskript:
+\begin{lstlisting}
+reg add "HKCU\Software\Policies\Microsoft\Windows NT\Terminal Services" ^
+  /v TrustedCertThumbprints /t REG_SZ /d FINGERABDRUCK /f
+\end{lstlisting}
+Darf der Benutzer unter \file{Policies} nicht schreiben, setzen Sie denselben Wert unter \prog{HKLM} im \emph{Startskript} des Computers.
+\item Am Client \ui{Jetzt aktualisieren} und das Programm starten. Mit Windows 11 geprüft: Das Fenster bleibt aus.
+\end{enumerate}
+Die Dateien aus \ui{RDP-Datei erstellen...} sind nicht signiert. Für Weg 3 laden Sie die signierte Fassung im Browser vom Dienst: \file{https://srv4.firma.example/RDWeb/Feed/rdp/NAME.rdp}. \emph{NAME} ist der Alias aus \prog{remoteapp}.
+
+\subsection*{Einmal anmelden statt dreimal}
+Der Benutzer meldet sich an Windows an, an der Verbindung und beim Start des ersten Programms noch einmal. So wird es weniger:
+\begin{itemize}
+\item \textbf{Merken lassen:} im Anmeldefenster des Programms \ui{Anmeldedaten speichern} ankreuzen. Nach einem Kennwortwechsel neu eingeben. Gespeicherte Einträge zeigt \prog{control keymgr.dll}.
+\item \textbf{Weitergeben:} Domänencomputer dürfen die Windows-Anmeldung an \prog{srv4} durchreichen, wenn der Sitzungshost Kerberos kann (Dienstschlüssel aus Schritt 1). Zwei Werte im Startskript:
+\begin{lstlisting}
+set K=HKLM\SOFTWARE\Policies\Microsoft\Windows\CredentialsDelegation
+reg add %K% /v AllowDefaultCredentials /t REG_DWORD /d 1 /f
+reg add %K%\AllowDefaultCredentials /v 1 /t REG_SZ ^
+  /d TERMSRV/srv4.firma.example /f
+\end{lstlisting}
+Nennen Sie immer den genauen Server, nie \prog{TERMSRV/*}. Ist am Computer Credential Guard aktiv, reicht Windows die Anmeldung nicht durch. Mit diesem Server ist das noch nicht geprüft.
+\end{itemize}
+
+\subsection*{Dateien mit der RemoteApp öffnen}
+Unter Windows Server kann eine RemoteApp Dateitypen übernehmen. \textbf{Dieser Verbindungsdienst liefert keine Dateitypen.} Ein Doppelklick auf \file{plan.dia} am Client startet das Programm auf \prog{srv4} also nicht. Zwei Wege führen trotzdem zur Datei:
+\begin{itemize}
+\item \textbf{Gemeinsamer Ordner:} Binden Sie \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb} auch auf \prog{srv4} ein. Das Programm öffnet dieselbe Datei direkt vom Dateiserver. Das ist schneller und sicherer.
+\item \textbf{Laufwerk des Clients:} Im Öffnen-Dialog des Programms liegt es unter \prog{\textasciitilde/RDP-Laufwerke/C}. Es muss im Sicherheitsfenster angekreuzt sein. Einzelne Dateien dürfen höchstens 4 GB groß sein.
+\end{itemize}
+
+\subsection*{Andere Geräte}
+\begin{longtab}{L{40mm}L{108mm}}{\textbf{Gerät} & \textbf{So geht es}}
+Mac, iPhone, iPad, Android & \emph{Windows App} installieren, \ui{+\then Arbeitsbereich hinzufügen}, dieselbe Adresse. Mit einem DNS-Eintrag genügt die E-Mail-Adresse: Typ TXT, Name \prog{\_msradc}, Wert \file{https://srv4.firma.example/RDWeb/Feed}. \\\addlinespace
+\emph{Windows App} unter Windows & kann keine eigenen Server. Weg 1 nehmen. \\\addlinespace
+Windows Home & Weg 1 oder 2. Eine Domäne ist nicht nötig, das CA-Zertifikat installieren Sie von Hand für den \emph{lokalen Computer}. \\\addlinespace
+Windows 2000, XP & geht nicht, siehe Kapitel~\ref{ch:versionen} \\\addlinespace
+Linux & RDP-Datei mit \prog{xfreerdp3 Zeichnungen.rdp} oder Remmina öffnen, sonst Web Access \\
+\end{longtab}
+
+\subsection*{Wenn das Startmenü leer bleibt}
+\begin{longtab}{L{58mm}L{90mm}}{\textbf{Anzeichen} & \textbf{Abhilfe}}
+\emph{Es ist ein Problem mit dem Sicherheitszertifikat der Verbindung aufgetreten} & CA nicht verteilt, oder die Adresse stimmt nicht mit dem Namen im Zertifikat überein. Immer den vollen Namen benutzen, nie die IP-Adresse. \\\addlinespace
+Immer wieder die Frage nach dem Kennwort & \prog{FIRMA\textbackslash} vor den Namen setzen. Nach fünf Fehlversuchen sperrt der Server fünf Minuten: warten. \\\addlinespace
+Verbindung steht, aber null Programme & Rechte: Der Benutzer ist in keiner Gruppe, die ein Programm starten darf (Schritt 4). \\\addlinespace
+Neues Programm fehlt & \ui{Jetzt aktualisieren}. Hilft das nicht: Verbindung entfernen und neu anlegen. \\\addlinespace
+Einträge da, Start scheitert & Die Liste kommt über Port 443, das Programm über 3389 oder 3390. Diesen Port prüfen: \prog{Test-NetConnection srv4 -Port 3389} \\\addlinespace
+Sonst & Ereignisanzeige des Clients: \ui{Anwendungs- und Dienstprotokolle\then Microsoft\then Windows\then RemoteApp and Desktop Connections} \\
+\end{longtab}

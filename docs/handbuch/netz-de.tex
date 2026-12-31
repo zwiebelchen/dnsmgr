@@ -215,6 +215,8 @@ In der Werkstatt teilen sich vier Leute \prog{pc01}. Nach dem Beitritt meldet si
 \end{firma}
 Ein Computer \emph{tritt der Domäne bei}, indem er dort ein eigenes Konto bekommt. Danach vertraut er den Anmeldungen des Domänencontrollers und holt sich dessen Richtlinien.
 
+Die Schritte gelten für Windows 10 und 11. Was bei Windows 7, XP und 2000 anders ist und wo Windows 11 eigene Wege geht, steht in Kapitel~\ref{ch:versionen}.
+
 \section{Vorher prüfen}
 \begin{itemize}
 \item Der Client bekommt seine Adresse vom neuen DHCP-Server. Als DNS-Server ist \emph{nur} der Domänencontroller eingetragen: \prog{ipconfig /all}
@@ -300,6 +302,8 @@ Zugriff verweigert & Konto hat keine Rechte, oder das Computerkonto gibt es scho
 Die Vertrauensstellung zwischen dieser Arbeitsstation und der primären Domäne konnte nicht hergestellt werden & Das Computerkennwort passt nicht mehr, oft nach dem Zurücksetzen eines virtuellen Computers. In der PowerShell mit einem lokalen Administrator: \prog{Test-ComputerSecureChannel -Repair -Credential FIRMA\textbackslash Administrator} \\\addlinespace
 \prog{net ads join}: \emph{No logon servers} & Uhrzeit und DNS prüfen: \prog{host -t SRV \_ldap.\_tcp.firma.example} \\
 \end{longtab}
+
+\input{versionen-de}
 
 % =====================================================================
 \chapter{Dateien für alle}\label{ch:dateien}

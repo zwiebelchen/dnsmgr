@@ -40,7 +40,7 @@ pnputil /add-driver \\srv2\Software\drucker1\*.inf /install
 \item An der OU \prog{Computer} eine Richtlinie \prog{Drucker Flur} anlegen und das Skript unter \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (Start/Herunterfahren)\then Starten} eintragen (Kapitel~\ref{ch:gpo}).
 \item Einen Testcomputer neu starten und eine Testseite drucken.
 \end{enumerate}
-Bei wenigen Computern geht es schneller von Hand: Treiber installieren, dann im Explorer \prog{\textbackslash\textbackslash srv2} öffnen und den Drucker doppelt anklicken.
+Das Skript gilt für Windows 10 und 11, ältere Versionen: Kapitel~\ref{ch:versionen}. Bei wenigen Computern geht es schneller von Hand: Treiber installieren, dann im Explorer \prog{\textbackslash\textbackslash srv2} öffnen und den Drucker doppelt anklicken.
 
 Linux-Rechner finden den Drucker selbst, wenn Sie ihn zusätzlich über IPP freigeben.
 
@@ -109,7 +109,10 @@ Windows & WLAN auswählen, \prog{cberg} und Kennwort. Zeigt Windows ein Zertifik
 Android & EAP-Methode \ui{PEAP}, Phase 2 \ui{MSCHAPV2}, CA-Zertifikat auswählen, Domain \prog{srv1.firma.example}, Identität \prog{cberg}. Nie \emph{Nicht validieren} wählen. \\
 iPhone & Benutzername und Kennwort, Zertifikat prüfen und vertrauen. \\
 \end{tab}
-Damit Benutzer an Domänencomputern nichts einstellen müssen, übernehmen Sie das Profil eines fertig eingerichteten Notebooks:
+\begin{achtung}
+\textbf{Windows 11 ab 24H2} meldet sich seit dem Update vom Oktober 2026 nicht mehr von selbst mit dem Windows-Kennwort am WLAN an. Der Benutzer gibt es einmal von Hand ein. Einzelheiten: Abschnitt~\ref{sec:win11}.
+\end{achtung}
+Damit Benutzer an Domänencomputern sonst nichts einstellen müssen, übernehmen Sie das Profil eines fertig eingerichteten Notebooks:
 \begin{lstlisting}
 netsh wlan export profile name="Firma" folder=C:\Temp
 \end{lstlisting}

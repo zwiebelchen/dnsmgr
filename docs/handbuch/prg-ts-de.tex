@@ -94,15 +94,10 @@ sudo systemctl edit weston-rail-feed
 Environment="FEED_ARGS=--cert=/etc/ice2k/srv4.pem --key=/etc/ice2k/srv4.key"
 \end{lstlisting}
 Danach \prog{sudo systemctl restart weston-rail-feed}.
-\item \textbf{Test} im Browser: \prog{https://srv4.firma.example/RDWeb/Feed/webfeed.aspx}. Ohne Zertifikatswarnung muss eine Anmeldung erscheinen, danach eine XML-Seite.
+\item \textbf{Test} im Browser: \file{https://srv4.firma.example/RDWeb/Feed/webfeed.aspx}. Ohne Zertifikatswarnung muss eine Anmeldung erscheinen, danach eine XML-Seite.
 \end{enumerate}
 
-\begin{longtab}{L{36mm}L{112mm}}{\textbf{Gerät} & \textbf{So bekommt der Benutzer die Programme}}
-Windows 10 und 11 & \ui{Systemsteuerung\then RemoteApp- und Desktopverbindungen\then Auf RemoteApp und Desktops zugreifen}. Adresse eingeben: \prog{https://srv4.firma.example/RDWeb/Feed/webfeed.aspx}. Die Programme stehen danach im Startmenü unter \ui{Arbeitsressourcen}. \\\addlinespace
-alle Windows-Computer auf einmal & Gruppenrichtlinie: \ui{Benutzerkonfiguration\then Administrative Vorlagen\then Windows-Komponenten\then Remotedesktopdienste\then RemoteApp- und Desktopverbindungen\then Standardverbindungs-URL angeben}. Diese Einstellung steht nicht in den Vorlagen von Windows 2000. \\\addlinespace
-Mac, iPhone, iPad, Android & \emph{Windows App} installieren, \ui{+\then Arbeitsbereich hinzufügen}, dieselbe Adresse \\\addlinespace
-Windows App \emph{unter Windows} & kann keine eigenen Server. Den ersten Weg nehmen. \\
-\end{longtab}
+Wie die Programme von hier ins Startmenü der Computer kommen, von Hand oder für alle auf einmal, zeigt Schritt für Schritt Abschnitt~\ref{sec:startmenue}.
 
 \subsection*{Schritt 3: im Browser (Web Access)}\label{sec:webaccess}
 \begin{firma}{Erik am Computer des Kunden}
@@ -167,7 +162,7 @@ Nach fünf falschen Kennwörtern für denselben Benutzer von derselben Adresse s
 \subsection*{Wenn etwas nicht klappt}
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Anzeichen} & \textbf{Abhilfe}}
 Windows: \emph{Das Zertifikat des Remotecomputers ...} oder die Adresse wird abgelehnt & Der Computer vertraut dem Zertifikat nicht, oder der Name darin stimmt nicht. CA verteilen. \\\addlinespace
-\emph{Unbekannter Herausgeber} beim Start & Die RDP-Datei ist nicht signiert. Ungefährlich; signieren lässt sich im Dienst mit \prog{--sign-cert}. \\\addlinespace
+\emph{Unbekannter Herausgeber} beim Start & Die RDP-Datei ist nicht signiert. Windows schaltet dann auch Laufwerke, Zwischenablage und Drucker ab. Signieren: Abschnitt~\ref{sec:startmenue}. \\\addlinespace
 Kennwort wird immer abgelehnt, im Browser geht es & Kennwortprüfung vor der Sitzung (NLA), siehe Schritt 1 \\\addlinespace
 Browser bleibt schwarz & \ui{Web Access} markieren, \ui{Neue Version...}, Seite mit \key{Strg}+\key{F5} neu laden \\\addlinespace
 Programm sofort wieder beendet & Die Meldung nennt den Code und die letzten Ausgaben. Mehr steht in \file{/run/user/UID/weston-rail-web-NAME.log}. \\\addlinespace
@@ -177,6 +172,9 @@ Neue Gruppe wirkt nicht & \prog{wbinfo -r 'FIRMA\textbackslash fyilmaz'} verglei
 Geprüft (28.12.2026): Anmeldung im Browser und Programmstart mit Domänen- und lokalem Konto, Entzug beider Gruppen. Noch offen: Gruppenrechte beim direkten Start aus Windows.
 
 \input{felder/remoteapp-de}
+
+% ---------------------------------------------------------------------
+\input{felder/startmenue-de}
 
 % ---------------------------------------------------------------------
 \section{Von außen ohne VPN (rdgateway)}\label{sec:rdgateway}
