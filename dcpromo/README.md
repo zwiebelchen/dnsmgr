@@ -174,6 +174,7 @@ Integration nötig ist, noch nicht -- das kam erst mit Windows Server
 |---|---|---|
 | Funktionsebene | 2000 | 2003 |
 | DNS-Backend | Sambas eigener Server (`SAMBA_INTERNAL`) | BIND9 via DLZ-Modul |
+| Vorauswahl | nein | ja |
 | Wer hat Port 53? | Samba (Pflicht für AD-Clients) | BIND9 |
 | `dnsmgr`s andere Zonen | über `dns forwarder` (BIND9 auf Port 5353) | BIND9 bleibt alleiniger Port-53-Server |
 

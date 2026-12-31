@@ -1818,10 +1818,13 @@ DcPromoWizard::DcPromoWizard(FXApp* a)
 			"ist, noch nicht -- das kam erst mit Windows Server 2003.",
 			NULL, JUSTIFY_LEFT);
 		rbWin2k = new FXRadioButton(p, "&Windows-2000-kompatibel", this, ID_DNSCHOICE_WIN2K);
-		new FXLabel(p, "  (Funktionsebene 2000, Sambas eigener DNS-Server, BIND9 nur für andere Zonen)", NULL, JUSTIFY_LEFT);
+		new FXLabel(p, "  (Nur für Clients mit Windows 2000 oder XP: erlaubt SMB 1 und NTLMv1.\n"
+		               "  Funktionsebene 2000, Sambas eigener DNS-Server, BIND9 nur für andere Zonen)", NULL, JUSTIFY_LEFT);
 		rbModern = new FXRadioButton(p, "&Moderne AD-Integration", this, ID_DNSCHOICE_MODERN);
 		new FXLabel(p, "  (Funktionsebene 2003, BIND9 bedient die AD-Zone direkt über DLZ)", NULL, JUSTIFY_LEFT);
-		rbWin2k->setCheck(TRUE);
+		// Vorgabe ist die sichere Variante: Windows-2000-kompatibel schaltet
+		// SMB 1 und NTLMv1 ein und soll eine bewusste Wahl sein.
+		rbModern->setCheck(TRUE);
 		new FXLabel(p,
 			"(Ein späterer Wechsel von \"Windows-2000-kompatibel\" zur modernen\n"
 			"Variante ist über \"Windows-2000-Kompatibilität aufheben\" möglich.)",
