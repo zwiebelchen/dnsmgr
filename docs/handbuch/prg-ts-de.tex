@@ -71,15 +71,14 @@ Verbinden, ein Programm öffnen, das Fenster schließen, wieder verbinden: Das P
 Es gibt eine Sitzung je Benutzer, mehrere Benutzer gleichzeitig, Laufwerke und Drucker des Clients. \textbf{Ton fehlt.}
 
 \subsection*{Schritt 1: Sitzungshost und Programme}
-\shot[0.55]{ra-hinzu}{Programme aus dem Startmenü des Servers auswählen}
-\shot[0.58]{ra-eig}{Eigenschaften eines Programms}
-
 \begin{enumerate}
 \item \ui{RemoteApp-Sitzungshost} markieren, \ui{Installieren...}.
 \item Port festlegen. Läuft xrdp schon auf 3389, schlägt das Programm 3390 vor.
 \item \ui{Hinzufügen...}: Programme aus dem Startmenü ankreuzen. \ui{Anderes Programm...} nimmt einen eigenen Befehl.
 \item \ui{Eigenschaften...} am Programm: Name, Alias, Befehl, Symbol, Anwendungsgruppe. \ui{Befehlszeilenargumente des Clients zulassen} nur einschalten, wenn es nötig ist, etwa um Dateien direkt zu öffnen.
 \end{enumerate}
+\shot[0.55]{ra-hinzu}{Programme aus dem Startmenü des Servers auswählen}
+\shot[0.58]{ra-eig}{Eigenschaften eines Programms}
 \textbf{Test:} \ui{RDP-Datei erstellen...}, die Datei auf einen Windows-Computer kopieren, doppelklicken, anmelden. Das Fenster des Programms muss erscheinen.
 
 \begin{achtung}
@@ -125,14 +124,13 @@ Der Dienst selbst lauscht nur auf \prog{127.0.0.1:8081}. Ein Unterordner einer v
 \end{hinweis}
 
 \subsection*{Schritt 4: Wer darf was?}
-\shot[0.63]{ra-rechte}{Drei Türen, drei Schlösser: Webseite, RDP-Anmeldung, Programme}
-
 Ohne Einstellung darf jeder mit gültigem Konto alle Programme starten. \ui{Gruppen und Rechte...} ändert das. Es gibt drei Türen, und jede hat ihr eigenes Schloss:
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Tür} & \textbf{Schloss}}
 Anmeldung an der Webseite & Web Access auf Gruppen beschränken, etwa \prog{RemoteApp-Web} \\\addlinespace
 Anmeldung am Server mit RDP & \ui{RDP-Anmeldung am Sitzungshost} beschränken, etwa auf \prog{Remotedesktopbenutzer}. Gilt auch für Administratoren. \\\addlinespace
 Start eines Programms & Anwendungsrechte erzwingen. Gilt für alle Wege. \\
 \end{longtab}
+\shot[0.63]{ra-rechte}{Drei Türen, drei Schlösser: Webseite, RDP-Anmeldung, Programme}
 \begin{enumerate}
 \item Aktualisieren Sie ältere Installationen zuerst mit \ui{Neue Version...} und melden Sie alle RemoteApp-Sitzungen ab.
 \item In \prog{dsadmin} Sicherheitsgruppen anlegen: \prog{RemoteApp-Web}, \prog{RemoteApp-Office}, \prog{RemoteApp-Finanzen}. Benutzer aufnehmen.

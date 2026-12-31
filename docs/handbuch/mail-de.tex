@@ -50,13 +50,6 @@ Alle prüfen Anmeldungen am Active Directory. Ein Benutzer hat deshalb überall 
 Soll der Server zunächst nur intern arbeiten, können Sie den öffentlichen Teil (Abschnitt~\ref{sec:maildns}) später nachholen.
 
 \section{Installieren}
-\shot[0.53]{ex-willkommen}{Der Installations-Assistent}
-\shot[0.53]{ex-komponenten}{Komponenten auswählen}
-\shot[0.53]{ex-org}{Organisationsname, hier der Name der Firma}
-\shot[0.53]{ex-domaene}{E-Mail-Domäne und Protokolle}
-\shot[0.53]{ex-owa}{Aussehen von Outlook Web Access}
-\shot[0.53]{ex-zusammen}{Zusammenfassung vor dem Start}
-
 \begin{enumerate}
 \item \ui{Start\then Ausführen...}, \prog{exsetup}.
 \item \ui{Komponentenauswahl}: \ui{Typisch} übernehmen. Das umfasst Mail, Outlook Web Access und die Verwaltungsprogramme. Den Chatserver wählen Sie einzeln dazu (Abschnitt~\ref{sec:chatinstall}).
@@ -65,6 +58,12 @@ Soll der Server zunächst nur intern arbeiten, können Sie den öffentlichen Tei
 \item \ui{Outlook Web Access}: Weboberfläche wählen.
 \item Zusammenfassung prüfen, \ui{Weiter}. Der Assistent lädt die Pakete und richtet alles ein.
 \end{enumerate}
+\shot[0.53]{ex-willkommen}{Der Installations-Assistent}
+\shot[0.53]{ex-komponenten}{Komponenten auswählen}
+\shot[0.53]{ex-org}{Organisationsname, hier der Name der Firma}
+\shot[0.53]{ex-domaene}{E-Mail-Domäne und Protokolle}
+\shot[0.53]{ex-owa}{Aussehen von Outlook Web Access}
+\shot[0.53]{ex-zusammen}{Zusammenfassung vor dem Start}
 Prüfen Sie danach, ob alle Dienste laufen:
 \begin{lstlisting}
 systemctl status postfix dovecot sogo apache2 ice2k-owa
@@ -188,10 +187,9 @@ systemctl start ice2k-exchange-rus.service
 Ein Postfach kann beliebig viele Adressen haben. Weitere fügen Sie auf demselben Register mit \ui{Neu...} hinzu. Die mit \ui{Hauptadresse} gewählte erscheint als Absender und steht mit großem \prog{SMTP} in der Liste. Alle anderen empfangen nur.
 
 \section{Empfängerrichtlinien}\label{sec:richtlinien}
+Eine Richtlinie vergibt Adressen automatisch nach einem Muster: \prog{exadmin}, \ui{Empfänger\then Empfängerrichtlinien}.
 \shot[0.95]{ex-richtlinie}{Die Standardrichtlinie gilt für alle Postfächer}
 \shot[0.49]{ex-regel}{Aus dieser Regel entstehen die Adressen}
-
-Eine Richtlinie vergibt Adressen automatisch nach einem Muster: \prog{exadmin}, \ui{Empfänger\then Empfängerrichtlinien}.
 \begin{tab}{L{50mm}L{45mm}L{55mm}}{\textbf{Muster} & \textbf{Ergebnis für Clara Berg} & \textbf{Bedeutung}}
 \prog{@firma.example} & \prog{cberg@...} & Anmeldename \\
 \prog{\%g.\%s@firma.example} & \prog{clara.berg@...} & Vorname.Nachname \\
@@ -363,15 +361,10 @@ Danach \prog{sudo systemctl restart ice2k-owa}.
 \shot{owa2003}{Outlook Web Access 2003 mit Lesebereich}
 
 \subsection*{Anmelden}
+Auf der Anmeldeseite geben Sie \prog{Domäne\textbackslash Benutzername} und Kennwort ein. \ui{Öffentlicher oder gemeinsam genutzter Computer} meldet nach 15 Minuten ohne Aktivität ab, \ui{Privater Computer} nach 24 Stunden. \ui{Basic} verzichtet für langsame Leitungen auf Lesebereich und HTML-Editor.
 \shot[0.95]{owa2003-anmeldung}{Anmeldung an Outlook Web Access 2003}
 
-Auf der Anmeldeseite geben Sie \prog{Domäne\textbackslash Benutzername} und Kennwort ein. \ui{Öffentlicher oder gemeinsam genutzter Computer} meldet nach 15 Minuten ohne Aktivität ab, \ui{Privater Computer} nach 24 Stunden. \ui{Basic} verzichtet für langsame Leitungen auf Lesebereich und HTML-Editor.
-
 \subsection*{Arbeiten}
-\shot[0.95]{owa-tag}{Kalender, Tagesansicht}
-\shot[0.95]{owa-monat}{Kalender, Monatsansicht}
-\shot[0.95]{owa-kontakt}{Einen Kontakt anlegen}
-
 \begin{tab}{L{50mm}L{100mm}}{\textbf{Aufgabe} & \textbf{Weg}}
 Ansicht wechseln & auf den Text neben dem Ordnernamen klicken \\
 Lesebereich & Symbol in der Leiste: \ui{Rechts}, \ui{Unten}, \ui{Aus} \\
@@ -379,6 +372,9 @@ Kennzeichnen & Klick in die letzte Spalte; andere Farben mit der rechten Maustas
 Nachricht verschieben & \ui{Verschieben/Kopieren} in der Leiste oder im Kontextmenü \\
 Farbschema, Signatur & \ui{Optionen} \\
 \end{tab}
+\shot[0.95]{owa-tag}{Kalender, Tagesansicht}
+\shot[0.95]{owa-monat}{Kalender, Monatsansicht}
+\shot[0.95]{owa-kontakt}{Einen Kontakt anlegen}
 
 \subsection*{Regeln, Abwesenheit, Junk-E-Mail}
 Unter \ui{Regeln\then Neu} legt der Benutzer fest, was mit eingehenden Nachrichten geschieht: verschieben, kopieren, löschen oder weiterleiten. Den \ui{Abwesenheits-Assistenten} und die \ui{Junk-E-Mail-Listen} findet er unter \ui{Optionen}. Alles läuft auf dem Server, auch wenn niemand angemeldet ist.

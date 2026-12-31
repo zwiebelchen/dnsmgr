@@ -342,10 +342,9 @@ Mit dieser Meldung können Sie nichts anfangen, bis Sie nachsehen. Drei Programm
 \end{firma}
 
 \section{Dienste (services)}\label{sec:services}
+\steckbrief{Zeigt alle Programme, die im Hintergrund laufen, und startet oder beendet sie.}{\menuweg{Dienste}}{services}{alle Versionen}{systemd}
 \shot[0.94]{dienste}{Alle Dienste mit Zustand und Autostart}
 \shot[0.49]{dienst-eig}{Eigenschaften des Webservers}
-
-\steckbrief{Zeigt alle Programme, die im Hintergrund laufen, und startet oder beendet sie.}{\menuweg{Dienste}}{services}{alle Versionen}{systemd}
 Ein Dienst läuft ohne Fenster und ohne angemeldeten Benutzer: DNS, Samba, der Webserver. Die Liste zeigt alle installierten.
 \begin{longtab}{L{46mm}L{102mm}}{\textbf{Befehl} & \textbf{Wirkung}}
 \ui{Starten}, \ui{Beenden}, \ui{Neu starten} & sofort. Neu starten liest auch die Konfiguration neu. \\
@@ -362,15 +361,16 @@ Deaktiviert & lässt sich nicht starten & \prog{systemctl mask} \\
 Änderungen an Konto und Wiederherstellung stehen in \file{/etc/systemd/system/<dienst>.d/ice2k.conf}. Mitgelieferte Dateien bleiben unberührt.
 
 \section{Ereignisanzeige (eventvwr)}\label{sec:eventvwr}
+\steckbrief{Das Tagebuch des Servers: jede Meldung, jeder Fehler, mit Uhrzeit.}{\menuweg{Ereignisanzeige}}{eventvwr}{alle Versionen}{systemd-Journal}
 \shot[0.95]{ereignisse}{Protokoll Anwendung, neueste Ereignisse zuerst}
 \shot[0.55]{ereignis-eig}{Ein Doppelklick zeigt das ganze Ereignis}
-
-\steckbrief{Das Tagebuch des Servers: jede Meldung, jeder Fehler, mit Uhrzeit.}{\menuweg{Ereignisanzeige}}{eventvwr}{alle Versionen}{systemd-Journal}
 \begin{enumerate}
 \item Protokoll wählen: \ui{System} (Dienste und Geräte), \ui{Anwendung} (Programme) oder \ui{Sicherheit} (Anmeldungen).
-\item \ui{Ansicht\then Filter...}: nur \ui{Fehler}, Zeitraum um den Vorfall.
+\item \ui{Ansicht\then Filter...}: nur \ui{Fehler} ankreuzen, bei Bedarf eine \ui{Ereignisquelle} wie \prog{smbd} eintragen. \ui{Anzahl der Ereignisse} begrenzt, wie weit die Liste zurückreicht. Reicht sie nicht bis zum Vorfall, den Wert erhöhen.
 \item Doppelklick zeigt die ganze Meldung. Entscheidend ist meist die \emph{erste} Fehlermeldung, nicht die letzte.
 \end{enumerate}
+\shot[0.42]{ev-filter}{Filter: nur Fehler einer Quelle}
+
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Befehl} & \textbf{Wirkung}}
 \ui{Ansicht\then Suchen...} & nach Text, Quelle oder Ereigniskennung \\
 \ui{Ansicht\then Neuere zuerst}, \ui{Ältere zuerst}, \ui{Alle Einträge} & Reihenfolge, Filter aufheben \\
