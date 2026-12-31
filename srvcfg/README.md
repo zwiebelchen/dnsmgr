@@ -62,7 +62,9 @@ Programms, statt still nichts zu tun.
   als Wasserzeichen hinterlegt) sind noch nicht übernommen.
 
 "Dialog beim Start anzeigen" merkt sich die Einstellung in
-`~/.ice2k-srvcfg-off`; ausgewertet wird sie vom Autostart in ice2k.
+`~/.ice2k-srvcfg-off`; ausgewertet wird sie vom Autostart in ice2k (`programs/welcome/welcomewrap`):
+Auf einem Server erscheint dieses Fenster nach der Anmeldung eines Administrators
+anstelle von "Erste Schritte".
 
 ## Windows Server 2003: Serververwaltung
 

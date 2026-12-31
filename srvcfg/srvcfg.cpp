@@ -198,7 +198,8 @@ struct Page {
 
 // Kopfbereich: die Originalgrafik aus srvwiz.dll (BANNER.GIF) mit dem
 // Schriftzug darüber -- im Original liegt er per Stylesheet bei 262/37 in
-// Arial Black, hier genauso.
+// Arial Black. Dessen Zeile ist hoch: Grundlinie bei 63, sonst liegt die
+// Schrift auf dem "Windows 2000" des Banners.
 class BannerFrame : public FXFrame {
 	FXDECLARE(BannerFrame)
 private:
@@ -220,7 +221,7 @@ public:
 		dc.drawImage(image, 0, 0);
 		dc.setFont(titleFont);
 		dc.setForeground(FXRGB(0,0,0));
-		dc.drawText(262, 37 + titleFont->getFontAscent(), "Server konfigurieren", 20);
+		dc.drawText(262, 63, "Server konfigurieren", 20);
 		return 1;
 	}
 	virtual ~BannerFrame() { delete titleFont; }
@@ -510,7 +511,9 @@ void SrvCfgWindow::buildPage(int id, const Page& p) {
 }
 
 SrvCfgWindow::SrvCfgWindow(FXApp* a)
-	: FXMainWindow(a, "ice2k Server konfigurieren", NULL, NULL, DECOR_ALL, 0,0, 780,560) {
+	: FXMainWindow(a, "Windows 2000 Server konfigurieren", NULL, NULL, DECOR_ALL, 0,0, 780,560) {
+	setMiniIcon(new FXGIFIcon(a, resico_srvcfg));
+	setIcon(new FXGIFIcon(a, resico_srvcfg_32));
 	facts = collectFacts();
 	banner = new FXGIFImage(a, resico_srvwiz_banner);
 	banner->create();

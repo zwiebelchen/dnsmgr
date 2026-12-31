@@ -303,10 +303,18 @@ class Manager {
 		return a;
 	}
 
+	static std::string logonOff() { const char* h = getenv("HOME"); return std::string(h ? h : "/root") + "/.ice2k-srvcfg-off"; }
+	static void toggleLogon() {
+		const std::string f = logonOff();
+		if (access(f.c_str(), F_OK) == 0) unlink(f.c_str());
+		else { std::ofstream out(f); out << "Der Server-Manager wird bei der Anmeldung nicht angezeigt.\n"; }
+	}
 	void overview() {
 		const json::value& s = get(g_state, "system");
 		w.page("Server-Manager (" + host() + ")", "Verschaffen Sie sich einen Überblick über den Status dieses Servers, führen Sie häufig verwendete Verwaltungsaufgaben aus, und fügen Sie Serverrollen und Features hinzu, oder entfernen Sie sie.", resico_sm_32);
-		FXVerticalFrame* c = w.section("Serverübersicht: Computerinformationen", { { "Computerverwaltung", [this] { tool("compmgmt"); } }, { "Remotedesktop konfigurieren", [this] { tool("termsvc"); } }, { "Aufgaben der Erstkonfiguration", [this] { tool("servermgr", { "--initial" }); } } });
+		FXVerticalFrame* c = w.section("Serverübersicht: Computerinformationen", { { "Computerverwaltung", [this] { tool("compmgmt"); } }, { "Remotedesktop konfigurieren", [this] { tool("termsvc"); } }, { "Aufgaben der Erstkonfiguration", [this] { tool("servermgr", { "--initial" }); } },
+			// dieselbe Datei wie "Dialog beim Start anzeigen" in srvcfg; ausgewertet von ice2k (welcomewrap)
+			{ access(logonOff().c_str(), F_OK) == 0 ? "Diese Konsole bei der Anmeldung wieder anzeigen" : "Diese Konsole bei der Anmeldung nicht anzeigen", [this] { toggleLogon(); w.show(); } } });
 		std::string nets;
 		for (auto& n : arr(s, "networks")) { const std::string ip = worker::joined(n, "addresses"); if (!ip.empty()) nets += (nets.empty() ? "" : "\n") + str(n, "name") + ": " + ip; }
 		const bool dc = str(s, "role") == "active directory domain controller";
