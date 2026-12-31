@@ -181,7 +181,7 @@ Die Einrichtung dauert einige Minuten, das Protokoll läuft mit. Der Assistent i
 \end{longtab}
 Ein Neustart ist nicht nötig. Starten Sie trotzdem einmal neu: So wissen Sie jetzt und nicht erst beim nächsten Stromausfall, dass alles von selbst hochkommt.
 
-Am Anmeldebildschirm steht danach unter \ui{Anmelden an} auch \prog{FIRMA} zur Wahl. Ihr Debian-Benutzer funktioniert weiterhin, dazu wählen Sie den Namen des Rechners.
+Am Anmeldebildschirm steht danach unter \ui{Anmelden an} auch \prog{FIRMA} zur Wahl. Sehen Sie das Feld nicht, klicken Sie auf \ui{Optionen >{}>}. Ihr Debian-Benutzer funktioniert weiterhin, dazu wählen Sie den Namen des Rechners.
 
 \section{Ergebnis prüfen}
 Nehmen Sie sich diese fünf Minuten. Fehler an dieser Stelle zeigen sich sonst erst beim Beitritt der Clients.
@@ -203,13 +203,33 @@ Weiterleitung & eine Adresse von \prog{debian.org} & In \prog{dnsmgr} unter \ui{
 \end{longtab}
 
 \section{DNS vervollständigen}
-\begin{enumerate}
-\item \menuweg{DNS} (\prog{dnsmgr}) öffnen, \ui{Reverse-Lookupzonen} wählen, \ui{Vorgang\then Neue Zone...}: Active Directory-integriert, Netzwerkkennung \prog{192.168.1}. Damit lassen sich Adressen in Namen auflösen.
-\item Rechtsklick auf den Server\then \ui{Eigenschaften\then Weiterleitungen}: DNS-Server des Routers oder Anbieters prüfen.
-\item Für Geräte mit fester Adresse \ui{Neuer Host...} anlegen, etwa \prog{drucker1}.
-\end{enumerate}
+Öffnen Sie \menuweg{DNS} (\prog{dnsmgr}). Klappen Sie links Ihren Server auf, hier \prog{srv1}. Unter \ui{Forward-Lookupzonen} steht schon \prog{firma.example}, das hat \prog{dcpromo} angelegt. Drei Dinge fehlen noch.
 
-\bild[0.42]{dn-neuezone}{Eine Reverse-Lookupzone anlegen: unten auf Reverse umschalten}
+\subsection*{1. Reverse-Lookupzone: aus Adressen werden Namen}
+\begin{enumerate}
+\item Rechtsklick auf \ui{Reverse-Lookupzonen}\then \ui{Neue Zone...}
+\item \ui{Zonentyp}: \ui{Active Directory-integriert} ist gewählt, so lassen. Ab \prog{tools=srv03} heißt es \ui{Primäre Zone} mit dem Haken \ui{Zone in Active Directory speichern}.
+\item \ui{Zone}: \ui{Reverse-Lookupzone} ist gewählt, so lassen.
+\item \ui{Netzwerk-ID}: die ersten drei Zahlen Ihres Netzes, \prog{192}, \prog{168}, \prog{1}. In den Feldern steht als Beispiel dreimal 10, überschreiben Sie das. Mit \key{Tab} geht es ins nächste Feld.
+\item Darunter muss \prog{1.168.192.in-addr.arpa} stehen, die Zahlen rückwärts. Das ist richtig so. \ui{Fertig stellen}.
+\end{enumerate}
+\shot[0.5]{dn-reverse}{Reverse-Zone für das Netz 192.168.1}
+
+\subsection*{2. Weiterleitung: Namen aus dem Internet}
+\begin{enumerate}
+\item Rechtsklick auf den Server \prog{srv1}\then \ui{Eigenschaften}. Es öffnet sich das Register \ui{Weiterleitungen}.
+\item \ui{Weiterleitung aktivieren} muss angehakt sein, in der Liste steht die Adresse Ihres Routers oder des Anbieters, hier \prog{192.168.1.1}. \prog{dcpromo} hat sie übernommen.
+\item Fehlt sie: Adresse unter \ui{IP-Adresse} eintippen, \ui{Hinzufügen}, \ui{OK}.
+\end{enumerate}
+\shot[0.48]{dn-weiter}{Was dieser Server nicht weiß, fragt er beim Router nach}
+
+\subsection*{3. Geräte mit fester Adresse}
+\begin{enumerate}
+\item Unter \ui{Forward-Lookupzonen} Rechtsklick auf \prog{firma.example}\then \ui{Neuer Host...}
+\item Nur den Namen eintippen, ohne Domäne: \prog{drucker1}. Adresse \prog{192.168.1.30}.
+\item \ui{Entsprechenden PTR-Eintrag erstellen} anhaken. Dafür musste die Reverse-Zone zuerst da sein.
+\item \ui{Host hinzufügen}. Das Fenster bleibt für das nächste Gerät offen, \ui{Fertig stellen} schließt es.
+\end{enumerate}
 \bild[0.5]{dn-host}{Ein Gerät mit fester Adresse bekommt einen Namen}
 \textbf{Testen:} \prog{host drucker1.firma.example} zeigt die Adresse, \prog{host 192.168.1.30} den Namen. Klappt nur der erste Weg, fehlt der PTR-Eintrag oder die Reverse-Zone.
 \begin{hinweis}
@@ -217,17 +237,36 @@ Computer der Domäne tragen sich selbst ins DNS ein. Von Hand legen Sie nur Druc
 \end{hinweis}
 
 \section{DHCP einrichten}
-DHCP gibt jedem Gerät beim Einschalten eine Adresse. Davon darf es nur einen Dienst geben: Schalten Sie zuerst den im Router ab. Dann \menuweg{DHCP} (\prog{dhcpmgr}):
+DHCP gibt jedem Gerät beim Einschalten eine Adresse. Davon darf es in einem Netz nur einen Dienst geben: \textbf{Schalten Sie zuerst den im Router ab.}
+
+\subsection*{1. Bereich anlegen}
 \begin{enumerate}
-\item \ui{Vorgang\then Neuer Bereich...}: \prog{192.168.1.100} bis \prog{192.168.1.199}, Maske \prog{255.255.255.0}.
-\item Unter \ui{Bereichsoptionen}:
-\begin{tab}{L{45mm}L{95mm}}{\textbf{Option} & \textbf{Wert}}
-003 Router & \prog{192.168.1.1} \\
-006 DNS-Server & \prog{192.168.1.10}, \textbf{nur} der Domänencontroller \\
-015 Domänenname & \prog{firma.example} \\
-\end{tab}
+\item \menuweg{DHCP} (\prog{dhcpmgr}) öffnen.
+\item Rechtsklick auf den Server \prog{srv1}, nicht auf den obersten Eintrag \ui{DHCP}\then \ui{Neuer Bereich...}
 \end{enumerate}
-\bild[0.5]{dh-neu}{Assistent für neuen Bereich, hier für die Außenstelle Kiel}
+\shot[0.5]{dh-buero}{Assistent für neuen Bereich}
+\begin{longtab}{L{44mm}L{104mm}}{\textbf{Feld} & \textbf{Eingabe}}
+\ui{Bereichsname} & frei wählbar: \prog{Buero} \\
+\ui{Beschreibung} & darf leer bleiben \\
+\ui{Start-IP-Adresse} & \prog{192.168.1.100} \\
+\ui{End-IP-Adresse} & \prog{192.168.1.199} \\
+\ui{Subnetzmaske} & \prog{255.255.255.0} steht schon da \\
+\end{longtab}
+Nach drei Ziffern springt die Eingabe von selbst ins nächste Feld, sonst mit \key{Tab}. \ui{Fertig stellen} legt den Bereich an, er ist sofort aktiv.
+
+\subsection*{2. Bereichsoptionen}
+Eine Adresse allein genügt nicht. Die Computer müssen auch Router und DNS-Server erfahren.
+\begin{enumerate}
+\item Den neuen Bereich links mit dem Pluszeichen aufklappen.
+\item Rechtsklick auf \ui{Bereichsoptionen}\then \ui{Optionen konfigurieren...}
+\end{enumerate}
+\shot[0.48]{dh-optionen}{Alle vier Felder ausgefüllt}
+\begin{longtab}{L{58mm}L{34mm}L{54mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
+\ui{003 Router} & \prog{192.168.1.1} & der Weg ins Internet \\
+\ui{006 DNS-Server} & \prog{192.168.1.10} & \textbf{nur} der Domänencontroller \\
+\ui{015 Domänenname} & \prog{firma.example} & damit genügt später \prog{srv2} statt \prog{srv2.firma.example} \\
+\ui{051 Verbindungsdauer (Sekunden)} & \prog{691200} & acht Tage. So lange gehört die Adresse dem Gerät. \\
+\end{longtab}
 \bild[0.75]{dhcp}{Wer hat welche Adresse? Die Liste der Adressleases}
 \begin{achtung}
 Tragen Sie bei Option 006 nie zusätzlich den Router oder einen öffentlichen DNS-Server ein. Windows fragt irgendwann den zweiten, der die Domäne nicht kennt. Anmeldung und Richtlinien fallen dann scheinbar zufällig aus.
@@ -254,8 +293,9 @@ firma.example
     Server
 \end{lstlisting}
 \begin{enumerate}
-\item In \prog{dsadmin} die Domäne wählen, \ui{Vorgang\then Neu\then Organisationseinheit}: \prog{Firma}.
-\item Darin die übrigen anlegen.
+\item In \prog{dsadmin} links die Domäne \prog{FIRMA.EXAMPLE} anklicken, \ui{Vorgang\then Neu\then Organisationseinheit}, \ui{Name}: \prog{Firma}, \ui{OK}.
+\item Die neue OU \prog{Firma} anklicken und darin auf demselben Weg \prog{Benutzer}, \prog{Computer}, \prog{Gruppen} und \prog{Server} anlegen.
+\item \prog{Benutzer} anklicken, darin \prog{Vertrieb} und \prog{Verwaltung}. Entscheidend ist immer, was links markiert ist: Dort entsteht das Neue.
 \end{enumerate}
 Gliedern Sie nach dem, was unterschiedliche Einstellungen braucht, nicht nach dem Organigramm. Zwei Abteilungen mit gleichen Richtlinien brauchen keine eigene OU, dafür gibt es Gruppen.
 
@@ -263,10 +303,17 @@ Gliedern Sie nach dem, was unterschiedliche Einstellungen braucht, nicht nach de
 \section{Benutzer anlegen}
 \shot[0.52]{newuser}{Neuer Benutzer in der Organisationseinheit Vertrieb}
 \begin{enumerate}
-\item OU \prog{Vertrieb} wählen, \ui{Vorgang\then Neu\then Benutzer}.
-\item Namen und Anmeldenamen eingeben. Halten Sie ein Muster ein, etwa erster Buchstabe des Vornamens und Nachname: \prog{cberg}.
-\item Startkennwort vergeben und \ui{Benutzer muss Kennwort bei der nächsten Anmeldung ändern} angehakt lassen.
-\item Doppelklick auf den Benutzer: Rufnummer, Abteilung und Vorgesetzte ergänzen.
+\item Links die OU \prog{Vertrieb} anklicken, \ui{Vorgang\then Neu\then Benutzer}. Oben im Fenster steht unter \ui{Erstellen in}, wo der Benutzer landet.
+\item Ausfüllen:
+\begin{tab}{L{52mm}L{88mm}}{\textbf{Feld} & \textbf{Eingabe}}
+\ui{Vorname}, \ui{Nachname} & Clara, Berg \\
+\ui{Vollständiger Name} & entsteht aus beiden \\
+\ui{Benutzeranmeldename} & \prog{cberg}. Halten Sie ein Muster ein, etwa erster Buchstabe des Vornamens und Nachname. \\
+\ui{Kennwort}, \ui{Kennwortbestätigung} & ein Startkennwort, das den Kennwortregeln genügt \\
+\ui{Benutzer muss Kennwort bei der nächsten Anmeldung ändern} & angehakt lassen \\
+die übrigen Haken & leer lassen \\
+\end{tab}
+\item \ui{OK}. Danach Doppelklick auf den Benutzer: Rufnummer, Abteilung und Vorgesetzte ergänzen.
 \end{enumerate}
 Für weitere Benutzer derselben Abteilung nehmen Sie \ui{Kopieren...}. Das neue Konto übernimmt Gruppen und Kontooptionen.
 
