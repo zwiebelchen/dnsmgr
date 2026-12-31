@@ -108,6 +108,21 @@ Das Projekt ist in Arbeit. Entwickelt und getestet wird überwiegend in einer Um
 \item für einen Domänencontroller: feste IP-Adresse und ein Rechnername mit höchstens 15 Zeichen
 \end{itemize}
 
+\subsection*{Antworten im Debian-Installer}
+\begin{longtab}{L{52mm}L{96mm}}{\textbf{Frage} & \textbf{Antwort}}
+Rechnername & \prog{srv1}. Kurz, ohne Punkt, höchstens 15 Zeichen. Er lässt sich nach dem Anlegen der Domäne nicht mehr ändern. \\\addlinespace
+Domain-Name & \prog{firma.example}. Tragen Sie ihn gleich hier ein, dann stimmen später viele Vorschläge. \\\addlinespace
+Root-Passwort & \textbf{leer lassen.} Dann darf Ihr Benutzer \prog{sudo} verwenden. \\\addlinespace
+Benutzer & Ihr eigener Name, zum Beispiel \prog{sie}. Nicht \prog{administrator}: So heißt später das Konto der Domäne. \\\addlinespace
+Softwareauswahl & nur \emph{SSH-Server} und \emph{Standard-Systemwerkzeuge}. \textbf{Keine} Desktop-Umgebung ankreuzen, der Desktop kommt von ice2k. \\
+\end{longtab}
+Haben Sie doch ein Root-Passwort vergeben, meldet \prog{sudo}: \emph{... ist nicht in der sudoers-Datei}. Dann einmalig als root, danach ab- und wieder anmelden:
+\begin{lstlisting}
+su -
+apt install sudo
+usermod -aG sudo sie
+\end{lstlisting}
+
 \section{Schritt 1: ice2k installieren}
 Die Programme brauchen den ice2k-Desktop. Von ihm stammen das FOX-Toolkit, das Aussehen und \prog{i2ksudo}, die Kennwortabfrage für Root-Rechte.
 \begin{lstlisting}
@@ -116,7 +131,13 @@ git clone https://github.com/zwiebelchen/ice2k ~/ice2k
 cd ~/ice2k
 ./installer.sh
 \end{lstlisting}
-Das Skript aktualisiert auf Nachfrage das System, installiert die nötigen Pakete und übersetzt den Desktop. Lassen Sie den Ordner \file{~/ice2k} danach stehen: Der Paketbau übernimmt daraus Mauszeiger und die Vorlage für neue Benutzer.
+Das Skript installiert die nötigen Pakete und übersetzt den Desktop. Es fragt auf Englisch:
+\begin{tab}{L{70mm}L{78mm}}{\textbf{Frage} & \textbf{Antwort}}
+\emph{your system is going to get updated -- is this fine?} & \prog{Y} \\
+\emph{add ... to input group?} & \prog{Y}, sonst reagieren Maus und Tastatur unter Umständen nicht \\
+\emph{add ... to audio group?} & \prog{Y} \\
+\end{tab}
+Am Ende steht \emph{installation successful}. Den Hinweis auf \prog{startx} brauchen Sie nicht: Der Anmeldebildschirm kommt mit den Paketen aus Schritt~2. Lassen Sie den Ordner \file{~/ice2k} danach stehen: Der Paketbau übernimmt daraus Mauszeiger und die Vorlage für neue Benutzer.
 
 \section{Schritt 2: Pakete bauen und installieren}\label{sec:pakete}
 \begin{lstlisting}
@@ -128,7 +149,7 @@ cd ~/dnsmgr
 packaging/build-debs.sh -r
 sudo apt install ./debs/*.deb
 \end{lstlisting}
-\prog{apt} zieht die Dienste im Hintergrund (Samba, BIND, Kea usw.) als empfohlene Pakete mit. Wer nur einzelne Programme möchte, nennt sie beim Bauen:
+\prog{apt} zieht die Dienste im Hintergrund (Samba, BIND, Kea usw.) als empfohlene Pakete mit und stellt dabei einige Fragen. Die Antworten stehen im nächsten Abschnitt. Wer nur einzelne Programme möchte, nennt sie beim Bauen:
 \begin{lstlisting}
 packaging/build-debs.sh dnsmgr dhcpmgr
 \end{lstlisting}
@@ -144,6 +165,106 @@ packaging/build-debs.sh dnsmgr dhcpmgr
 \begin{achtung}
 Sind alle Pakete installiert, ändert das auch den Systemstart: \prog{ice2k-logon} schaltet auf die grafische Anmeldung um, \prog{ice2k-plymouth} blendet das GRUB-Menü aus. Wer das nicht möchte, lässt diese beiden Pakete weg.
 \end{achtung}
+
+\section{Fragen während der Installation}\label{sec:paketfragen}
+Zwei Dienste fragen mit blauen Fenstern nach ihrer Grundeinstellung. Mit \key{Tab} springen Sie zu \ui{Ok}, mit \key{Eingabe} bestätigen Sie. Die Reihenfolge kann abweichen.
+\begin{longtab}{L{58mm}L{40mm}L{48mm}}{\textbf{Frage} & \textbf{Antwort} & \textbf{Warum}}
+\multicolumn{3}{@{}l}{\textbf{Postfix} (Mailserver)} \\
+\ui{Genereller Typ der E-Mail-Konfiguration} & \ui{Internet-Site} & legt eine Grundkonfiguration an. Den Rest erledigt später \prog{exsetup}. \\\addlinespace
+\ui{E-Mail-Name des Systems} & \prog{firma.example} & der Teil hinter dem @, nicht der Rechnername \\\addlinespace
+\multicolumn{3}{@{}l}{\textbf{Kerberos} (Anmeldung an der Domäne)} \\
+\ui{Voreingestellter Realm für Kerberos Version 5} & \prog{FIRMA.EXAMPLE} & der Domänenname in \textbf{Großbuchstaben} \\\addlinespace
+\ui{Kerberos-Server für Ihren Realm} & \prog{srv1.firma.example} & der Domänencontroller. Auf dem ersten Server ist das er selbst. \\\addlinespace
+\ui{Administrations-Server für Ihren Kerberos-Realm} & \prog{srv1.firma.example} & derselbe Server \\\addlinespace
+\multicolumn{3}{@{}l}{\textbf{Nur wenn schon ein Desktop installiert war}} \\
+\ui{Standard-Display-Manager} & \prog{lightdm} & ihn benutzt \prog{ice2k-logon} \\
+\end{longtab}
+Den Realm gibt es zu diesem Zeitpunkt noch gar nicht. Das macht nichts: Sie tragen ein, wie er heißen \emph{wird}.
+
+\subsection*{Falsch geantwortet?}
+\begin{longtab}{L{56mm}L{92mm}}{\textbf{Was} & \textbf{Folge und Abhilfe}}
+Kerberos falsch oder leer & auf dem Domänencontroller keine. \prog{dcpromo} ersetzt \file{/etc/krb5.conf}. Auf den übrigen Servern: \prog{sudo dpkg-reconfigure krb5-config} \\\addlinespace
+Postfix: \ui{Keine Konfiguration} & Postfix startet nicht. \prog{exsetup} holt die Grundkonfiguration nach (Stand ab 31.12.2026). Von Hand: \prog{sudo dpkg-reconfigure postfix} \\\addlinespace
+Postfix: falscher Name & \prog{sudo dpkg-reconfigure postfix} oder abwarten, bis \prog{exsetup} ihn setzt \\
+\end{longtab}
+
+\subsection*{Ganz ohne Fragen}
+Bei mehreren Servern stört das Nachfragen. So nimmt \prog{apt} überall die Vorgabe:
+\begin{lstlisting}
+sudo env DEBIAN_FRONTEND=noninteractive apt install ./debs/*.deb
+\end{lstlisting}
+Für einen Domänencontroller genügt das. \prog{dcpromo} und \prog{exsetup} stellen beide Dienste später richtig ein.
+
+\section{Alles installiert -- und nun?}\label{sec:undnun}
+Die Pakete sind da, eingerichtet ist noch nichts. So geht es weiter:
+
+\subsection*{1. Name und Adresse prüfen}
+Beides muss \emph{vor} der Domäne stimmen:
+\begin{lstlisting}
+hostname -f          # soll srv1.firma.example zeigen
+ip -4 addr           # soll die feste Adresse zeigen, 192.168.1.10
+\end{lstlisting}
+Stimmt etwas nicht, holen Sie es jetzt nach: Abschnitt~\ref{sec:srvvorbereiten}.
+
+\subsection*{2. Einmal neu starten}
+\begin{lstlisting}
+sudo reboot
+\end{lstlisting}
+Der Neustart ist nötig: \prog{ice2k-logon} hat den Anmeldebildschirm eingerichtet, er erscheint erst beim nächsten Start. Statt der Textzeilen sehen Sie das Startbild und danach \emph{Willkommen}.
+
+\subsection*{3. Anmelden}
+\begin{enumerate}
+\item \key{Strg+Alt+Entf} drücken. In einem virtuellen Computer fängt Ihr eigener Rechner die Tasten ab. Schicken Sie sie über das Fenster der Konsole: in Proxmox (noVNC) die Leiste am linken Rand, Symbol \key{A}, dann \key{Strg+Alt+Entf}.
+\item Benutzername und Kennwort Ihres \emph{Debian}-Benutzers eingeben. Nicht root. Eine Domäne steht noch nicht zur Auswahl.
+\item Es erscheint der Desktop mit \ui{Start} unten links.
+\end{enumerate}
+
+\subsection*{4. Umsehen}
+\begin{enumerate}
+\item \ui{Start\then Programme\then Verwaltung}: Hier stehen alle Programme dieses Handbuchs.
+\item \ui{Dienste} öffnen. Kommt eine Liste, ist die Installation gelungen.
+\item Fragt ein Programm nach dem Kennwort, ist \emph{Ihres} gemeint, dasselbe wie bei der Anmeldung (Abschnitt \emph{Root-Rechte}).
+\end{enumerate}
+
+\subsection*{5. Entscheiden: Was soll dieser Server werden?}
+\begin{longtab}{L{52mm}L{40mm}L{54mm}}{\textbf{Ziel} & \textbf{Nächster Schritt} & \textbf{Kapitel}}
+\textbf{Erster Server, neue Domäne} & \ui{Start\then Ausführen...}, \prog{dcpromo} & \ref{ch:dc}. Danach DNS, DHCP, Benutzer, Clients der Reihe nach. \\\addlinespace
+Weiterer Server in der Domäne & der Domäne beitreten & Abschnitt~\ref{sec:linuxclient}, dann die Rolle \\\addlinespace
+Zweiter Domänencontroller & \prog{dcpromo}, vorher \prog{tools=srv03} oder höher & Abschnitt~\ref{sec:zweiterdc} \\\addlinespace
+Einzelner Server ohne Domäne & gewünschtes Programm öffnen & Teil~III \\\addlinespace
+Nur ausprobieren & Programme öffnen, bei der Kennwortfrage abbrechen & alle zeigen dann nur an \\
+\end{longtab}
+Bauen Sie zum ersten Mal ein Netz auf, lesen Sie jetzt Kapitel~\ref{ch:planung}. Es kostet eine halbe Stunde und erspart einen Neuanfang.
+
+\subsection*{6. Welches Windows sollen die Programme nachbilden?}
+Ohne Einstellung verhalten sie sich wie unter Windows 2000. Funktionen, die es dort noch nicht gab, fehlen dann in den Menüs. Zum Kennenlernen aller Möglichkeiten tragen Sie eine neuere Version ein:
+\begin{lstlisting}
+echo "tools=srv19" | sudo tee -a /etc/ice2k/edition
+\end{lstlisting}
+Das ändert nur die Verwaltungsprogramme, nicht das Aussehen der Anmeldung, und lässt sich jederzeit zurücknehmen (Abschnitt~\ref{sec:edition}). \textbf{Mit den Clients hat es nichts zu tun:} Windows 10 und 11 arbeiten mit jeder Einstellung. Nur für echte Windows-2000-Clients bleibt es beim Anlegen der Domäne bei \prog{2k} (Abschnitt~\ref{sec:win2000}).
+
+\subsection*{Wenn nach dem Neustart etwas nicht stimmt}
+\begin{longtab}{L{58mm}L{90mm}}{\textbf{Beobachtung} & \textbf{Abhilfe}}
+Weiter nur die Textkonsole & \prog{systemctl status lightdm}. Fehlt das Paket, \prog{ice2k-logon} nachinstallieren. Sonst: \prog{sudo systemctl set-default graphical.target}, dann \prog{sudo systemctl enable -{}-now lightdm} \\\addlinespace
+Schwarzer Bildschirm & mit \key{Strg+Alt+F2} auf die Textkonsole, dort anmelden, \prog{journalctl -b -u lightdm} \\\addlinespace
+Maus oder Tastatur reagieren nicht & \prog{sudo usermod -aG input sie}, neu starten \\\addlinespace
+\emph{ice2k ist für dieses Konto nicht eingerichtet} & Schritt~1 wurde mit einem anderen Benutzer ausgeführt oder brach ab. \prog{installer.sh} mit diesem Benutzer noch einmal starten. \\\addlinespace
+Programme fehlen im Startmenü & ab- und wieder anmelden. Was ist installiert? \prog{dpkg -l 'ice2k-*'} \\\addlinespace
+Programme öffnen sich, ändern aber nichts & Statuszeile lesen: \emph{Ohne Root-Rechte}. Ihr Benutzer darf kein \prog{sudo}. \\\addlinespace
+Lieber doch ohne Anmeldebildschirm & \prog{sudo systemctl set-default multi-user.target} \\
+\end{longtab}
+
+\subsection*{Müssen es alle Pakete sein?}
+Zum Ausprobieren und auf \prog{srv1} ist das bequem. Mit den Programmen kommen aber auch ihre Dienste: Webserver, Mailserver, Remotedesktop und weitere laufen dann, bevor Sie sie eingerichtet haben. Auf einem Server, der arbeiten soll, nehmen Sie nur, was er braucht:
+\begin{longtab}{L{34mm}L{114mm}}{\textbf{Server} & \textbf{Pakete, jeweils mit \prog{ice2k-} davor}}
+\textbf{alle} & \prog{logon}, \prog{srvcfg}, \prog{servermgr}, \prog{services}, \prog{eventvwr}, \prog{perfmon}, \prog{ntbackup}, \prog{diskmgmt} \\\addlinespace
+\prog{srv1}, Domäne & \prog{dcpromo}, \prog{dsadmin}, \prog{gpmc}, \prog{secpol}, \prog{dnsmgr}, \prog{dhcpmgr}, \prog{dssite}, \prog{domadmin}, \prog{sysvol}, \prog{certsrv}, \prog{ias}, \prog{rras}, später \prog{exadmin}, \prog{owa} \\\addlinespace
+\prog{srv2}, Dateien und Drucker & \prog{compmgmt}, \prog{printmgr}, \prog{fsrm}, \prog{dfs} \\\addlinespace
+\prog{srv3}, Web & \prog{inetmgr} \\\addlinespace
+\prog{srv4}, RemoteApp & \prog{remoteapp}, \prog{tsadmin}, \prog{rdgateway} \\\addlinespace
+Gastgeber für virtuelle Computer & \prog{hvmgr} \\
+\end{longtab}
+Ein nicht benötigter Dienst lässt sich auch nachträglich abschalten: \prog{services}, Doppelklick, Starttyp \ui{Deaktiviert}.
 
 \section{Eigenes APT-Repository}
 Für mehrere Server lohnt sich ein eigenes Repository. Kopieren Sie den mit \prog{-r} gebauten Ordner \file{debs} auf einen Webserver und signieren Sie ihn mit Ihrem GPG-Schlüssel:

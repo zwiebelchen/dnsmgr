@@ -98,22 +98,37 @@ Schritt 6 steht absichtlich so früh. Eine Domäne ohne Sicherung ist eine Zeitf
 Der Server steht im Schrank. Am Ende dieses Kapitels gibt es die Domäne \prog{firma.example}, jedes Gerät bekommt von selbst eine Adresse, und Namen wie \prog{srv1} funktionieren überall.
 \end{firma}
 
-\section{Server vorbereiten}
-Installieren Sie Debian 13 und die Programme wie in Teil~I. Dann:
+\section{Server vorbereiten}\label{sec:srvvorbereiten}
+Debian 13 und die Programme sind nach Teil~I installiert, der Server wurde einmal neu gestartet. Dann:
 \begin{enumerate}
-\item Rechnernamen setzen:
+\item Rechnernamen setzen, falls er noch nicht stimmt:
 \begin{lstlisting}
 sudo hostnamectl set-hostname srv1
 \end{lstlisting}
-\item Feste Adresse in \file{/etc/network/interfaces} eintragen. Den Namen der Netzwerkkarte zeigt \prog{ip link}:
+\item Denselben Namen mit der \emph{echten} Adresse in \file{/etc/hosts} eintragen. Die Zeile, die mit \prog{127.0.1.1} beginnt, ersetzen Sie durch:
+\begin{lstlisting}
+192.168.1.10   srv1.firma.example   srv1
+\end{lstlisting}
+Fehlt das, meldet \prog{sudo} bei jedem Befehl \emph{unable to resolve host}, und Assistenten, die den vollen Namen brauchen, scheitern.
+\item Feste Adresse in \file{/etc/network/interfaces} eintragen. Den Namen der Netzwerkkarte zeigt \prog{ip link}. Vorhandene Zeilen zu dieser Karte, meist mit \prog{dhcp} am Ende, ersetzen Sie:
 \begin{lstlisting}
 auto ens18
 iface ens18 inet static
     address 192.168.1.10/24
     gateway 192.168.1.1
 \end{lstlisting}
-\item Neu starten und prüfen, ob \prog{ip addr} die neue Adresse zeigt und das Internet erreichbar ist.
+\item Als DNS-Server vorerst den Router eintragen, in \file{/etc/resolv.conf}. \prog{dcpromo} übernimmt ihn als Weiterleitung und trägt danach den Server selbst ein:
+\begin{lstlisting}
+nameserver 192.168.1.1
+\end{lstlisting}
+\item Neu starten und prüfen:
+\begin{lstlisting}
+hostname -f          # srv1.firma.example
+ip -4 addr           # 192.168.1.10
+ping -c1 debian.org  # Internet und DNS gehen
+\end{lstlisting}
 \end{enumerate}
+Erst wenn alle drei Zeilen stimmen, geht es weiter.
 
 \section{Domäne anlegen}
 \shot{dcpromo}{dcpromo fragt nach der Art der DNS-Anbindung}
