@@ -43,7 +43,7 @@
 \RequirePackage{textcomp}
 % \begin{tab}{Spalten}{Kopf}: bleibt auf einer Seite; longtab darf umbrechen
 \newenvironment{tab}[2]{\par\addvspace{4pt}\noindent\begin{minipage}{\linewidth}\small\renewcommand{\arraystretch}{1.15}\begin{tabular}{@{}#1@{}}\toprule #2\\\midrule}{\bottomrule\end{tabular}\end{minipage}\par\addvspace{8pt}}
-\newenvironment{longtab}[2]{\small\renewcommand{\arraystretch}{1.15}\setlength{\LTleft}{0pt}\begin{longtable}{@{}#1@{}}\toprule #2\\\midrule\endhead\bottomrule\endlastfoot}{\end{longtable}}
+\newenvironment{longtab}[2]{\par\small\renewcommand{\arraystretch}{1.15}\setlength{\LTleft}{0pt}\begin{longtable}{@{}#1@{}}\toprule #2\\\midrule\endhead\bottomrule\endlastfoot}{\end{longtable}}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcommand{\coverpage}[4]{\begin{titlepage}\pagecolor{ice}\color{white}\sffamily\vspace*{45mm}
   {\fontsize{40}{46}\selectfont\bfseries #1\par}\vspace{8mm}{\LARGE #2\par}\vspace{14mm}\rule{40mm}{2pt}\par\vspace{8mm}{\large #3\par}\vfill{\normalsize #4\par}\end{titlepage}\nopagecolor}
@@ -63,5 +63,5 @@
 \if\relax\detokenize{#3}\relax\else Werte & #3 \\\fi Empfehlung & #5 \\\if\relax\detokenize{#6}\relax\else Vorsicht & #6 \\\fi\end{tabular}\par}
 % Überschriften nicht allein am Seitenende
 \usepackage{etoolbox}
-\pretocmd{\section}{\needspace{38mm}}{}{}
-\pretocmd{\subsection}{\needspace{32mm}}{}{}
+\pretocmd{\section}{\Needspace{52mm}}{}{}
+\pretocmd{\subsection}{\Needspace{44mm}}{}{}
