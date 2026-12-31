@@ -160,9 +160,10 @@ Fragt das Programm nach einem Kennwort, ist das Ihres vom Debian-Benutzer gemein
 Schreiben Sie das Kennwort auf und legen Sie es in den Tresor. Es öffnet das ganze Netz.
 
 \subsection*{Seite 3: DNS-Integration}
-\shot[0.6]{dcpromo}{Hier umschalten auf Moderne AD-Integration}
+\shot[0.6]{dcpromo}{Moderne AD-Integration ist die richtige Wahl für heutige Clients}
+\ui{Moderne AD-Integration} ist vorausgewählt und richtig für Clients ab Windows 7. \ui{Windows-2000-kompatibel} erlaubt veraltete, angreifbare Protokolle. Wählen Sie es nur, wenn echte Windows-2000- oder XP-Computer in die Domäne sollen (Abschnitt~\ref{sec:win2000}).
 \begin{achtung}
-Vorausgewählt ist \ui{Windows-2000-kompatibel}. Stellen Sie um auf \ui{Moderne AD-Integration}, wenn Ihre Clients Windows 7 oder neuer haben. Die andere Einstellung erlaubt veraltete, angreifbare Protokolle und ist nur für echte Windows-2000- und XP-Computer da (Abschnitt~\ref{sec:win2000}).
+Bis zum 31.12.2026 war es umgekehrt: Ältere Pakete haben \ui{Windows-2000-kompatibel} vorausgewählt. Sehen Sie hin, bevor Sie auf \ui{Weiter} klicken.
 \end{achtung}
 Schon falsch gewählt? \prog{dcpromo} erneut starten und \ui{Windows-2000-Kompatibilität aufheben...} wählen. Umgekehrt geht es nicht.
 
@@ -181,10 +182,37 @@ Die Einrichtung dauert einige Minuten, das Protokoll läuft mit. Der Assistent i
 \end{longtab}
 Ein Neustart ist nicht nötig. Starten Sie trotzdem einmal neu: So wissen Sie jetzt und nicht erst beim nächsten Stromausfall, dass alles von selbst hochkommt.
 
-Am Anmeldebildschirm steht danach unter \ui{Anmelden an} auch \prog{FIRMA} zur Wahl. Sehen Sie das Feld nicht, klicken Sie auf \ui{Optionen >{}>}. Ihr Debian-Benutzer funktioniert weiterhin, dazu wählen Sie den Namen des Rechners.
+\subsection*{Mit welchem Konto weiterarbeiten?}\label{sec:welcheskonto}
+Am Anmeldebildschirm steht jetzt unter \ui{Anmelden an} neben dem Namen des Rechners auch \prog{FIRMA} zur Wahl. Sehen Sie das Feld nicht, klicken Sie auf \ui{Optionen >{}>}.
+
+\textbf{Nehmen Sie für alles Weitere in diesem Handbuch Ihren Debian-Benutzer}: \ui{Anmelden an} \prog{srv1}, Name und Kennwort wie bisher. Egal ist die Wahl nicht:
+\begin{longtab}{L{44mm}L{52mm}L{50mm}}{\textbf{Konto} & \textbf{Was es auf diesem Server darf} & \textbf{Wann benutzen?}}
+\textbf{Debian-Benutzer}, etwa \prog{sie} auf \prog{srv1} & alles, nach Eingabe des eigenen Kennworts (\prog{sudo}) & \textbf{zum Einrichten und Verwalten.} Funktioniert auch, wenn die Domäne einmal nicht läuft. \\\addlinespace
+\prog{Administrator} an \prog{FIRMA} & Hier ist es dasselbe wie \prog{root}. Jedes Programm läuft mit vollen Rechten, ohne Nachfrage. & nur, wenn ein Programm oder ein Client ausdrücklich danach fragt, etwa beim Beitritt. Nicht für die tägliche Anmeldung. \\\addlinespace
+andere Domänenkonten, auch \prog{adm-sie} aus \prog{Domain Admins} & nur ansehen. Sie verwalten die Domäne, dürfen auf dem Server selbst aber kein \prog{sudo}. & an Windows-Computern. Auf dem Server erst nach dem Zusatz unten. \\
+\end{longtab}
+Sie brauchen also ab jetzt zwei Kennwörter:
+\begin{tab}{L{74mm}L{74mm}}{\textbf{Gefragt wird} & \textbf{Gemeint ist}}
+beim Start eines Programms, Fenster \emph{Run as root} & das Kennwort Ihres \emph{Debian-Benutzers} \\
+ein Domänenadministrator, \prog{Administrator} oder \prog{FIRMA\textbackslash Administrator} & das Kennwort aus Seite~2 des Assistenten \\
+\end{tab}
+\begin{hinweis}
+\textbf{Stolperstein:} Der Anmeldebildschirm schlägt die zuletzt benutzte Wahl vor, sonst die Domäne. Wird Ihr Kennwort plötzlich abgelehnt, steht unter \ui{Anmelden an} vermutlich \prog{FIRMA}. Dort gibt es Ihren Debian-Benutzer nicht.
+\end{hinweis}
+
+\subsubsection*{Später: Domänenadministratoren auf dem Server zulassen}
+Gibt es mehrere Personen, die den Server betreuen, ist je ein eigenes Konto wie \prog{adm-sie} besser als ein gemeinsamer Debian-Benutzer. Diese Konten legen Sie in Kapitel~\ref{ch:benutzer} an. Damit sie auf dem Server mehr als ansehen dürfen, öffnen Sie einmal:
+\begin{lstlisting}
+sudo visudo -f /etc/sudoers.d/domaene
+\end{lstlisting}
+und tragen diese Zeile ein. Der doppelte Backslash und der einfache vor dem Leerzeichen gehören dazu:
+\begin{lstlisting}
+%FIRMA\\domain\ admins ALL=(ALL:ALL) ALL
+\end{lstlisting}
+\textbf{Testen:} \prog{sudo -l -U 'FIRMA\textbackslash adm-sie'} zeigt am Ende \prog{(ALL : ALL) ALL}. Behalten Sie den Debian-Benutzer trotzdem, er ist Ihr Zugang für den Notfall.
 
 \section{Ergebnis prüfen}
-Nehmen Sie sich diese fünf Minuten. Fehler an dieser Stelle zeigen sich sonst erst beim Beitritt der Clients.
+Melden Sie sich mit Ihrem Debian-Benutzer an und öffnen Sie ein Terminal: \ui{Start\then Ausführen...}, \prog{cmd}. Nehmen Sie sich diese fünf Minuten. Fehler an dieser Stelle zeigen sich sonst erst beim Beitritt der Clients.
 \begin{lstlisting}
 host -t SRV _ldap._tcp.firma.example 127.0.0.1   # findet DNS den Server?
 host debian.org 127.0.0.1                        # klappt die Weiterleitung?
@@ -278,7 +306,7 @@ Tragen Sie bei Option 006 nie zusätzlich den Router oder einen öffentlichen DN
 \begin{firma}{fünf Personen, fünf Konten}
 Clara, David, Fatma, Erik und Georg bekommen je ein Konto. Clara gehört zum Vertrieb, David zur Verwaltung. Sie selbst bekommen zwei: eines zum Arbeiten, eines zum Verwalten.
 \end{firma}
-Alles in diesem Kapitel geschieht in \menuweg{Active Directory-Benutzer und -Computer} (\prog{dsadmin}). Das Programm mit allen Befehlen beschreibt Kapitel~\ref{ch:ad}.
+Angemeldet sind Sie weiterhin mit Ihrem Debian-Benutzer (Abschnitt~\ref{sec:welcheskonto}). Alles in diesem Kapitel geschieht in \menuweg{Active Directory-Benutzer und -Computer} (\prog{dsadmin}). Das Programm mit allen Befehlen beschreibt Kapitel~\ref{ch:ad}.
 
 \section{Ordnung schaffen: Organisationseinheiten}
 An den vorhandenen Behältern \ui{Users} und \ui{Computers} können keine Gruppenrichtlinien hängen. Legen Sie deshalb gleich eigene Organisationseinheiten an. Bewährt hat sich:
