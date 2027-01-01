@@ -262,6 +262,29 @@ int main(int argc, char* argv[]) {
 	{	// Gemeinsame Festplatten
 		ok(hv::owner("san:vm-101-disk-1") == "101" && hv::owner("nfs:101/vm-101-disk-0.raw") == "101" && hv::owner("/dev/mapper/vm-1-x").empty() && hv::owner("san:abc").empty() && hv::owner("none").empty(), "Besitzer eines Volumes");
 		hv::PveConf c = { { "scsi0", "san:vm-7-disk-0,size=32G" }, { "scsi1", "san:vm-7-disk-1,cache=writeback,size=9G" }, { "args", "-foo" } };
+	// Verkleinern an echten Abbildern; ohne sfdisk/sgdisk ausgelassen
+	if (system("command -v sfdisk sgdisk qemu-img qemu-io >/dev/null") == 0) for (const std::string f : { "raw", "qcow2" }) for (const std::string t : { "gpt", "dos" }) {
+		auto sh = [](const hv::Args& a, std::string& o, const std::string& in) {
+			{ FILE* x = fopen("/tmp/hvt.in", "w"); fwrite(in.data(), 1, in.size(), x); fclose(x); }
+			std::string c;
+			for (auto& y : a) { c += "'"; for (char z : y) if (z == '\'') c += "'\\''"; else c += z; c += "' "; }
+			FILE* p = popen((c + "</tmp/hvt.in").c_str(), "r");
+			char b[4096];
+			for (size_t n; (n = fread(b, 1, sizeof b, p)) > 0; ) o.append(b, n);
+			return pclose(p) == 0;
+		};
+		const std::string d = "/tmp/hvt." + f;
+		ok(system(("rm -f /tmp/hvt.r " + d + "; truncate -s 3G /tmp/hvt.r; printf 'label: " + t + "\\n,1G\\n,512M\\n' | sfdisk -q /tmp/hvt.r && qemu-img convert -f raw -O " + f + " /tmp/hvt.r " + d).c_str()) == 0, "Testplatte");
+		std::string o, e, p, b;
+		hv::DiskLayout l;
+		ok(sh(hv::shrinkReadArgs(d, f), o, "") && hv::parseShrinkRead(o, l, e), "Partitionen lesen", e);
+		ok(l.kind == (t == "gpt" ? hv::DiskLayout::GPT : hv::DiskLayout::MBR) && l.size == 3221225472.0 && l.end == 1611661312.0, "Ende der Partitionen");
+		ok(!hv::shrinkProblem(l, 1).empty() && !hv::shrinkProblem(l, 3).empty() && hv::shrinkProblem(l, 2).empty(), "zu klein erkannt");
+		if (t == "gpt") ok(hv::moveGpt(l.head, 2147483648.0, p, b), "GPT umziehen");
+		o.clear();
+		ok(sh(hv::shrinkCutArgs(d, f, 2147483648.0, p.size(), b.size()), o, p + b), "verkleinern", f + " " + t);
+		ok(system(("rm -f /tmp/hvt.r; qemu-img convert -f " + f + " -O raw " + d + " /tmp/hvt.r && [ $(stat -c %s /tmp/hvt.r) = 2147483648 ] && sfdisk -q --verify /tmp/hvt.r >/dev/null" + (t == "gpt" ? " && sgdisk -v /tmp/hvt.r | grep -q 'No problems found'" : "") + "; r=$?; rm -f /tmp/hvt.*; exit $r").c_str()) == 0, "Tabelle danach gültig", f + " " + t);
+	}
 	{
 		hv::PveConf c0 = { { "scsi1", "local:9/vm-9-disk-1.raw,size=10G" }, { "args", "-device x" } };
 		const hv::PveConf c1 = hv::sharePve(c0, "scsi1", "local:9/vm-9-disk-1.raw", "shared-abc");

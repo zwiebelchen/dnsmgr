@@ -179,11 +179,20 @@ private:
 			b.set("order", o);
 			put(now, "boot", b.str());
 		}
+		// Verkleinern: erst nachsehen, was auf der Platte liegt, und fragen
+		std::map<std::string, hv::DiskLayout> cut;
+		for (auto& g : grow) if (now.count(g.first) && g.second * 1073741824.0 < hv::pveSize(Prop(val(old, g.first)).get("size"))) {
+			hv::DiskLayout l;
+			if (!work(this, "Die Partitionen auf " + fx(g.first) + " werden gelesen...", [&] { return p.shrinkInfo(vm, g.first, l, e); })) return fail("Die Festplatte " + g.first + " lässt sich nicht verkleinern.\n\n" + e);
+			if (!(e = hv::shrinkProblem(l, g.second)).empty()) return fail(e);
+			if (!askShrink(this, "Die Festplatte " + g.first, l, g.second)) return false;
+			cut[g.first] = l;
+		}
 		bool stored = false;
 		const bool ok = work(this, "Die Einstellungen werden übernommen...", [&] {
 			if (!p.apply(vm, old, now, wait, e)) return false;
 			stored = true;
-			while (!grow.empty()) { const auto g = *grow.begin(); if (now.count(g.first) && !p.resize(vm, g.first, g.second, e)) { e = "Die Festplatte " + g.first + " ließ sich nicht vergrößern: " + e; return false; } grow.erase(g.first); }
+			while (!grow.empty()) { const auto g = *grow.begin(); if (now.count(g.first) && !(cut.count(g.first) ? p.shrink(vm, cut[g.first], g.second, e) : p.resize(vm, g.first, g.second, e))) { e = "Die Größe der Festplatte " + g.first + " ließ sich nicht ändern: " + e; return false; } grow.erase(g.first); }
 			return true;
 		});
 		// Auch wenn nur das Vergrößern scheitert, ist der Rest schon gespeichert
@@ -574,9 +583,9 @@ private:
 		wrapped(right, fx("Virtuelle Festplatte: " + vol + "\nGröße: " + (d.get("size").empty() ? "unbekannt" : d.get("size"))));
 		const long have = (long)(hv::pveSize(d.get("size")) / 1073741824.0 + 0.999);
 		FXHorizontalFrame* f = row(right);
-		label(f, "&Vergrößern auf:", 110);
+		label(f, "&Größe:", 110);
 		FXTextField* g = field(f, std::to_string(grow.count(key) ? grow[key] : have), 8);
-		label(f, "GB (Verkleinern geht nicht)");
+		label(f, off ? "GB (kleiner: vorher die Partition im Gast verkleinern)" : "GB (verkleinern nur, wenn ausgeschaltet)");
 		FXCheckButton* ds = new FXCheckButton(right, "&Freien Platz an den Speicher zurückgeben (Discard)");
 		ds->setCheck(d.get("discard") == "on");
 		FXCheckButton* sd = new FXCheckButton(right, "Dem Gast als &SSD melden");
@@ -602,8 +611,9 @@ private:
 		button(right, "&Trennen", [=] { remove(key); }, LAYOUT_RIGHT);
 		take = [=] {
 			const long n = atol(g->getText().text());
-			if (n < have) return fail("Eine virtuelle Festplatte lässt sich hier nur vergrößern.");
-			if (n > have) grow[key] = n; else grow.erase(key);
+			if (n < 1 || n > 131072) return fail("Die Größe muss zwischen 1 und 131072 GB liegen.");
+			if (n < have && !off) return fail("Zum Verkleinern muss der virtuelle Computer ausgeschaltet sein.\n\nVerkleinern Sie im Gast zuerst die letzte Partition, fahren Sie ihn dann herunter, und öffnen\nSie dieses Fenster noch einmal.");
+			if (n != have) grow[key] = n; else grow.erase(key);
 			Prop q(d);
 			if (ds->getCheck() != (d.get("discard") == "on")) q.set("discard", ds->getCheck() ? "on" : "");
 			if (sd->getCheck() != (d.get("ssd") == "1")) q.set("ssd", sd->getCheck() ? "1" : "");

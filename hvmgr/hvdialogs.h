@@ -33,6 +33,8 @@ void editDiskWizard(FXWindow* owner, Host& h, const std::string& path = "");
 void inspectDisk(FXWindow* owner, Host& h, std::string path = "");
 bool vmSettings(FXWindow* owner, Host& h, const hv::Vm& vm);
 // Proxmox: eigene Seiten, weil dort Speicher und Schlüssel statt Dateien und XML
+// Fragt vor dem Verkleinern nach; der Text sagt, was auf der Platte liegt
+bool askShrink(FXWindow* owner, const std::string& name, const hv::DiskLayout& l, long gb);
 bool pveSettings(FXWindow* owner, Host& h, const hv::Vm& vm);
 bool pveNewVm(FXWindow* owner, Host& h, std::string& id);
 void pveDvd(FXWindow* owner, Host& h, const hv::Vm& vm, bool eject);

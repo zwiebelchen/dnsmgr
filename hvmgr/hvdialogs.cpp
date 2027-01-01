@@ -295,6 +295,16 @@ bool newVmWizard(FXWindow* owner, Host& h, std::string& id) {
 // ---------------------------------------------------------------------
 // Assistent für neue virtuelle Festplatten
 // ---------------------------------------------------------------------
+bool askShrink(FXWindow* owner, const std::string& name, const hv::DiskLayout& l, long gb) {
+	const std::string to = std::to_string(gb) + " GB";
+	std::string t = name + " wird von " + hv::sizeText(l.size) + " auf " + to + " verkleinert.\n\n";
+	if (l.kind == hv::DiskLayout::EMPTY) t += "Die Festplatte ist am Anfang leer, sie enthält keine Partitionen.";
+	else if (l.kind == hv::DiskLayout::UNKNOWN) t += "ACHTUNG: Auf der Festplatte sind Daten, aber keine lesbare Partitionstabelle. Ob hinter " + to + "\nnoch etwas liegt, lässt sich nicht feststellen. Haben Sie das Dateisystem nicht vorher\nverkleinert, gehen Daten verloren.";
+	else if (l.end <= 0) t += "Die Festplatte hat eine Partitionstabelle, aber keine Partitionen.";
+	else t += "Die letzte Partition endet bei " + hv::sizeText(l.end) + ", abgeschnitten wird nur freier Platz.";
+	return ice2kui::question(owner, MBOX_YES_NO, TITLE, "%s", (t + "\n\nDer Vorgang lässt sich nicht rückgängig machen. Haben Sie eine Sicherung?\n\nMöchten Sie fortfahren?").c_str()) == MBOX_CLICKED_YES;
+}
+
 bool newDiskWizard(FXWindow* owner, Host& h, std::string& result) {
 	Wizard08 w(owner, "Assistent für neue virtuelle Festplatten", icon(owner->getApp(), resico_hv_head), 690, 380);
 	FXVerticalFrame* p = w.page("Vorbereitung");
@@ -376,7 +386,7 @@ bool newDiskWizard(FXWindow* owner, Host& h, std::string& result) {
 // Datenträger bearbeiten und überprüfen
 // ---------------------------------------------------------------------
 void editDiskWizard(FXWindow* owner, Host& h, const std::string& path) {
-	Wizard08 w(owner, "Assistent zum Bearbeiten virtueller Festplatten", icon(owner->getApp(), resico_hv_head), 690, 360);
+	Wizard08 w(owner, "Assistent zum Bearbeiten virtueller Festplatten", icon(owner->getApp(), resico_hv_head), 690, 400);
 	FXVerticalFrame* p = w.page("Datenträger suchen");
 	wrapped(p, "Wo befindet sich die virtuelle Festplattendatei? Der virtuelle Computer, der sie benutzt,\nmuss ausgeschaltet sein.");
 	FXTextField* file = pathRow(w, p, h, "&Pfad:", path, DISKS);
@@ -394,7 +404,10 @@ void editDiskWizard(FXWindow* owner, Host& h, const std::string& path) {
 	wrapped(p, "Kopiert den Inhalt in eine neue Datei mit anderem Format.")->setPadLeft(20);
 	FXRadioButton* grow = new FXRadioButton(p, "&Erweitern");
 	wrapped(p, "Vergrößert die Festplatte. Die Partitionen passen Sie danach im Gast an.")->setPadLeft(20);
-	w.radios({ compact, convert, grow });
+	FXRadioButton* less = new FXRadioButton(p, "&Verkleinern");
+	wrapped(p, "Schneidet freien Platz am Ende ab. Die Partitionen müssen Sie vorher im Gast verkleinern.")->setPadLeft(20);
+	hv::DiskLayout cut;
+	w.radios({ compact, convert, grow, less });
 	p = w.page("Datenträger konfigurieren");
 	FXSwitcher* sw = new FXSwitcher(p, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
 	wrapped(new FXVerticalFrame(sw), "Für das Komprimieren sind keine weiteren Angaben nötig.\n\nAuf dem Datenträger muss kurzzeitig Platz für eine Kopie sein.");
@@ -419,6 +432,12 @@ void editDiskWizard(FXWindow* owner, Host& h, const std::string& path) {
 	w.leave([&] {
 		if (convert->getCheck()) return w.fail(hv::checkPath(trimmed(to->getText())));
 		if (grow->getCheck() && atol(size->getText().text()) * 1073741824.0 <= info.size) return w.fail("Die neue Größe muss über der bisherigen liegen.");
+		if (less->getCheck()) {
+			std::string e;
+			const long g = atol(size->getText().text());
+			if (!work(&w, "Die Partitionen werden gelesen...", [&] { return h.virt->shrinkInfo(trimmed(file->getText()), cut, e); })) return w.fail(e);
+			return w.fail(hv::shrinkProblem(cut, g)) && askShrink(&w, "Die Festplatte", cut, g);
+		}
 		return true;
 	});
 	w.entering([&] { sw->setCurrent(compact->getCheck() ? 0 : convert->getCheck() ? 1 : 2); if (to->getText().empty()) suggest(); now->setText("Aktuelle Größe: " + fx(hv::sizeText(info.size))); });
@@ -428,14 +447,14 @@ void editDiskWizard(FXWindow* owner, Host& h, const std::string& path) {
 		sum->clearItems();
 		sum->appendItem("Datei\t" + file->getText());
 		sum->appendItem("Format\t" + fx(info.format));
-		sum->appendItem(compact->getCheck() ? FXString("Aktion\tKomprimieren") : convert->getCheck() ? "Aktion\tKonvertieren in " + to->getText() : "Aktion\tErweitern auf " + size->getText() + " GB");
+		sum->appendItem(compact->getCheck() ? FXString("Aktion\tKomprimieren") : convert->getCheck() ? "Aktion\tKonvertieren in " + to->getText() : FXString("Aktion\t") + (less->getCheck() ? "Verkleinern" : "Erweitern") + " auf " + size->getText() + " GB");
 	});
 	w.finishing([&] {
 		std::string err;
 		const std::string f = trimmed(file->getText()), t = trimmed(to->getText());
-		const int act = compact->getCheck() ? 0 : convert->getCheck() ? 1 : 2, k = fmt->getCurrentItem();
+		const int act = compact->getCheck() ? 0 : convert->getCheck() ? 1 : less->getCheck() ? 3 : 2, k = fmt->getCurrentItem();
 		const long g = atol(size->getText().text());
-		if (work(&w, "Die virtuelle Festplatte wird bearbeitet...", [&] { return act == 0 ? h.virt->compactImage(f, err) : act == 1 ? h.virt->convertImage(f, t, F[k][1], err) : h.virt->growImage(f, g, err); })) return true;
+		if (work(&w, "Die virtuelle Festplatte wird bearbeitet...", [&] { return act == 0 ? h.virt->compactImage(f, err) : act == 1 ? h.virt->convertImage(f, t, F[k][1], err) : act == 3 ? h.virt->shrink(cut, g, err) : h.virt->growImage(f, g, err); })) return true;
 		fail(&w, "Die virtuelle Festplatte konnte nicht bearbeitet werden.", err);
 		return false;
 	});

@@ -115,6 +115,19 @@ struct SharedDisk {
 	long gb = 0;
 	std::string serial;          // gleich auf allen, daran erkennt sie der Cluster-Assistent
 };
+// --- Verkleinern (shrink.cpp) ---
+struct DiskLayout {
+	enum Kind { UNKNOWN, EMPTY, MBR, GPT } kind = UNKNOWN;    // UNKNOWN: Daten, aber keine lesbare Partitionstabelle
+	double size = 0, end = 0;    // Bytes: ganze Platte, Ende der letzten Partition
+	double tail = 0;             // so viel braucht GPT dahinter
+	std::string head, path, format;
+};
+DiskLayout readLayout(const std::string& head, double size);   // head: das erste MB
+bool moveGpt(const std::string& head, double bytes, std::string& primary, std::string& backup);   // für eine Platte mit bytes
+Args shrinkReadArgs(const std::string& path, const std::string& format);
+Args shrinkCutArgs(const std::string& path, const std::string& format, double bytes, size_t primary, size_t backup);
+bool parseShrinkRead(const std::string& out, DiskLayout& l, std::string& error);
+std::string shrinkProblem(const DiskLayout& l, long gb);       // leer: es geht
 extern const char* const SHARED;                               // Anfang dieser Seriennummern
 bool parseLuns(const std::string& text, std::vector<Lun>& out);
 Args lunCommand();
@@ -189,6 +202,8 @@ public:
 	bool imageInfo(const std::string& path, ImageInfo& i, std::string& error);
 	enum DiskType { DYNAMIC, FIXED, DIFFERENCING };
 	bool createImage(const std::string& path, DiskType t, const std::string& gb, const std::string& parent, std::string& error);
+	bool shrinkInfo(const std::string& path, DiskLayout& l, std::string& error);
+	bool shrink(const DiskLayout& l, long gb, std::string& error);
 	bool growImage(const std::string& path, long gb, std::string& error);
 	bool compactImage(const std::string& path, std::string& error);
 	bool convertImage(const std::string& path, const std::string& target, const std::string& format, std::string& error);
@@ -264,6 +279,9 @@ public:
 	bool conf(const Vm& vm, PveConf& c, std::string& error);
 	// Ändert nur, was sich unterscheidet; pending: gilt erst nach dem Neustart
 	bool apply(const Vm& vm, const PveConf& old, const PveConf& now, std::vector<std::string>& pending, std::string& error);
+	// Erst shrinkInfo, das prüft auch, ob es überhaupt geht; dann fragen, dann shrink
+	bool shrinkInfo(const Vm& vm, const std::string& disk, DiskLayout& l, std::string& error);
+	bool shrink(const Vm& vm, const DiskLayout& l, long gb, std::string& error);
 	bool resize(const Vm& vm, const std::string& disk, long gb, std::string& error);
 	bool nodes(std::vector<std::string>& out, std::string& error);              // erreichbare
 	bool bridges(const std::string& node, std::vector<std::string>& out, std::string& error);

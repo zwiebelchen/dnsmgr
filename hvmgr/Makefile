@@ -9,7 +9,7 @@ LDFLAGS = `fox-config --libs` -lboost_json -lvncclient `pkg-config --libs spice-
 PREFIX = /usr/local
 
 ICONS = res/*/*.png res/*.gif
-SOURCES = hvmgr.cpp hvdialogs.cpp vmconnect.cpp spicelink.cpp pvedialogs.cpp shareddisk.cpp movedialogs.cpp transfer.cpp hvcore.cpp ../common/sysrun/sysrun.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
+SOURCES = hvmgr.cpp hvdialogs.cpp vmconnect.cpp spicelink.cpp pvedialogs.cpp shareddisk.cpp shrink.cpp movedialogs.cpp transfer.cpp hvcore.cpp ../common/sysrun/sysrun.cpp ../common/ui/msgicons.cpp ../common/mmc/mmc.cpp ../common/mmc/mmcicons.cpp
 OBJECTS = $(SOURCES:.cpp=.o)
 DEPS = $(OBJECTS:.o=.d)
 
@@ -35,11 +35,11 @@ res/foxres.h: $(ICONS)
 $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
 
-test_transfer: test_transfer.cpp transfer.o hvcore.o
+test_transfer: test_transfer.cpp transfer.o hvcore.o shrink.o
 	$(CC) -Wall -std=c++17 $^ -lboost_json -lz -o $@
 
 test:
-	$(CC) -Wall -std=c++17 test_hvcore.cpp hvcore.cpp -lboost_json -lz -o test_hvcore && ./test_hvcore
+	$(CC) -Wall -std=c++17 test_hvcore.cpp hvcore.cpp shrink.cpp -lboost_json -lz -o test_hvcore && ./test_hvcore
 
 clean:
 	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_hvcore test_transfer
