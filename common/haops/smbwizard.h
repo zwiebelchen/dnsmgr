@@ -117,7 +117,14 @@ class ClusterWizard : public ice2kui::Wizard08 {
 		if (!some) mmc3::tell(this, TITLE, "Alle Pakete sind schon auf dem neuesten Stand.");
 	}
 
-	static std::string diskId(const boost::json::value& d) { const std::string i = worker::str(d, "uuid"), w = worker::str(d, "id"); return worker::str(d, "path").find("/dev/disk/by-id/") == 0 || worker::str(d, "path").find("/dev/mapper/") == 0 ? worker::str(d, "path") : !w.empty() ? w : i; }
+	// Proxmox und QEMU nennen Platten ohne Seriennummer in jedem Computer gleich
+	// ("...HARDDISK_drive-scsi1"). Gleich heißt dort nicht dieselbe Platte; dann
+	// zählt nur die Kennung des Dateisystems.
+	static bool nameless(const boost::json::value& d) { return worker::str(d, "path").find("QEMU_HARDDISK_drive-") != std::string::npos; }
+	static std::string diskId(const boost::json::value& d) {
+		if (nameless(d)) return worker::str(d, "uuid");
+		const std::string i = worker::str(d, "uuid"), w = worker::str(d, "id"); return worker::str(d, "path").find("/dev/disk/by-id/") == 0 || worker::str(d, "path").find("/dev/mapper/") == 0 ? worker::str(d, "path") : !w.empty() ? w : i;
+	}
 	void fillDisks() {
 		disks.clear();
 		disk->clearItems();
@@ -130,7 +137,7 @@ class ClusterWizard : public ice2kui::Wizard08 {
 			disk->appendItem(ice2kui::fx(worker::str(d, "name") + "\t" + size(d) + "\t" + (fs.empty() ? "Leer" : fs == "ocfs2" ? "OCFS2 (wird übernommen)" : "Enthält Daten: " + fs) + "\t" + worker::str(d, "path")));
 		}
 		if (!disks.empty()) disk->selectRow(0);
-		notes->setText(mmc3::wrap(disks.empty() ? "Kein Datenträger ist auf allen Servern sichtbar. Verbinden Sie dieselbe SAN-LUN mit allen Servern (virtuelle Computer: Hyper-V-Manager, \"Gemeinsame Festplatte...\"), und drücken Sie \"Neu einlesen\"." : "Aufgeführt sind nur Datenträger, die alle Server sehen.", 480));
+		notes->setText(mmc3::wrap(disks.empty() ? "Kein Datenträger ist auf allen Servern sichtbar. Verbinden Sie dieselbe SAN-LUN mit allen Servern (virtuelle Computer: Hyper-V-Manager, \"Gemeinsame Festplatte...\"), und drücken Sie \"Neu einlesen\"." : "Aufgeführt sind nur Datenträger, die alle Server sehen. Virtuelle Festplatten brauchen dafür eine Seriennummer; der Hyper-V-Manager vergibt sie.", 480));
 	}
 	bool leaveStorage() {
 		const int r = disk->currentRow();

@@ -1556,7 +1556,8 @@ void CompMgmt::treeMenu(FXMenuPane* menu) {
 	else if (item == groupsItem) new FXMenuCommand(menu, "Neue &Gruppe...", NULL, this, ID_NEWGROUP);
 	else if (item == sharesItem || item == sharedFoldersItem) {
 		if (item == sharesItem) new FXMenuCommand(menu, "Neue Datei&freigabe...", NULL, this, ID_NEWSHARE);
-		if (ice2kedition::tools() >= ice2kedition::Srv12 && haops::available(haops::Dialog::SMB))
+		// Gibt es im Original nicht. In jeder Oberfläche: Hier liegt der Dateiservercluster.
+		if (haops::available(haops::Dialog::SMB))
 			new FXMenuCommand(menu, "S&MB-Einstellungen...", NULL, this, ID_SMBSETTINGS);
 		// Neu in Server 2003; dort unter "Alle Tasks"
 		// Gibt es im Original erst ab 2003. Hier in jeder Oberfläche: Ohne diesen Weg
@@ -1621,7 +1622,7 @@ void CompMgmt::listMenu(FXMenuPane* menu) {
 		new FXMenuCommand(menu, "Datei&versionen verwalten...", NULL, this, ID_SHAREVERSIONS);
 		new FXMenuSeparator(menu);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_SHAREPROPS);
-		if (ice2kedition::tools() >= ice2kedition::Srv12 && haops::available(haops::Dialog::SMB))
+		if (haops::available(haops::Dialog::SMB))
 			new FXMenuCommand(menu, "S&MB-Einstellungen...", NULL, this, ID_SMBSHARE);
 	} else if (currentNodeKind == NK_SESSIONS && idx < (int)sessions.size()) {
 		contextRow = idx;
