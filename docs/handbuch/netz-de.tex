@@ -812,7 +812,7 @@ Legen Sie später einen Benutzer mit \ui{Kopieren...} an, übernimmt er den Eint
 
 \subsection*{Weg D: Richtlinie \ui{Basisordner für Benutzer festlegen}}
 \begin{achtung}
-\textbf{Der Ordner heißt dann oft \prog{cberg.FIRMA}.} Windows hängt bei dieser Richtlinie den Namen der Domäne an. Der Server legt zugleich \prog{cberg} an, und die Ordnerumleitung schreibt ebenfalls nach \prog{cberg}. \prog{H:} zeigt also auf einen anderen Ordner als \emph{Dokumente}. Stört Sie das, nehmen Sie Weg~A.
+\textbf{Der Ordner heißt dann \prog{cberg.FIRMA}.} Windows hängt bei dieser Richtlinie den Namen der Domäne an, damit sich gleichnamige Benutzer aus verschiedenen Domänen nicht in die Quere kommen. Abschalten lässt sich das nicht. Der Server legt zugleich \prog{cberg} an, und die Ordnerumleitung schreibt ebenfalls nach \prog{cberg}. \prog{H:} zeigt also auf einen anderen Ordner als \emph{Dokumente}. Stört Sie das, nehmen Sie Weg~A.
 \end{achtung}
 \begin{enumerate}
 \item In \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Firma} aufklappen. \textbf{Rechtsklick} auf die OU \prog{Computer}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}. Es ist die OU mit den \emph{Computern}, nicht die mit den Benutzern.
@@ -1026,6 +1026,14 @@ robocopy C:\Users\cberg\Desktop \\srv2\Benutzer$\cberg\Desktop /E /XJ /XF deskto
 \begin{achtung}
 Ohne den Haken bleiben die alten Dateien \emph{jedes} Benutzers, der an dem Computer schon gearbeitet hat, auf \prog{C:}. Sie sind nicht weg, aber in \emph{Dokumente} nicht mehr zu sehen. Kopieren Sie sie vorher wie in Schritt~1. Für Benutzer, die sich zum ersten Mal anmelden, macht der Haken keinen Unterschied.
 \end{achtung}
+
+\textbf{Nur ein Testkonto ohne wichtige Dateien?} Dann geht es kürzer: das lokale Profil löschen. \textbf{Alles, was Clara an diesem Computer auf \prog{C:\textbackslash Users\textbackslash cberg} hat, ist danach weg.}
+\begin{enumerate}
+\item Clara abmelden, als Administrator anmelden.
+\item \key{Windows}+\key{R}, \prog{sysdm.cpl}, Reiter \emph{Erweitert}, im Rahmen \emph{Benutzerprofile} auf \emph{Einstellungen...}
+\item \prog{FIRMA\textbackslash cberg} markieren, \emph{Löschen}.
+\item Clara wieder anmelden. Windows legt das Profil neu an und leitet sofort um.
+\end{enumerate}
 
 Legen Sie in den Ordnern der Benutzer nichts mit \prog{sudo} an. Zum Ausprobieren speichern Sie als Clara unter Windows.
 
