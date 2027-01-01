@@ -105,9 +105,9 @@ Dies unterstützt SMB-Remote-Snapshots, nicht den vollständigen lokalen Windows
 
 % ---------------------------------------------------------------------
 \section{SMB-Einstellungen (Computerverwaltung)}\label{sec:smb}
-\steckbrief{Verschlüsselt Freigaben, sperrt alte Clients aus und richtet den ausfallsicheren Dateiserver ein.}{\menuweg{Computerverwaltung}, dann \ui{Freigegebene Ordner\then SMB-Einstellungen...}}{compmgmt --smb-settings}{ab \prog{tools=srv12}}{Samba; für den Cluster Samba 4.25, CTDB, OCFS2}
+\steckbrief{Verschlüsselt Freigaben, sperrt alte Clients aus und richtet den ausfallsicheren Dateiserver ein.}{\menuweg{Computerverwaltung}, dann \ui{Freigegebene Ordner\then SMB-Einstellungen...}}{compmgmt --smb-settings}{alle Versionen}{Samba; für den Cluster Samba 4.25, CTDB, OCFS2}
 \shot[0.85]{smbfreigaben}{Verschlüsselung je Freigabe}
-Ab \prog{tools=srv12}: in der Computerverwaltung \ui{Freigegebene Ordner} markieren und \ui{SMB-Einstellungen...} wählen, oder dasselbe im Kontextmenü einer Freigabe.
+In der Computerverwaltung links \textbf{Rechtsklick} auf \ui{Freigegebene Ordner} und \ui{SMB-Einstellungen...} wählen, oder dasselbe im Kontextmenü einer Freigabe.
 \begin{tab}{L{45mm}L{105mm}}{\textbf{Einstellung} & \textbf{Wo}}
 Verschlüsselung & Für alle Freigaben unter \ui{Einstellungen ändern...}, für eine einzelne unter \ui{Freigaben}. \ui{Immer} weist Clients ohne SMB 3 ab. \\\addlinespace
 Nur SMB 3.0 und neuer & \ui{Einstellungen ändern...}. Sperrt Windows 7, Server 2008 R2 und älter aus. \\\addlinespace
