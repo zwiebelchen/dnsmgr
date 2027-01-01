@@ -256,7 +256,6 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	moveBtn = btn(r, "Daten &umziehen...", [this] { moveData(); });
 	dropBtn = btn(r, "Alte Daten lös&chen...", [this] { dropOld(); });
 	verBtn = btn(r, "Datei&versionen...", [this] { versions(); });
-	btn(r, "Remote-VSS (FSRVP)...", [this] { VssDialog(this).execute(PLACEMENT_OWNER); reload(); });
 	note = text(this, " \n ");
 	FXVerticalFrame* g = group(this, "Schattenkopien des ausgewählten Volumes", LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	r = row(g, LAYOUT_FILL_X | LAYOUT_FILL_Y);
@@ -264,6 +263,9 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	FXVerticalFrame* c = new FXVerticalFrame(r, PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 0,6);
 	newBtn = btn(c, "&Jetzt erstellen", [this] { create1(); });
 	delBtn = btn(c, "Jetzt &löschen", [this] { delete1(); });
+	r = row(this);
+	btn(r, "&Remote-VSS (FSRVP)...", [this] { remoteVss(); });
+	label(r, "nur für Windows-Sicherungsprogramme im Netz");
 	for (FXButton* b : { onBtn, offBtn, setBtn, newBtn, delBtn, moveBtn, dropBtn, verBtn }) b->disable();
 }
 
@@ -429,6 +431,19 @@ void Panel::versions() {
 	if (d.v.on && !now.on) information(this, MBOX_OK, "Dateiversionen", "Ab jetzt wird jede gespeicherte Änderung auf %s archiviert.\n\nDer Stand von vor der ersten Änderung steckt in der letzten Schattenkopie.", v.mount.c_str());
 }
 
+void Panel::remoteVss() {
+	std::string out, e;
+	if (root({ "sh", "-c", "command -v snapper" }, "", out, e) != 0) {
+		if (question(this, MBOX_YES_NO, "Remote-VSS (FSRVP)",
+			"Damit fordern Windows-Sicherungsprogramme über das Netz eigene Schnappschüsse an.\n"
+			"Für Schattenkopien und Vorgängerversionen brauchen Sie es nicht.\n\n"
+			"Es fehlt das Paket \"snapper\". Möchten Sie es jetzt installieren?") != MBOX_CLICKED_YES) return;
+		if (!action("Remote-VSS (FSRVP)", [&](std::string& err) { return root({ "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "snapper" }, "", out, err) == 0; })) return;
+	}
+	VssDialog(this).execute(PLACEMENT_OWNER);
+	reload();
+}
+
 void Panel::create1() {
 	Volume* c = current();
 	if (!c) return;
@@ -452,7 +467,7 @@ public:
 	ConfigureDialog(FXWindow* owner) : Dlg(owner, TITLE) {
 		button(buttons(), "Schließen", [this] { finish(true); }, BUTTON_DEFAULT | BUTTON_INITIAL);
 		panel = new Panel(this);
-		setWidth(545); setHeight(500);
+		setWidth(545); setHeight(535);
 	}
 	virtual void create() { Dlg::create(); panel->loadOnce(); }
 };

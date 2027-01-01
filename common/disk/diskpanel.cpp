@@ -1748,7 +1748,7 @@ public:
 			shadowTab = tabs->numChildren() / 2;
 			new FXTabItem(tabs, "Schattenkopien", NULL);
 			shadowPanel = new shadow::Panel(new FXVerticalFrame(tabs, FRAME_RAISED | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,10,10), sg.mountpoint);
-			setHeight(540);
+			setHeight(575);
 		}
 	}
 	long onTabs(FXObject*, FXSelector, void* ptr) {

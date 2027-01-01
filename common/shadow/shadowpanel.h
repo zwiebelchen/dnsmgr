@@ -30,6 +30,7 @@ class Panel : public FXVerticalFrame {
 	void turnOff();
 	void settings();
 	void versions();
+	void remoteVss();
 	void create1();
 	void delete1();
 public:
