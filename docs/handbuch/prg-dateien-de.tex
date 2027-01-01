@@ -80,7 +80,7 @@ Ohne Kerberos prüft NFS kein Kennwort: Der Server glaubt dem Client die Benutze
 \end{achtung}
 
 \subsection*{Schattenkopien (ab 2003)}\label{sec:schattenkopien}
-Schattenkopien halten den Inhalt freigegebener Ordner zu festen Zeiten fest. Benutzer holen gelöschte oder überschriebene Dateien damit selbst zurück: im Explorer Rechtsklick auf Datei oder Ordner, \ui{Eigenschaften}, Register \ui{Vorherige Versionen}. Windows 2000 und XP brauchen dafür den \emph{Shadow Copy Client} von Microsoft.
+Schattenkopien halten den Inhalt freigegebener Ordner zu festen Zeiten fest. Benutzer holen gelöschte oder überschriebene Dateien damit selbst zurück: im Explorer Rechtsklick auf Datei oder Ordner, \ui{Eigenschaften}, Register \ui{Vorgängerversionen} (bis Windows 7 \ui{Vorherige Versionen}). Den ganzen Weg mit Umzug auf btrfs und Test zeigt Abschnitt~\ref{sec:vorversionen}. Windows 2000 und XP brauchen dafür den \emph{Shadow Copy Client} von Microsoft.
 \begin{enumerate}
 \item Versionsschalter auf \prog{tools=srv03} oder höher stellen (Abschnitt~\ref{sec:edition}).
 \item Rechtsklick auf \ui{Freigegebene Ordner}, \ui{Schattenkopien konfigurieren...}. Dasselbe Register steht in \prog{diskmgmt} in den Eigenschaften eines Volumes.

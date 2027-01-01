@@ -271,7 +271,7 @@ Alles Weitere, auch wer was darf: Abschnitt~\ref{sec:remoteapp}.
 
 \rezept{Eine gelöschte Datei zurückholen}
 \begin{enumerate}
-\item \textbf{Selbst, mit Schattenkopien:} im Explorer Rechtsklick auf den Ordner, \ui{Eigenschaften\then Vorherige Versionen}, Zeitpunkt öffnen, Datei herauskopieren.
+\item \textbf{Selbst, mit Schattenkopien:} im Explorer Rechtsklick auf den Ordner, \emph{Eigenschaften\then Vorgängerversionen}, Zeitpunkt öffnen, Datei herauskopieren. Geht nur, wenn Sie Abschnitt~\ref{sec:vorversionen} erledigt haben.
 \item \textbf{Aus der Sicherung:} \prog{ntbackup}, \ui{Wiederherstellungs-Assistent}, Datum, Datei ankreuzen, \ui{Alternativer Bereich}. Dann an die richtige Stelle kopieren.
 \end{enumerate}
 
@@ -317,7 +317,7 @@ Bei \prog{sfdisk} entscheidet die Reihenfolge: links die \emph{gesunde}, rechts 
 \end{achtung}
 
 \rezept{Schattenkopien einschalten}
-Braucht btrfs oder LVM mit Thin-Pool und \prog{tools=srv03}. \prog{compmgmt}, \ui{Freigegebene Ordner}, \ui{Schattenkopien konfigurieren...}, Volume wählen, \ui{Aktivieren}. \textbf{Test:} Datei ändern, nächste Kopie abwarten oder sofort erstellen, \ui{Vorherige Versionen} ansehen.
+Schritt für Schritt in Abschnitt~\ref{sec:vorversionen}. Die Daten müssen auf btrfs oder in einem LVM-Thin-Pool liegen.
 
 \rezept{Die Platte läuft voll}
 \begin{enumerate}
