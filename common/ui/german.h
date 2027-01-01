@@ -71,7 +71,13 @@ class Session {
 		for (FXWindow* c = w->getFirst(); c; c = c->getNext()) forget(c);
 	}
 public:
-	Session(FXApp& a) : app(a) { app.setTranslator(new German(&app)); }
+	// FOX erwartet den zweiten Klick nach 400 ms, Windows lässt 500 ms Zeit. Wer
+	// "clickspeed" selbst eingestellt hat, behält es (nach FXApp::init() gelesen).
+	Session(FXApp& a) : app(a) {
+		app.setTranslator(new German(&app));
+		app.setClickSpeed(500);
+		app.reg().deleteEntry("SETTINGS", "clickspeed");
+	}
 	~Session() { forget(app.getRootWindow()); }
 };
 

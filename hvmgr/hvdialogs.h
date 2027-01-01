@@ -54,4 +54,4 @@ bool replicaVm(FXWindow* owner, Host& h, const std::vector<Host*>& peers, const 
 bool browseFile(FXWindow* owner, const Host& h, FXTextField* f, const char* patterns);
 
 // Fenster "Verbindung mit virtuellem Computer"
-int vmConnect(FXApp& app, const std::string& id);
+int vmConnect(FXApp& app, const std::string& id, const std::string& name = "");

@@ -19,7 +19,12 @@ using ice2kui::fx;
 inline std::string self() {
 	char b[4096];
 	const ssize_t n = readlink("/proc/self/exe", b, sizeof b - 1);
-	return n > 0 ? std::string(b, n) : "";
+	std::string s = n > 0 ? std::string(b, n) : "";
+	// Nach einer Aktualisierung heißt das laufende Programm "... (deleted)";
+	// unter dem alten Namen liegt dann die neue Fassung.
+	const size_t d = s.rfind(" (deleted)");
+	if (d != std::string::npos && d + 10 == s.size()) s.resize(d);
+	return s;
 }
 
 // ---------------------------------------------------------------------

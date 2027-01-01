@@ -262,6 +262,15 @@ int main(int argc, char* argv[]) {
 	{	// Gemeinsame Festplatten
 		ok(hv::owner("san:vm-101-disk-1") == "101" && hv::owner("nfs:101/vm-101-disk-0.raw") == "101" && hv::owner("/dev/mapper/vm-1-x").empty() && hv::owner("san:abc").empty() && hv::owner("none").empty(), "Besitzer eines Volumes");
 		hv::PveConf c = { { "scsi0", "san:vm-7-disk-0,size=32G" }, { "scsi1", "san:vm-7-disk-1,cache=writeback,size=9G" }, { "args", "-foo" } };
+	{
+		hv::PveConf c0 = { { "scsi1", "local:9/vm-9-disk-1.raw,size=10G" }, { "args", "-device x" } };
+		const hv::PveConf c1 = hv::sharePve(c0, "scsi1", "local:9/vm-9-disk-1.raw", "shared-abc");
+		ok(hv::isShared(hv::PveProp(c1.at("scsi1"))) && c1.at("args") != "-device x", "gemeinsam gesetzt");
+		ok(hv::unsharePve(c1, "scsi1") == c0, "gemeinsam zurückgenommen");
+		std::vector<hv::SharedUse> u;
+		hv::parseShared("/etc/pve/nodes/pve1/qemu-server/116.conf|scsi2: san:vm-9-disk-1,serial=shared-abc,size=1G\n/etc/pve/nodes/a/qemu-server/1.conf|description: serial=shared-x\n", u);
+		ok(u.size() == 1 && u[0].node == "pve1" && u[0].number == "116" && u[0].key == "scsi2", "gemeinsame im Cluster gelesen");
+	}
 		hv::PveConf n = hv::sharePve(c, "scsi1", "san:vm-7-disk-1", "shared-1");
 		ok(n["scsi1"] == "san:vm-7-disk-1,size=9G,serial=shared-1,backup=0" && n["args"] == "-foo -global scsi-hd.share-rw=on" && n["scsi0"] == c["scsi0"], "Proxmox: teilen", n["scsi1"] + " " + n["args"]);
 		ok(hv::sharePve(n, "scsi1", "san:vm-7-disk-1", "shared-1") == n, "Proxmox: zweimal teilen ändert nichts");

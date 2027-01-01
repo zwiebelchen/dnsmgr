@@ -47,6 +47,14 @@ static const std::vector<std::pair<std::string, std::string> > OS = {
 	{ "l26", "Linux (Kernel 2.6 bis 6.x)" }, { "win11", "Windows 11, Server 2022/2025" }, { "win10", "Windows 10, Server 2016/2019" }, { "win8", "Windows 8, Server 2012" }, { "win7", "Windows 7, Server 2008 R2" },
 	{ "w2k8", "Windows Vista, Server 2008" }, { "w2k3", "Windows Server 2003" }, { "wxp", "Windows XP" }, { "w2k", "Windows 2000" }, { "l24", "Linux (Kernel 2.4)" }, { "solaris", "Solaris" }, { "other", "Anderes" } };
 
+// Nur Dateien haben eine Wahl; LVM, ZFS und Ceph speichern immer raw
+static void fillFormats(FXListBox* l, bool files) {
+	l->clearItems();
+	if (files) { l->appendItem("qcow2 (wächst mit dem Inhalt, kann Snapshots)"); l->appendItem("raw (schneller, ohne Snapshots)"); }
+	else l->appendItem("raw (gibt dieser Speicher vor)");
+	l->setNumVisible(l->getNumItems());
+}
+
 // ---------------------------------------------------------------------
 // Einstellungen
 // ---------------------------------------------------------------------
@@ -109,7 +117,7 @@ private:
 	void select(FXTreeItem* i) { tree->killSelection(); tree->setCurrentItem(i); tree->selectItem(i); tree->makeItemVisible(i); showItem(i); }
 	static std::string diskSize(const Prop& d) { const std::string s = d.get("size"); return !s.empty() ? s : d.get("").find(':') != std::string::npos && isdigit((unsigned char)d.get("")[d.get("").find(':') + 1]) ? "neu, " + d.get("").substr(d.get("").find(':') + 1) + "G" : ""; }
 
-	static bool shared(const Prop& d) { return d.get("serial").compare(0, strlen(hv::SHARED), hv::SHARED) == 0; }
+	static bool shared(const Prop& d) { return hv::isShared(d); }
 
 	void fill() {
 		tree->clearItems();
@@ -224,7 +232,7 @@ private:
 			button(right, "&Hinzufügen", [=] {
 				const int k = l->currentRow();
 				if (k == 4) {
-					if (ice2kui::question(this, MBOX_OK_CANCEL, TITLE, "Eine gemeinsame Festplatte hängt an mehreren virtuellen Computern zugleich. Dafür gibt es einen\nAssistenten.\n\nDieses Fenster wird geschlossen und der Assistent geöffnet. Änderungen, die Sie hier noch nicht\nübernommen haben, gehen verloren.") == MBOX_CLICKED_OK) { g_sharedWanted = true; finish(false); }
+					if (ice2kui::question(this, MBOX_OK_CANCEL, TITLE, "Der Assistent legt eine gemeinsame Festplatte an oder hängt eine vorhandene an diesen\nvirtuellen Computer. Weitere Computer können Sie jederzeit später anhängen.\n\nDieses Fenster wird geschlossen und der Assistent geöffnet. Änderungen, die Sie hier noch nicht\nübernommen haben, gehen verloren.") == MBOX_CLICKED_OK) { g_sharedWanted = true; finish(false); }
 					return;
 				}
 				const std::string n = k == 0 ? hv::freeKey(now, "scsi") : k == 1 ? (hv::freeKey(now, "ide").empty() ? hv::freeKey(now, "sata") : hv::freeKey(now, "ide")) : hv::freeKey(now, k == 2 ? "net" : "serial");
@@ -489,7 +497,19 @@ private:
 		}
 		}
 	}
-	static std::string newDisk(const hv::Storage& s, long size) { return s.id + ":" + std::to_string(size) + (onFiles(s.type) ? ",format=qcow2" : "") + ",iothread=1"; }
+	static std::string newDisk(const hv::Storage& s, long size, bool raw = false) { return s.id + ":" + std::to_string(size) + (onFiles(s.type) ? raw ? ",format=raw" : ",format=qcow2" : "") + ",iothread=1"; }
+
+	void convert(const std::string& key, const std::string& to) {
+		if (take && !take()) return;
+		if (now != old || !grow.empty()) { ice2kui::information(this, MBOX_OK, TITLE, "Es gibt noch nicht übernommene Änderungen. Klicken Sie zuerst auf \"Übernehmen\"."); return; }
+		if (ice2kui::question(this, MBOX_YES_NO, TITLE, "%s", ("Die Festplatte " + key + " wird in das Format " + to + " umgewandelt. Der Inhalt bleibt erhalten.\n\nProxmox legt dafür zuerst eine vollständige Kopie an; solange braucht der Speicher Platz für\nbeide. Das geht auch, während der virtuelle Computer läuft.\n\nMöchten Sie fortfahren?").c_str()) != MBOX_CLICKED_YES) return;
+		std::string e, x;
+		const bool ok = work(this, "Die Festplatte wird umgewandelt...", [&] { return p.convert(vm, key, to, e); });
+		Conf c;
+		if (p.conf(vm, c, x)) { old = now = c; saved = true; }
+		rebuild();
+		if (!ok) fail("Die Festplatte konnte nicht umgewandelt werden.\n\n" + e);
+	}
 
 	void diskPage(const std::string& key) {
 		const Prop d(val(now, key));
@@ -512,15 +532,41 @@ private:
 			const std::string bus = key.substr(0, key.find_first_of("0123456789"));
 			const std::vector<std::pair<std::string, std::string> > bv = { { "scsi", "SCSI (schnell, braucht Treiber unter Windows)" }, { "virtio", "VirtIO Block" }, { "sata", "SATA" }, { "ide", "IDE (alte Systeme)" } };
 			FXListBox* b = choice(f, bv, bus, LAYOUT_FILL_X);
+			f = row(right);
+			label(f, "&Format:", 90);
+			FXListBox* fm = choice(f, {}, "", LAYOUT_FILL_X);
+			FXCheckButton* sh = new FXCheckButton(right, "Von &mehreren virtuellen Computern benutzen (gemeinsame Festplatte)");
+			sh->setCheck(shared(d));
+			FXLabel* why = wrapped(right, " \n \n ");
+			const std::shared_ptr<int> files(new int(-1));
+			auto formats = [=] {
+				const int is = onFiles(stores[l->getCurrentItem()].type);
+				if (is != *files) {
+					fillFormats(fm, is);
+					if (*files < 0 && is && d.get("format") == "raw") fm->setCurrentItem(1);
+					*files = is;
+				}
+				if (sh->getCheck()) { b->setCurrentItem(0); if (is) fm->setCurrentItem(1); }
+				setOn(fm, is && !sh->getCheck());
+				setOn(b, !sh->getCheck());
+				const hv::Storage& s = stores[l->getCurrentItem()];
+				why->setText(!sh->getCheck() ? FXString(" \n \n ") : fx("Weitere Computer hängen Sie später an: Aktion, \"Gemeinsame Festplatte...\".\n" + std::string(s.shared ? "\"" + s.id + "\" erreichen alle Knoten des Clusters, auf denen der Speicher eingerichtet ist." : "\"" + s.id + "\" gibt es nur auf " + vm.node + ". Alle beteiligten Computer müssen dort laufen.") + "\nDarauf gehört ein Clusterdateisystem wie OCFS2, nie NTFS oder ext4."));
+			};
+			l->setTarget(on(formats, SEL_COMMAND));
+			sh->setTarget(on(formats, SEL_COMMAND));
+			formats();
 			button(right, "&Entfernen", [=] { remove(key); }, LAYOUT_RIGHT);
 			take = [=] {
 				const long n = atol(g->getText().text());
 				if (n < 1 || n > 131072) return fail("Die Größe muss zwischen 1 und 131072 GB liegen.");
 				const std::string t = bv[b->getCurrentItem()].first;
-				std::string x = newDisk(stores[l->getCurrentItem()], n), k = key;
+				std::string x = newDisk(stores[l->getCurrentItem()], n, fm->getCurrentItem() == 1), k = key;
 				if (t != "scsi" && t != "virtio") x.erase(x.find(",iothread=1"));
-				if (t != bus) { k = hv::freeKey(now, t); if (k.empty()) return fail("An diesem Anschluss ist kein Platz mehr frei."); now.erase(key); }
+				if (t != bus) { k = hv::freeKey(now, t); if (k.empty()) return fail("An diesem Anschluss ist kein Platz mehr frei."); }
+				if (shared(d)) now = hv::unsharePve(now, key);
+				if (k != key) now.erase(key);
 				now[k] = x;
+				if (sh->getCheck()) now = hv::sharePve(now, k, Prop(x).get(""), shared(d) ? d.get("serial") : hv::SHARED + hv::randomPassword().substr(0, 8));
 				return true;
 			};
 			return;
@@ -538,6 +584,19 @@ private:
 		if (is(key, "virtio")) setOn(sd, false);
 		FXCheckButton* bk = new FXCheckButton(right, "Bei Sicherungen &einschließen");
 		bk->setCheck(d.get("backup") != "0");
+		const std::string format = vol.size() > 6 && vol.compare(vol.size() - 6, 6, ".qcow2") == 0 ? "qcow2" : vol.size() > 4 && vol.compare(vol.size() - 4, 4, ".raw") == 0 ? "raw" : "";
+		const bool boots = (";" + Prop(val(now, "boot")).get("order") + ";").find(";" + key + ";") != std::string::npos || val(now, "bootdisk") == key;
+		const char* no = format == "qcow2" ? "erst im Format raw" : !is(key, "scsi") ? "nur am Anschluss SCSI" : boots && !shared(d) ? "nicht die Startfestplatte" : NULL;
+		FXCheckButton* sh = new FXCheckButton(right, "Von &mehreren virtuellen Computern benutzen (gemeinsame Festplatte)" + FXString(no ? fx(std::string(" - ") + no) : ""));
+		sh->setCheck(shared(d));
+		if (no) setOn(sh, false);
+		if (!format.empty()) {
+			const std::string to = format == "raw" ? "qcow2" : "raw";
+			FXHorizontalFrame* q = row(right);
+			label(q, "Format: " + fx(format) + (format == "raw" ? "  (schnell, ohne Snapshots)" : "  (wächst mit dem Inhalt, kann Snapshots)"));
+			FXButton* cv = button(q, ("In " + to + " &umwandeln...").c_str(), [=] { convert(key, to); }, LAYOUT_RIGHT);
+			if (shared(d)) setOn(cv, false);
+		}
 		if (shared(d)) wrapped(right, "Mehrere virtuelle Computer benutzen diese Festplatte zugleich. Darauf gehört ein\nClusterdateisystem wie OCFS2, nie NTFS oder ext4. Sichern Sie die Dateien darin vom\nGast aus. \"Trennen\" entfernt sie nur hier, der Inhalt bleibt erhalten.");
 		else wrapped(right, "\"Trennen\" nimmt die Festplatte aus dem virtuellen Computer. Ihr Inhalt bleibt erhalten;\nsie steht danach unter \"Nicht angeschlossen\".");
 		button(right, "&Trennen", [=] { remove(key); }, LAYOUT_RIGHT);
@@ -550,6 +609,8 @@ private:
 			if (sd->getCheck() != (d.get("ssd") == "1")) q.set("ssd", sd->getCheck() ? "1" : "");
 			if (bk->getCheck() != (d.get("backup") != "0")) q.set("backup", bk->getCheck() ? "" : "0");
 			now[key] = q.str();
+			if (sh->getCheck() && !shared(d)) now = hv::sharePve(now, key, vol, hv::SHARED + hv::randomPassword().substr(0, 8));
+			if (!sh->getCheck() && shared(d)) now = hv::unsharePve(now, key);
 			return true;
 		};
 	}
@@ -705,8 +766,17 @@ bool pveNewVm(FXWindow* owner, Host& h, std::string& id) {
 	label(r, "&Größe:", 80);
 	FXTextField* size = field(r, "32", 8);
 	label(r, "GB");
+	r = row(f1);
+	label(r, "&Format:", 80);
+	FXListBox* fmt1 = choice(r, {}, "", LAYOUT_FILL_X);
+	int filesNow = -1;
 	FXRadioButton* later = new FXRadioButton(g, "Virtuelle Festplatte &später anfügen");
-	auto diskOn = [&] { setOn(f1, make->getCheck() || uefi->getCheck() || tpm->getCheck()); setOn(size, make->getCheck()); };
+	auto diskOn = [&] { setOn(f1, make->getCheck() || uefi->getCheck() || tpm->getCheck()); setOn(size, make->getCheck());
+		const bool is = !stores.empty() && onFiles(stores[store->getCurrentItem()].type);
+		if (is != filesNow) fillFormats(fmt1, (filesNow = is) != 0);
+		setOn(fmt1, make->getCheck() && is); };
+	store->setTarget(w.on(diskOn));
+	store->setSelector(0);
 	w.radios({ make, later }, diskOn);
 	w.entering(diskOn);
 	w.leave([&] {
@@ -731,7 +801,7 @@ bool pveNewVm(FXWindow* owner, Host& h, std::string& id) {
 		Conf c;
 		const bool plain = drv->getCheck();
 		const hv::Storage s = stores.empty() ? hv::Storage() : stores[store->getCurrentItem()];
-		const std::string fmt = onFiles(s.type) ? ",format=qcow2" : "";
+		const std::string fmt = onFiles(s.type) ? ",format=qcow2" : "", dfmt = onFiles(s.type) && fmt1->getCurrentItem() == 1 ? ",format=raw" : fmt;
 		c["name"] = trimmed(name->getText());
 		c["ostype"] = OS[os->getCurrentItem()].first;
 		c["memory"] = trimmed(mem->getText());
@@ -743,7 +813,7 @@ bool pveNewVm(FXWindow* owner, Host& h, std::string& id) {
 		if (uefi->getCheck()) { c["bios"] = "ovmf"; c["machine"] = "q35"; c["efidisk0"] = s.id + ":1,efitype=4m" + (secure->getCheck() ? ",pre-enrolled-keys=1" : ",pre-enrolled-keys=0") + fmt; }
 		if (tpm->getCheck()) { c["machine"] = "q35"; c["tpmstate0"] = s.id + ":1,version=v2.0"; }
 		const std::string disk = plain ? "sata0" : "scsi0";
-		if (make->getCheck()) c[disk] = s.id + ":" + std::to_string(atol(size->getText().text())) + fmt + (plain ? "" : ",iothread=1");
+		if (make->getCheck()) c[disk] = s.id + ":" + std::to_string(atol(size->getText().text())) + dfmt + (plain ? "" : ",iothread=1");
 		c["ide2"] = (iiso->getCheck() && !iv.empty() ? iv[iso->getCurrentItem()].first : "none") + ",media=cdrom";
 		c["net0"] = std::string(plain ? "e1000" : "virtio");
 		if (!bv[net->getCurrentItem()].first.empty()) c["net0"] += ",bridge=" + bv[net->getCurrentItem()].first;

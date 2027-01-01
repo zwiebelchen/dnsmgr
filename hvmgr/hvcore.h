@@ -240,6 +240,10 @@ void fromPve(const PveConf& p, Config& c);                     // für den Umzug
 PveConf toPve(const Config& c);                                // ohne Festplatten und Netzwerk
 // Hängt ein Volume als gemeinsame Festplatte an key
 PveConf sharePve(const PveConf& c, const std::string& key, const std::string& volume, const std::string& serial);
+PveConf unsharePve(const PveConf& c, const std::string& key);   // gehört wieder nur diesem Computer
+bool isShared(const PveProp& disk);
+struct SharedUse { std::string number, node, key, prop; };      // wer eine gemeinsame Festplatte hat
+bool parseShared(const std::string& text, std::vector<SharedUse>& out);
 std::string owner(const std::string& volume);                  // "san:vm-101-disk-1" -> 101
 
 class Proxmox : public Backend {
@@ -271,8 +275,13 @@ public:
 	bool freeVolume(const std::string& node, const std::string& volume, std::string& error);
 	// Befehl auf dem Knoten, auf dem der Computer liegt (sonst wie angegeben)
 	bool onNode(const std::string& node, const Args& a, Args& out, std::string& error);
+	// Bild des Gasts als PNG oder PPM; image bleibt leer, wenn er keinen Bildschirm hat
+	bool screenshot(const Vm& vm, std::string& image, std::string& error);
 	bool hostInfo(const std::string& node, long& memory, int& cpus, std::string& error);
 	bool luns(const std::string& node, std::vector<Lun>& out, std::string& error);
+	bool sharedDisks(std::vector<SharedUse>& out, std::string& error);           // im ganzen Cluster
+	// Festplattendatei im selben Speicher umwandeln, auch im Betrieb; format: raw, qcow2
+	bool convert(const Vm& vm, const std::string& key, const std::string& format, std::string& error);
 	// done: Computer, die die Platte schon haben, auch wenn es danach scheitert
 	bool share(const std::vector<Vm>& vms, SharedDisk& d, std::vector<std::string>& done, std::string& error);
 	// Andere Computer, die Festplatten von vm mitbenutzen

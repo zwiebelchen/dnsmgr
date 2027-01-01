@@ -31,7 +31,8 @@ bool work(FXWindow* owner, const FXString& what, std::function<bool()> fn) {
 	bool ok = false;
 	const bool was = g_busy;
 	g_busy = true;
-	std::thread t([&] { ok = fn(); done = true; });
+	remote::State* at = remote::stateHere();
+	std::thread t([&, at] { remote::stateHere() = at; ok = fn(); done = true; });
 	// Kurzes geht ohne Fenster
 	for (int i = 0; i < 20 && !done; i++) usleep(20000);
 	if (!done) {
@@ -297,7 +298,7 @@ bool newVmWizard(FXWindow* owner, Host& h, std::string& id) {
 bool newDiskWizard(FXWindow* owner, Host& h, std::string& result) {
 	Wizard08 w(owner, "Assistent für neue virtuelle Festplatten", icon(owner->getApp(), resico_hv_head), 690, 380);
 	FXVerticalFrame* p = w.page("Vorbereitung");
-	wrapped(p, "Dieser Assistent unterstützt Sie beim Erstellen einer neuen virtuellen Festplatte.\n\nDie Dateien haben das Format qcow2. Es wächst mit dem Inhalt und kann " + fx(wordSnapshot(true)) + "\nspeichern. Andere Formate (VHD, VHDX, VMDK) wandelt \"Datenträger bearbeiten\" um.");
+	wrapped(p, "Dieser Assistent unterstützt Sie beim Erstellen einer neuen virtuellen Festplatte.\n\nDas Format qcow2 wächst mit dem Inhalt und kann " + fx(wordSnapshot(true)) + " speichern. raw ist etwas\nschneller und die Voraussetzung für gemeinsame Festplatten. Andere Formate (VHD, VHDX, VMDK) wandelt \"Datenträger bearbeiten\" um.");
 	p = w.page("Datenträgertyp auswählen");
 	wrapped(p, "Welche Art von virtueller Festplatte möchten Sie erstellen?");
 	FXRadioButton* fixed = new FXRadioButton(p, "&Feste Größe");
@@ -316,11 +317,20 @@ bool newDiskWizard(FXWindow* owner, Host& h, std::string& result) {
 	r = row(p);
 	label(r, "&Pfad:", 70);
 	FXTextField* place = field(r, h.disks);
+	r = row(p);
+	label(r, "&Format:", 70);
+	FXListBox* fm = new FXListBox(r, NULL, 0, FIELD | LISTBOX_NORMAL | LAYOUT_FILL_X);
+	fm->appendItem("qcow2 (wächst mit dem Inhalt, kann Snapshots)");
+	fm->appendItem("raw (schneller, ohne Snapshots)");
+	fm->setNumVisible(2);
 	auto target = [&] { return trimmed(place->getText()) + "/" + trimmed(name->getText()); };
 	w.leave([&] {
 		if (name->getText().find('/') >= 0) return w.fail("Der Dateiname darf keinen Schrägstrich enthalten.");
 		std::string n = trimmed(name->getText());
-		if (!n.empty() && (n.size() < 6 || n.compare(n.size() - 6, 6, ".qcow2") != 0)) name->setText(fx(n + ".qcow2"));
+		const bool raw = fm->getCurrentItem() == 1;
+		if (raw && diff->getCheck()) return w.fail("Eine Differenzierung ist nur im Format qcow2 möglich.");
+		for (const std::string x : { ".qcow2", ".raw" }) if (n.size() > x.size() && n.compare(n.size() - x.size(), x.size(), x) == 0) n.resize(n.size() - x.size());
+		if (!n.empty()) name->setText(fx(n + (raw ? ".raw" : ".qcow2")));
 		std::string o;
 		if (!w.fail(hv::checkPath(target()))) return false;
 		if (h.backend->run({ "test", "-e", target() }, o, o, NULL) == 0) return w.fail("Die Datei \"" + target() + "\" gibt es bereits.");
@@ -640,7 +650,7 @@ private:
 			button(right, "&Hinzufügen", [=] {
 				const int k = l->currentRow();
 				if (k == share) {
-					if (ice2kui::question(this, MBOX_OK_CANCEL, TITLE, "Eine gemeinsame Festplatte hängt an mehreren virtuellen Computern zugleich. Dafür gibt es einen\nAssistenten.\n\nDieses Fenster wird geschlossen und der Assistent geöffnet. Änderungen, die Sie hier noch nicht\nübernommen haben, gehen verloren.") == MBOX_CLICKED_OK) { g_sharedWanted = true; finish(false); }
+					if (ice2kui::question(this, MBOX_OK_CANCEL, TITLE, "Der Assistent legt eine gemeinsame Festplatte an oder hängt eine vorhandene an diesen\nvirtuellen Computer. Weitere Computer können Sie jederzeit später anhängen.\n\nDieses Fenster wird geschlossen und der Assistent geöffnet. Änderungen, die Sie hier noch nicht\nübernommen haben, gehen verloren.") == MBOX_CLICKED_OK) { g_sharedWanted = true; finish(false); }
 					return;
 				}
 				if (k == 0) { scsiWanted = true; later(SCSI, 0); }

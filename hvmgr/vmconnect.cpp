@@ -6,6 +6,7 @@
 // durch die SSH-Verbindung. Bei Proxmox reicht "qm vncproxy" das Bild über
 // seine Ein- und Ausgabe durch.
 #include "hvdialogs.h"
+#include "background.h"
 #include "res/foxres.h"
 #include "../common/mmc/mmc.h"
 #include "../common/remote/connect.h"
@@ -50,6 +51,9 @@ class VmWindow : public FXMainWindow {
 	hv::Proxmox* pve = NULL;
 	hv::Vm vm;
 	bool found = false;
+	bool asked = false;                       // der Server hat schon geantwortet
+	std::shared_ptr<hv::Backend> watcher;     // fragt im Hintergrund
+	std::unique_ptr<Background> poll;
 	FXScrollArea* area = NULL;
 	FXCanvas* canvas;
 	FXLabel *left, *rightText;
@@ -96,9 +100,9 @@ class VmWindow : public FXMainWindow {
 	static char* secret(rfbClient* c) { return strdup(self(c)->password.c_str()); }
 	static void update(rfbClient* c, int, int, int, int) { self(c)->dirty = true; }
 public:
-	enum { ID_TICK = FXMainWindow::ID_LAST, ID_VNC, ID_CANVAS, ID_CAD, ID_TYPE, ID_SHOT, ID_DVD, ID_EJECT, ID_SETTINGS, ID_ABOUT, ID_SPICE, ID_FULL, ID_SNAPSHOT, ID_POWER, ID_POWER_LAST = ID_POWER + 10 };
+	enum { ID_TICK = FXMainWindow::ID_LAST, ID_VNC, ID_CANVAS, ID_CAD, ID_TYPE, ID_SHOT, ID_DVD, ID_EJECT, ID_SETTINGS, ID_ABOUT, ID_SPICE, ID_FULL, ID_SNAPSHOT, ID_POLL, ID_POWER, ID_POWER_LAST = ID_POWER + 10 };
 
-	VmWindow(FXApp* a, hv::Backend* v, const hv::Vm& m) : FXMainWindow(a, "", NULL, NULL, DECOR_ALL, 0,0, 740,560), back(v), virt(dynamic_cast<hv::Libvirt*>(v)), pve(dynamic_cast<hv::Proxmox*>(v)), vm(m), found(true) {
+	VmWindow(FXApp* a, hv::Backend* v, std::shared_ptr<hv::Backend> w, const hv::Vm& m) : FXMainWindow(a, "", NULL, NULL, DECOR_ALL, 0,0, 740,560), back(v), virt(dynamic_cast<hv::Libvirt*>(v)), pve(dynamic_cast<hv::Proxmox*>(v)), vm(m), watcher(w), poll(new Background(a, this, ID_POLL)) {
 		setMiniIcon(new FXPNGIcon(a, resico_hv_vm, 0, IMAGE_NEAREST));
 		menu = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
 		auto ic = [&](const unsigned char* d) { return new FXPNGIcon(a, d, 0, IMAGE_NEAREST); };
@@ -111,9 +115,9 @@ public:
 		new FXMenuCommand(p, "&STRG+ALT+ENTF", ic(resico_hv_cad), this, ID_CAD);
 		new FXMenuSeparator(p);
 		static const struct { const char* text; const char* tip; const unsigned char* icon; hv::Action act; } A[] = {
-			{ "S&tarten", "Starten", resico_hv_start, hv::START }, { "&Ausschalten...", "Ausschalten", resico_hv_off, hv::TURN_OFF },
-			{ "&Herunterfahren...", "Herunterfahren", resico_hv_shutdown, hv::SHUTDOWN }, { "Ne&u starten...", "Neu starten", resico_hv_reset, hv::REBOOT }, { "S&peichern", "Speichern", resico_hv_save, hv::SAVE },
-			{ "A&nhalten", "Anhalten", resico_hv_pause, hv::PAUSE }, { "&Fortsetzen", "Fortsetzen", resico_hv_reset, hv::RESUME }, { "&Zurücksetzen...", "Zurücksetzen", resico_hv_refresh, hv::RESET } };
+			{ "S&tarten", "Starten", resico_hv_start, hv::START }, { "&Ausschalten...", "Ausschalten (sofort, wie Stecker ziehen)", resico_hv_off, hv::TURN_OFF },
+			{ "&Herunterfahren...", "Herunterfahren (über das Betriebssystem)", resico_hv_shutdown, hv::SHUTDOWN }, { "Ne&u starten...", "Neu starten (über das Betriebssystem)", resico_hv_reset, hv::REBOOT }, { "S&peichern", "Speichern (Zustand sichern und anhalten, gibt den Arbeitsspeicher frei)", resico_hv_save, hv::SAVE },
+			{ "A&nhalten", "Anhalten (bleibt im Arbeitsspeicher)", resico_hv_pause, hv::PAUSE }, { "&Fortsetzen", "Fortsetzen", resico_hv_reset, hv::RESUME }, { "&Zurücksetzen...", "Zurücksetzen (sofort, wie die Reset-Taste)", resico_hv_refresh, hv::RESET } };
 		for (auto& x : A) new FXMenuCommand(p, x.text, ic(x.icon), this, ID_POWER + x.act);
 		new FXMenuSeparator(p);
 		new FXMenuCommand(p, fx(wordSnapshot()) + "...", ic(resico_hv_snap), this, ID_SNAPSHOT);
@@ -130,11 +134,11 @@ public:
 
 		bar = new FXToolBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X | FRAME_RAISED, 0,0,0,0, 4,4,2,2, 0,0);
 		auto tool = [&](const char* t, const unsigned char* d, FXSelector s) { new FXButton(bar, FXString("\t") + t, ic(d), this, s, BUTTON_TOOLBAR | FRAME_RAISED); };
-		tool("STRG+ALT+ENTF", resico_hv_cad, ID_CAD);
+		tool("STRG+ALT+ENTF an den virtuellen Computer senden", resico_hv_cad, ID_CAD);
 		new FXVerticalSeparator(bar);
 		for (auto& x : A) tool(x.tip, x.icon, ID_POWER + x.act);
 		new FXVerticalSeparator(bar);
-		tool(wordSnapshot().c_str(), resico_hv_snap, ID_SNAPSHOT);
+		tool((wordSnapshot() + " erstellen").c_str(), resico_hv_snap, ID_SNAPSHOT);
 		new FXVerticalSeparator(bar);
 		tool("Vollbild (Strg+Alt+Untbr)", resico_hv_connect, ID_FULL);
 		new FXToolTip(a);
@@ -157,7 +161,7 @@ public:
 		big = new FXFont(a, fd);
 		status();
 	}
-	virtual ~VmWindow() { stop(); delete image; delete big; }
+	virtual ~VmWindow() { hide(); getApp()->flush(TRUE); poll.reset(); stop(); delete image; delete big; }
 	virtual void create() {
 		FXMainWindow::create();
 		big->create();
@@ -170,7 +174,7 @@ public:
 
 	void status() {
 		setTitle(fx(vm.name) + " auf " + fx(remote::hostname()) + " - Verbindung mit virtuellem Computer");
-		left->setText("Status: " + fx(hv::phaseText(vm.phase)));
+		left->setText(asked ? "Status: " + fx(hv::phaseText(vm.phase)) : FXString("Verbindung wird hergestellt..."));
 		rightText->setText(linked() && image ? FXString(std::to_string(image->getWidth()).c_str()) + " x " + std::to_string(image->getHeight()).c_str() + (spice ? spice->sound() ? "  SPICE, Ton" : "  SPICE" : "  VNC") : FXString("Kein Bild"));
 		topName->setText(fx(vm.name));
 	}
@@ -334,25 +338,43 @@ public:
 	void refresh() {
 		std::vector<hv::Vm> all;
 		std::string e;
-		if (!back->list(all, e)) return;
+		if (back->list(all, e)) take(all);
+	}
+	void take(const std::vector<hv::Vm>& all) {
 		bool here = false;
 		const hv::Phase was = vm.phase;
-		for (auto& v : all) if (v.id == vm.id) { vm = v; here = true; }
-		if (!here && found) { found = false; stop(); vm.phase = hv::OTHER; problem = "Den virtuellen Computer gibt es nicht mehr."; }
+		for (auto& v : all) if (v.id == vm.id) { vm = v; here = found = true; }
+		if (!asked && here) problem.clear();
+		if (!here && (found || !asked)) { found = false; stop(); vm.phase = hv::OTHER; problem = "Den virtuellen Computer gibt es nicht mehr."; }
+		asked = true;
 		if (was != vm.phase) { retry = 0; canvas->update(); }
 	}
 	long onTick(FXObject*, FXSelector, void*) {
 		if (!g_busy) {
-			refresh();
 			const bool on = vm.phase == hv::RUNNING || vm.phase == hv::PAUSED;
 			if (!on && (linked() || early >= 0)) { stop(); canvas->update(); }
 			if (early >= 0 && time(NULL) > earlyUntil) { stop(); problem = "Der Bildschirm des virtuellen Computers antwortet nicht."; retry = time(NULL) + 5; canvas->update(); }
 			if (on && !linked() && early < 0 && time(NULL) >= retry) { if (!start()) retry = time(NULL) + 5; canvas->update(); }
 			status();
+			// Die Antwort kommt über onPoll; bis dahin laufen Bild und Tasten weiter
+			if (!poll->busy()) {
+				const auto all = std::make_shared<std::vector<hv::Vm> >();
+				const auto e = std::make_shared<std::string>();
+				const auto ok = std::make_shared<bool>(false);
+				const std::shared_ptr<hv::Backend> b = watcher;
+				poll->start([=] { *ok = b->list(*all, *e); }, [=] {
+					if (g_busy) return;
+					const bool first = !asked;
+					if (*ok) take(*all);
+					else if (first) { problem = "Der Server antwortet nicht.\n" + *e; canvas->update(); }
+					if (first && asked) { getApp()->removeTimeout(this, ID_TICK); onTick(NULL, 0, NULL); }
+				});
+			}
 		}
 		getApp()->addTimeout(this, ID_TICK, 2000);
 		return 1;
 	}
+	long onPoll(FXObject*, FXSelector, void*) { poll->finish(); return 1; }
 	long onVnc(FXObject*, FXSelector, void*) {
 		if (early >= 0) {
 			const int f = early;
@@ -615,6 +637,7 @@ char VmWindow::TAG;
 
 FXDEFMAP(VmWindow) VmWindowMap[] = {
 	FXMAPFUNC(SEL_TIMEOUT, VmWindow::ID_TICK, VmWindow::onTick),
+	FXMAPFUNC(SEL_IO_READ, VmWindow::ID_POLL, VmWindow::onPoll),
 	FXMAPFUNC(SEL_IO_READ, VmWindow::ID_VNC, VmWindow::onVnc),
 	FXMAPFUNC(SEL_IO_EXCEPT, VmWindow::ID_VNC, VmWindow::onVnc),
 	FXMAPFUNC(SEL_TIMEOUT, VmWindow::ID_SPICE, VmWindow::onSpice),
@@ -649,20 +672,21 @@ FXIMPLEMENT(VmWindow, FXMainWindow, VmWindowMap, ARRAYNUMBER(VmWindowMap))
 
 static void quiet(const char*, ...) {}
 
-int vmConnect(FXApp& app, const std::string& id) {
+int vmConnect(FXApp& app, const std::string& id, const std::string& name) {
 	rfbClientLog = quiet;
 	rfbClientErr = quiet;
 	const hv::Runner r = [](const hv::Args& a, std::string& o, std::string& e, const std::string* in) { hv::Args r = a; r.insert(r.begin(), "i2ksudo"); return remote::run(r, o, &e, false, in); };
 	// Kennungen von Proxmox sind "knoten/nummer"
-	std::unique_ptr<hv::Backend> v;
-	if (id.find('/') == std::string::npos) v.reset(new hv::Libvirt(r)); else v.reset(new hv::Proxmox(r));
-	std::vector<hv::Vm> all;
-	std::string e;
+	const bool virt = id.find('/') == std::string::npos;
+	auto make = [&]() -> hv::Backend* { if (virt) return new hv::Libvirt(r); return new hv::Proxmox(r); };
+	std::unique_ptr<hv::Backend> v(make());
+	// Das Fenster steht sofort da; den Computer sucht es dann selbst
 	hv::Vm vm;
-	if (v->list(all, e)) for (auto& x : all) if (x.id == id) vm = x;
-	app.create();
-	if (vm.id.empty()) { ice2kui::error(app.getRootWindow(), MBOX_OK, TITLE, "Der virtuelle Computer wurde nicht gefunden.\n\n%s", e.c_str()); return 1; }
-	VmWindow* w = new VmWindow(&app, v.get(), vm);
-	w->create();
+	vm.id = id;
+	vm.name = name.empty() ? id : name;
+	vm.phase = hv::OTHER;
+	if (!virt) vm.node = id.substr(0, id.find('/'));
+	new VmWindow(&app, v.get(), std::shared_ptr<hv::Backend>(make()), vm);
+	app.create();                  // auch das Fenster für die Kurzhinweise
 	return app.run();
 }

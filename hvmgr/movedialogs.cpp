@@ -43,7 +43,8 @@ public:
 		time_ = text(this, " ");
 		text(this, copy ? "Lassen Sie das Programm bis zum Ende geöffnet." : "Die Daten laufen durch dieses Programm. Lassen Sie es bis zum Ende geöffnet.");
 		g_busy = true;
-		worker = std::thread([this, fn] { ok = fn(p); done = true; });
+		remote::State* at = remote::stateHere();
+		worker = std::thread([this, fn, at] { remote::stateHere() = at; ok = fn(p); done = true; });
 	}
 	virtual ~TransferDlg() { getApp()->removeTimeout(this, ID_TICK); if (worker.joinable()) worker.join(); g_busy = false; }
 	void ask() {

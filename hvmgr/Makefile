@@ -4,7 +4,7 @@ CC = g++
 
 CFLAGS = -Wall -c -O2 -std=c++17
 CPPFLAGS = -Wall -c -O2 -std=c++17
-LDFLAGS = `fox-config --libs` -lboost_json -lvncclient `pkg-config --libs spice-client-glib-2.0` -lX11 -lpthread
+LDFLAGS = `fox-config --libs` -lboost_json -lvncclient `pkg-config --libs spice-client-glib-2.0` -lX11 -lz -lpthread
 
 PREFIX = /usr/local
 
@@ -36,10 +36,10 @@ $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) -o $@ $(LDFLAGS)
 
 test_transfer: test_transfer.cpp transfer.o hvcore.o
-	$(CC) -Wall -std=c++17 $^ -lboost_json -o $@
+	$(CC) -Wall -std=c++17 $^ -lboost_json -lz -o $@
 
 test:
-	$(CC) -Wall -std=c++17 test_hvcore.cpp hvcore.cpp -lboost_json -o test_hvcore && ./test_hvcore
+	$(CC) -Wall -std=c++17 test_hvcore.cpp hvcore.cpp -lboost_json -lz -o test_hvcore && ./test_hvcore
 
 clean:
 	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_hvcore test_transfer

@@ -1,6 +1,7 @@
 // hvcore.cpp -- siehe hvcore.h
 #include "hvcore.h"
 
+#include <zlib.h>
 #include <algorithm>
 #include <arpa/inet.h>
 #include <boost/json.hpp>
@@ -1256,7 +1257,7 @@ bool Libvirt::createImage(const std::string& path, DiskType t, const std::string
 	std::string o;
 	// qemu-img überschreibt ohne Rückfrage
 	if (run({ "test", "-e", path }, o, o, NULL) == 0) { e = "Die Datei \"" + path + "\" gibt es bereits."; return false; }
-	Args a = { "sh", "-c", "umask 077; exec \"$@\"", "sh", "qemu-img", "create", "-q", "-f", "qcow2" };
+	Args a = { "sh", "-c", "umask 077; exec \"$@\"", "sh", "qemu-img", "create", "-q", "-f", path.size() > 4 && path.compare(path.size() - 4, 4, ".raw") == 0 ? "raw" : "qcow2" };
 	if (t == FIXED) a.insert(a.end(), { "-o", "preallocation=falloc" });
 	if (t == DIFFERENCING) {
 		ImageInfo i;
@@ -1773,6 +1774,34 @@ bool Proxmox::onNode(const std::string& node, const Args& a, Args& out, std::str
 	out.insert(out.end(), { "root@" + trim(l[0]), "--", c });
 	return true;
 }
+bool Proxmox::screenshot(const Vm& vm, std::string& image, std::string& e) {
+	// Der Monitor von QEMU schreibt das Bild in eine Datei auf dem Knoten. PNG
+	// kann er erst seit 7.1; ein PPM ist mehrere MB groß und wird gepackt.
+	static const char S[] =
+		"d=$(mktemp -d) || exit 1; trap 'rm -rf \"$d\"' EXIT; "
+		"m() { pvesh create \"/nodes/$1/qemu/$2/monitor\" --command \"$3\" 2>&1; }; "
+		"o=$(m \"$1\" \"$2\" \"screendump $d/s -f png\"); "
+		"[ -s \"$d/s\" ] || o=$(m \"$1\" \"$2\" \"screendump $d/s\"); "
+		"[ -s \"$d/s\" ] || { echo \"$o\" >&2; exit 1; }; "
+		"if [ \"$(head -c 2 \"$d/s\")\" = P6 ]; then gzip -1 <\"$d/s\"; else cat \"$d/s\"; fi";
+	Args a;
+	image.clear();
+	if (!onNode(vm.node, { "sh", "-c", S, "sh", vm.node, vm.id.substr(vm.id.find('/') + 1) }, a, e) || !command(a, image, e)) { image.clear(); return false; }
+	if (image.size() > 2 && (unsigned char)image[0] == 0x1f && (unsigned char)image[1] == 0x8b) {
+		std::string o;
+		z_stream z = {};
+		if (inflateInit2(&z, 15 + 32) != Z_OK) return false;
+		z.next_in = (Bytef*)&image[0];
+		z.avail_in = image.size();
+		char b[65536];
+		int r;
+		do { z.next_out = (Bytef*)b; z.avail_out = sizeof b; r = inflate(&z, Z_NO_FLUSH); o.append(b, sizeof b - z.avail_out); } while (r == Z_OK && o.size() < (200u << 20));
+		inflateEnd(&z);
+		if (r != Z_STREAM_END) { image.clear(); e = "Das Bild kam unvollständig an."; return false; }
+		image.swap(o);
+	}
+	return true;
+}
 bool Proxmox::volumePath(const std::string& node, const std::string& v, std::string& p, std::string& e) {
 	Args a;
 	std::string o;
@@ -1832,6 +1861,51 @@ PveConf sharePve(const PveConf& c, const std::string& key, const std::string& vo
 	for (auto& x : c) scsi = scsi || numbered(x.first, "scsi");
 	if (!scsi && !c.count("scsihw")) n["scsihw"] = "virtio-scsi-single";
 	return n;
+}
+
+PveConf unsharePve(const PveConf& c, const std::string& key) {
+	PveConf n = c;
+	PveProp p(n[key]);
+	p.set("serial", "");
+	p.set("backup", "");
+	n[key] = p.str();
+	for (auto& x : n) if (isDisk(x.first) && isShared(PveProp(x.second))) return n;   // eine andere braucht es noch
+	const auto a = n.find("args");
+	if (a != n.end()) {
+		const size_t at = a->second.find(SHARE_RW);
+		if (at != std::string::npos) a->second.erase(at, strlen(SHARE_RW));
+		a->second = trim(a->second);
+		if (a->second.empty()) n.erase(a);
+	}
+	return n;
+}
+bool isShared(const PveProp& d) { return starts(d.get("serial"), SHARED); }
+
+// Zeilen "/etc/pve/nodes/KNOTEN/qemu-server/NUMMER.conf|scsi1: speicher:platte,..."
+bool parseShared(const std::string& text, std::vector<SharedUse>& out) {
+	out.clear();
+	for (auto& l : lines(text)) {
+		const size_t a = l.find("/nodes/"), b = l.find("/qemu-server/"), c = l.find(".conf|"), d = l.find(": ", c == std::string::npos ? 0 : c);
+		if (a == std::string::npos || b == std::string::npos || c == std::string::npos || d == std::string::npos) continue;
+		SharedUse u;
+		u.node = l.substr(a + 7, b - a - 7);
+		u.number = l.substr(b + 13, c - b - 13);
+		u.key = l.substr(c + 6, d - c - 6);
+		u.prop = trim(l.substr(d + 2));
+		if (isDisk(u.key) && isShared(PveProp(u.prop))) out.push_back(u);
+	}
+	return true;
+}
+bool Proxmox::sharedDisks(std::vector<SharedUse>& out, std::string& e) {
+	// /etc/pve ist auf jedem Knoten dasselbe; nach "[" kommen nur noch Snapshots
+	std::string o;
+	return command({ "sh", "-c", "for f in /etc/pve/nodes/*/qemu-server/*.conf; do [ -f \"$f\" ] || continue; awk '/^\\[/ { exit } /serial=shared-/ { print FILENAME \"|\" $0 }' \"$f\"; done" }, o, e) && parseShared(o, out);
+}
+bool Proxmox::convert(const Vm& vm, const std::string& key, const std::string& format, std::string& e) {
+	PveConf c;
+	if (!conf(vm, c, e)) return false;
+	const std::string v = PveProp(c[key]).get("");
+	return task({ "pvesh", "create", vmPath(vm) + "/move_disk", "--disk", key, "--storage", v.substr(0, v.find(':')), "--format", format, "--delete", "1" }, e);
 }
 
 bool parseLuns(const std::string& text, std::vector<Lun>& out) {

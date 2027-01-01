@@ -12,6 +12,7 @@
 #include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "hvdialogs.h"
+#include "background.h"
 #include "../common/edition/edition.h"
 #include "../common/mmc/ask.h"
 #include "../common/mmc/mmc.h"
@@ -38,6 +39,7 @@ using namespace ice2kui;
 struct Server {
 	remote::State state;                  // leer: dieser Computer
 	std::unique_ptr<hv::Backend> backend;
+	std::shared_ptr<hv::Backend> watcher; // dasselbe für den Hintergrund
 	Host host;
 	hv::Found found = hv::NOTHING;
 	bool tried = false;                   // schon verbunden bzw. untersucht
@@ -95,12 +97,10 @@ static bool changeServers(FXApp* a, const std::string& target, bool keep) {
 
 // Setzt für die Dauer eines Befehls den Server ein, dem er gilt.
 class Use {
-	Server& s;
-	remote::State old;
-	static std::recursive_mutex& lock() { static std::recursive_mutex m; return m; }
+	remote::State* old;
 public:
-	explicit Use(Server& x) : s(x) { lock().lock(); old = remote::state(); remote::state() = s.state; }
-	~Use() { s.state = remote::state(); remote::state() = old; lock().unlock(); }
+	explicit Use(Server& x) : old(remote::stateHere()) { remote::stateHere() = &x.state; }
+	~Use() { remote::stateHere() = old; }
 };
 
 static hv::Runner runnerFor(Server* s) {
@@ -110,6 +110,21 @@ static hv::Runner runnerFor(Server* s) {
 		r.insert(r.begin(), "i2ksudo");
 		return remote::run(r, o, &e, false, in);
 	};
+}
+// Für Abfragen im Hintergrund: eigene Kopie, der Server kann inzwischen entfernt sein
+static std::shared_ptr<hv::Backend> backendFor(const Server& s) {
+	auto st = std::make_shared<remote::State>(s.state);
+	const hv::Runner r = [st](const hv::Args& a, std::string& o, std::string& e, const std::string* in) {
+		remote::State* const old = remote::stateHere();
+		remote::stateHere() = st.get();
+		hv::Args r = a;
+		r.insert(r.begin(), "i2ksudo");
+		const int rc = remote::run(r, o, &e, false, in);
+		remote::stateHere() = old;
+		return rc;
+	};
+	if (s.host.virt) return std::make_shared<hv::Libvirt>(r);
+	return std::make_shared<hv::Proxmox>(r);
 }
 
 struct Item {
@@ -166,13 +181,16 @@ class HvWindow : public FXMainWindow {
 	std::string actionState;              // wofür der Aktionsbereich gebaut ist
 	std::unique_ptr<FXMenuPane> popup;
 	int ticks = 0;
+	std::unique_ptr<Background> poll, detail, peek;   // Liste, Angaben zum Computer, Vorschau
+	unsigned changes = 0;                 // zählt Neuladen; ältere Antworten gelten nicht mehr
+	struct Details { std::string notes, ips, why; std::vector<hv::Snapshot> snaps; bool known = false; } shown;
 	enum Icons { I_ROOT, I_SERVER, I_OFF, I_ON, I_PAUSED, I_SAVED, I_SNAP, I_NOW, I_CONNECT, I_SETTINGS, I_START, I_STOP, I_SHUTDOWN, I_SAVE, I_PAUSE, I_RESUME, I_RESET, I_REVERT, I_DELETE, I_RENAME, I_NEW, I_REFRESH, I_HELP, I_DISK, I_NET, I_ADD, I_CLONE };
 
 protected:
 	HvWindow() {}
 public:
 	enum {
-		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_THUMB, ID_SNAPS, ID_TICK, ID_REFRESH, ID_ABOUT, ID_BUILD,
+		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_THUMB, ID_SNAPS, ID_TICK, ID_REFRESH, ID_ABOUT, ID_BUILD, ID_POLL, ID_DETAIL, ID_PEEK,
 		ID_CMD,
 		C_SERVER = ID_CMD, C_NEWVM, C_NEWDISK, C_IMPORT, C_HOST, C_NETS, C_EDITDISK, C_INSPECT, C_SHARED, C_SHAREDVM, C_SERVICE, C_FORGET, C_INSTALL,
 		C_CONNECT, C_SETTINGS, C_START, C_OFF, C_SHUTDOWN, C_SAVE, C_PAUSE, C_RESUME, C_RESET, C_REBOOT, C_DISCARD, C_SNAPSHOT, C_REVERT, C_EXPORT, C_RENAME, C_DELETE, C_MOVE, C_TRANSFER, C_REPLICA, C_CLONE,
@@ -181,7 +199,7 @@ public:
 	};
 
 	HvWindow(FXApp* a, const remote::State& first);
-	virtual ~HvWindow() { delete shot; }
+	virtual ~HvWindow() { hide(); getApp()->flush(TRUE); poll.reset(); detail.reset(); peek.reset(); delete shot; }
 	virtual void create();
 
 	// --- Server ---
@@ -204,6 +222,7 @@ public:
 		s.problem.clear();
 		s.vms.clear();
 		s.backend.reset();
+		s.watcher.reset();
 		s.host = Host();
 		if (!s.state.target.empty() && s.state.host.empty()) {
 			// gemerkter Server, noch nicht verbunden
@@ -223,6 +242,7 @@ public:
 		else if (s.found == hv::PROXMOX) s.backend.reset(new hv::Proxmox(runnerFor(&s)));
 		else s.problem = s.found == hv::LIBVIRT_STOPPED ? "Der Dienst für die Virtualisierung (libvirtd) läuft nicht, oder es fehlen Root-Rechte." : "Auf diesem Server ist keine Virtualisierung eingerichtet. Wählen Sie rechts \"Virtualisierung einrichten...\".";
 		s.host.backend = s.backend.get();
+		if (s.backend) s.watcher = backendFor(s);
 		if (s.host.virt) {
 			std::string o, e;
 			runnerFor(&s)({ "sh", "-c", "sed -n 's/^disks=//p' /etc/ice2k/hvmgr.conf 2>/dev/null | head -1" }, o, e, NULL);
@@ -234,14 +254,14 @@ public:
 	std::vector<hv::Vm> marked() const { std::vector<hv::Vm> v; if (Server* s = server()) for (int r : list->selectedRows()) if (r >= 0 && r < (int)s->vms.size()) v.push_back(s->vms[r]); return v; }
 	const hv::Vm* vm() const { Server* s = server(); if (s) for (auto& v : s->vms) if (v.id == selected) return &v; return NULL; }
 
-	void load(bool force) {
+	void load() {
 		Server* s = server();
+		changes++;
 		if (s && !s->tried) probe(*s);
 		if (s && s->backend) {
 			std::vector<hv::Vm> n;
 			std::string e;
 			if (!s->backend->list(n, e)) { s->problem = "Die virtuellen Computer konnten nicht gelesen werden: " + e.substr(0, e.find('\n')); n.clear(); } else s->problem.clear();
-			if (!force && n == s->vms) return;
 			s->vms = n;
 		}
 		showList();
@@ -270,15 +290,13 @@ public:
 	// --- Details zum gewählten Computer ---
 	void showSnapshots() {
 		const hv::Vm* v = vm();
-		Server* s = server();
-		std::vector<hv::Snapshot> n;
-		std::string e;
-		if (v) s->backend->snapshots(*v, n, e);
+		const std::vector<hv::Snapshot>& n = shown.snaps;
 		const std::string keep = snapshot() ? snapshot()->key : "";
 		shownSnaps = n;
 		snaps->clearItems();
 		snapItems.clear();
 		if (!v) return;
+		if (!shown.known) { snaps->appendItem(NULL, "Wird geladen..."); snaps->killSelection(); return; }
 		if (n.empty()) { snaps->appendItem(NULL, "Für den ausgewählten virtuellen Computer gibt es keine " + fx(wordSnapshot(true)) + "."); snaps->killSelection(); return; }
 		std::function<void(FXTreeItem*, const std::string&, int)> grow = [&](FXTreeItem* p, const std::string& parent, int depth) {
 			for (int i = 0; i < (int)n.size(); i++) {
@@ -302,30 +320,76 @@ public:
 		Server* s = server();
 		infoHead->setText(v ? fx(v->name) : FXString("Details"));
 		std::string t, n;
-		delete shot;
-		shot = NULL;
 		if (v) {
-			s->backend->notes(*v, n);
-			t = "Phase:\t" + hv::phaseText(v->phase);
-			if (s->host.virt && v->phase == hv::RUNNING) {
-				std::vector<std::string> ips;
-				s->host.virt->addresses(v->id, ips);
-				t += "\nIP-Adressen: " + (ips.empty() ? std::string("nicht bekannt") : joined(ips, ", "));
-			}
+			t = "Phase: " + hv::phaseText(v->phase);
+			if (s->host.virt && v->phase == hv::RUNNING) t += "\nIP-Adressen: " + (!shown.known ? std::string("werden geladen...") : shown.ips.empty() ? std::string("nicht bekannt") : shown.ips);
 			if (!v->node.empty()) t += "\nKnoten: " + v->node + ", Nummer " + v->id.substr(v->id.find('/') + 1);
-			t.replace(t.find('\t'), 1, " ");
-			if (s->host.virt && (v->phase == hv::RUNNING || v->phase == hv::PAUSED)) loadShot(*s, v->id);
-			if (n.empty()) n = "Keine";
-			n = "Notizen: " + n;
+			if (!on(*v)) t += "\nVorschau: nur bei laufendem Computer";
+			else if (!shown.why.empty()) t += "\nVorschau: nicht möglich (" + shown.why + ")";
+			else if (!shot) t += "\nVorschau: wird geladen...";
+			n = "Notizen: " + (!shown.known ? std::string("werden geladen...") : shown.notes.empty() ? std::string("Keine") : shown.notes);
 		} else t = "Es ist kein virtueller Computer ausgewählt.";
 		infoText->setText(fx(t));
 		notes->setText(fx(n));
-		thumb->setImage(shot);
+		if (!v || !on(*v)) dropShot();
 		info->recalc();
 	}
-	void loadShot(Server& s, const std::string& id) {
-		std::string d;
-		if (!s.host.virt->screenshot(id, d) || d.size() < 20) return;
+	static bool on(const hv::Vm& v) { return v.phase == hv::RUNNING || v.phase == hv::PAUSED; }
+	void dropShot() { thumb->setImage(NULL); delete shot; shot = NULL; }
+	bool quiet() const { return !g_busy && !getApp()->getModalWindow() && !getApp()->getPopupWindow(); }
+
+	// Snapshots, Notizen und Adressen holen; das Fenster bleibt solange bedienbar
+	void askDetails() {
+		const hv::Vm* v = vm();
+		Server* s = server();
+		if (!v || !s->watcher || detail->busy()) return;      // onDetail fragt danach selbst weiter
+		const auto r = std::make_shared<Details>();
+		const std::shared_ptr<hv::Backend> b = s->watcher;
+		const hv::Vm m = *v;
+		const unsigned c = changes;
+		detail->start([r, b, m] {
+			std::string e;
+			r->known = true;
+			b->snapshots(m, r->snaps, e);
+			b->notes(m, r->notes);
+			std::vector<std::string> ips;
+			if (hv::Libvirt* l = dynamic_cast<hv::Libvirt*>(b.get())) if (m.phase == hv::RUNNING) l->addresses(m.id, ips);
+			r->ips = joined(ips, ", ");
+		}, [this, r, s, m, c] {
+			if (server() != s || selected != m.id || c != changes) { askDetails(); return; }   // inzwischen anderer gewählt
+			auto key = [](const std::vector<hv::Snapshot>& l) { std::string k; for (auto& x : l) k += x.key + "\t" + x.name + "\t" + x.parent + (x.current ? "*" : "") + "\n"; return k; };
+			const bool other = !shown.known || key(r->snaps) != key(shown.snaps);
+			r->why = shown.why;
+			shown = *r;
+			if (other && !getApp()->getPopupWindow()) { showSnapshots(); buildActions(); }
+			showInfo();
+		});
+	}
+	void askShot() {
+		const hv::Vm* v = vm();
+		Server* s = server();
+		if (!v || !on(*v) || !s->watcher || peek->busy()) return;
+		const auto r = std::make_shared<std::pair<std::string, std::string> >();
+		const std::shared_ptr<hv::Backend> b = s->watcher;
+		const hv::Vm m = *v;
+		peek->start([r, b, m] {
+			if (hv::Libvirt* l = dynamic_cast<hv::Libvirt*>(b.get())) l->screenshot(m.id, r->first);
+			else if (hv::Proxmox* p = dynamic_cast<hv::Proxmox*>(b.get())) p->screenshot(m, r->first, r->second);
+		}, [this, r, s, m] {
+			if (server() != s || selected != m.id) { askShot(); return; }
+			const hv::Vm* v = vm();
+			if (!v || !on(*v)) return;
+			if (FXImage* i = picture(r->first)) { thumb->setImage(i); delete shot; shot = i; shown.why.clear(); }
+			else {
+				dropShot();
+				const std::string e = trimmed(fx(r->second));
+				shown.why = e.empty() ? "der Computer hat keinen Bildschirm" : e.substr(0, e.find('\n')).substr(0, 90);
+			}
+			showInfo();
+		});
+	}
+	FXImage* picture(const std::string& d) {
+		if (d.size() < 20) return NULL;
 		FXImage* i = NULL;
 		if (d.compare(1, 3, "PNG") == 0) i = new FXPNGImage(getApp(), d.data(), IMAGE_KEEP);
 		else if (d.compare(0, 2, "P6") == 0) {
@@ -338,13 +402,22 @@ public:
 				i = new FXImage(getApp(), p, IMAGE_OWNED | IMAGE_KEEP, w, h);
 			}
 		}
-		if (!i || i->getWidth() < 1 || i->getHeight() < 1) { delete i; return; }
+		if (!i || i->getWidth() < 1 || i->getHeight() < 1) { delete i; return NULL; }
 		const double f = std::min(160.0 / i->getWidth(), 120.0 / i->getHeight());
 		i->scale(std::max(1, (int)(i->getWidth() * f)), std::max(1, (int)(i->getHeight() * f)), 1);
 		i->create();
-		shot = i;
+		return i;
 	}
-	void select(const std::string& id) { selected = id; showSnapshots(); showInfo(); buildActions(); }
+	void select(const std::string& id) {
+		if (id != selected || !vm()) dropShot();
+		selected = id;
+		shown = Details();
+		showSnapshots();
+		showInfo();
+		buildActions();
+		askDetails();
+		askShot();
+	}
 
 	// --- Befehle ---
 	std::vector<Item> serverItems() {
@@ -476,7 +549,7 @@ public:
 	bool ask(const std::string& q) { return ice2kui::question(this, MBOX_YES_NO, TITLE, "%s", q.c_str()) == MBOX_CLICKED_YES; }
 	void failed(const std::string& head, const std::string& why) { ice2kui::error(this, MBOX_OK, TITLE, "%s\n\n%s", head.c_str(), why.c_str()); }
 	long onCommand(FXObject*, FXSelector, void*);
-	long onTree(FXObject*, FXSelector, void*) { selected.clear(); load(true); select(""); return 1; }
+	long onTree(FXObject*, FXSelector, void*) { selected.clear(); load(); select(""); return 1; }
 	long onTreeMenu(FXObject*, FXSelector, void* p) { return console->treeRightClick(p); }
 	long onList(FXObject*, FXSelector, void*) { Server* s = server(); const int r = list->currentRow(); const std::string id = s && r >= 0 && r < (int)s->vms.size() ? s->vms[r].id : ""; group.clear(); const std::vector<hv::Vm> m = marked(); if (m.size() > 1) for (auto& v : m) group.insert(v.id); if (id != selected) select(id); else buildActions(); return 1; }
 	long onListMenu(FXObject*, FXSelector, void* p) {
@@ -508,15 +581,17 @@ public:
 		popup->popup(NULL, e->root_x, e->root_y);
 		return 1;
 	}
-	long onRefresh(FXObject*, FXSelector, void*) { if (Server* s = server()) if (!s->backend) s->tried = false; load(true); select(selected); return 1; }
+	long onRefresh(FXObject*, FXSelector, void*) { if (Server* s = server()) if (!s->backend) s->tried = false; load(); select(selected); return 1; }
 	long onTick(FXObject*, FXSelector, void*) {
 		// Nicht, während ein Dialog offen ist oder ein Befehl läuft
-		if (!g_busy && !getApp()->getModalWindow() && !getApp()->getPopupWindow()) if (Server* s = server()) if (s->backend) {
-			const hv::Vm was = vm() ? *vm() : hv::Vm();
-			load(false);
-			const hv::Vm now = vm() ? *vm() : hv::Vm();
-			if (was.phase != now.phase || was.id != now.id) select(selected);
-			else if (now.phase == hv::RUNNING && ++ticks % 4 == 0) showInfo();
+		if (quiet() && !poll->busy()) if (Server* s = server()) if (s->watcher) {
+			const auto r = std::make_shared<std::vector<hv::Vm> >();
+			const auto e = std::make_shared<std::string>();
+			const auto ok = std::make_shared<bool>(false);
+			const std::shared_ptr<hv::Backend> b = s->watcher;
+			const unsigned c = changes;
+			poll->start([=] { *ok = b->list(*r, *e); }, [=] { if (c == changes && server() == s && quiet()) fresh(*s, *ok, *r, *e); });
+			if (++ticks % 4 == 0) { askDetails(); askShot(); }
 		}
 		getApp()->addTimeout(this, ID_TICK, 3000);
 		return 1;
@@ -525,6 +600,20 @@ public:
 		ice2kui::information(this, MBOX_OK, "Info", "%s\n\nNachbau des Snap-Ins aus Windows Server 2008 für ice2k.\nVirtuelle Computer laufen mit QEMU/KVM (libvirt) oder auf Proxmox VE.", TITLE);
 		return 1;
 	}
+	void fresh(Server& s, bool ok, std::vector<hv::Vm>& n, const std::string& e) {
+		const std::string problem = ok ? "" : "Die virtuellen Computer konnten nicht gelesen werden: " + e.substr(0, e.find('\n'));
+		if (!ok) n.clear();
+		if (problem == s.problem && n == s.vms) return;
+		const hv::Vm was = vm() ? *vm() : hv::Vm();
+		s.problem = problem;
+		s.vms = n;
+		showList();
+		const hv::Vm now = vm() ? *vm() : hv::Vm();
+		if (was.phase != now.phase || was.id != now.id) select(selected);
+	}
+	long onPoll(FXObject*, FXSelector, void*) { poll->finish(); return 1; }
+	long onDetail(FXObject*, FXSelector, void*) { detail->finish(); return 1; }
+	long onPeek(FXObject*, FXSelector, void*) { peek->finish(); return 1; }
 	static bool suits(hv::Phase p, hv::Action a) {
 		switch (a) {
 		case hv::START: return p == hv::OFF || p == hv::SAVED;
@@ -548,7 +637,7 @@ public:
 			if (!changePower(this, "Der Status von \"" + fx(v.name) + "\" wird geändert...", s->backend.get(), dynamic_cast<hv::Libvirt*>(s->backend.get()), v, a, e)) errors += "\n\n\"" + v.name + "\": " + e;
 		}
 		if (!errors.empty()) failed("Fehler beim Versuch, den Status zu ändern.", errors.substr(2));
-		load(true);
+		load();
 		select(selected);
 	}
 	void connectServer() {
@@ -570,14 +659,27 @@ public:
 	void openConnection() {
 		Server* s = server();
 		Use u(*s);
-		const std::string me = remote::self(), arg = "--connect=" + selected;
+		const std::string me = remote::self(), arg = "--connect=" + selected, name = "--name=" + vm()->name;
+		int p[2];
+		if (pipe2(p, O_CLOEXEC) != 0) { failed("Die Verbindung konnte nicht geöffnet werden.", strerror(errno)); return; }
 		const pid_t pid = fork();
 		if (pid == 0) {
 			setsid();
-			if (fork() == 0) { remote::exportEnv(); execl(me.c_str(), me.c_str(), arg.c_str(), (char*)NULL); _exit(127); }
+			if (fork() == 0) {
+				remote::exportEnv();
+				execl(me.c_str(), me.c_str(), arg.c_str(), name.c_str(), (char*)NULL);
+				const int why = errno;
+				if (write(p[1], &why, sizeof why)) {}
+				_exit(127);
+			}
 			_exit(0);
 		}
+		::close(p[1]);
+		int why = pid < 0 ? errno : 0;
+		if (pid > 0 && read(p[0], &why, sizeof why) != sizeof why) why = 0;       // Ende ohne Nachricht: gestartet
+		::close(p[0]);
 		if (pid > 0) waitpid(pid, NULL, 0);
+		if (why) failed("Die Verbindung konnte nicht geöffnet werden.", me + ": " + strerror(why));
 	}
 };
 
@@ -594,6 +696,9 @@ FXDEFMAP(HvWindow) HvWindowMap[] = {
 	FXMAPFUNC(SEL_CHANGED, HvWindow::ID_SNAPS, HvWindow::onSnap),
 	FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, HvWindow::ID_SNAPS, HvWindow::onSnapMenu),
 	FXMAPFUNC(SEL_TIMEOUT, HvWindow::ID_TICK, HvWindow::onTick),
+	FXMAPFUNC(SEL_IO_READ, HvWindow::ID_POLL, HvWindow::onPoll),
+	FXMAPFUNC(SEL_IO_READ, HvWindow::ID_DETAIL, HvWindow::onDetail),
+	FXMAPFUNC(SEL_IO_READ, HvWindow::ID_PEEK, HvWindow::onPeek),
 	FXMAPFUNC(SEL_CHORE, HvWindow::ID_BUILD, HvWindow::onBuild),
 	FXMAPFUNC(SEL_COMMAND, HvWindow::ID_REFRESH, HvWindow::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, HvWindow::ID_ABOUT, HvWindow::onAbout),
@@ -607,6 +712,9 @@ HvWindow::HvWindow(FXApp* a, const remote::State& first) : FXMainWindow(a, TITLE
 	for (const unsigned char* d : D) icons[n++] = new FXPNGIcon(a, d, 0, IMAGE_NEAREST);
 	setIcon(new FXGIFIcon(a, resico_hv_32));
 	setMiniIcon(icons[I_ROOT]);
+	poll.reset(new Background(a, this, ID_POLL));
+	detail.reset(new Background(a, this, ID_DETAIL));
+	peek.reset(new Background(a, this, ID_PEEK));
 
 	FXMenuBar* menubar = new FXMenuBar(this, LAYOUT_SIDE_TOP | LAYOUT_FILL_X);
 	FXMenuPane* file = mmc::newMenuPane(this);
@@ -719,7 +827,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		if (!work(this, "QEMU/KVM wird installiert. Das kann einige Minuten dauern...", [&] { return svcprobe::installPackages(r, { "libvirt-daemon-system", "libvirt-clients", "qemu-system-x86", "qemu-utils" }, log); }))
 			failed("Die Pakete konnten nicht installiert werden.", log.size() > 1500 ? log.substr(log.size() - 1500) : log);
 		s->tried = false;
-		load(true);
+		load();
 		select("");
 		return 1;
 	}
@@ -730,7 +838,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		const hv::Args a = stop ? hv::Args{ "systemctl", "stop", "libvirtd.socket", "libvirtd-ro.socket", "libvirtd-admin.socket", "libvirtd.service" } : hv::Args{ "systemctl", "start", "libvirtd.service" };
 		if (!work(this, stop ? "Der Dienst wird beendet..." : "Der Dienst wird gestartet...", [&] { return runnerFor(s)(a, o, e, NULL) == 0; })) failed(stop ? "Der Dienst konnte nicht beendet werden." : "Der Dienst konnte nicht gestartet werden.", e.empty() ? o : e);
 		s->tried = false;
-		load(true);
+		load();
 		select("");
 		return 1;
 	}
@@ -748,10 +856,10 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		onTree(NULL, 0, NULL);
 		return 1;
 	}
-	if (c == C_NEWVM && s->backend) { std::string id; if (newVmWizard(this, h, id)) { selected = id; load(true); select(id); } return 1; }
+	if (c == C_NEWVM && s->backend) { std::string id; if (newVmWizard(this, h, id)) { selected = id; load(); select(id); } return 1; }
 	if (h.virt) switch (c) {
 	case C_NEWDISK: { std::string p; newDiskWizard(this, h, p); return 1; }
-	case C_IMPORT: if (importDialog(this, h)) { load(true); select(selected); } return 1;
+	case C_IMPORT: if (importDialog(this, h)) { load(); select(selected); } return 1;
 	case C_HOST: hostSettings(this, h); return 1;
 	case C_NETS: networkManager(this, h); return 1;
 	case C_EDITDISK: editDiskWizard(this, h); return 1;
@@ -760,7 +868,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 	if ((c == C_SHARED || c == C_SHAREDVM) && s->backend) {
 		std::vector<hv::Vm> m = marked();
 		if (m.size() < 2) { m.clear(); if (vm()) m.push_back(*vm()); }
-		if (sharedDiskWizard(this, h, s->vms, m)) { load(true); select(selected); }
+		if (sharedDiskWizard(this, h, s->vms, m)) { load(); select(selected); }
 		return 1;
 	}
 	if (!vm()) return 1;
@@ -770,7 +878,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		g_sharedWanted = false;
 		bool changed = vmSettings(this, h, v);
 		if (g_sharedWanted) changed = sharedDiskWizard(this, h, s->vms, { v }) || changed;
-		if (changed) { load(true); select(selected); }
+		if (changed) { load(); select(selected); }
 		return 1;
 	}
 	if (c == C_DELETE && !h.virt) {
@@ -781,26 +889,26 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		if (!others.empty()) { failed("\"" + v.name + "\" wurde nicht gelöscht.", "Eine seiner Festplatten benutzen auch: " + joined(others, ", ") + ". Proxmox würde sie mit allen Daten löschen.\n\nEntfernen Sie die gemeinsame Festplatte zuerst dort: Einstellungen..., Festplatte, Trennen."); return 1; }
 		if (!ask("Möchten Sie den virtuellen Computer \"" + v.name + "\" wirklich löschen?\n\nProxmox löscht dabei auch seine virtuellen Festplatten mit allen Daten. Das lässt sich nicht\nrückgängig machen.")) return 1;
 		if (!work(this, "\"" + fx(v.name) + "\" wird gelöscht...", [&] { return p->remove(v, e); })) failed("\"" + v.name + "\" konnte nicht gelöscht werden.", e);
-		load(true);
+		load();
 		select("");
 		return 1;
 	}
 	if (c == C_TRANSFER || c == C_REPLICA) {
 		std::vector<Host*> peers;
 		for (auto& x : servers) if (x.get() != s) { if (!x->tried && x->state.target.empty()) probe(*x); if (x->backend) peers.push_back(&x->host); }
-		if (c == C_REPLICA) { if (replicaVm(this, h, peers, v)) { load(true); select(selected); } return 1; }
+		if (c == C_REPLICA) { if (replicaVm(this, h, peers, v)) { load(); select(selected); } return 1; }
 		std::string id;
 		Host* to = NULL;
 		const bool ok = transferVm(this, h, peers, v, to, id);
 		if (ok) for (auto& x : servers) if (&x->host == to) { tree->killSelection(); tree->setCurrentItem(x->item); tree->selectItem(x->item); }
 		selected = ok ? id : v.id;
-		load(true);
+		load();
 		select(selected);
 		return 1;
 	}
 	if (c == C_CLONE) {
 		std::string id = v.id;
-		if (cloneVm(this, h, v, s->vms, id)) { selected = id; load(true); select(id); }
+		if (cloneVm(this, h, v, s->vms, id)) { selected = id; load(); select(id); }
 		return 1;
 	}
 	if (h.virt) switch (c) {
@@ -812,7 +920,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		for (auto& x : all) names += "\n- " + x.name;
 		if (!ask((all.size() > 1 ? "Möchten Sie diese " + std::to_string(all.size()) + " virtuellen Computer wirklich löschen?\n" + names : "Möchten Sie den virtuellen Computer \"" + v.name + "\" wirklich löschen?") + "\n\nDie virtuellen Festplatten bleiben erhalten, die Liste der " + wordSnapshot(true) + " geht verloren.")) return 1;
 		for (auto& x : all) if (!work(this, "\"" + fx(x.name) + "\" wird gelöscht...", [&] { return h.virt->remove(x, e); })) failed("\"" + x.name + "\" konnte nicht gelöscht werden.", e);
-		load(true);
+		load();
 		select("");
 		return 1;
 	}
@@ -836,13 +944,13 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		std::vector<hv::Vm> all = marked();
 		if (all.empty()) all.push_back(v);
 		for (auto& x : all) if (!work(this, fx(wordSnapshot() + " von \"" + x.name + "\" wird erstellt..."), [&] { return s->backend->takeSnapshot(x, x.name + b, e); })) failed(wordSnapshot() + " von \"" + x.name + "\" konnte nicht erstellt werden.", e);
-		load(true);
+		load();
 		select(selected);
 		break;
 	}
 	case C_MOVE: {
 		std::string id = v.id;
-		if (moveVm(this, h, v, id)) { selected = id; load(true); select(id); }
+		if (moveVm(this, h, v, id)) { selected = id; load(); select(id); }
 		return 1;
 	}
 	case C_RENAME: {
@@ -850,7 +958,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		if (!mmc::askText(this, "Umbenennen", "Neuer Name:", n)) break;
 		e = hv::checkName(n.text());
 		if (!e.empty() || !s->backend->rename(v, n.text(), e)) failed("\"" + v.name + "\" konnte nicht umbenannt werden.", e);
-		load(true);
+		load();
 		select(selected);
 		break;
 	}
@@ -861,7 +969,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 		const hv::Snapshot q = *p;
 		if (!ask("Möchten Sie \"" + q.name + "\" anwenden?\n\nDer jetzige Stand des virtuellen Computers geht dabei verloren. Brauchen Sie ihn noch,\nerstellen Sie vorher einen neuen " + wordSnapshot() + ".")) break;
 		if (!work(this, "\"" + fx(q.name) + "\" wird angewendet...", [&] { return s->backend->applySnapshot(v, q, e); })) failed("\"" + q.name + "\" konnte nicht angewendet werden.", e);
-		load(true);
+		load();
 		select(selected);
 		break;
 	}
@@ -893,7 +1001,11 @@ int main(int argc, char* argv[]) {
 	ice2kui::Session ice2kSession(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
-	for (int i = 1; i < argc; i++) if (!strncmp(argv[i], "--connect=", 10)) return vmConnect(app, argv[i] + 10);
+	for (int i = 1; i < argc; i++) if (!strncmp(argv[i], "--connect=", 10)) {
+		std::string name;
+		for (int k = 1; k < argc; k++) if (!strncmp(argv[k], "--name=", 7)) name = argv[k] + 7;
+		return vmConnect(app, argv[i] + 10, name);
+	}
 	// Der Zustand aus "--computer=" gehört dem ersten Server im Baum
 	const remote::State first = remote::state();
 	remote::state() = remote::State();

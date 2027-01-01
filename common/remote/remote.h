@@ -53,7 +53,10 @@ struct State {
 	dev_t inDev = 0;           // Standardeingabe des Programms selbst
 	ino_t inIno = 0;
 };
-inline State& state() { static State s; return s; }
+// Ein Programm mit mehreren Servern (Hyper-V-Manager) setzt hier je Thread den
+// Server ein, dem die nächsten Befehle gelten; NULL: der des Programms.
+inline State*& stateHere() { static thread_local State* p = NULL; return p; }
+inline State& state() { static State s; State* p = stateHere(); return p ? *p : s; }
 
 inline bool active() { return !state().target.empty(); }
 // Name des verwalteten Servers in Großbuchstaben, lokal leer
