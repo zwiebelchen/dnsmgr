@@ -795,7 +795,7 @@ static bool saveRights(FXWindow* w, const FXString& path, bool homes, const righ
 		rights::Rights now;
 		if (rights::load(rightsRun, p, now, e) && now == r) return true;
 	}
-	if (homes ? rights::applyHomes(rightsRun, p, everyoneGroup(), e) : rights::apply(rightsRun, p, r, all, e)) return true;
+	if (homes ? rights::applyHomes(rightsRun, p, everyoneGroup(), e) : rights::apply(rightsRun, p, r, all, r.others == rights::NONE ? std::string() : everyoneGroup(), e)) return true;
 	ice2kui::error(w, MBOX_OK, "Freigabe", "Die Zugriffsrechte ließen sich nicht setzen:\n\n%s", e.c_str());
 	return false;
 }

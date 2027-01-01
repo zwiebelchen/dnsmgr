@@ -7,7 +7,11 @@ head -c 30000000 /dev/urandom > $S/gross; setfacl -m u:nobody:rx "$S/a b"; setfa
 cp -p /etc/fstab /tmp/fstab.vor
 truncate -s 400M /tmp/um1.img; truncate -s 60M /tmp/um2.img; truncate -s 400M /tmp/um3.img
 A=$(losetup -fP --show /tmp/um1.img) K=$(losetup -fP --show /tmp/um2.img) V=$(losetup -fP --show /tmp/um3.img); mkfs.ext4 -q "$V"
-ok "leere Platten gefunden" '$T disks | grep -q "^$A	" && ! $T disks | grep -q "^$V	"'
+ok "leere Platten gefunden" '$T disks | grep -qP "^$A\t\d+\t.*\t$" && $T disks | grep -qP "^$V\t.*\tenthält Daten \(ext4\)$"'
+# Datenträgerverwaltung: nur initialisiert, oder mit Partition
+echo 'label: gpt' | sfdisk -q $A; ok "leere GPT-Tabelle stört nicht" '$T check $S $A'
+echo 'label: dos' | sfdisk -q $A; ok "leere MBR-Tabelle stört nicht" '$T check $S $A'
+echo ',,L' | sfdisk -q --label gpt $K; ok "Partition wird gemeldet" '$T disks | grep -qP "^$K\t.*\tenthält Partitionen$"'; wipefs -qa $K >/dev/null; partx -d $K 2>/dev/null
 ok "volle Platte abgelehnt" '! $T move $S $V 2>/dev/null; grep -q "nicht leer" /run/ice2k-umzug'
 ok "zu kleine Platte abgelehnt" '! $T move $S $K 2>/dev/null; grep -q "zu klein" /run/ice2k-umzug'
 ok "Systemordner abgelehnt" '! $T check /etc $A 2>/dev/null && ! $T check /srv/../etc $A 2>/dev/null && ! $T check /var/lib/samba $A 2>/dev/null'

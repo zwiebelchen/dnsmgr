@@ -48,6 +48,7 @@ inline std::string unescape(const std::string& s) {
 inline Rights parse(const std::string& text) {
 	Rights r;
 	std::string owner;
+	int own = NONE;
 	std::istringstream in(text);
 	for (std::string l; std::getline(in, l);) {
 		if (l.compare(0, 9, "# group: ") == 0) { owner = unescape(l.substr(9)); continue; }
@@ -61,19 +62,24 @@ inline Rights parse(const std::string& text) {
 			Entry e;
 			e.group = kind == "group"; e.name = name.empty() ? owner : name; e.access = acc;
 			if (acc == NONE || (name.empty() && e.name == "root")) continue;
+			if (name.empty()) own = acc;
 			bool known = false;
 			for (auto& x : r.entries) if (x.group == e.group && x.name == e.name) { known = true; if (e.access > x.access) x.access = e.access; }
 			if (!known) r.entries.push_back(e);
 		}
 	}
+	// Von apply gesetzt: besitzende Gruppe und alle anderen dürfen dasselbe
+	if (own == r.others) for (size_t i = 0; i < r.entries.size(); i++) if (r.entries[i].group && r.entries[i].name == owner) { r.entries.erase(r.entries.begin() + i); break; }
 	return r;
 }
 
 // Regeln für setfacl. ids: Kennung zu jedem Eintrag (UID oder GID).
+// "Alle anderen" steht in g:: und o::, denn die besitzende Gruppe ist die
+// Hauptgruppe der Domänenbenutzer. Mit g::--- käme keiner von ihnen bis o::.
 // Dateien bekommen "X" (ausführbar nur, wenn sie es schon waren).
 inline std::string spec(const Rights& r, const std::vector<std::string>& ids, bool dir) {
 	const char* const P[] = { "---", dir ? "r-x" : "r-X", dir ? "rwx" : "rwX" };
-	std::string a = std::string("u::") + P[CHANGE] + ",g::---,o::" + P[r.others] + ",m::" + P[CHANGE], d = a;
+	std::string a = std::string("u::") + P[CHANGE] + ",g::" + P[r.others] + ",o::" + P[r.others] + ",m::" + P[CHANGE], d = a;
 	for (size_t i = 0; i < r.entries.size(); i++) a += std::string(r.entries[i].group ? ",g:" : ",u:") + ids[i] + ":" + P[r.entries[i].access];
 	if (!dir) return a;
 	d = a;
@@ -89,7 +95,8 @@ inline bool load(const Runner& run, const std::string& path, Rights& r, std::str
 }
 
 // Ordner anlegen, falls er fehlt, und Rechte setzen. all: auch für alles darunter.
-inline bool apply(const Runner& run, const std::string& path, const Rights& r, bool all, std::string& error) {
+// everyone: Gruppe, in der alle Benutzer sind.
+inline bool apply(const Runner& run, const std::string& path, const Rights& r, bool all, const std::string& everyone, std::string& error) {
 	std::string out;
 	std::vector<std::string> ids;
 	for (auto& e : r.entries) {
@@ -104,6 +111,8 @@ inline bool apply(const Runner& run, const std::string& path, const Rights& r, b
 	}
 	if (run({ "mkdir", "-p", "--", path }, out) != 0) { error = out; return false; }
 	const std::string dir = spec(r, ids, true);
+	if (r.others != NONE && run(all ? std::vector<std::string>{ "find", path, "-xdev", "-name", ".shadowcopy", "-prune", "-o", "-exec", "chgrp", "-h", "--", everyone, "{}", "+" }
+	                                : std::vector<std::string>{ "chgrp", "--", everyone, path }, out) != 0) { error = out; return false; }
 	if (run({ "setfacl", "--set", dir, "--", path }, out) != 0) { error = out; return false; }
 	if (!all) return true;
 	if (run({ "find", path, "-xdev", "-mindepth", "1", "-name", ".shadowcopy", "-prune", "-o", "-type", "d", "-exec", "setfacl", "--set", dir, "--", "{}", "+" }, out) != 0 ||

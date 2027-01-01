@@ -82,8 +82,14 @@ class MoveDialog : public Dlg {
 		getApp()->endWaitCursor();
 		disks = table(out);
 		list->clearItems();
-		for (auto& d : disks) { d.resize(3); list->appendItem(fx(d[0] + "\t" + sizeText(d[1]) + "\t" + d[2])); }
-		if (!disks.empty()) list->selectRow(0);
+		int first = -1;
+		for (size_t i = 0; i < disks.size(); i++) {
+			auto& d = disks[i];
+			d.resize(4);
+			if (d[3].empty() && first < 0) first = (int)i;
+			list->appendItem(fx(d[0] + "\t" + sizeText(d[1]) + "\t" + (d[3].empty() ? "leer, kann verwendet werden" : d[3]) + "\t" + d[2]));
+		}
+		if (first >= 0) list->selectRow(first);
 	}
 public:
 	std::string source, disk;
@@ -91,6 +97,8 @@ public:
 		okCancel([this, folders] {
 			const int i = list->currentRow();
 			if (i < 0) return fail("Es ist keine leere Festplatte da.\n\nBauen Sie eine ein oder fügen Sie dem virtuellen Computer eine hinzu.\nKlicken Sie danach auf \"Neu einlesen\".");
+			if (!disks[i][3].empty()) return fail("Die Festplatte " + disks[i][0] + " kann nicht verwendet werden: " + disks[i][3] + ".\n\n"
+				"Brauchen Sie die Daten darauf nicht mehr, löschen Sie ihre Partitionen in der\nDatenträgerverwaltung und klicken Sie danach auf \"Neu einlesen\".");
 			source = folders[folder->getCurrentItem()]; disk = disks[i][0];
 			std::string out, err;
 			getApp()->beginWaitCursor();
@@ -111,10 +119,10 @@ public:
 		folder = new FXListBox(r, NULL, 0, FIELD | LISTBOX_NORMAL | LAYOUT_FILL_X);
 		for (auto& f : folders) folder->appendItem(fx(f));
 		folder->setNumVisible((FXint)folders.size());
-		text(this, "Auf diese leere &Festplatte:");
-		list = listBox(this, 110, { { "Gerät", 110 }, { "Größe", 90 }, { "Modell", 210 } });
+		text(this, "Auf diese &Festplatte:");
+		list = listBox(this, 110, { { "Gerät", 80 }, { "Größe", 70 }, { "Zustand", 190 }, { "Modell", 130 } });
 		button(row(this, LAYOUT_RIGHT), "Neu &einlesen", [this] { read(); });
-		text(this, "Angezeigt werden nur Festplatten ohne Partitionen und ohne Dateisystem.");
+		text(this, "Nur eine leere Festplatte ist möglich, also ohne Partitionen und ohne Dateisystem.");
 	}
 	virtual void create() { Dlg::create(); read(); }
 	bool start(std::string& e) {

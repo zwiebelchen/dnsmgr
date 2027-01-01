@@ -7,7 +7,7 @@
 static const char MOVE_SCRIPT[] = R"MOVE(#!/bin/bash
 # ice2k-umzug -- Datenordner auf eine eigene Festplatte mit btrfs umziehen
 #
-#   disks                  leere Festplatten: Gerät, Größe, Modell
+#   disks                  Festplatten: Gerät, Größe, Modell, Hindernis (leer: brauchbar)
 #   check ORDNER PLATTE    darf umgezogen werden? (Grund auf stderr)
 #   move ORDNER PLATTE     umziehen; Fortschritt in /run/ice2k-umzug
 #   old                    Ordner, deren alte Fassung noch als ORDNER.alt liegt
@@ -22,19 +22,32 @@ TMP=/run/ice2k-umzug.d
 say() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" > "$STATUS.neu" && mv "$STATUS.neu" "$STATUS"; }
 bad() { echo "$*" >&2; exit 1; }
 
-# Leer heißt: keine Partition, kein Dateisystem, von nichts benutzt
-empty() {
-	local d=$1 n=${1##*/} t
-	t=$(lsblk -dnro TYPE "$d" 2>/dev/null)
-	case "$n" in zram*|ram*|nbd*|sr*|fd*|dm-*|md*) return 1 ;; esac
-	[ "$t" = disk ] || { [ "$t" = loop ] && [ -n "$ICE2K_UMZUG_LOOP" ] && [ "$(blockdev --getsize64 "$d")" -gt 0 ]; } || return 1
-	[ "$(lsblk -dnro RO "$d")" = 0 ] && [ "$(lsblk -nro NAME "$d" | wc -l)" = 1 ] || return 1
-	[ -z "$(ls "/sys/block/$n/holders" 2>/dev/null)" ] && ! findmnt -n "$d" >/dev/null || return 1
-	[ -z "$(wipefs -n "$d" 2>/dev/null)" ]
+# Kommt das Gerät überhaupt in Frage? Nur ganze Festplatten, keine Laufwerke.
+isdisk() {
+	local t
+	case "${1##*/}" in zram*|ram*|nbd*|sr*|fd*|dm-*|md*) return 1 ;; esac
+	t=$(lsblk -dnro TYPE "$1" 2>/dev/null)
+	[ "$t" = disk ] || { [ "$t" = loop ] && [ -n "$ICE2K_UMZUG_LOOP" ]; } || return 1
+	[ "$(blockdev --getsize64 "$1" 2>/dev/null || echo 0)" -gt 0 ]
+}
+# Was spricht gegen die Festplatte? Nichts ausgeben heißt: leer. Eine
+# Partitionstabelle ohne Partitionen stört nicht, sie wird ohnehin neu angelegt.
+obstacle() {
+	local d=$1 m f
+	[ "$(lsblk -dnro RO "$d")" = 0 ] || { echo "schreibgeschützt"; return; }
+	m=$(lsblk -nro MOUNTPOINT "$d" | grep . | sort | head -n 3 | paste -sd ' ')
+	[ -z "$m" ] || { echo "in Benutzung: $m"; return; }
+	[ -z "$(ls "/sys/block/${d##*/}/holders" 2>/dev/null)" ] || { echo "in Benutzung (RAID, LVM oder Multipath)"; return; }
+	# partx liest die Tabelle selbst: Der Kernel kennt neue Partitionen nicht immer
+	command -v partx >/dev/null || { echo "nicht prüfbar, partx fehlt"; return; }
+	[ "$(lsblk -nro NAME "$d" | wc -l)" = 1 ] && [ -z "$(partx -g -o NR --show "$d" 2>/dev/null)" ] || { echo "enthält Partitionen"; return; }
+	f=$(wipefs -n -i -O TYPE "$d" 2>&1) || { echo "nicht lesbar"; return; }
+	f=$(echo "$f" | grep -vxE ' *(gpt|PMBR|dos)? *' | head -n 1)
+	[ -z "$f" ] || echo "enthält Daten ($f)"
 }
 
 check() {
-	local s=$1 d=$2 used size
+	local s=$1 d=$2 used size o
 	case "$s" in
 	*[!A-Za-z0-9/._-]*) bad "Der Ordnername enthält Leerzeichen oder Sonderzeichen. Benennen Sie ihn vorher um: $s" ;;
 	*/|*//*|*/../*|*/..|*/./*) bad "Ungültiger Ordner: $s" ;;
@@ -46,7 +59,8 @@ check() {
 	[ ! -e "$s.alt" ] || bad "Es gibt noch alte Daten von einem früheren Umzug: $s.alt
 Löschen Sie sie zuerst."
 	! awk '$1 !~ /^#/ { print $2 }' /etc/fstab | grep -qxF "$s" || bad "In der /etc/fstab steht schon ein Eintrag für $s."
-	empty "$d" || bad "Die Festplatte ist nicht leer oder wird benutzt: $d"
+	isdisk "$d" || bad "Das ist keine Festplatte: $d"
+	o=$(obstacle "$d"); [ -z "$o" ] || bad "Die Festplatte $d ist nicht leer: $o."
 	used=$(du -sxB1 "$s" | cut -f1); size=$(blockdev --getsize64 "$d")
 	[ "$size" -ge 268435456 ] || bad "Die Festplatte ist zu klein. Nötig sind mindestens 256 MB."
 	[ $((used + used / 5)) -lt "$size" ] || bad "Die Festplatte ist zu klein: Der Ordner belegt $((used / 1048576)) MB, die Platte hat $((size / 1048576)) MB. Ein Fünftel muss frei bleiben."
@@ -80,7 +94,7 @@ disks)
 	for h in /sys/class/scsi_host/*/scan; do [ ! -w "$h" ] || echo '- - -' > "$h"; done 2>/dev/null
 	! command -v udevadm >/dev/null || udevadm settle -t 5 2>/dev/null
 	lsblk -dnpro NAME | while read -r d; do
-		empty "$d" && printf '%s\t%s\t%s\n' "$d" "$(blockdev --getsize64 "$d")" "$(lsblk -dno MODEL "$d" | sed 's/ *$//')"
+		! isdisk "$d" || printf '%s\t%s\t%s\t%s\n' "$d" "$(blockdev --getsize64 "$d")" "$(lsblk -dno MODEL "$d" | sed 's/ *$//')" "$(obstacle "$d")"
 	done
 	exit 0 ;;
 check) check "$2" "$3" ;;
