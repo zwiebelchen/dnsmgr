@@ -196,6 +196,8 @@ Sie brauchen also ab jetzt zwei Kennwörter:
 beim Start eines Programms, Fenster \emph{Run as root} & das Kennwort Ihres \emph{Debian-Benutzers} \\
 ein Domänenadministrator, \prog{Administrator} oder \prog{FIRMA\textbackslash Administrator} & das Kennwort aus Seite~2 des Assistenten \\
 \end{tab}
+\shot[0.42]{ad-admindaten}{Falsches Kennwort: einfach noch einmal eingeben}
+Die Anmeldedaten prüft \prog{dsadmin} sofort am Server und fragt bei einem Tippfehler noch einmal. Ältere Pakete (vor dem 1.1.2027, 15:30~Uhr) merkten sich auch ein falsches Kennwort, danach schlug jede Änderung mit \emph{LDAP\_INVALID\_CREDENTIALS} fehl. Dort hilft nur: \prog{dsadmin} ganz schließen und neu starten.
 \begin{hinweis}
 \textbf{Stolperstein:} Der Anmeldebildschirm schlägt die zuletzt benutzte Wahl vor, sonst die Domäne. Wird Ihr Kennwort plötzlich abgelehnt, steht unter \ui{Anmelden an} vermutlich \prog{FIRMA}. Dort gibt es Ihren Debian-Benutzer nicht.
 \end{hinweis}
@@ -702,16 +704,32 @@ sudo setfacl -d -m u::rwx,g::---,o::--- /srv/daten/benutzer
 \end{enumerate}
 Fehlt das Kästchen, ist Ihr Paket von vor dem 1.1.2027, 14:35~Uhr. Besteht die Freigabe schon, setzen Sie den Haken nachträglich: Rechtsklick auf die Freigabe\then \ui{Eigenschaften}. Vorhandene Ordner bleiben, wie sie sind.
 
-\subsection*{H: eintragen: ein Benutzer}
-\begin{enumerate}
-\item Auf \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}). Links \ui{FIRMA.EXAMPLE\then Firma\then Benutzer\then Vertrieb} anklicken, rechts Doppelklick auf \prog{Clara Berg}.
-\item Reiter \ui{Profil}. Unten im Rahmen \ui{Basisordner} den Punkt \ui{Verbinden von} wählen, daneben \prog{H:}.
-\item In das Feld \ui{mit} eintragen: \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}. \ui{OK}.
-\shot[0.55]{ad-profil-basis}{Reiter Profil: Laufwerk H: für Clara}
-\end{enumerate}
-Legen Sie später einen Benutzer mit \ui{Kopieren...} an, übernimmt er den Eintrag, mit seinem eigenen Namen am Ende.
+\subsection*{H: verbinden: welcher Weg?}
+Der Server legt die Ordner jetzt an. Fehlt noch, dass Windows \prog{H:} verbindet. Dafür gibt es drei Wege. Nehmen Sie \emph{einen}:
+\begin{tab}{L{38mm}L{50mm}L{54mm}}{\textbf{Weg} & \textbf{Gilt für} & \textbf{Nehmen, wenn}}
+Weg A: Gruppenrichtlinie & jeden, der sich an den Computern der OU anmeldet & alle Clients Windows 10 oder 11 haben. Am wenigsten Arbeit, auch für künftige Benutzer. \\
+Weg B: mehrere Benutzer markieren & die markierten Benutzer, an jedem Computer & nur bestimmte Personen \prog{H:} bekommen sollen oder Windows 7 dabei ist \\
+Weg C: einzelner Benutzer & eine Person & Sonderfälle \\
+\end{tab}
 
-\subsection*{H: eintragen: alle auf einmal}
+\subsection*{Weg A: für alle per Gruppenrichtlinie}
+\begin{enumerate}
+\item In \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Firma} aufklappen. \textbf{Rechtsklick} auf die OU \prog{Computer}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}. Es ist die OU mit den \emph{Computern}, nicht die mit den Benutzern.
+\item \ui{Neu}, Name \prog{Basisordner}, \ui{OK}. Die neue Zeile markieren, \ui{Bearbeiten}.
+\item Links \ui{Computerkonfiguration\then Administrative Vorlagen\then System\then Benutzerprofile} anklicken.
+\item Rechts \textbf{Doppelklick} auf \ui{Basisordner für Benutzer festlegen}. \ui{Aktiviert} wählen und ausfüllen:
+\begin{tab}{L{40mm}L{46mm}L{50mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
+\ui{Ort} & \ui{Im Netzwerk} & \\
+\ui{Pfad} & \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$} & nur die Freigabe. Den Anmeldenamen hängt Windows selbst an, \prog{\%USERNAME\%} ist hier verboten. \\
+\ui{Laufwerkbuchstabe} & \prog{H:} & \\
+\end{tab}
+\shot[0.5]{gp-basisordner}{Ein Eintrag für alle Benutzer dieser Computer}
+\item \ui{OK}. In der Liste steht jetzt \ui{Aktiviert}.
+\item \textbf{Testen:} Einen Client neu starten, denn es ist eine Einstellung für Computer. Dann als Clara anmelden.
+\end{enumerate}
+Die Richtlinie wirkt ab Windows 8 und Windows Server 2012. Sie gilt auch für Administratoren, die sich an diesen Computern anmelden. Computer, die noch im Behälter \prog{Computers} liegen, erreicht sie nicht: erst nach \prog{Firma/Computer} verschieben. Fehlt der Zweig \ui{Benutzerprofile}, ist Ihr Paket von vor dem 1.1.2027, 15:30~Uhr.
+
+\subsection*{Weg B: mehrere Benutzer auf einmal}
 Mehrere Benutzer zugleich markieren kann \prog{dsadmin} erst ab der Ausgabe 2003. Für diesen einen Start genügt es, im Terminal einzugeben:
 \begin{lstlisting}
 ICE2K_TOOLS=srv03 dsadmin
@@ -723,7 +741,17 @@ ICE2K_TOOLS=srv03 dsadmin
 \shot[0.5]{ad-mehrere-basis}{Ein Eintrag für alle markierten Benutzer}
 \end{enumerate}
 
-\textbf{Testen:} Clara meldet sich am Windows-Computer ab und wieder an. Im Explorer steht jetzt \prog{H:}, sie kann dort speichern. Meldet sich Erik an und öffnet \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}, sieht er \emph{Zugriff verweigert}.
+\subsection*{Weg C: einzelner Benutzer}
+\begin{enumerate}
+\item Auf \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}). Links \ui{FIRMA.EXAMPLE\then Firma\then Benutzer\then Vertrieb} anklicken, rechts Doppelklick auf \prog{Clara Berg}.
+\item Reiter \ui{Profil}. Unten im Rahmen \ui{Basisordner} den Punkt \ui{Verbinden von} wählen, daneben \prog{H:}.
+\item In das Feld \ui{mit} eintragen: \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}. \ui{OK}.
+\shot[0.55]{ad-profil-basis}{Reiter Profil: Laufwerk H: für Clara}
+\end{enumerate}
+Legen Sie später einen Benutzer mit \ui{Kopieren...} an, übernimmt er den Eintrag, mit seinem eigenen Namen am Ende.
+
+\subsection*{Testen}
+Clara meldet sich am Windows-Computer ab und wieder an. Im Explorer steht jetzt \prog{H:}, sie kann dort speichern. Meldet sich Erik an und öffnet \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}, sieht er \emph{Zugriff verweigert}.
 
 Fehlt \prog{H:}, stimmt meist der Servername im Feld \ui{mit} nicht. Ob der Ordner angelegt wurde, zeigt auf dem Server \prog{sudo ls -l /srv/daten/benutzer}.
 
@@ -732,7 +760,7 @@ Passend, wenn nur wenige bestimmte Personen einen Basisordner bekommen sollen od
 \begin{lstlisting}
 sudo install -d -o 'FIRMA\cberg' -m 700 /srv/daten/benutzer/cberg
 \end{lstlisting}
-\prog{H:} tragen Sie danach wie oben ein. Beides verträgt sich: Auch mit Haken dürfen Sie Ordner vorab von Hand anlegen.
+\prog{H:} verbinden Sie danach mit Weg~B oder~C. Beides verträgt sich: Auch mit Haken dürfen Sie Ordner vorab von Hand anlegen.
 
 \section{Laufwerke verbinden}\label{sec:laufwerke}
 Clara soll \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb} nicht eintippen müssen, sondern ein Laufwerk \prog{V:} vorfinden. Dafür gibt es zwei Wege:
@@ -798,7 +826,7 @@ net use V: \\srv2\Vertrieb /persistent:no
 \shot[0.46]{gp-skriptliste}{Hier muss die Datei stehen}
 \end{enumerate}
 \begin{achtung}
-\textbf{Geduld:} Ab Windows 8.1 startet Windows Anmeldeskripts aus Gruppenrichtlinien erst fünf Minuten nach der Anmeldung. \prog{V:} erscheint also verspätet, das ist kein Fehler.
+\textbf{Geduld:} Ab Windows 8.1 startet Windows Anmeldeskripts aus Gruppenrichtlinien erst fünf Minuten nach der Anmeldung. \prog{V:} erscheint also verspätet, das ist kein Fehler. Abschalten können Sie die Pause mit einer Richtlinie an der OU \prog{Computer}: \ui{Computerkonfiguration\then Administrative Vorlagen\then System\then Gruppenrichtlinien}, \ui{Anmeldeskriptverzögerung konfigurieren} auf \ui{Deaktiviert}.
 \end{achtung}
 \textbf{Testen:} Clara meldet sich am Windows-Computer zweimal ab und wieder an und wartet fünf Minuten. Im Explorer erscheint \prog{V:}. Fehlt das Laufwerk, zeigt \prog{gpresult /r} in Claras Eingabeaufforderung, ob \prog{Laufwerke Vertrieb} angewendet wird. Steht die Richtlinie dort nicht, liegt Claras Konto nicht in der OU \prog{Vertrieb}.
 
