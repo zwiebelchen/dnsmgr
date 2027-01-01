@@ -20,9 +20,10 @@ struct Step {
 	std::string description;         // was der Schritt tut, für die Anzeige
 	// fstab: Eintrag für device (UUID wird zur Laufzeit ermittelt) setzen
 	// bzw. entfernen.
-	enum Kind { COMMAND, FSTAB_SET, FSTAB_REMOVE, WAIT_DEVICE } kind = COMMAND;
+	enum Kind { COMMAND, FSTAB_SET, FSTAB_REMOVE, FSTAB_COMPRESS, WAIT_DEVICE } kind = COMMAND;
 	std::string device, mountpoint, fstype;
 	std::string disk;                // WAIT_DEVICE: Platte, auf der partx nachschaut
+	std::string options;             // fstab: zusätzliche Mount-Optionen (bei FSTAB_COMPRESS: Komprimierung)
 	std::string display;             // lesbare Form für die Vorschau (statt "sh -c ...")
 };
 
@@ -66,12 +67,16 @@ struct NewPartition {
 	std::string fstype = "ext4", label;
 	bool quick = true;
 	std::string mountpoint;          // leer = keinen Pfad zuweisen
+	std::string options;             // zusätzliche Mount-Optionen, z. B. compress-force=zstd:3
 };
 Plan planCreatePartition(const Disk& d, const Segment& gap, const NewPartition& p);
 
 Plan planDeletePartition(const Disk& d, const Segment& s);
 Plan planFormat(const Disk& d, const Segment& s, const std::string& fstype, const std::string& label, bool quick);
-Plan planSetMountpoint(const Segment& s, const std::string& newMountpoint);
+Plan planSetMountpoint(const Segment& s, const std::string& newMountpoint, const std::string& options = "");
+// Komprimierung eines eingehängten btrfs umstellen, sofort und in der fstab.
+// existing: auch vorhandene Dateien neu schreiben (läuft im Hintergrund).
+Plan planSetCompression(const Segment& s, const std::string& compression, bool existing);
 Plan planSetActive(const Disk& d, const Segment& s);
 
 // ---- Partition erweitern / verkleinern ----
@@ -107,7 +112,7 @@ struct NewVolume {
 	bool format = true;
 	std::string fstype = "ext4", label;
 	bool quick = true;
-	std::string mountpoint;
+	std::string mountpoint, options;
 };
 Plan planCreateVolume(const NewVolume& v);
 // Nutzbare Größe des neuen Datenträgers (für die Anzeige im Assistenten).

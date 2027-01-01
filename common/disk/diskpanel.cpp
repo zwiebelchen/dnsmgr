@@ -3,6 +3,9 @@
 #include "../mmc/ask.h"
 #include "diskpanel.h"
 #include "sandlg.h"
+#include "btrfsopts.h"
+#include "../ui/dlg.h"
+#include <memory>
 #include "../haops/launch.h"
 #include "../edition/edition.h"
 
@@ -462,6 +465,57 @@ static void fillFs(FXListBox* box, const std::vector<std::string>& fs, const std
 	for (int i = 0; i < box->getNumItems(); i++) if (fs[i] == pick) box->setCurrentItem(i);
 }
 
+// Auswahl der Komprimierung für btrfs. current: bisherige Mount-Optionen oder
+// NULL für einen neuen Datenträger (dann gilt die Vorgabe).
+static const char COMPRESS_HINT[] =
+	"btrfs komprimiert beim Schreiben und entpackt beim Lesen, ohne dass Benutzer etwas merken.\n"
+	"Büro- und Textdateien belegen oft nur die Hälfte. Was nicht kleiner wird, speichert es unverändert.";
+static FXListBox* compressBox(FXComposite* p, const std::string* current) {
+	FXListBox* box = new FXListBox(p, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LISTBOX_NORMAL);
+	for (auto& c : btrfsopts::CHOICES) box->appendItem(c.text);
+	if (current) {
+		const std::string now = btrfsopts::current(*current);
+		int pick = -1;
+		for (int i = 0; i < btrfsopts::COUNT; i++) if (now == btrfsopts::CHOICES[i].option) pick = i;
+		if (pick < 0) { pick = btrfsopts::COUNT; box->appendItem(("Wie bisher: " + now).c_str()); }
+		box->setCurrentItem(pick);
+	}
+	box->setNumVisible(box->getNumItems());
+	return box;
+}
+static std::string compressOption(FXListBox* box, const std::string& current = "") {
+	const int i = box->getCurrentItem();
+	return i >= 0 && i < btrfsopts::COUNT ? btrfsopts::CHOICES[i].option : btrfsopts::current(current);
+}
+static std::string mountOptions(const std::string& mountpoint) {
+	std::string out;
+	if (!mountpoint.empty()) runAsRoot({ "findmnt", "-no", "OPTIONS", "-M", mountpoint }, out);
+	return out;
+}
+
+// "Komprimierung..." für einen eingehängten btrfs-Datenträger
+static bool compressDialog(FXWindow* owner, const disk::Segment& s, std::string& option, bool& existing) {
+	const std::string now = mountOptions(s.mountpoint);
+	ice2kui::Dlg d(owner, FXString("Komprimierung von ") + s.mountpoint.c_str());
+	FXListBox* box = nullptr;
+	FXCheckButton* all = nullptr;
+	d.okCancel([&] {
+		option = compressOption(box, now);
+		existing = all->getCheck();
+		return true;
+	});
+	ice2kui::text(&d, COMPRESS_HINT);
+	FXHorizontalFrame* r = ice2kui::row(&d);
+	ice2kui::label(r, "&Komprimierung:");
+	box = compressBox(r, &now);
+	if (btrfsopts::current(now).empty()) box->setCurrentItem(0);
+	ice2kui::text(&d, FXString("Zurzeit: ") + (btrfsopts::current(now).empty() ? "keine Komprimierung" : btrfsopts::current(now).c_str()) + "\nDie Einstellung gilt sofort und nach jedem Neustart, aber nur für neu geschriebene Dateien.");
+	all = new FXCheckButton(&d, "&Vorhandene Dateien jetzt im Hintergrund komprimieren");
+	ice2kui::text(&d, "Achtung: Gibt es schon Schattenkopien, behalten diese ihre unkomprimierten Blöcke. Die Dateien\n"
+	                  "belegen dann vorübergehend doppelt Platz, bis die alten Kopien gelöscht sind.");
+	return d.execute(PLACEMENT_OWNER);
+}
+
 // ---------------------------------------------------------------------
 // "Formatierung" (dmdskres.dll, Dialog 172)
 // ---------------------------------------------------------------------
@@ -493,7 +547,7 @@ static bool formatDialog(FXWindow* owner, const std::vector<std::string>& fs, st
 // ---------------------------------------------------------------------
 // "Laufwerkbuchstaben und -pfad ändern" (Dialog 363, vereinfacht: ein Pfad)
 // ---------------------------------------------------------------------
-static bool mountDialog(FXWindow* owner, const std::string& current, std::string& result) {
+static bool mountDialog(FXWindow* owner, const std::string& current, bool btrfs, std::string& result, std::string& options) {
 	FXDialogBox dlg(owner, "Laufwerkbuchstaben und -pfad ändern", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,480,0, 12,12,12,12, 0,6);
 	new FXLabel(&dlg, "Auf diesen Datenträger kann über folgenden Pfad zugegriffen werden:", NULL, JUSTIFY_LEFT);
 	FXint choice = current.empty() ? 1 : 0;
@@ -502,10 +556,20 @@ static bool mountDialog(FXWindow* owner, const std::string& current, std::string
 	FXTextField* path = new FXTextField(&dlg, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X, 0,0,0,0, 16,2,2,2);
 	path->setText(current.empty() ? "/srv/" : current.c_str());
 	new FXRadioButton(&dlg, "&Keinen Laufwerkbuchstaben oder -pfad zuweisen", &target, FXDataTarget::ID_OPTION + 1);
+	FXListBox* box = nullptr;
+	const std::string now = btrfs ? mountOptions(current) : "";
+	if (btrfs) {
+		new FXHorizontalSeparator(&dlg, SEPARATOR_GROOVE | LAYOUT_FILL_X);
+		FXHorizontalFrame* r = new FXHorizontalFrame(&dlg, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 8,0);
+		new FXLabel(r, "Ko&mprimierung (btrfs):", NULL, LAYOUT_CENTER_Y);
+		box = compressBox(r, current.empty() ? NULL : &now);
+		new FXLabel(&dlg, COMPRESS_HINT, NULL, JUSTIFY_LEFT);
+	}
 	FXHorizontalFrame* btns = new FXHorizontalFrame(&dlg, LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,8,0, 6,0);
 	new FXButton(btns, "OK", NULL, &dlg, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
 	new FXButton(btns, "Abbrechen", NULL, &dlg, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
 	if (!dlg.execute(PLACEMENT_OWNER)) return false;
+	if (box) options = compressOption(box, now);
 	result = choice == 0 ? std::string(path->getText().text()) : std::string();
 	return true;
 }
@@ -622,7 +686,19 @@ private:
 	FXLabel* typeDesc = nullptr;
 	FXSpinner* sizeSpin = nullptr;
 	FXTextField *pathField = nullptr, *labelField = nullptr;
-	FXListBox* fsBox = nullptr;
+	FXListBox *fsBox = nullptr, *compBox = nullptr;
+	FXLabel* compHint = nullptr;
+	std::unique_ptr<ice2kui::Act> fsAct;
+	// Komprimierung gibt es nur bei btrfs
+	bool isBtrfs() const { const int i = fsBox->getCurrentItem(); return i >= 0 && i < (int)fsList.size() && fsList[i] == "btrfs"; }
+	void buildCompress(FXMatrix* m, FXComposite* below) {
+		new FXLabel(m, "&Komprimierung (btrfs):", NULL, JUSTIFY_LEFT);
+		compBox = compressBox(m, NULL);
+		compHint = new FXLabel(below, COMPRESS_HINT, NULL, JUSTIFY_LEFT);
+		fsAct.reset(new ice2kui::Act([this] { if (isBtrfs()) { compBox->enable(); compHint->show(); } else { compBox->disable(); compHint->hide(); } compHint->recalc(); }, SEL_COMMAND));
+		fsBox->setTarget(fsAct.get());
+		fsAct->handle(NULL, FXSEL(SEL_COMMAND, 0), NULL);
+	}
 	FXCheckButton* quickCheck = nullptr;
 	FXList* summary = nullptr;
 	std::vector<std::string> fsList;
@@ -715,6 +791,7 @@ public:
 		labelField->setText("Daten");
 		quickCheck = new FXCheckButton(p5, "Formatierung mit &QuickFormat durchführen", NULL, 0, CHECKBUTTON_NORMAL, 0,0,0,0, 20,0,0,0);
 		quickCheck->setCheck(TRUE);
+		buildCompress(m5, p5);
 
 		// 6: Fertigstellen (359)
 		FXVerticalFrame* p6 = new FXVerticalFrame(pages, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,6);
@@ -749,6 +826,7 @@ public:
 				if (formatChoice == 1) {
 					summary->appendItem(FXString("Dateisystem: ") + fsBox->getItemText(std::max(0, fsBox->getCurrentItem())));
 					summary->appendItem(FXString("Datenträgerbezeichnung: ") + labelField->getText());
+					if (isBtrfs()) summary->appendItem(FXString("Komprimierung: ") + compBox->getItemText(compBox->getCurrentItem()));
 				} else summary->appendItem("Nicht formatieren");
 			}
 		}
@@ -792,6 +870,7 @@ public:
 		np.label = labelField->getText().text();
 		np.quick = quickCheck->getCheck();
 		if (np.format && mountChoice == 0) np.mountpoint = pathField->getText().text();
+		if (np.format && isBtrfs()) np.options = compressOption(compBox);
 		return np;
 	}
 	virtual ~PartitionWizard() {}
@@ -847,6 +926,7 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 			// Texte 2013, 2017, 2025, 2021
 			new FXMenuCommand(&menu, "&Laufwerkbuchstaben und -pfad ändern...", NULL, this, ID_MOUNTPOINT);
 			new FXMenuCommand(&menu, "&Formatieren...", NULL, this, ID_FORMAT);
+			if (sg.fstype == "btrfs") new FXMenuCommand(&menu, "&Komprimierung...", NULL, this, ID_COMPRESS);
 			if (sg.kind == disk::SEG_SIMPLE || sg.kind == disk::SEG_SPANNED)
 				new FXMenuCommand(&menu, "Da&tenträger erweitern...", NULL, this, ID_EXTEND_VOL);
 			// Texte 2027, 2031, 2043, 2029, 2055 und 4006
@@ -876,6 +956,7 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 		} else if ((sg.kind == disk::SEG_PRIMARY || sg.kind == disk::SEG_LOGICAL) && sg.number > 0) {
 			new FXMenuCommand(&menu, "&Laufwerkbuchstaben und -pfad ändern...", NULL, this, ID_MOUNTPOINT);
 			new FXMenuCommand(&menu, "&Formatieren...", NULL, this, ID_FORMAT);
+			if (sg.fstype == "btrfs") new FXMenuCommand(&menu, "&Komprimierung...", NULL, this, ID_COMPRESS);
 			if (sg.kind == disk::SEG_PRIMARY && dk.table == "msdos" && !sg.bootFlag)
 				new FXMenuCommand(&menu, "&Partition als aktiv markieren", NULL, this, ID_ACTIVE);
 			// Nicht in Windows 2000 (dort nur "Datenträger erweitern" für
@@ -955,9 +1036,13 @@ long DiskPanel::onAction(FXObject*, FXSelector sel, void*) {
 			if (formatDialog(this, fsChoices(), fstype, label, quick))
 				changed = runPlan(this, "Formatierung", disk::planFormat(dk, sg, fstype, label, quick));
 		} else if (id == ID_MOUNTPOINT) {
-			std::string mp;
-			if (mountDialog(this, sg.mountpoint, mp) && mp != sg.mountpoint)
-				changed = runPlan(this, "Laufwerkbuchstaben und -pfad ändern", disk::planSetMountpoint(sg, mp));
+			std::string mp, options;
+			if (mountDialog(this, sg.mountpoint, sg.fstype == "btrfs", mp, options)) {
+				if (mp != sg.mountpoint)
+					changed = runPlan(this, "Laufwerkbuchstaben und -pfad ändern", disk::planSetMountpoint(sg, mp, options));
+				else if (sg.fstype == "btrfs" && !mp.empty() && options != btrfsopts::current(mountOptions(mp)))
+					changed = runPlan(this, "Komprimierung", disk::planSetCompression(sg, options, false));
+			}
 		} else if (id == ID_ACTIVE) {
 			changed = runPlan(this, "Partition als aktiv markieren", disk::planSetActive(dk, sg));
 		} else if (id == ID_GROW_PART || id == ID_SHRINK_PART) {
@@ -1069,7 +1154,19 @@ private:
 	FXLabel *typeDesc = nullptr, *totalLabel = nullptr, *maxLabel = nullptr;
 	FXSpinner* sizeSpin = nullptr;
 	FXTextField *nameField = nullptr, *pathField = nullptr, *labelField = nullptr;
-	FXListBox* fsBox = nullptr;
+	FXListBox *fsBox = nullptr, *compBox = nullptr;
+	FXLabel* compHint = nullptr;
+	std::unique_ptr<ice2kui::Act> fsAct;
+	// Komprimierung gibt es nur bei btrfs
+	bool isBtrfs() const { const int i = fsBox->getCurrentItem(); return i >= 0 && i < (int)fsList.size() && fsList[i] == "btrfs"; }
+	void buildCompress(FXMatrix* m, FXComposite* below) {
+		new FXLabel(m, "&Komprimierung (btrfs):", NULL, JUSTIFY_LEFT);
+		compBox = compressBox(m, NULL);
+		compHint = new FXLabel(below, COMPRESS_HINT, NULL, JUSTIFY_LEFT);
+		fsAct.reset(new ice2kui::Act([this] { if (isBtrfs()) { compBox->enable(); compHint->show(); } else { compBox->disable(); compHint->hide(); } compHint->recalc(); }, SEL_COMMAND));
+		fsBox->setTarget(fsAct.get());
+		fsAct->handle(NULL, FXSEL(SEL_COMMAND, 0), NULL);
+	}
 	FXCheckButton* quickCheck = nullptr;
 	FXList* summary = nullptr;
 	DiskPicker picker;
@@ -1161,6 +1258,7 @@ public:
 		labelField->setText("Daten");
 		quickCheck = new FXCheckButton(fg, "Formatierung mit &QuickFormat durchführen");
 		quickCheck->setCheck(TRUE);
+		buildCompress(m5, fg);
 
 		// 6: Fertigstellen (380)
 		FXVerticalFrame* p6 = new FXVerticalFrame(pages, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0, 0,6);
@@ -1216,6 +1314,7 @@ public:
 			summary->appendItem(FXString("Pfad: ") + (v.mountpoint.empty() ? FXString("Keiner") : FXString(v.mountpoint.c_str())));
 			summary->appendItem(v.format ? FXString("Dateisystem: ") + v.fstype.c_str() + ", Bezeichnung: " + v.label.c_str()
 			                             : FXString("Nicht formatieren"));
+			if (v.format && isBtrfs()) summary->appendItem(FXString("Komprimierung: ") + compBox->getItemText(compBox->getCurrentItem()));
 		}
 	}
 	long onType(FXObject*, FXSelector, void*) {
@@ -1275,6 +1374,7 @@ public:
 		v.label = labelField->getText().text();
 		v.quick = quickCheck->getCheck();
 		if (v.format && mountChoice == 0) v.mountpoint = pathField->getText().text();
+		if (v.format && isBtrfs()) v.options = compressOption(compBox);
 		return v;
 	}
 	virtual ~VolumeWizard() {}
@@ -1363,6 +1463,12 @@ long DiskPanel::onDynamicAction(FXObject*, FXSelector sel, void*) {
 		changed = runPlan(this, "In eine Basisfestplatte zurückkonvertieren", disk::planRevertToBasic(dk, snap));
 	} else if (id == ID_CLEAN) {
 		changed = runPlan(this, "Festplatte leeren", disk::planCleanDisk(dk));
+	} else if (id == ID_COMPRESS && s >= 0) {
+		const disk::Segment sg = dk.segments[s];
+		std::string option;
+		bool existing = false;
+		if (sg.mountpoint.empty()) changed = runPlan(this, "Komprimierung", disk::planSetCompression(sg, "", false));
+		else if (compressDialog(this, sg, option, existing)) changed = runPlan(this, "Komprimierung", disk::planSetCompression(sg, option, existing));
 	} else if (id == ID_CREATE_VOL) {
 		if (vg.empty()) { ice2kui::error(this, MBOX_OK, "Datenträgerverwaltung", "Die Festplatte gehört zu keiner Volumegruppe."); return 1; }
 		VolumeWizard wiz(this, snap, vg, dk.path, fsChoices(), suggestVolumeName(snap, vg));

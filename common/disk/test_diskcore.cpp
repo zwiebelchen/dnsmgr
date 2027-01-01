@@ -5,6 +5,7 @@
 //   g++ -std=c++17 test_diskcore.cpp diskcore.cpp -o test_diskcore && ./test_diskcore
 #include "diskcore.h"
 #include "diskops.h"
+#include "btrfsopts.h"
 #include <cstdio>
 
 static int failures = 0;
@@ -115,6 +116,28 @@ int main() {
 	CHECK(disk::planConvertToDynamic(dk, "daten", true).ok());
 	disk::Segment part; part.kind = disk::SEG_PRIMARY; dk.segments = { part };
 	CHECK(!disk::planConvertToDynamic(dk, "daten", true).ok());
+
+	// ---- Komprimierung ----
+	CHECK(btrfsopts::replace("defaults", "compress-force=zstd:3") == "defaults,compress-force=zstd:3");
+	CHECK(btrfsopts::replace("compress=lzo,noatime,compress-force=zstd:1", "") == "noatime" && btrfsopts::replace("compress", "") == "defaults");
+	CHECK(btrfsopts::current("rw,relatime,compress-force=zstd:3,subvol=/\n") == "compress-force=zstd:3" && btrfsopts::current("rw,compress=no").empty());
+	{
+		disk::Segment b; b.device = "/dev/sdb1"; b.fstype = "btrfs"; b.mountpoint = "/srv/daten";
+		static std::string written;
+		disk::Runner run = [](const std::vector<std::string>& a, std::string& out) {
+			out.clear();
+			if (a[0] == "cat") out = "# Kommentar\nUUID=ab  /srv/daten\tbtrfs  defaults 0 0\nUUID=cd / ext4 errors=remount-ro 0 1\n";
+			if (a[0] == "lsblk") out = "{\"blockdevices\":[]}";
+			if (a[0] == "blkid") out = "ab\n";
+			if (a[0] == "cp") { FILE* f = fopen(a[1].c_str(), "r"); char buf[500]; size_t n = fread(buf, 1, sizeof buf, f); fclose(f); written.assign(buf, n); }
+			return 0;
+		};
+		std::string log;
+		CHECK(disk::execute(disk::planSetCompression(b, "compress-force=zstd:3", false), run, log));
+		CHECK(written == "# Kommentar\nUUID=ab  /srv/daten\tbtrfs  defaults,compress-force=zstd:3 0 0\nUUID=cd / ext4 errors=remount-ro 0 1\n");
+		CHECK(disk::planSetCompression(b, "", true).steps.size() == 2 && disk::planSetCompression(b, "compress=zstd:3", true).steps.size() == 3);
+		b.fstype = "ext4"; CHECK(!disk::planSetCompression(b, "", false).ok());
+	}
 
 	// ---- Festplatte leeren ----
 	{

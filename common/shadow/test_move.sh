@@ -21,9 +21,11 @@ mkdir -p /tmp/umbin; printf '#!/bin/sh\n[ $# -gt 1 ] && exec /usr/bin/mount "$@"
 sed 's#^export LC_ALL=C.UTF-8 PATH=#&/tmp/umbin:#' $T > /tmp/umzug-kaputt; chmod 755 /tmp/umzug-kaputt
 ok "Fehler beim Einhängen: alles zurück" '! /tmp/umzug-kaputt move $S $A 2>/dev/null; cmp -s /etc/fstab /tmp/fstab.vor && [ -f $S/hart ] && [ ! -e $S.alt ] && ! mountpoint -q $S && grep -q ^fehler /run/ice2k-umzug'
 truncate -s 400M /tmp/um4.img; A=$(losetup -fP --show /tmp/um4.img)
-ok "Umzug" '$T move $S $A'
+ok "Umzug" '$T move $S $A compress-force=zstd:3'
 ok "Meldung fertig" 'grep -q "^fertig	100" /run/ice2k-umzug'
 ok "liegt auf btrfs" '[ "$(findmnt -rno FSTYPE -M $S)" = btrfs ]'
+ok "mit Komprimierung, auch in der fstab" 'findmnt -rno OPTIONS -M $S | grep -q compress-force=zstd:3 && grep -q "$S btrfs defaults,compress-force=zstd:3 0 0" /etc/fstab'
+ok "unbekannte Option abgelehnt" '! $T move $S $K "exec,suid" 2>/dev/null'
 ok "Inhalt gleich" 'diff -r $S $S.alt'
 ok "Rechte, ACL, Attribute, Zeit" '[ "$(cd $S; getfacl -nR . | sort; getfattr -d gross; stat -c %Y%U gross)" = "$(cd $S.alt; getfacl -nR . | sort; getfattr -d gross; stat -c %Y%U gross)" ]'
 ok "feste Verknüpfung bleibt" '[ "$(stat -c %h $S/hart)" = 2 ]'

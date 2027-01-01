@@ -9,7 +9,8 @@ static const char MOVE_SCRIPT[] = R"MOVE(#!/bin/bash
 #
 #   disks                  Festplatten: Gerät, Größe, Modell, Hindernis (leer: brauchbar)
 #   check ORDNER PLATTE    darf umgezogen werden? (Grund auf stderr)
-#   move ORDNER PLATTE     umziehen; Fortschritt in /run/ice2k-umzug
+#   move ORDNER PLATTE [KOMPRIMIERUNG]
+#                          umziehen; Fortschritt in /run/ice2k-umzug
 #   old                    Ordner, deren alte Fassung noch als ORDNER.alt liegt
 #   drop ORDNER            ORDNER.alt löschen
 #
@@ -104,7 +105,8 @@ drop)
 	[ -n "$2" ] && [ "$(findmnt -rno FSTYPE -M "$2")" = btrfs ] && [ -d "$2.alt" ] && [ ! -L "$2.alt" ] && ! mountpoint -q "$2.alt" || bad "Zu $2 gibt es keine alten Daten."
 	rm -rf --one-file-system -- "${2:?}.alt" ;;
 move)
-	SRC=$2 DISK=$3
+	SRC=$2 DISK=$3 OPT=$4
+	case "$OPT" in ''|compress=zstd:[0-9]|compress-force=zstd:[0-9]|compress=zstd:1[0-5]|compress-force=zstd:1[0-5]) ;; *) bad "Unbekannte Komprimierung: $OPT" ;; esac
 	exec 9>/run/lock/ice2k-umzug; flock -n 9 || bad "Es läuft bereits ein Umzug."
 	say laeuft 0 "Ordner und Festplatte werden geprüft."
 	trap finish EXIT
@@ -124,7 +126,7 @@ move)
 	for i in 1 2 3 4 5 6 7 8 9 10; do PART=$(lsblk -nrpo NAME,TYPE "$DISK" | awk '$2 == "part" { print $1; exit }'); [ -z "$PART" ] || [ ! -b "$PART" ] || break; sleep 0.5; done
 	[ -b "$PART" ] || fail "Die neue Partition auf $DISK erscheint nicht."
 	mkfs.btrfs -q -f -L "$(basename "$SRC" | cut -c1-30)" "$PART" >/dev/null 2>&1 || fail "$PART ließ sich nicht mit btrfs formatieren."
-	mkdir -p "$TMP" && mount -t btrfs "$PART" "$TMP" || fail "$PART ließ sich nicht einhängen."
+	mkdir -p "$TMP" && mount -t btrfs -o "defaults${OPT:+,$OPT}" "$PART" "$TMP" || fail "$PART ließ sich nicht einhängen."
 	UUID=$(blkid -s UUID -o value "$PART"); [ -n "$UUID" ] || fail "$PART hat keine Kennung."
 
 	say laeuft 4 "Samba wird angehalten."
@@ -154,7 +156,7 @@ move)
 	moved=1
 	mv "$SRC" "$SRC.alt" && mkdir "$SRC" || fail "$SRC ließ sich nicht umbenennen. Ist dort noch etwas geöffnet?"
 	[ -z "$(tail -c 1 /etc/fstab)" ] || echo >> /etc/fstab
-	printf 'UUID=%s %s btrfs defaults 0 0\n' "$UUID" "$SRC" >> /etc/fstab || fail "Die /etc/fstab ließ sich nicht schreiben."
+	printf 'UUID=%s %s btrfs defaults%s 0 0\n' "$UUID" "$SRC" "${OPT:+,$OPT}" >> /etc/fstab || fail "Die /etc/fstab ließ sich nicht schreiben."
 	[ ! -d /run/systemd/system ] || systemctl daemon-reload
 	mount "$SRC" && [ "$(findmnt -rno FSTYPE -M "$SRC")" = btrfs ] || fail "Die neue Festplatte ließ sich nicht unter $SRC einhängen."
 	exit 0 ;;

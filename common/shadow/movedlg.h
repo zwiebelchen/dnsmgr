@@ -4,6 +4,7 @@
 #pragma once
 
 #include "movescript.h"
+#include "../disk/btrfsopts.h"
 
 namespace shadow {
 
@@ -72,7 +73,7 @@ public:
 };
 
 class MoveDialog : public Dlg {
-	FXListBox* folder;
+	FXListBox *folder, *comp;
 	mmc::List* list;
 	std::vector<std::vector<std::string>> disks;
 	void read() {
@@ -92,7 +93,7 @@ class MoveDialog : public Dlg {
 		if (first >= 0) list->selectRow(first);
 	}
 public:
-	std::string source, disk;
+	std::string source, disk, option;
 	MoveDialog(FXWindow* owner, const std::vector<std::string>& folders) : Dlg(owner, "Daten umziehen") {
 		okCancel([this, folders] {
 			const int i = list->currentRow();
@@ -100,6 +101,7 @@ public:
 			if (!disks[i][3].empty()) return fail("Die Festplatte " + disks[i][0] + " kann nicht verwendet werden: " + disks[i][3] + ".\n\n"
 				"Brauchen Sie die Daten darauf nicht mehr, löschen Sie ihre Partitionen in der\nDatenträgerverwaltung und klicken Sie danach auf \"Neu einlesen\".");
 			source = folders[folder->getCurrentItem()]; disk = disks[i][0];
+			option = btrfsopts::CHOICES[comp->getCurrentItem()].option;
 			std::string out, err;
 			getApp()->beginWaitCursor();
 			const int rc = moveRun({ "check", source, disk }, out, err);
@@ -107,10 +109,10 @@ public:
 			if (rc != 0) return fail(err);
 			return warning(this, MBOX_YES_NO, "Daten umziehen",
 				"Der Ordner %s zieht auf die Festplatte %s (%s) um.\n\n"
-				"Die Festplatte wird dabei mit btrfs formatiert.\n"
+				"Die Festplatte wird dabei mit btrfs formatiert. Komprimierung: %s.\n"
 				"Samba hält während des Umzugs an. Alle Benutzer müssen abgemeldet sein.\n"
 				"Die alten Daten bleiben als %s.alt liegen, bis Sie sie löschen.\n\nMöchten Sie den Umzug starten?",
-				source.c_str(), disk.c_str(), sizeText(disks[i][1]).c_str(), source.c_str()) == MBOX_CLICKED_YES;
+				source.c_str(), disk.c_str(), sizeText(disks[i][1]).c_str(), option.empty() ? "keine" : option.c_str(), source.c_str()) == MBOX_CLICKED_YES;
 		});
 		text(this, "Schattenkopien brauchen das Dateisystem btrfs. Ihre Daten liegen auf einem anderen.\n"
 		           "Hier ziehen sie auf eine leere Festplatte um. Pfade, Freigaben und Rechte bleiben gleich.");
@@ -123,14 +125,22 @@ public:
 		list = listBox(this, 110, { { "Gerät", 80 }, { "Größe", 70 }, { "Zustand", 190 }, { "Modell", 130 } });
 		button(row(this, LAYOUT_RIGHT), "Neu &einlesen", [this] { read(); });
 		text(this, "Nur eine leere Festplatte ist möglich, also ohne Partitionen und ohne Dateisystem.");
+		FXHorizontalFrame* k = row(this);
+		label(k, "&Komprimierung:");
+		comp = new FXListBox(k, NULL, 0, FIELD | LISTBOX_NORMAL | LAYOUT_FILL_X);
+		for (auto& c : btrfsopts::CHOICES) comp->appendItem(c.text);
+		comp->setNumVisible(btrfsopts::COUNT);
+		text(this, "btrfs komprimiert beim Schreiben, ohne dass Benutzer etwas merken. Büro- und Textdateien\n"
+		           "belegen oft nur die Hälfte. Später ändern: Datenträgerverwaltung, Rechtsklick auf die\n"
+		           "Partition, \"Komprimierung...\"");
 	}
 	virtual void create() { Dlg::create(); read(); }
 	bool start(std::string& e) {
 		std::string out;
 		return root({ "sh", "-c",
 			"X=/usr/local/lib/ice2k/ice2k-umzug; mkdir -p /usr/local/lib/ice2k && cat > $X.neu && chmod 755 $X.neu && mv $X.neu $X || exit 1; rm -f /run/ice2k-umzug; "
-			"if [ -d /run/systemd/system ]; then systemctl reset-failed ice2k-umzug 2>/dev/null; exec systemd-run -q --collect --unit=ice2k-umzug $X move \"$1\" \"$2\"; fi; "
-			"setsid $X move \"$1\" \"$2\" </dev/null >/dev/null 2>&1 &", "sh", source, disk }, moveScript(), out, e) == 0;
+			"if [ -d /run/systemd/system ]; then systemctl reset-failed ice2k-umzug 2>/dev/null; exec systemd-run -q --collect --unit=ice2k-umzug $X move \"$1\" \"$2\" \"$3\"; fi; "
+			"setsid $X move \"$1\" \"$2\" \"$3\" </dev/null >/dev/null 2>&1 &", "sh", source, disk, option }, moveScript(), out, e) == 0;
 	}
 };
 

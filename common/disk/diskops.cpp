@@ -1,5 +1,6 @@
 // diskops.cpp -- siehe diskops.h
 #include "diskops.h"
+#include "btrfsopts.h"
 #include "../remote/remote.h"
 
 #include <algorithm>
@@ -19,7 +20,8 @@ static std::string trim(const std::string& s) {
 std::string Plan::preview() const {
 	std::string out;
 	for (auto& s : steps) {
-		if (s.kind == Step::FSTAB_SET) out += "# /etc/fstab: " + s.mountpoint + " für " + s.device + " eintragen\n";
+		if (s.kind == Step::FSTAB_SET) out += "# /etc/fstab: " + s.mountpoint + " für " + s.device + " eintragen" + (s.options.empty() ? "" : ", Optionen: " + s.options) + "\n";
+		else if (s.kind == Step::FSTAB_COMPRESS) out += "# /etc/fstab: " + s.device + (s.options.empty() ? " ohne Komprimierung" : " mit " + s.options) + "\n";
 		else if (s.kind == Step::FSTAB_REMOVE) out += "# /etc/fstab: Einträge für " + s.device + " entfernen\n";
 		else if (s.kind == Step::WAIT_DEVICE) out += "# warten, bis " + s.device + " vorhanden ist\n";
 		else if (!s.display.empty()) out += s.display + "\n";
@@ -202,7 +204,7 @@ Plan planCreateTable(const Disk& d, const std::string& table) {
 
 // Formatieren und Einhängen eines neuen Datenträgers (LV oder Partition).
 static void addFormatSteps(Plan& p, const std::string& dev, bool format, const std::string& fstype,
-                           const std::string& label, bool quick, const std::string& mountpoint) {
+                           const std::string& label, bool quick, const std::string& mountpoint, const std::string& options) {
 	if (!format) return;
 	addInstallStep(p, fstype);
 	p.steps.push_back({ mkfsArgs(fstype, label, quick, dev), "Formatieren" });
@@ -226,6 +228,7 @@ static void addFormatSteps(Plan& p, const std::string& dev, bool format, const s
 	fs.device = dev;
 	fs.mountpoint = mountpoint;
 	fs.fstype = fstype == "fat32" || fstype == "fat16" ? "vfat" : fstype;
+	fs.options = options;
 	fs.description = "In /etc/fstab eintragen";
 	p.steps.push_back(fs);
 	p.steps.push_back({ { "mount", mountpoint }, "Einhängen" });
@@ -288,7 +291,7 @@ Plan planCreatePartition(const Disk& d, const Segment& gap, const NewPartition& 
 	wait.description = "auf " + dev + " warten";
 	p.steps.push_back(wait);
 
-	addFormatSteps(p, dev, np.format, np.fstype, np.label, np.quick, np.mountpoint);
+	addFormatSteps(p, dev, np.format, np.fstype, np.label, np.quick, np.mountpoint, np.fstype == "btrfs" ? np.options : "");
 	return p;
 }
 
@@ -340,7 +343,7 @@ Plan planFormat(const Disk&, const Segment& s, const std::string& fstype, const 
 	return p;
 }
 
-Plan planSetMountpoint(const Segment& s, const std::string& mp) {
+Plan planSetMountpoint(const Segment& s, const std::string& mp, const std::string& options) {
 	Plan p;
 	if (s.device.empty() || s.fstype.empty() || s.isPv) { p.error = "Der Datenträger ist nicht formatiert."; return p; }
 	if (s.mountpoint == "/") { p.error = "Der Pfad der Systempartition lässt sich nicht ändern."; return p; }
@@ -358,9 +361,32 @@ Plan planSetMountpoint(const Segment& s, const std::string& mp) {
 		fs.device = s.device;
 		fs.mountpoint = mp;
 		fs.fstype = s.fstype;
+		if (s.fstype == "btrfs") fs.options = options;
 		fs.description = "In /etc/fstab eintragen";
 		p.steps.push_back(fs);
 		p.steps.push_back({ { "mount", mp }, "Einhängen" });
+	}
+	return p;
+}
+
+Plan planSetCompression(const Segment& s, const std::string& compression, bool existing) {
+	Plan p;
+	if (s.fstype != "btrfs") { p.error = "Nur btrfs kann Dateien selbst komprimieren."; return p; }
+	if (s.mountpoint.empty() || s.mountpoint[0] != '/') { p.error = "Der Datenträger ist nicht eingehängt.\n\nWeisen Sie ihm zuerst mit \"Laufwerkbuchstaben und -pfad ändern...\" einen Ordner zu."; return p; }
+	Step fs;
+	fs.kind = Step::FSTAB_COMPRESS;
+	fs.device = s.device;
+	fs.options = compression;
+	fs.description = "In /etc/fstab eintragen";
+	p.steps.push_back({ { "mount", "-o", "remount," + (compression.empty() ? std::string("compress=no") : compression), s.mountpoint }, "Sofort übernehmen" });
+	p.steps.push_back(fs);
+	if (existing && !compression.empty()) {
+		Step d;
+		d.argv = { "sh", "-c", "if [ -d /run/systemd/system ]; then exec systemd-run -q --collect --unit=ice2k-komprimieren --nice=19 --property=IOSchedulingClass=idle btrfs filesystem defragment -r -czstd -- \"$1\"; fi; "
+		                       "setsid btrfs filesystem defragment -r -czstd -- \"$1\" </dev/null >/dev/null 2>&1 &", "sh", s.mountpoint };
+		d.display = "btrfs filesystem defragment -r -czstd " + s.mountpoint + "   # im Hintergrund";
+		d.description = "Vorhandene Dateien komprimieren";
+		p.steps.push_back(d);
 	}
 	return p;
 }
@@ -474,7 +500,7 @@ Plan planCreateVolume(const NewVolume& v) {
 	wait.device = dev;
 	wait.description = "auf " + dev + " warten";
 	p.steps.push_back(wait);
-	addFormatSteps(p, dev, v.format, v.fstype, v.label, v.quick, v.mountpoint);
+	addFormatSteps(p, dev, v.format, v.fstype, v.label, v.quick, v.mountpoint, v.fstype == "btrfs" ? v.options : "");
 	return p;
 }
 
@@ -901,6 +927,7 @@ static bool editFstab(Runner run, const Step& s, std::string& log) {
 	run({ "blkid", "-p", "-s", "UUID", "-o", "value", s.device }, uuid);
 	uuid = trim(uuid);
 	std::string out;
+	bool found = false;
 	std::string keepMp;   // bisheriger Mountpunkt (für "nur UUID anpassen")
 	std::istringstream in(fstab);
 	std::string line;
@@ -910,9 +937,23 @@ static bool editFstab(Runner run, const Step& s, std::string& log) {
 		f >> src >> mp;
 		bool match = !src.empty() && src[0] != '#' &&
 		             (src == s.device || (!uuid.empty() && src == "UUID=" + uuid));
+		if (match && s.kind == Step::FSTAB_COMPRESS) {
+			// Nur das Optionsfeld austauschen, der Rest der Zeile bleibt stehen
+			size_t a = 0;
+			for (int n = 0; n < 3; n++) { a = line.find_first_not_of(" \t", a); a = line.find_first_of(" \t", a); }
+			a = a == std::string::npos ? a : line.find_first_not_of(" \t", a);
+			if (a != std::string::npos) {
+				const size_t b = line.find_first_of(" \t", a);
+				line = line.substr(0, a) + btrfsopts::replace(line.substr(a, b == std::string::npos ? b : b - a), s.options) + (b == std::string::npos ? "" : line.substr(b));
+			}
+			out += line + "\n";
+			found = true;
+			continue;
+		}
 		if (match) { keepMp = mp; continue; }
 		out += line + "\n";
 	}
+	if (s.kind == Step::FSTAB_COMPRESS && !found) { log += "In der /etc/fstab steht kein Eintrag für " + s.device + ". Die Einstellung gilt nur bis zum nächsten Neustart.\n"; return false; }
 	if (s.kind == Step::FSTAB_SET) {
 		std::string mp = s.mountpoint.empty() ? keepMp : s.mountpoint;
 		if (!mp.empty()) {
@@ -920,7 +961,7 @@ static bool editFstab(Runner run, const Step& s, std::string& log) {
 			if (s.fstype == "swap")
 				out += src + "\tnone\tswap\tsw,nofail\t0\t0\t# ice2k Datenträgerverwaltung\n";
 			else
-				out += src + "\t" + mp + "\t" + (s.fstype == "ntfs" ? "ntfs-3g" : s.fstype) + "\tdefaults,nofail\t0\t2\t# ice2k Datenträgerverwaltung\n";
+				out += src + "\t" + mp + "\t" + (s.fstype == "ntfs" ? "ntfs-3g" : s.fstype) + "\tdefaults" + (s.options.empty() ? "" : "," + s.options) + ",nofail\t0\t2\t# ice2k Datenträgerverwaltung\n";
 		}
 	}
 	// Über eine Temp-Datei als root zurückschreiben.
@@ -954,7 +995,7 @@ bool execute(const Plan& plan, Runner run, std::string& log) {
 		}
 	}
 	for (auto& s : plan.steps) {
-		if (s.kind == Step::FSTAB_SET || s.kind == Step::FSTAB_REMOVE) {
+		if (s.kind == Step::FSTAB_SET || s.kind == Step::FSTAB_REMOVE || s.kind == Step::FSTAB_COMPRESS) {
 			if (!editFstab(run, s, log)) return false;
 			continue;
 		}
