@@ -7242,6 +7242,20 @@ static bool saveRedirPolicies(FXWindow* owner, const DomainInfo& domain, const s
 }
 
 // Dialog "Gruppe und Pfad angeben" (fde.dll, Dialog 1007).
+// Prüft einen Zielpfad. Windows setzt nur %USERNAME% ein ([MS-GPFR] 3.2.5.3),
+// der Name der Variablen ist in jeder Sprachfassung derselbe.
+static bool redirPathAccepted(FXWindow* owner, const std::string& path) {
+	const std::string l = lowerCopy(path);
+	if (l.find("%benutzername%") != std::string::npos) {
+		ice2kui::error(owner, MBOX_OK, "Ordnerumleitung", "%%Benutzername%% kennt Windows nicht, auch nicht in der deutschen Fassung.\nSchreiben Sie %%USERNAME%%.");
+		return false;
+	}
+	return l.find("%username%") != std::string::npos || l.find("%home") != std::string::npos ||
+	       ice2kui::question(owner, MBOX_YES_NO, "Ordnerumleitung",
+	           "Im Pfad fehlt %%USERNAME%%. Alle Benutzer würden in denselben Ordner umgeleitet\n"
+	           "und fänden dort die Dateien der anderen, oder die Umleitung scheitert.\n\nTrotzdem so übernehmen?") == MBOX_CLICKED_YES;
+}
+
 class RedirGroupPathDialog : public FXDialogBox {
 	FXDECLARE(RedirGroupPathDialog)
 private:
@@ -7284,6 +7298,7 @@ public:
 			                                             "Sie müssen einen Wert für die Gruppe und den Pfad angegeben.");
 			return 1;
 		}
+		if (!redirPathAccepted(this, getPath())) return 1;
 		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
 	}
 	const std::string& getSid() const { return sid; }
@@ -7414,13 +7429,17 @@ public:
 		return (i >= 0 && i < (int)modeForItem.size()) ? modeForItem[i] : MODE_NONE;
 	}
 
+	FXString example() const {
+		const std::string k = folder->key;
+		return FXString("\\\\Server\\Freigabe\\%USERNAME%\\") + (k == "My Documents" ? "Documents" : k == "My Pictures" ? "Pictures" : k == "Application Data" ? "AppData" : k.c_str());
+	}
 	void updateMode() {
 		int mode = currentMode();
 		// Beschreibungen aus fde.dll (Texte 307-310)
-		const char* text = mode == MODE_NONE ? "Das Gruppenrichtlinienobjekt hat keine Auswirkung auf den Ort dieses Ordners."
-		                 : mode == MODE_FOLLOW ? "Empfohlene Einstellung. Mit dieser Option wird der Ordner \"Eigene Bilder\"\nein Unterordner vom Ordner \"Eigene Dateien\"."
-		                 : mode == MODE_BASIC ? "Dieser Ordner wird auf den angegebenen Pfad umgeleitet.\nZ. B.: \\\\Server\\Freigabe\\%Benutzername%."
-		                 : "Dieser Ordner wird zu verschiedenen Pfaden umgeleitet, die auf der\nSicherheitsgruppenmitgliedschaft der Benutzer basieren.\nZ. B.: \\\\Server\\Freigabe\\%Benutzername%.";
+		const FXString text = mode == MODE_NONE ? FXString("Das Gruppenrichtlinienobjekt hat keine Auswirkung auf den Ort dieses Ordners.")
+		                 : mode == MODE_FOLLOW ? FXString("Empfohlene Einstellung. Mit dieser Option wird der Ordner \"Eigene Bilder\"\nein Unterordner vom Ordner \"Eigene Dateien\".")
+		                 : mode == MODE_BASIC ? "Dieser Ordner wird auf den angegebenen Pfad umgeleitet. Windows ersetzt\n%USERNAME% durch den Anmeldenamen, in jeder Sprache. Zum Beispiel:\n" + example()
+		                 : "Dieser Ordner wird zu verschiedenen Pfaden umgeleitet, die auf der\nSicherheitsgruppenmitgliedschaft der Benutzer basieren. Zum Beispiel:\n" + example();
 		modeText->setText(text);
 		if (mode == MODE_BASIC) basicBox->show(); else basicBox->hide();
 		if (mode == MODE_ADVANCED) advBox->show(); else advBox->hide();
@@ -7483,6 +7502,7 @@ public:
 					ice2kui::error(this, MBOX_OK, "Fehler", "Sie müssen einen gültigen Pfad für den Zielort angeben.");
 					return 1;
 				}
+				if (!redirPathAccepted(this, path)) return 1;
 				if (path.compare(0, 2, "\\\\") != 0 &&
 				    ice2kui::question(this, MBOX_YES_NO, "Warnung",
 				        "Der Zielpfad ist kein UNC-Pfad.\n\nDie Ordnerumleitung wird fehlschlagen, falls dies kein\n"
@@ -8811,6 +8831,13 @@ public:
 
 	void editRedirFolder(const RedirFolderDef* f) {
 		if (!f || !requireRoot()) return;
+		// Aktuelles Windows liest zuerst fdeploy1.ini und nur ohne sie fdeploy.ini
+		// ([MS-GPFR] 3.2.5.2). Was hier gespeichert wird, bliebe dann wirkungslos.
+		const std::string v0 = fdeployPath(domain, guid);
+		if (!findEntryCaseInsensitive(v0.substr(0, v0.rfind('/')), "fdeploy1.ini").empty()) {
+			ice2kui::information(this, MBOX_OK, "Ordnerumleitung", "Die Ordnerumleitung dieser Richtlinie wurde mit einem neueren Windows angelegt\nund lässt sich nur dort ändern. Legen Sie sonst eine neue Richtlinie an.");
+			return;
+		}
 		auto policies = loadRedirPolicies(domain, guid);
 		ensurePrincipals();
 		std::vector<GroupEntry> groups;
