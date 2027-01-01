@@ -8195,7 +8195,7 @@ public:
 				// Vorgaben. Deshalb daneben, was die Domäne wirklich verlangt.
 				std::map<std::string, std::string> live;
 				if (!opts.localMode && (node.defs == &SEC_PASSWORD_POLICIES || node.defs == &SEC_LOCKOUT_POLICIES) && gpoLinkedToDomainRoot(domain, guid)) {
-					setHeaders({ { "Richtlinie", 330 }, { "Computereinstellung", 120 }, { "Gilt in der Domäne", 120 } });
+					setHeaders({ { "Richtlinie", 290 }, { "Computereinstellung", 120 }, { "Gilt in der Domäne", 118 } });
 					std::string out;
 					getApp()->beginWaitCursor();
 					if (runAsRootCaptured({ "samba-tool", "domain", "passwordsettings", "show" }, out) == 0) {
