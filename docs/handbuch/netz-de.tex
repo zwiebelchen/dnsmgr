@@ -1190,6 +1190,60 @@ Jeder sieht in den Kopien nur, was er auch heute sehen darf.
 Schattenkopien ersetzen keine Sicherung. Sie liegen auf derselben Platte und gehen mit ihr verloren (Kapitel~\ref{ch:sicherung}).
 \end{achtung}
 
+\subsection*{5. Auf Wunsch: jede gespeicherte Änderung aufheben}
+Schattenkopien entstehen nach Zeitplan. Ändert Erik eine Kalkulation um 9, um 10 und um 11~Uhr, gibt es davon mittags nur die Fassung von 11~Uhr. Mit \ui{Dateiversionen} hebt der Server \emph{jeden} gespeicherten Stand auf. Windows selbst kann das auf einem Server nicht.
+
+Beides arbeitet zusammen: Die Schattenkopie enthält alle Dateien zu einem Zeitpunkt, die Dateiversionen nur die geänderten, dafür jedes Mal. Erik findet beides an derselben Stelle, unter \emph{Vorgängerversionen} seiner Datei.
+\begin{enumerate}
+\item Schattenkopien müssen eingeschaltet sein (Schritt~3), das Volume btrfs.
+\item Im Fenster \ui{Schattenkopien} das Volume \file{/srv/daten} anklicken, \ui{Dateiversionen...}
+\item Haken bei \ui{Jede gespeicherte Änderung auf /srv/daten archivieren}.
+\item Die Grenzen prüfen. Jede lässt sich mit ihrem Haken einzeln ein- und ausschalten:
+\begin{longtab}{L{52mm}L{24mm}L{66mm}}{\textbf{Grenze} & \textbf{Vorgabe} & \textbf{Bedeutung}}
+\ui{Höchstens so viele Tage} & 14 & Ältere Versionen werden gelöscht. \\\addlinespace
+\ui{Höchstens so viele Kopien je Datei} & 64 & Von jeder Datei bleiben die neuesten 64. \\\addlinespace
+\ui{Höchstens so viel Platz für alle Versionen} & 10 GB & Zusammen für das ganze Volume. Gezählt wird die volle Größe jeder Version. Tatsächlich belegt ist oft weniger, weil btrfs gleiche Teile nur einmal speichert. \\
+\end{longtab}
+\item \ui{Gelöscht wird eine Version}:
+\begin{itemize}
+\item \ui{ODER: sobald eine der Grenzen überschritten ist}. Die Vorgabe. Der Platz bleibt sicher begrenzt.
+\item \ui{UND: erst, wenn alle Grenzen überschritten sind}. Hebt länger auf. Mit den Vorgaben verschwindet eine Version erst, wenn sie älter als 14~Tage ist \emph{und} es mehr als 64 von der Datei gibt \emph{und} alle zusammen über 10~GB belegen. Eine selten geänderte Datei behält ihre Versionen dann praktisch für immer.
+\end{itemize}
+\shot[0.6]{cm-versionen}{Dateiversionen einschalten und begrenzen}
+\item \ui{OK}. Die Meldung mit \ui{OK} bestätigen. Der Dienst \prog{ice2k-dateiversionen} läuft ab jetzt, auch nach einem Neustart.
+\end{enumerate}
+
+\textbf{Testen:}
+\begin{enumerate}
+\item Erik speichert unter \prog{V:} eine neue Textdatei mit dem Wort \emph{eins}, ändert es in \emph{zwei}, speichert, ändert es in \emph{drei}, speichert. Dazwischen jeweils fünf Sekunden warten.
+\item Abmelden und wieder anmelden, falls er vor dem Einschalten schon angemeldet war.
+\item Rechtsklick auf die Datei\then \emph{Eigenschaften}, Reiter \emph{Vorgängerversionen}. Dort stehen \emph{eins} und \emph{zwei}. Die neueste Fassung ist die Datei selbst, Windows führt sie nicht noch einmal auf.
+\item Auf dem Server zeigt \ui{Dateiversionen...} unten unter \ui{Zurzeit}, wie viele es gibt.
+\end{enumerate}
+
+\textbf{Was Sie wissen sollten:}
+\begin{itemize}
+\item \textbf{Der Stand von vor dem Einschalten} steckt in der letzten Schattenkopie. Deshalb gehören beide zusammen.
+\item \textbf{Bei einem Ordner} zeigen die Vorgängerversionen auch die Zeitpunkte einzelner Änderungen. Öffnet man einen davon, enthält er nur die damals geänderten Dateien. Für einen ganzen Ordner nehmen Sie die Zeitpunkte aus dem Zeitplan, also 7 und 12~Uhr.
+\item \textbf{Umbenannt oder verschoben?} Die älteren Versionen liegen weiter unter dem alten Namen. Sie erreichen sie über die Vorgängerversionen des Ordners.
+\item \textbf{Gespeichert} ist eine Datei, wenn das Programm sie schließt oder zehn Sekunden nichts mehr schreibt. Mehrmaliges Speichern innerhalb von zwei Sekunden ergibt eine Version.
+\item \textbf{Nicht archiviert} werden Dateien über 500~MB, leere Dateien und die Zwischendateien von Word, Excel und LibreOffice. Beides steht unter \ui{Ausnahmen}. Mehrere Muster trennt ein Semikolon, \prog{*} steht für beliebige Zeichen. Haben Sie große Access-Datenbanken oder Outlook-Dateien auf dem Volume, ergänzen Sie \prog{;*.accdb;*.mdb;*.pst}.
+\item \textbf{Nur freigegebene Ordner} werden überwacht, neue Freigaben automatisch.
+\item \textbf{Rechte:} Jede Version hat die Rechte, die die Datei damals hatte.
+\item \textbf{Kein Ersatz für die Sicherung.} Alles liegt auf derselben Festplatte (Kapitel~\ref{ch:sicherung}).
+\end{itemize}
+Ausschalten: Haken entfernen, \ui{OK}. Das löscht nach einer Rückfrage alle Dateiversionen. Die Schattenkopien bleiben. Deaktivieren Sie dagegen die Schattenkopien, gehen die Dateiversionen mit verloren.
+
+\begin{longtab}{L{62mm}L{84mm}}{\textbf{Problem} & \textbf{Was tun?}}
+\ui{Dateiversionen...} ist grau & Erst \ui{Aktivieren} klicken. Auf LVM-Volumes gibt es die Funktion nicht, nur auf btrfs. \\\addlinespace
+\ui{Der Dienst läuft nicht!} & \prog{systemctl status 'ice2k-dateiversionen@*'} nennt den Grund. Oft ist das Volume nicht eingehängt. \\\addlinespace
+Keine neuen Versionen & Liegt die Datei in einer Freigabe? Passt ihr Name auf eine Ausnahme? \\\addlinespace
+Die Schaltfläche fehlt & Ihr Paket ist von vor dem 1.1.2027, 20:10~Uhr. \\
+\end{longtab}
+\begin{hinweis}
+Geprüft ist die Funktion mit Samba und \prog{smbclient}, auch das Speichern über Zwischendateien, wie Word es macht. Mit echtem Office unter Windows noch nicht.
+\end{hinweis}
+
 \subsection*{Alternative: der Umzug im Terminal}
 Dasselbe wie \ui{Daten umziehen...}, von Hand. Für Fälle, die das Programm ablehnt.
 \begin{enumerate}
