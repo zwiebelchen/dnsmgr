@@ -61,10 +61,27 @@ inline FXuint showBox(FXWindow* owner, FXuint opts, const FXString& title, const
 	return MBOX_CLICKED_OK;
 }
 
+// Fehlermeldungen anderer Programme haben keine Umbrüche; ohne diese hier würde
+// das Fenster breiter als der Bildschirm.
+inline FXString wrapLong(const FXString& t, int max = 120) {
+	FXString o;
+	int column = 0, blank = -1;              // blank: letzte Lücke in der Zeile, Stelle in o
+	for (FXint i = 0; i < t.length(); i = t.inc(i)) {
+		if (t[i] == '\n') { o += '\n'; column = 0; blank = -1; continue; }
+		if (t[i] == ' ') blank = o.length();
+		for (FXint k = i; k < t.inc(i); k++) o += t[k];
+		if (++column <= max) continue;
+		if (blank >= 0) { o[blank] = '\n'; column = 0; for (FXint k = blank + 1; k < o.length(); k = o.inc(k)) column++; }
+		else { o += '\n'; column = 0; }      // ein einziges langes Wort, etwa ein Pfad
+		blank = -1;
+	}
+	return o;
+}
+
 inline FXString formatText(const char* fmt, va_list args) {
 	char buf[4096];
 	vsnprintf(buf, sizeof(buf), fmt, args);
-	return buf;
+	return wrapLong(buf);
 }
 
 // Symbole: FXMessageBox hält seine eigenen unter Verschluss, deshalb

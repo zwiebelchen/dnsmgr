@@ -894,7 +894,7 @@ bool pveNewVm(FXWindow* owner, Host& h, std::string& id) {
 		line("Arbeitsspeicher", c.at("memory") + (dyn->getCheck() ? " MB, dynamisch" : " MB"));
 		line("Prozessoren", c.at("cores"));
 		line("Netzwerk", bv[net->getCurrentItem()].second + (trimmed(vlan->getText()).empty() ? "" : ", VLAN " + trimmed(vlan->getText())));
-		line("Festplatte", make->getCheck() ? stores[store->getCurrentItem()].id + " (" + trimmed(size->getText()) + " GB)" : "Keine");
+		line("Festplatte", make->getCheck() ? stores[store->getCurrentItem()].id + " (" + trimmed(size->getText()) + " GB" + (onFiles(stores[store->getCurrentItem()].type) ? fmt1->getCurrentItem() == 1 ? ", raw" : ", qcow2" : "") + ")" : "Keine");
 		line("Betriebssystem", iiso->getCheck() && !iv.empty() ? "Von " + iv[iso->getCurrentItem()].first : inet->getCheck() ? "Vom Netzwerk" : "Wird später installiert");
 	});
 	std::string made;

@@ -76,6 +76,9 @@ fi
 if selected_has servermgr || selected_has dhcpmgr || selected_has hvmgr || selected_has cli; then
 	[ -e /usr/include/boost/json.hpp ] || need libboost-json-dev
 fi
+if selected_has hvmgr || selected_has cli; then
+	[ -e /usr/include/zlib.h ] || need zlib1g-dev
+fi
 if selected_has hvmgr; then
 	[ -e /usr/include/rfb/rfbclient.h ] || need libvncserver-dev
 	command -v pkg-config >/dev/null || need pkgconf

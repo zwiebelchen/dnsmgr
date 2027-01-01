@@ -437,7 +437,7 @@ public:
 			v.push_back(one("Datenträger ü&berprüfen...", C_INSPECT, I_DISK));
 		}
 		else if (s->backend) v.push_back(one("&Neuer virtueller Computer...", C_NEWVM, I_NEW));
-		if (s->backend) v.push_back(one("&Gemeinsame Festplatte...", C_SHARED, I_DISK, s->vms.size() > 1));
+		if (s->backend) v.push_back(one("&Gemeinsame Festplatte...", C_SHARED, I_DISK, !s->vms.empty()));
 		if (s->found == hv::LIBVIRT_STOPPED) v.push_back(one("Dienst &starten", C_SERVICE, I_START));
 		else if (s->host.virt) v.push_back(one("Dienst b&eenden", C_SERVICE, I_STOP));
 		v.push_back(one("Server ent&fernen", C_FORGET, I_DELETE, servers.size() > 1));

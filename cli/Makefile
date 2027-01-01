@@ -13,8 +13,8 @@ ice2k-dns: ice2k-dns.cpp run.h ../dnsmgr/dnscore.cpp ../dnsmgr/dnscore.h
 ice2k-dhcp: ice2k-dhcp.cpp run.h ../dhcpmgr/dhcpcore.h
 	$(CC) $(CPPFLAGS) -o $@ ice2k-dhcp.cpp
 
-ice2k-hv: ice2k-hv.cpp run.h ../hvmgr/hvcore.cpp ../hvmgr/hvcore.h ../hvmgr/xml.h
-	$(CC) $(CPPFLAGS) -o $@ ice2k-hv.cpp ../hvmgr/hvcore.cpp
+ice2k-hv: ice2k-hv.cpp run.h ../hvmgr/hvcore.cpp ../hvmgr/shrink.cpp ../hvmgr/hvcore.h ../hvmgr/xml.h
+	$(CC) $(CPPFLAGS) -o $@ ice2k-hv.cpp ../hvmgr/hvcore.cpp ../hvmgr/shrink.cpp -lz
 
 test: all
 	sh test_dhcp.sh
