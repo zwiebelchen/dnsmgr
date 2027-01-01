@@ -832,24 +832,68 @@ net use V: \\srv2\Vertrieb /persistent:no
 
 Haben Sie das Skript später geändert, müssen Sie die neue Fassung noch einmal hineinkopieren: in der Liste markieren, \ui{Bearbeiten...\then Durchsuchen...} Die Datei in Ihrem persönlichen Ordner liest kein Client.
 
-\section{Eigene Dateien auf dem Server}
+\section{Eigene Dateien auf dem Server}\label{sec:umleitung}
 Mit der \ui{Ordnerumleitung} liegen \ui{Eigene Dateien} und \ui{Desktop} auf dem Server statt auf dem Computer. Fällt ein Gerät aus, ist nichts verloren.
 Voraussetzung sind die Basisordner aus Abschnitt~\ref{sec:basisordner}. Nehmen Sie zuerst einen Testbenutzer.
 \begin{achtung}
 \textbf{Nicht in der \ui{Default Domain Policy} einstellen.} Sie gilt für jedes Konto der Domäne, auch für \prog{Administrator} und Dienstkonten, die keinen Basisordner haben. Oben links im Fenster \ui{Gruppenrichtlinie} steht, welche Richtlinie Sie gerade bearbeiten. Dort muss der Name Ihrer eigenen stehen.
 \end{achtung}
-\begin{enumerate}
-\item In \prog{dsadmin} \textbf{Rechtsklick} auf die OU, deren Benutzer umgeleitet werden sollen, etwa \prog{Vertrieb}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}. Mit \ui{Neu} eine eigene Richtlinie \prog{Eigene Dateien auf dem Server} anlegen, markieren, \ui{Bearbeiten}.
-\item Links \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Ordnerumleitung} anklicken.
-\item Rechts \textbf{Rechtsklick} auf \ui{Eigene Dateien}\then \ui{Eigenschaften}. Ein Doppelklick führt zum selben Fenster; bei Paketen vor dem 1.1.2027, 15~Uhr geht nur der.
-\item Bei \ui{Einstellung} \ui{Standard - Leitet alle Ordner auf den gleichen Pfad um.} wählen. Erst dann erscheint das Feld \ui{Zielordner}.
-\item \ui{Zielordner}: \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Eigene Dateien}. \prog{\%USERNAME\%} genau so eintippen. Windows setzt für jeden Benutzer seinen Namen ein.
-\shot[0.55]{gp-umleitung}{Eigene Dateien umleiten}
-\item Im Reiter \ui{Einstellungen} alles lassen, wie es ist. \ui{OK}.
-\end{enumerate}
-In der Liste steht hinter \ui{Eigene Dateien} jetzt \ui{Standard:} und der Pfad. Den \ui{Desktop} leiten Sie genauso um, mit \prog{Desktop} statt \prog{Eigene Dateien} am Ende.
+\subsection*{1. Die richtige Stelle im Baum}
+\prog{dsadmin} starten. Links im Baum nacheinander auf die Pluszeichen klicken, bis dieser Weg offen ist:
 
-\textbf{Testen:} Der Testbenutzer meldet sich zweimal ab und wieder an. Beim ersten Mal nach der Änderung kopiert Windows seine Dateien, das kann dauern. Danach Rechtsklick auf \emph{Dokumente}\then \emph{Eigenschaften}: Als Ort steht der Pfad auf \prog{srv2}.
+\ui{FIRMA.EXAMPLE\then Firma\then Benutzer\then Vertrieb}
+
+Gemeint ist der \textbf{Ordner} \prog{Vertrieb} links im Baum, in dem Clara Berg liegt. Eine solche Organisationseinheit (OU) hat ein Ordnersymbol. In \ui{Firma\then Gruppen} gibt es rechts in der Liste auch eine \textbf{Gruppe} namens \prog{Vertrieb}, mit zwei Köpfen als Symbol. Die ist hier falsch: Ihre Eigenschaften haben keinen Reiter \ui{Gruppenrichtlinie}.
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf den Ordner \prog{Vertrieb}\then \ui{Eigenschaften}.
+\shot[0.8]{gp-oumenue}{Der Ordner Vertrieb unter Benutzer. Rechts stehen die Personen, für die die Richtlinie gelten wird.}
+\item Reiter \ui{Gruppenrichtlinie}.
+\item \ui{Neu}, als Name \prog{Eigene Dateien auf dem Server}, \ui{OK}. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, ist \prog{administrator} der Domäne gemeint.
+\item Die neue Zeile anklicken, dann \ui{Bearbeiten}. Das Fenster \ui{Gruppenrichtlinie} öffnet sich.
+\end{enumerate}
+Soll die Umleitung für alle Abteilungen gelten, machen Sie dasselbe eine Ebene höher, mit Rechtsklick auf den Ordner \prog{Benutzer}.
+
+\subsection*{2. Die Umleitung einstellen}
+\begin{enumerate}
+\item Im Fenster \ui{Gruppenrichtlinie} links unter \ui{Benutzerkonfiguration}, in der unteren Hälfte des Baums: \ui{Windows-Einstellungen\then Ordnerumleitung} anklicken.
+\item Rechts in der Liste \textbf{Rechtsklick} auf \ui{Eigene Dateien}\then \ui{Eigenschaften}. Ein Doppelklick führt zum selben Fenster. Es hat zwei Reiter: \ui{Ziel} und \ui{Einstellungen}.
+\item Im Reiter \ui{Ziel} die \textbf{Auswahlliste} mit der Beschriftung \ui{Einstellung:} aufklappen und \ui{Standard - Leitet alle Ordner auf den gleichen Pfad um.} wählen. Darunter erscheint das Feld \ui{Zielordner}.
+\item In das Feld \ui{Zielordner} eintippen: \prog{\textbackslash \textbackslash srv2\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Documents}
+\shot[0.55]{gp-umleitung}{Reiter Ziel: oben die Auswahlliste, darunter der Zielordner}
+\item Auf den \textbf{Reiter} \ui{Einstellungen} wechseln. Er muss so aussehen wie im Bild. So ist er vorbelegt, ändern Sie dort nichts.
+\shot[0.55]{gp-umleiteinst}{Reiter Einstellungen: alles so lassen}
+\item \ui{OK}. In der Liste steht hinter \ui{Eigene Dateien} jetzt \ui{Standard:} und der Pfad.
+\end{enumerate}
+
+\subsection*{Was die Teile des Pfads bedeuten}
+\begin{tab}{L{36mm}L{114mm}}{\textbf{Teil} & \textbf{Bedeutung}}
+\prog{\textbackslash \textbackslash srv2} & der Dateiserver. Haben Sie nur einen Server, steht hier \prog{\textbackslash \textbackslash srv1}. \\\addlinespace
+\prog{\textbackslash Benutzer\$} & der \textbf{Freigabename} aus Abschnitt~\ref{sec:basisordner}, nicht der Ordner auf der Festplatte \\\addlinespace
+\prog{\textbackslash \%USERNAME\%} & genau so eintippen. Windows setzt den Anmeldenamen ein, bei Clara \prog{cberg}. Die Variable heißt in \textbf{jeder} Sprachfassung so. \prog{\%Benutzername\%} gibt es nicht, auch nicht im deutschen Windows. \\\addlinespace
+\prog{\textbackslash Documents} & ein Unterordner im Basisordner. Windows legt ihn bei der Anmeldung selbst an. \\
+\end{tab}
+\textbf{Ist der Unterordner nötig?} Ja. Ohne ihn lägen Claras Dokumente lose in ihrem Basisordner, und sobald Sie auch den Desktop umleiten, mischten sich beide.
+
+\textbf{Warum \prog{Documents} und nicht \prog{Eigene Dateien}?} Beides geht, denn der Name ist frei wählbar. \prog{Documents} verwendet Microsoft in den eigenen Beispielen, und so heißt der Ordner auch auf der Festplatte eines deutschen Windows: \prog{C:\textbackslash Users\textbackslash cberg\textbackslash Documents}. Der Explorer zeigt ihn nur als \emph{Dokumente} an.
+
+\textbf{Und ein englisches Windows?} Es braucht keine eigene Richtlinie. Der Zielordner wird wörtlich verwendet und nicht übersetzt. Meldet sich Clara erst an einem deutschen und dann an einem englischen Computer an, landet sie beide Male in \prog{\textbackslash \textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg\textbackslash Documents} und sieht dieselben Dateien. Nur die Beschriftung im Explorer wechselt zwischen \emph{Dokumente} und \emph{Documents}.
+
+\textbf{Schon mit \prog{Eigene Dateien} am Ende eingerichtet?} Das können Sie so lassen.
+
+\subsection*{3. Den Desktop ebenso}
+Im selben Fenster \ui{Gruppenrichtlinie} Rechtsklick auf \ui{Desktop}\then \ui{Eigenschaften}, im Reiter \ui{Ziel} dieselbe Auswahl und als \ui{Zielordner} \prog{\textbackslash \textbackslash srv2\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Desktop}. \ui{Eigene Bilder} brauchen nichts Eigenes: Sie folgen den Eigenen Dateien.
+
+\subsection*{4. Testen}
+\begin{enumerate}
+\item Clara meldet sich am Windows-Computer ab und wieder an, dann noch einmal. Windows leitet Ordner nur während der Anmeldung um und braucht dafür oft zwei Anläufe. Beim Verschieben vorhandener Dateien kann die Anmeldung dauern.
+\item Im Explorer links \textbf{Rechtsklick} auf \emph{Dokumente}\then \emph{Eigenschaften}, Reiter \emph{Pfad} (englisch \emph{Documents}, \emph{Properties}, \emph{Location}). Dort steht \prog{\textbackslash \textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg\textbackslash Documents}.
+\item Clara speichert eine Datei in \emph{Dokumente}. Auf dem Server liegt sie jetzt im Ordner \prog{cberg/Documents} unterhalb des Ordners, den Sie als \prog{Benutzer\$} freigegeben haben.
+\end{enumerate}
+\begin{tab}{L{56mm}L{94mm}}{\textbf{Der Pfad zeigt noch auf C:} & \textbf{Was tun?}}
+\prog{gpresult /r} nennt die Richtlinie nicht & Claras Konto liegt nicht im Ordner \prog{Vertrieb}, oder die Richtlinie hängt am falschen Ordner. \\\addlinespace
+\prog{gpresult /r} nennt sie & In der \emph{Ereignisanzeige} unter \emph{Windows-Protokolle\then Anwendung} nach der Quelle \emph{Folder Redirection} suchen. Dort stehen Pfad und Grund. \\\addlinespace
+Grund \emph{Zugriff verweigert} & Kommt Clara mit \prog{\textbackslash \textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg} im Explorer hinein? Wenn nicht, stimmen Freigabe oder Rechte aus Abschnitt~\ref{sec:basisordner} nicht. \\
+\end{tab}
 
 \textbf{Notebooks:} Windows hält umgeleitete Ordner automatisch offline bereit. Erik arbeitet im Zug weiter, abgeglichen wird, sobald das Netz wieder da ist. Haben zwei Geräte dieselbe Datei geändert, fragt das Synchronisierungscenter, welche Fassung bleibt.
 
@@ -881,9 +925,9 @@ Der häufigste Fehler: eine Computereinstellung in einer OU, in der nur Benutzer
 \section{Eine Richtlinie anlegen}
 \shot[0.52]{gpo}{Gruppenrichtlinien einer Domäne}
 \begin{enumerate}
-\item In \prog{dsadmin} Rechtsklick auf die OU\then \ui{Eigenschaften\then Gruppenrichtlinie}.
-\item \ui{Neu}, einen Namen vergeben, der den Zweck nennt.
-\item \ui{Bearbeiten} öffnet den Editor. Änderungen gelten sofort, einen Knopf zum Speichern gibt es nicht.
+\item In \prog{dsadmin} links im Baum \ui{FIRMA.EXAMPLE\then Firma} aufklappen. Für Einstellungen, die Personen betreffen, \textbf{Rechtsklick} auf den Ordner \prog{Benutzer} oder eine Abteilung darunter. Für Einstellungen, die Geräte betreffen, auf den Ordner \prog{Computer}. Dann \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}.
+\item \ui{Neu}, einen Namen eintragen, der den Zweck nennt, \ui{OK}.
+\item Die neue Zeile anklicken. \ui{Bearbeiten} öffnet den Editor. Änderungen gelten sofort, einen Knopf zum Speichern gibt es nicht.
 \end{enumerate}
 Einige Regeln, die sich bewährt haben:
 \begin{itemize}
@@ -906,7 +950,7 @@ Die administrativen Vorlagen brauchen die ADM-Dateien von Microsoft. \prog{dsadm
 \subsection*{Beispiel: lokale Administratoren festlegen}
 Die Gruppe \prog{PC-Betreuung} soll auf allen Arbeitsplätzen Administrator sein:
 \begin{enumerate}
-\item Richtlinie an der OU \prog{Computer} anlegen.
+\item In \prog{dsadmin} \ui{FIRMA.EXAMPLE\then Firma} aufklappen, \textbf{Rechtsklick} auf den Ordner \prog{Computer}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}. \ui{Neu}, Name \prog{Lokale Administratoren}, \ui{OK}. Die Zeile anklicken, \ui{Bearbeiten}.
 \item \ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen\then Eingeschränkte Gruppen}, Rechtsklick\then \ui{Gruppe hinzufügen...}: \prog{FIRMA\textbackslash PC-Betreuung}.
 \item Bei \ui{Diese Gruppe ist Mitglied von} \prog{Administrators} aus \ui{Builtin} auswählen. Das ist auf deutschen Clients die Gruppe \prog{Administratoren}. Verwenden Sie nicht die obere Liste \ui{Mitglieder}: Sie ersetzt alle vorhandenen Mitglieder.
 \end{enumerate}

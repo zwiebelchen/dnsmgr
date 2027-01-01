@@ -162,7 +162,7 @@ Kapitel~\ref{ch:software}. Kurz: MSI nach \file{/srv/software}, Richtlinie an de
 
 \rezept{Der Bildschirm soll sich nach zehn Minuten sperren}
 \begin{enumerate}
-\item \prog{gpmc}, Rechtsklick auf die OU \prog{Benutzer}\then \ui{Gruppenrichtlinienobjekt hier erstellen und verknüpfen...}: \prog{Bildschirmsperre}.
+\item In \prog{gpmc} links den Weg \ui{Gesamtstruktur\then Domänen\then firma.example\then Firma} aufklappen, \textbf{Rechtsklick} auf den Ordner \prog{Benutzer}\then \ui{Gruppenrichtlinienobjekt hier erstellen und verknüpfen...}: \prog{Bildschirmsperre}.
 \item \ui{Benutzerkonfiguration\then Administrative Vorlagen\then Systemsteuerung\then Anzeige}: Bildschirmschoner aktivieren, Kennwortschutz aktivieren, Zeitlimit 600 Sekunden.
 \item \textbf{Test:} \prog{gpupdate /force}, zehn Minuten nichts tun.
 \end{enumerate}
