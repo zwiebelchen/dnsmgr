@@ -10,27 +10,27 @@ Assistentenseiten und die Qualität der Anleitungen zählt es nicht.
 | dssite | 5 | 4 | 0 |
 | adfs | 16 | 6 | 1 |
 | dnsmgr | 5 | 12 | 0 |
-| dhcpmgr | 12 | 7 | 0 |
+| dhcpmgr | 13 | 6 | 0 |
 | ipamgr | 8 | 4 | 2 |
 | rras | 6 | 8 | 0 |
-| ias | 5 | 4 | 0 |
+| ias | 9 | 0 | 0 |
 | compmgmt | 9 | 7 | 0 |
 | common/haops | 9 | 5 | 2 |
 | common/disk | 6 | 19 | 5 |
 | fsrm | 6 | 7 | 0 |
 | dfs | 6 | 7 | 0 |
-| printmgr | 3 | 13 | 0 |
+| printmgr | 6 | 10 | 0 |
 | inetmgr | 7 | 5 | 0 |
 | certsrv | 3 | 3 | 0 |
 | rdgateway | 4 | 6 | 0 |
-| tsadmin | 3 | 11 | 0 |
-| clustermgr | 12 | 7 | 0 |
-| hvmgr | 14 | 21 | 3 |
+| tsadmin | 5 | 9 | 0 |
+| clustermgr | 14 | 5 | 0 |
+| hvmgr | 37 | 1 | 0 |
 | exadmin | 8 | 11 | 2 |
 | ntbackup | 8 | 2 | 0 |
 | perfmon | 3 | 5 | 0 |
 | servermgr | 9 | 11 | 0 |
-| **zusammen** | **199** | **197** | **16** |
+| **zusammen** | **234** | **165** | **13** |
 
 ## dsadmin
 
@@ -63,7 +63,7 @@ Assistentenseiten und die Qualität der Anleitungen zählt es nicht.
 
 ## dhcpmgr
 
-**Nur erwähnt:** DHCPv6 installieren...; Deaktivieren; Konflikterkennung...; Neu starten; Neuer ausgeschlossener Bereich...; Sichern...; Statistik anzeigen...
+**Nur erwähnt:** DHCPv6 installieren...; Deaktivieren; Konflikterkennung...; Neuer ausgeschlossener Bereich...; Sichern...; Statistik anzeigen...
 
 
 ## ipamgr
@@ -80,7 +80,7 @@ Assistentenseiten und die Qualität der Anleitungen zählt es nicht.
 
 ## ias
 
-**Nur erwähnt:** Dienst beenden; Dienst starten; Nach oben; Nach unten
+Alle Befehle kommen in Schritt-Anleitungen vor.
 
 
 ## compmgmt
@@ -114,7 +114,7 @@ Assistentenseiten und die Qualität der Anleitungen zählt es nicht.
 
 ## printmgr
 
-**Nur erwähnt:** Alle Druckaufträge abbrechen; Als Standard definieren; Als Standarddrucker definieren; Anhalten; Druckeinstellungen...; Drucker anhalten; Druckvorgang fortsetzen; Fortsetzen; Freigabe...; Keine neuen Aufträge annehmen; Neu starten; Servereigenschaften; Testseite drucken
+**Nur erwähnt:** Alle Druckaufträge abbrechen; Als Standard definieren; Als Standarddrucker definieren; Druckeinstellungen...; Drucker anhalten; Druckvorgang fortsetzen; Freigabe...; Keine neuen Aufträge annehmen; Servereigenschaften; Testseite drucken
 
 
 ## inetmgr
@@ -134,19 +134,17 @@ Assistentenseiten und die Qualität der Anleitungen zählt es nicht.
 
 ## tsadmin
 
-**Nur erwähnt:** Alle ausblenden; Alle einblenden; Nachricht senden...; Prozess beenden; Status...; Statusleiste; Symbolleiste; Systemprozesse anzeigen; Terminaldienste einrichten...; Trennen; Zurücksetzen
+**Nur erwähnt:** Alle ausblenden; Alle einblenden; Nachricht senden...; Prozess beenden; Statusleiste; Symbolleiste; Systemprozesse anzeigen; Terminaldienste einrichten...; Trennen
 
 
 ## clustermgr
 
-**Nur erwähnt:** 1. Diesen Knoten leeren...; 3. Knoten neu starten...; 4. Knoten wieder aufnehmen...; Anhalten...; Fortsetzen...; Gemeinsame Adresse einrichten...; Offline schalten...
+**Nur erwähnt:** 1. Diesen Knoten leeren...; 3. Knoten neu starten...; 4. Knoten wieder aufnehmen...; Gemeinsame Adresse einrichten...; Offline schalten...
 
 
 ## hvmgr
 
-**Fehlt ganz:** Gespeicherten Zustand löschen...; Server entfernen; Virtualisierung einrichten...
-
-**Nur erwähnt:** Anhalten; Anwenden...; Bildschirm aufzeichnen; DVD auswerfen; DVD einlegen...; Datenträger bearbeiten...; Datenträger überprüfen...; Dienst beenden; Dienst starten; Exportieren...; Fortsetzen; Hyper-V-Einstellungen...; Im Cluster verschieben...; Klonen...; Neu starten...; STRG+ALT+ENTF; Speichern; Text aus Zwischenablage eingeben; Virtuellen Computer importieren...; Vollbild; Zurücksetzen...
+**Nur erwähnt:** Anwenden...
 
 
 ## exadmin

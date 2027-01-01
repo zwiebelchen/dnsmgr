@@ -1,14 +1,17 @@
 % prg-vm-de.tex -- Teil III, Virtuelle Computer
 \chapter{Virtuelle Computer}\label{ch:hyperv}
+Dieses Kapitel erklärt jeden Befehl und jede Einstellungsseite des Hyper-V-Managers. Das Programm verwaltet zwei Arten von Servern:
+\begin{tab}{L{30mm}L{120mm}}{\textbf{Art} & \textbf{Was ist das?}}
+Proxmox VE & ein eigenes Betriebssystem nur für virtuelle Computer. Der Hyper-V-Manager läuft auf einem anderen Computer und verbindet sich mit ihm. \\\addlinespace
+QEMU/KVM & die Virtualisierung eines normalen Debian-Servers, etwa von \prog{srv1}. Den Hyper-V-Manager starten Sie auf diesem Server selbst oder auf einem anderen. \\
+\end{tab}
+Welche Art ein Server hat, steht unten in der Statusleiste in Klammern, sobald Sie ihn links anklicken. Wo sich die beiden unterscheiden, steht es im Text dabei.
+
 \section{Hyper-V-Manager (hvmgr)}\label{sec:hvmgr}
 \steckbrief{Betreibt mehrere Computer als Programme auf einem Server, jeder mit eigenem Betriebssystem.}{\menuweg{Hyper-V-Manager}}{hvmgr}{alle Versionen}{QEMU/KVM mit libvirt, oder Proxmox VE}
 \begin{firma}{ein Gerät, vier Server}
 Nach dem Umzug steht nur noch ein großer Server im Schrank. Darauf laufen \prog{srv1} bis \prog{srv4} als virtuelle Computer. Jeder hat eine Aufgabe, jeder lässt sich einzeln neu starten, sichern und auf ein anderes Gerät verschieben.
 \end{firma}
-\shot[0.85]{hyperv}{Hyper-V-Manager mit vier virtuellen Computern}
-Windows Server bringt den Hyper-V-Manager seit 2008 mit; hier gibt es ihn in jeder Version. Die virtuellen Computer laufen mit QEMU/KVM. Der Prozessor muss Virtualisierung unterstützen, und im BIOS muss sie eingeschaltet sein. Ohne sie wird alles sehr langsam; der Assistent warnt dann.
-
-Links stehen mehrere Server nebeneinander. Klicken Sie \ui{Hyper-V-Manager} an und wählen Sie rechts \ui{Verbindung mit dem Server herstellen...}. Fehlt die Virtualisierung auf einem Server, bietet das Programm die Installation an.
 
 \subsection*{Das Fenster}
 \shot[0.95]{hvm-haupt}{Links die Server, in der Mitte die virtuellen Computer, rechts die Befehle}
@@ -17,81 +20,545 @@ links: Server & Anklicken zeigt die virtuellen Computer dieses Servers. \\\addli
 \ui{Virtuelle Computer} & Anklicken wählt einen aus; mit gedrückter \key{Strg}-Taste mehrere. \textbf{Doppelklick} auf die Zeile öffnet seinen Bildschirm, wie \ui{Verbinden...} Die Liste erneuert sich alle drei Sekunden. \\\addlinespace
 \ui{Snapshots} & die Snapshots des gewählten Computers als Baum \\\addlinespace
 unten: Name des Computers & Vorschau seines Bildschirms, Phase, Knoten und Notizen. Das Bild erneuert sich alle zwölf Sekunden; \textbf{Doppelklick} auf das Bild verbindet ebenfalls. \\\addlinespace
-\ui{Aktionen} & oben Befehle für den Server, darunter für den gewählten Computer. Dieselben stehen im Menü \ui{Aktion} und im Menü der rechten Maustaste. \\
+\ui{Aktionen} & oben Befehle für den Server, darunter für den gewählten Computer, ganz unten für den gewählten Snapshot \\
 \end{longtab}
-Steht neben dem Bild \ui{Vorschau: nur bei laufendem Computer}, ist er aus. \ui{Vorschau: nicht möglich} nennt dahinter den Grund; meist hat der Computer eine serielle Konsole statt einer Grafikkarte (\ui{Einstellungen...}, links \ui{Anzeige}).
+Dieselben Befehle erreichen Sie auf drei Wegen: rechts unter \ui{Aktionen}, im Menü \ui{Aktion} und mit der rechten Maustaste. Die Anleitungen hier nehmen den Bereich \ui{Aktionen}.
+\shot[0.55]{hvm-rechts}{Rechtsklick auf einen laufenden virtuellen Computer}
 
-Im Verbindungsfenster zeigt jeder Knopf der Symbolleiste seinen Namen, wenn der Mauszeiger kurz darauf stehen bleibt.
-\shot[0.72]{hvm-tipp}{Kurzhinweis in der Symbolleiste des Verbindungsfensters}
+Die Spalte \ui{Phase} sagt, was ein Computer gerade tut:
+\begin{tab}{L{36mm}L{114mm}}{\textbf{Phase} & \textbf{Bedeutung}}
+\ui{Aus} & ausgeschaltet \\
+\ui{Wird ausgeführt} & eingeschaltet \\
+\ui{Angehalten} & eingefroren, belegt weiter Arbeitsspeicher \\
+\ui{Gespeichert} & Arbeitsspeicher liegt auf der Platte, der Computer ist aus \\
+\end{tab}
+Steht neben dem Bild \ui{Vorschau: nur bei laufendem Computer}, ist er aus. \ui{Vorschau: nicht möglich} nennt dahinter den Grund; meist hat der Computer eine serielle Konsole statt einer Grafikkarte.
 
-\subsection*{Virtuellen Computer anlegen}
+\section{Server verbinden und einrichten}
+\subsection*{Verbindung mit dem Server herstellen...}
 \begin{enumerate}
-\item Rechts \ui{Neu\then Virtueller Computer...}.
-\item Namen, Arbeitsspeicher, Netzwerk und Größe der Festplatte angeben. Die Datei wächst mit dem Inhalt.
-\item Unter \ui{Installationsoptionen} die ISO-Datei des Betriebssystems wählen.
-\item Fertig stellen, starten, dann \ui{Verbinden...}.
+\item \menuweg{Hyper-V-Manager}. Links ganz oben \ui{Hyper-V-Manager} anklicken.
+\item Rechts \ui{Verbindung mit dem Server herstellen...}
+\shot[0.85]{hvm-wurzel}{Der oberste Eintrag ist gewählt}
+\item \ui{Anderen Computer} anklicken und den Server eintragen: \prog{root@proxmox}. Vor dem \prog{@} steht der Benutzer, dahinter Name oder IP-Adresse. Läuft SSH auf einem anderen Anschluss, hängen Sie ihn an: \prog{root@proxmox:2222}. \ui{OK}.
+\shot[0.50]{hvm-verbinden}{Benutzer und Server eintragen}
+\item Beim ersten Mal fragt das Programm nach dem Schlüssel des Servers, mit \ui{Ja} bestätigen. Danach das Kennwort eingeben.
 \end{enumerate}
-\ui{Generation 2} startet mit UEFI, auf Wunsch mit sicherem Start. Nehmen Sie sie für Windows ab 8 (64 Bit) und aktuelle Linux-Distributionen, sonst Generation 1. Windows 11 braucht außerdem das TPM aus \ui{Einstellungen\then Sicherheit}. Die Generation lässt sich später nicht ändern.
+\textbf{Testen:} Links steht ein neuer Eintrag, etwa \ui{PROXMOX}. Unten steht \ui{(Proxmox VE)} oder \ui{(QEMU/KVM)}. Das Programm merkt sich den Server; nach dem nächsten Start klicken Sie ihn nur noch an.
+
+Ein Benutzer, der nicht \prog{root} ist, braucht auf dem Server \prog{sudo}. Bei Proxmox melden Sie sich als \prog{root} an.
+
+\subsection*{Server entfernen}
+\begin{enumerate}
+\item Links den Server anklicken, rechts \ui{Server entfernen}, die Frage mit \ui{Ja} beantworten.
+\end{enumerate}
+Der Eintrag verschwindet nur aus dem Programm. Auf dem Server ändert sich nichts, seine Computer laufen weiter. Der letzte Eintrag lässt sich nicht entfernen.
+
+\subsection*{Virtualisierung einrichten... (QEMU/KVM)}
+Der Befehl erscheint nur, wenn auf dem Server weder Proxmox noch QEMU/KVM vorhanden ist.
+\begin{enumerate}
+\item Im BIOS des Servers die Virtualisierung einschalten (\emph{Intel VT-x} oder \emph{AMD-V/SVM}). Ohne sie ist alles sehr langsam.
+\item Links den Server anklicken, rechts \ui{Virtualisierung einrichten...}, mit \ui{Ja} bestätigen. Das Programm installiert QEMU und libvirt; das dauert einige Minuten.
+\end{enumerate}
+\textbf{Testen:} Rechts stehen jetzt \ui{Neu}, \ui{Hyper-V-Einstellungen...} und die übrigen Befehle. In \ui{Hyper-V-Einstellungen...} muss \ui{KVM (durch den Prozessor beschleunigt)} stehen. Steht dort \ui{nur Emulation}, fehlt die Einstellung im BIOS.
+
+\subsection*{Dienst beenden, Dienst starten (QEMU/KVM)}
+\begin{enumerate}
+\item Links den Server anklicken, rechts \ui{Dienst beenden}, mit \ui{Ja} bestätigen. Laufende virtuelle Computer laufen weiter, nur verwalten können Sie sie nicht mehr.
+\item Rechts \ui{Dienst starten}. Die Liste füllt sich wieder.
+\end{enumerate}
+Das brauchen Sie selten, etwa wenn die Liste nicht mehr antwortet.
+
+\subsection*{Hyper-V-Einstellungen... (QEMU/KVM)}
+\begin{enumerate}
+\item Links den Server anklicken, rechts \ui{Hyper-V-Einstellungen...}
+\item Bei \ui{Standardordner zum Speichern virtueller Festplattendateien} den Ordner eintragen, etwa \file{/srv/vm}. Er muss schon vorhanden sein. \ui{OK}.
+\shot[0.55]{hvl-host}{Ordner für neue Festplatten, darunter Angaben zum Server}
+\end{enumerate}
+\textbf{Testen:} Ein neuer virtueller Computer schlägt diesen Ordner vor. Vorhandene Festplatten bleiben, wo sie sind. Bei Proxmox legen Sie Speicher in dessen Oberfläche an, unter \emph{Datacenter\then Storage}.
+
+\section{Einen virtuellen Computer anlegen}\label{sec:vmneu}
+\subsection*{Auf Proxmox}
+Das Beispiel legt den Server \prog{srv5} für Debian an. Das ISO-Abbild muss vorher auf dem Proxmox-Server liegen: in dessen Oberfläche links den Speicher \emph{local} anklicken, \emph{ISO Images}, \emph{Upload}.
+\begin{enumerate}
+\item \menuweg{Hyper-V-Manager}, links \ui{PROXMOX} anklicken, rechts \ui{Neuer virtueller Computer...}
+\item Seite \ui{Name und Knoten angeben}: bei \ui{Name} \prog{srv5} eintragen. Erlaubt sind Buchstaben ohne Umlaute, Ziffern, Bindestrich und Punkt. \ui{Knoten} ist der Server, auf dem er laufen soll. \ui{Betriebssystem} passend wählen, hier \ui{Linux}. \ui{Weiter}.
+\shot[0.72]{hvp-neu1}{Name, Knoten und Betriebssystem}
+\item Seite \ui{Generation angeben}: Für Linux nichts ankreuzen. Für Windows setzt der Assistent die Haken schon passend. \ui{Weiter}.
+\shot[0.72]{hvp-neu2}{Die drei oberen Haken verlangt Windows 11}
+\begin{longtab}{L{70mm}L{78mm}}{\textbf{Haken} & \textbf{Wann?}}
+\ui{UEFI statt BIOS verwenden (Generation 2)} & Windows ab 8, neue Linux-Systeme. Später nicht mehr zu ändern. \\\addlinespace
+\ui{Schlüssel für den sicheren Start eintragen (Secure Boot)} & Windows 11 \\\addlinespace
+\ui{Trusted Platform Module (TPM 2.0) hinzufügen} & Windows 11, BitLocker \\\addlinespace
+\ui{Geräte wählen, die ohne virtio-Treiber funktionieren} & Windows, wenn Sie die CD \emph{virtio-win} nicht einlegen wollen. Platte und Netz sind dann langsamer. \\
+\end{longtab}
+\item Seite \ui{Speicher und Prozessoren zuweisen}: \ui{Arbeitsspeicher} \prog{4096}~MB, \ui{Prozessoren} 2. \ui{Weiter}. Für Linux ohne Desktop genügen 2048~MB, Windows Server braucht 4096, Windows 11 8192.
+\shot[0.72]{hvp-neu3}{Unten steht, wie viel der Knoten insgesamt hat}
+\item Seite \ui{Netzwerk konfigurieren}: bei \ui{Verbindung} die Bridge wählen, an der Ihr Netz hängt, meist \prog{vmbr0}. \ui{VLAN-ID} nur ausfüllen, wenn Sie VLANs benutzen. \ui{Weiter}.
+\shot[0.72]{hvp-neu4}{vmbr0 ist bei Proxmox die erste Bridge}
+\item Seite \ui{Virtuelle Festplatte erstellen}: \ui{Speicher}, \ui{Größe} und \ui{Format} wählen, hier 32~GB in qcow2. \ui{Weiter}. Was die Formate unterscheidet, steht auf Seite~\pageref{sec:plattenformat}.
+\shot[0.72]{hvp-neu5}{Das Format ist nur bei Dateispeichern wählbar}
+\item Seite \ui{Installationsoptionen}: \ui{Betriebssystem von einem Abbild (ISO) installieren} anklicken und in der Liste darunter das Abbild wählen. \ui{Weiter}. \ui{Netzwerkinstallationsserver (PXE)} nehmen Sie, wenn im Netz ein solcher Server läuft.
+\shot[0.72]{hvp-neu6}{Das Abbild liegt danach im virtuellen DVD-Laufwerk}
+\item Seite \ui{Fertigstellen des Assistenten}: prüfen, unten \ui{Virtuellen Computer nach dem Fertigstellen des Vorgangs starten} anhaken, \ui{Fertig stellen}.
+\shot[0.72]{hvp-neu7}{Alles auf einen Blick}
+\item In der Liste \textbf{doppelt} auf \prog{srv5} klicken. Das Bildschirmfenster zeigt das Installationsprogramm.
+\end{enumerate}
+\textbf{Testen:} \prog{srv5} steht in der Liste auf \ui{Wird ausgeführt}. Nach der Installation nehmen Sie die CD heraus (Seite~\pageref{sec:vmdvd}), sonst startet manches System wieder von ihr.
+
+\subsection*{Auf einem Server mit QEMU/KVM}
+\begin{enumerate}
+\item Links den Server anklicken, rechts \ui{Neu}, \ui{Virtueller Computer...}
+\item Seite \ui{Name und Speicherort angeben}: Name wie der spätere Computername. Den Speicherort können Sie lassen. \ui{Weiter}.
+\shot[0.72]{hw1}{Name und Speicherort}
+\item Seite \ui{Generation angeben}: \ui{Generation 2} für Windows ab 8 (64 Bit) und aktuelle Linux-Systeme, sonst \ui{Generation 1}. Später nicht mehr zu ändern. \ui{Weiter}.
+\shot[0.72]{hw2}{Generation 2 startet mit UEFI}
+\item Seite \ui{Speicher zuweisen}: Menge eintragen. \ui{Dynamischen Arbeitsspeicher für diesen virtuellen Computer verwenden}: ja, außer bei Datenbanken und Domänencontrollern. \ui{Weiter}.
+\shot[0.72]{hw3}{Arbeitsspeicher}
+\item Seite \ui{Netzwerk konfigurieren}: ein Netzwerk wählen. Gibt es noch keines, legen Sie es zuerst an (Abschnitt~\ref{sec:vmnetz}). \ui{Weiter}.
+\shot[0.72]{hw4}{Netzwerk auswählen}
+\item Seite \ui{Virtuelle Festplatte erstellen}: neu anlegen, die Größe eher großzügig, belegt wird nur, was benutzt wird. \ui{Vorhandene virtuelle Festplatte verwenden} nehmen Sie für ein fertiges Abbild. \ui{Weiter}.
+\shot[0.72]{hw5}{Neue oder vorhandene Festplatte}
+\item Seite \ui{Installationsoptionen}: \ui{Betriebssystem von einer Abbilddatei (ISO) installieren} und die Datei auf dem Server wählen. \ui{Weiter}.
+\shot[0.72]{hw6}{Womit startet der Computer zum ersten Mal?}
+\item Zusammenfassung prüfen, \ui{Fertig stellen}. In der Liste anklicken, rechts \ui{Starten}, dann Doppelklick auf die Zeile.
+\shot[0.72]{hw7}{Zusammenfassung}
+\end{enumerate}
+\textbf{Testen:} wie bei Proxmox.
 \begin{hinweis}
-Für Windows als Gast haken Sie \ui{Ältere Netzwerkkarte verwenden} an, oder Sie installieren im Gast die Treiber der CD \emph{virtio-win}. Stellen Sie außerdem unter \ui{Einstellungen\then Integrationsdienste} die Uhr auf Ortszeit.
+\textbf{Windows installieren:} Mit den schnellen virtio-Geräten sieht das Windows-Setup keine Festplatte. Legen Sie die CD \emph{virtio-win} als zweites DVD-Laufwerk ein, und klicken Sie im Setup auf \emph{Treiber laden}. Oder nehmen Sie Geräte, die Windows kennt: bei Proxmox den Haken \ui{Geräte wählen, die ohne virtio-Treiber funktionieren}, bei QEMU/KVM \ui{Ältere Netzwerkkarte verwenden}.
 \end{hinweis}
 
-\subsection*{Netzwerke}
-\shot[0.76]{hv-switch}{Manager für virtuelle Switches}
+\section{Einschalten, ausschalten, anhalten}\label{sec:vmpower}
+Alle Befehle stehen rechts unter \ui{Aktionen}, sobald in der Liste ein Computer markiert ist. Gezeigt wird nur, was in seiner Phase möglich ist. Markieren Sie mehrere mit gedrückter \key{Strg}-Taste, gelten die Befehle für alle.
+\begin{longtab}{L{34mm}L{62mm}L{48mm}}{\textbf{Befehl} & \textbf{Was geschieht?} & \textbf{Wann?}}
+\ui{Starten} & schaltet ein & Phase \ui{Aus} oder \ui{Gespeichert} \\\addlinespace
+\ui{Herunterfahren...} & bittet das Betriebssystem, sich zu beenden & der normale Weg zum Ausschalten \\\addlinespace
+\ui{Neu starten...} & bittet das Betriebssystem um einen Neustart & nach Updates \\\addlinespace
+\ui{Ausschalten...} & sofort aus, wie Stecker ziehen & nur wenn er nicht mehr reagiert \\\addlinespace
+\ui{Zurücksetzen...} & sofort neu, wie die Reset-Taste & nur wenn er nicht mehr reagiert \\\addlinespace
+\ui{Anhalten} & friert ein, Arbeitsspeicher bleibt belegt & für ein paar Minuten Ruhe auf dem Server \\\addlinespace
+\ui{Fortsetzen} & läuft genau dort weiter & nach \ui{Anhalten} \\\addlinespace
+\ui{Speichern} & schreibt den Arbeitsspeicher auf die Platte und schaltet aus & vor Wartung am Server. \ui{Starten} macht dort weiter, mit allen offenen Programmen. \\
+\end{longtab}
+\subsection*{Herunterfahren...}
+\begin{enumerate}
+\item In der Liste den Computer anklicken, rechts \ui{Herunterfahren...}, mit \ui{Ja} bestätigen.
+\item Warten, bis unter \ui{Phase} \ui{Aus} steht.
+\end{enumerate}
+Bleibt er an, hört das Betriebssystem nicht auf den Server. Installieren Sie im Gast den Gastagenten (Seite~\pageref{sec:vmagent}), oder fahren Sie ihn über seinen Bildschirm herunter.
 
-\ui{Manager für virtuelle Netzwerke...} kennt diese Arten:
-\begin{tab}{L{26mm}L{124mm}}{\textbf{Art} & \textbf{Verbindet}}
-Extern & die virtuellen Computer mit Ihrem Netz. Sollen sie auch den Server selbst erreichen, brauchen Sie auf ihm eine Bridge. \\
-Intern & virtuelle Computer und den Server miteinander \\
-Privat & nur die virtuellen Computer untereinander \\
-NAT (Zusatz) & wie intern, dazu Zugang nach außen über die Adresse des Servers \\
+\subsection*{Neu starten...}
+\begin{enumerate}
+\item Computer anklicken, rechts \ui{Neu starten...}, \ui{Ja}. Im Bildschirmfenster sehen Sie ihn herunterfahren und wieder starten.
+\end{enumerate}
+Geänderte Hardware, etwa mehr Prozessoren, gilt danach oft \emph{noch nicht}: Dafür herunterfahren und neu \ui{Starten}.
+
+\subsection*{Ausschalten... und Zurücksetzen...}
+\begin{enumerate}
+\item Computer anklicken, rechts \ui{Ausschalten...} oder \ui{Zurücksetzen...}
+\item Die Warnung lesen, \ui{Ja}. Ungespeicherte Daten sind verloren.
+\shot[0.50]{hvm-aus}{Rückfrage vor dem Ausschalten}
+\end{enumerate}
+
+\subsection*{Anhalten und Fortsetzen}
+\begin{enumerate}
+\item Computer anklicken, rechts \ui{Anhalten}. Die Phase wird \ui{Angehalten}, im Netz antwortet er nicht mehr.
+\item Rechts \ui{Fortsetzen}. Er läuft weiter, seine Uhr geht kurz nach.
+\end{enumerate}
+
+\subsection*{Speichern, Gespeicherten Zustand löschen...}
+\begin{enumerate}
+\item Computer anklicken, rechts \ui{Speichern}. Nach einigen Sekunden steht dort \ui{Gespeichert}. Auf der Platte muss so viel frei sein, wie er Arbeitsspeicher hat.
+\item Rechts \ui{Starten}: Alles ist wieder da, wo es war.
+\item Startet er nicht mehr, etwa nach geänderter Hardware: rechts \ui{Gespeicherten Zustand löschen...}, \ui{Ja}, dann \ui{Starten}. Er fährt frisch hoch, wie nach dem Ausschalten. Diesen Befehl gibt es nur bei QEMU/KVM.
+\end{enumerate}
+\begin{achtung}
+Domänencontroller nicht für längere Zeit speichern oder anhalten. Ihre Uhr und ihre Kennwörter laufen sonst auseinander.
+\end{achtung}
+
+\section{Der Bildschirm: Verbinden...}\label{sec:vmconnect}
+\begin{enumerate}
+\item In der Liste \textbf{doppelt} auf den Computer klicken, oder ihn anklicken und rechts \ui{Verbinden...} wählen.
+\item In das schwarze Feld klicken. Tastatur und Maus gehören jetzt dem virtuellen Computer.
+\shot[0.72]{hvm-fenster}{Menü und Symbolleiste gehören dem Fenster, das Schwarze dem virtuellen Computer}
+\end{enumerate}
+Unten links steht die Phase, unten rechts die Auflösung und die Art der Verbindung. Ist der Computer aus, steht das im Fenster; \ui{Aktion\then Starten} schaltet ihn ein. Jeder Knopf zeigt seinen Namen, wenn der Mauszeiger kurz darauf stehen bleibt. Das Fenster ist ein eigenes Programm: Schließen Sie es, läuft der virtuelle Computer weiter.
+
+\subsection*{Menü Datei}
+\begin{enumerate}
+\item \ui{Datei\then Einstellungen...} öffnet die Einstellungen dieses Computers, siehe Abschnitt~\ref{sec:vmeinst}.
+\item \ui{Datei\then Beenden} schließt nur das Fenster.
+\end{enumerate}
+
+\subsection*{Menü Aktion}
+\shot[0.50]{hvm-faktion}{Dieselben Befehle wie in Abschnitt \ref{sec:vmpower}}
+\begin{enumerate}
+\item \textbf{An Windows anmelden:} \ui{Aktion\then STRG+ALT+ENTF}, oder der erste Knopf. Die Tasten auf Ihrer Tastatur würden bei Ihrem eigenen Computer landen.
+\item \ui{Starten} bis \ui{Zurücksetzen...} wirken wie im Hauptfenster.
+\item \ui{Aktion\then Snapshot...}: Namen eintragen, \ui{OK}. Mehr dazu in Abschnitt~\ref{sec:vmsnap}.
+\end{enumerate}
+
+\subsection*{Menü Medien: CD einlegen und herausnehmen}\label{sec:vmdvd}
+\begin{enumerate}
+\item \ui{Medien\then DVD einlegen...} Bei Proxmox ein Abbild aus der Liste wählen; sie zeigt, was auf dem Knoten unter \emph{ISO Images} liegt. Bei QEMU/KVM den Pfad der ISO-Datei eintragen oder \ui{Durchsuchen...} \ui{OK}.
+\item Im Gast erscheint die CD sofort, ohne Neustart.
+\item \ui{Medien\then DVD auswerfen} nimmt sie heraus.
+\shot[0.50]{hvm-fmedien}{Wechselt das Medium im Betrieb}
+\end{enumerate}
+Meldet das Programm \ui{Der virtuelle Computer hat kein DVD-Laufwerk}, fügen Sie eines hinzu: \ui{Einstellungen...}, \ui{Hardware hinzufügen}, \ui{DVD-Laufwerk}.
+
+\subsection*{Menü Zwischenablage}
+\begin{enumerate}
+\item \textbf{Langen Text eingeben}, etwa ein Kennwort: auf Ihrem Computer kopieren, im Gast in das Feld klicken, \ui{Zwischenablage\then Text aus Zwischenablage eingeben}. Das Fenster tippt ihn Zeichen für Zeichen. Zeilenumbrüche werden zu \key{Eingabe}.
+\item \textbf{Ein Bild machen:} \ui{Zwischenablage\then Bildschirm aufzeichnen}, Dateinamen wählen, \ui{Speichern}. Es entsteht eine PNG-Datei.
+\shot[0.50]{hvm-fzwi}{Text hinein, Bild hinaus}
+\end{enumerate}
+
+\subsection*{Menü Ansicht: Vollbild}
+\begin{enumerate}
+\item \ui{Ansicht\then Vollbild}, oder \key{Strg}+\key{Alt}+\key{Untbr}.
+\item Zurück: dieselben Tasten, oder den Mauszeiger an den oberen Rand schieben und in der Leiste auf \ui{Verkleinern} klicken. Dort gibt es auch \ui{STRG+ALT+ENTF} und \ui{Schließen}.
+\end{enumerate}
+\begin{longtab}{L{60mm}L{88mm}}{\textbf{Im Fenster steht} & \textbf{Lösung}}
+\ui{Verbindung mit ... wird hergestellt...} bleibt stehen & Der Server ist überlastet oder nicht erreichbar. Im Hauptfenster \ui{Aktualisieren}. \\\addlinespace
+\ui{Proxmox gibt den Bildschirm nicht frei} & darunter steht die Meldung von Proxmox. Meist steht \ui{Anzeige} auf serieller Konsole. \\\addlinespace
+Bild da, aber Tasten wirken nicht & einmal in das Bild klicken \\\addlinespace
+Bild bleibt schwarz, Phase \ui{Wird ausgeführt} & Der Gast hat seinen Bildschirm abgeschaltet: eine Taste drücken. \\
+\end{longtab}
+
+\section{Einstellungen, Seite für Seite: Proxmox}\label{sec:vmeinst}
+\begin{enumerate}
+\item In der Liste den Computer anklicken, rechts \ui{Einstellungen...}
+\item Links eine Seite anklicken, rechts ändern. Sie können mehrere Seiten nacheinander bearbeiten.
+\item \ui{OK} speichert alles und schließt, \ui{Übernehmen} speichert und lässt das Fenster offen, \ui{Abbrechen} verwirft.
+\end{enumerate}
+Läuft der Computer, übernimmt Proxmox manches sofort, etwa eine neue Festplatte oder Netzwerkkarte. Was warten muss, nennt eine Meldung nach dem Speichern. Dann den Computer herunterfahren und neu \ui{Starten}; ein Neustart \emph{im} Gast genügt nicht.
+
+\subsection*{Hardware hinzufügen}
+\begin{enumerate}
+\item Links \ui{Hardware hinzufügen}, rechts das Gerät markieren, \ui{Hinzufügen}.
+\item Links erscheint die Seite des neuen Geräts. Ausfüllen, \ui{OK}.
+\end{enumerate}
+\begin{tab}{L{62mm}L{88mm}}{\textbf{Gerät} & \textbf{Beschrieben auf}}
+\ui{Festplatte} & Seite~\pageref{sec:plattehinzu} \\
+\ui{DVD-Laufwerk}, \ui{Netzwerkkarte} & den nächsten Seiten \\
+\ui{COM-Anschluss (serielle Konsole)} & Seite~\pageref{sec:vmcom} \\
+\ui{Gemeinsame Festplatte für mehrere Computer} & Seite~\pageref{sec:sharedisk} \\
 \end{tab}
-Beim Starten eines virtuellen Computers startet das Programm sein Netzwerk mit. Läuft auf dem Server schon ein DHCP-Server, etwa Kea aus \prog{dhcpmgr}, richtet das Programm für die virtuellen Computer von selbst einen zweiten, getrennten ein. Er bedient nur dieses eine Netzwerk; die Bereiche in \prog{dhcpmgr} bleiben unberührt. Er braucht das Paket \prog{kea-dhcp4-server} und läuft als Dienst \prog{ice2k-vmdhcp-virbr0}.
 
-\subsection*{Snapshots}
-\shot[0.95]{hv-pruef}{Prüfpunkte eines virtuellen Computers, darunter seine Bildschirmvorschau}
+\subsection*{BIOS oder Firmware: die Startreihenfolge}
+Beispiel: Der Computer soll einmal von der CD starten.
+\begin{enumerate}
+\item Links \ui{BIOS} anklicken (bei UEFI heißt die Seite \ui{Firmware (UEFI)}).
+\item In der Liste die Zeile mit \ui{(DVD)} anklicken, \ui{Nach oben}, bis sie ganz oben steht. In der Spalte \ui{Start} muss \ui{Ja} stehen; \ui{Ein/Aus} schaltet um. \ui{OK}.
+\shot[0.72]{hvp-bios}{Von oben nach unten wird versucht zu starten}
+\item Computer herunterfahren und \ui{Starten}. Danach die Reihenfolge zurückstellen.
+\end{enumerate}
 
-\ui{Snapshot} hält den ganzen Computer fest, auch im Betrieb. \ui{Wiederherstellen...} kehrt zum letzten zurück, \ui{Anwenden...} zu einem beliebigen. Mit \prog{tools=srv12r2} oder höher heißen sie \ui{Prüfpunkte}.
-\begin{achtung}
-Ein Snapshot ist keine Sicherung: Er liegt in derselben Datei wie die Festplatte. Löschen Sie ihn, wenn Sie ihn nicht mehr brauchen, denn er kostet Platz und Geschwindigkeit.
-\end{achtung}
+\subsection*{Arbeitsspeicher}
+\begin{enumerate}
+\item Links \ui{Arbeitsspeicher}, rechts die Menge in MB eintragen: 2~GB sind 2048, 4~GB 4096, 8~GB 8192. \ui{OK}.
+\item Läuft der Computer, herunterfahren und neu \ui{Starten}.
+\shot[0.72]{hvp-ram}{Neben dem Feld steht, wie viel der Knoten hat}
+\end{enumerate}
+\ui{Dynamischen Arbeitsspeicher aktivieren}: Wird es auf dem Knoten eng, nimmt Proxmox dem Gast etwas weg, höchstens bis \ui{Minimaler RAM}. Linux kann das von selbst, Windows braucht den Balloon-Treiber der CD \emph{virtio-win}. Lassen Sie es bei Datenbanken und Domänencontrollern aus. Alle Computer zusammen sollten nicht mehr bekommen, als der Knoten hat, und ihm selbst 2 bis 4~GB lassen.
 
-\subsection*{Arbeitsspeicher und Verhalten beim Herunterfahren}
-Mit \ui{Dynamischer Arbeitsspeicher} teilt der Server jedem Gast laufend so viel zu, wie er braucht, zwischen \ui{Minimaler RAM} und \ui{Maximaler RAM}. Unter \ui{Automatische Stoppaktion} legen Sie fest, was mit dem Gast geschieht, wenn der Server herunterfährt. Beides erledigt der Dienst \prog{ice2k-hvhost}, auch ohne dieses Programm.
+\textbf{Testen:} im Gast mit dem Task-Manager oder \prog{free -h}.
 
-\subsection*{Bildschirm und Ton}
-\ui{Verbinden...} öffnet den Bildschirm. \ui{Strg+Alt+Untbr} schaltet das Vollbild ein und aus; am oberen Rand erscheint dort eine Leiste. Den Ton hören Sie nur mit SPICE: Schalten Sie den Computer aus und wählen Sie \ui{Einstellungen\then Anzeige und Ton}. Auf dem Server ist dafür unter Debian das Paket \prog{qemu-system-modules-spice} nötig.
-
-\subsection*{Auf einen anderen Server verschieben}\label{sec:verschieben}
-\shot[0.7]{hvmove}{Ziel und Art des Verschiebens}
-Verbinden Sie den Hyper-V-Manager mit beiden Servern, markieren Sie den virtuellen Computer und wählen Sie \ui{Verschieben...}, bei Proxmox \ui{Auf anderen Server verschieben...}.
-\begin{tab}{L{45mm}L{105mm}}{\textbf{Weg} & \textbf{Was geschieht}}
-QEMU/KVM nach QEMU/KVM & auf Wunsch ohne Unterbrechung (Livemigration). Die Server müssen sich direkt erreichen (TCP 49152 bis 49215), ähnliche Prozessoren und gleich benannte Netzwerke haben. \\
-QEMU/KVM nach Proxmox und zurück & der Computer fährt herunter, wird kopiert und startet am Ziel. Die Server müssen sich nicht kennen, die Daten laufen verschlüsselt durch dieses Programm. \\
+\subsection*{Prozessor}
+\begin{enumerate}
+\item Links \ui{Prozessor}. \ui{Sockel} auf 1 lassen und bei \ui{Kerne je Sockel} die Anzahl wählen. Zwei genügen für die meisten Server.
+\item Bei \ui{Typ} aussuchen, was die Tabelle empfiehlt, \ui{OK}, danach aus- und einschalten.
+\shot[0.72]{hvp-cpu}{Anzahl und Typ}
+\end{enumerate}
+\begin{tab}{L{44mm}L{106mm}}{\textbf{Typ} & \textbf{Wann?}}
+\ui{x86-64-v2-AES} & der Normalfall, läuft auf fast jedem Knoten \\
+\ui{x86-64-v3} & etwas schneller, wenn alle Knoten neuer als etwa 2015 sind \\
+\ui{host} & am schnellsten, bei nur einem Server. Ein Cluster braucht dafür überall den gleichen Prozessor, sonst scheitert das Verschieben im Betrieb. \\
+\ui{Vorgabe von Proxmox (kvm64)} & nur für sehr alte Systeme. Neue Windows- und Linux-Systeme starten damit zum Teil nicht. \\
 \end{tab}
-Das Original bleibt ausgeschaltet erhalten, solange Sie nicht \ui{Original samt Festplatten löschen} anhaken. Starten Sie es nicht zusammen mit der Kopie. Snapshots wandern beim Kopieren nicht mit.
+
+\subsection*{DVD-Laufwerk}
+\begin{enumerate}
+\item Links \ui{DVD-Laufwerk ide2}, in der Liste das Abbild wählen, oder \ui{Kein Medium}, um die CD herauszunehmen. \ui{OK}.
+\item \ui{Physisches CD/DVD-Laufwerk des Knotens} reicht eine echte CD durch, die im Proxmox-Server liegt.
+\item \ui{Entfernen} baut das Laufwerk aus. Das gilt erst nach dem Aus- und Einschalten.
+\shot[0.72]{hvp-dvd}{Die Liste zeigt die Abbilder aus den Speichern des Knotens}
+\end{enumerate}
+
+\subsection*{Festplatte}
+Größe ändern, Format umwandeln, gemeinsam benutzen: siehe Abschnitt~\ref{sec:vmplatten}. Die übrigen Felder:
+\begin{longtab}{L{72mm}L{76mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Freien Platz an den Speicher zurückgeben (Discard)} & Löscht der Gast Dateien, wird der Platz auch auf dem Server frei. Einschalten bei qcow2, LVM-Thin, ZFS und Ceph. \\\addlinespace
+\ui{Dem Gast als SSD melden} & Windows defragmentiert dann nicht. Einschalten, wenn im Server SSDs stecken. \\\addlinespace
+\ui{Bei Sicherungen einschließen} & Haken weg, wenn die Platte nicht in die Sicherung von Proxmox soll \\\addlinespace
+\ui{Trennen} & nimmt die Platte aus dem Computer. Der Inhalt bleibt, sie steht danach unter \ui{Nicht angeschlossen}. \\
+\end{longtab}
+
+\subsection*{Nicht angeschlossen}
+\begin{enumerate}
+\item Links \ui{Nicht angeschlossen (...)} anklicken.
+\item \ui{Anschließen} hängt die Platte wieder an, mit allen Daten. \ui{Endgültig löschen} vernichtet sie; vor dem Speichern fragt das Programm noch einmal nach. \ui{OK}.
+\shot[0.72]{hvp-lose}{Eine getrennte Platte ist noch da und belegt Platz}
+\end{enumerate}
+
+\subsection*{Netzwerkkarte}
+\begin{enumerate}
+\item Links \ui{Netzwerkkarte net0}, rechts bei \ui{Netzwerk} die Bridge wählen, \ui{OK}. Das wirkt sofort, auch im Betrieb.
+\shot[0.72]{hvp-netz}{Alles zur Netzwerkkarte}
+\end{enumerate}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Feld} & \textbf{Was eintragen?}}
+\ui{Netzwerk} & die Bridge des Knotens. Welche mit welchem Kabel verbunden ist, zeigt Proxmox unter \emph{Knoten\then System\then Network}. \\\addlinespace
+\ui{VLAN-ID verwenden} & die Nummer des VLANs. Der Switch muss es bis zum Server führen. \\\addlinespace
+\ui{Modell} & \ui{VirtIO} für Linux und für Windows mit Treiber, \ui{Intel E1000} für Windows ohne Treiber, \ui{Realtek RTL8139} für Windows 2000 und XP \\\addlinespace
+\ui{MAC-Adresse} & leer lassen für eine neue. Eintragen, wenn ein DHCP-Server sie schon kennt. \\\addlinespace
+\ui{Firewall von Proxmox für diese Karte verwenden} & Die Regeln aus Proxmox gelten. Ohne Regeln dort bewirkt der Haken nichts. \\\addlinespace
+\ui{Netzwerkkabel abgezogen} & Karte da, aber ohne Verbindung. Gut, um eine Kopie oder Wiederherstellung zu prüfen, ohne dass sie ins Netz kommt. \\\addlinespace
+\ui{Entfernen} & baut die Karte aus \\
+\end{longtab}
+\textbf{Testen:} im Gast \prog{ipconfig} oder \prog{ip a}: Die Karte hat eine Adresse aus Ihrem Netz.
+
+\subsection*{COM-Anschluss}\label{sec:vmcom}
+Die serielle Konsole hilft bei Linux ohne Bildschirm.
+\begin{enumerate}
+\item Unter \ui{Hardware hinzufügen} \ui{COM-Anschluss (serielle Konsole)} hinzufügen, \ui{OK}, aus- und einschalten.
+\item Im Gast die Konsole einschalten: \prog{sudo systemctl enable -{}-now serial-getty@ttyS0}.
+\item Auf dem Proxmox-Server den Befehl eingeben, den die Seite nennt, etwa \prog{qm terminal 104 -iface serial0}. \key{Eingabe} drücken, es erscheint die Anmeldung. Beenden mit \key{Strg}+\key{O}.
+\end{enumerate}
+
+\subsection*{Anzeige}
+\begin{enumerate}
+\item Links \ui{Anzeige}, rechts bei \ui{Grafikkarte} wählen, \ui{OK}, aus- und einschalten.
+\shot[0.72]{hvp-anzeige}{Die Vorgabe passt fast immer}
+\end{enumerate}
+\ui{VirtIO-GPU} ist für Linux mit Desktop flüssiger, \ui{QXL} für SPICE, \ui{Cirrus} für sehr alte Systeme. Mit \ui{Serielle Konsole statt Bild} und \ui{Keine Anzeige} bleiben Bildschirmfenster und Vorschau leer.
+
+\subsection*{PCI- und USB-Geräte, Trusted Platform Module}
+Was in Proxmox selbst eingerichtet wurde, erscheint hier nur zur Ansicht. PCI- und USB-Geräte nimmt \ui{Entfernen} heraus. Hinzufügen können Sie sie in der Oberfläche von Proxmox unter \emph{Hardware\then Add}.
+
+\subsection*{Name}
+\begin{enumerate}
+\item Links \ui{Name}, rechts Name und \ui{Notizen} eintragen, \ui{OK}. Die Notizen stehen im Hauptfenster neben der Vorschau. Gut für: wofür, seit wann, wer ist zuständig.
+\shot[0.72]{hvp-name}{Name und Notizen}
+\end{enumerate}
+Der Name im Betriebssystem ändert sich dadurch nicht.
+
+\subsection*{Integrationsdienste}\label{sec:vmagent}
+Mit dem Gastagenten fährt der Computer zuverlässig herunter, und Proxmox sichert ihn in einem sauberen Zustand.
+\begin{enumerate}
+\item Links \ui{Integrationsdienste}, \ui{Gastagent (Herunterfahren, Einfrieren beim Sichern)} anhaken. Bei \ui{Betriebssystem} das passende wählen. \ui{OK}.
+\shot[0.72]{hvp-integ}{Gastagent und Betriebssystem}
+\item Im Gast installieren. Debian: \prog{sudo apt install qemu-guest-agent}. Windows: auf der CD \emph{virtio-win} im Ordner \file{guest-agent} die Datei \file{qemu-ga-x86_64.msi} ausführen.
+\item Computer herunterfahren und neu \ui{Starten}.
+\end{enumerate}
+\textbf{Testen:} Auf dem Proxmox-Server antwortet \prog{qm agent 103 ping} ohne Fehlermeldung (103 ist die Nummer des Computers).
+
+\subsection*{Automatische Startaktion}
+Beispiel: Nach einem Stromausfall startet erst der Domänencontroller, eine Minute später der Rest.
+\begin{enumerate}
+\item Beim Domänencontroller links \ui{Automatische Startaktion}, \ui{Diesen virtuellen Computer immer automatisch starten}, \ui{Reihenfolge} 1, \ui{Wartezeit danach} 60. \ui{OK}.
+\shot[0.72]{hvp-auto}{Startet als erster, die anderen warten 60 Sekunden}
+\item Bei den übrigen dasselbe mit \ui{Reihenfolge} 2.
+\end{enumerate}
+\ui{Zeit zum Herunterfahren} ist die Frist, nach der Proxmox ihn beim Ausschalten des Knotens hart abschaltet. Für Datenbanken 600 eintragen.
+
+\textbf{Testen:} Den Proxmox-Server neu starten und die Liste beobachten.
+
+\section{Einstellungen, Seite für Seite: QEMU/KVM}
+Der Weg ist derselbe: Computer anklicken, rechts \ui{Einstellungen...} Die meisten Seiten sind nur änderbar, wenn der Computer aus ist; unten steht dann ein Hinweis. Im Betrieb gehen Name, Notizen, CD, Netzwerk sowie Start- und Stoppaktion.
+
+\subsection*{Hardware hinzufügen}
+\begin{enumerate}
+\item Links \ui{Hardware hinzufügen}, rechts das Gerät markieren, \ui{Hinzufügen}.
+\shot[0.72]{hvl-add}{Festplatten und DVD-Laufwerke kommen an einen Controller}
+\item \textbf{Festplatte oder DVD-Laufwerk:} links einen Controller anklicken, rechts \ui{Festplatte} oder \ui{DVD-Laufwerk}, \ui{Hinzufügen}.
+\shot[0.72]{hvl-ide}{Ein IDE-Controller fasst zwei Laufwerke}
+\end{enumerate}
+\begin{tab}{L{44mm}L{106mm}}{\textbf{Gerät} & \textbf{Wann?}}
+\ui{SCSI-Controller} & für weitere, schnelle Platten. Windows braucht den Treiber der CD \emph{virtio-win}. \\
+\ui{Netzwerkkarte} & schnell, Windows braucht den Treiber \\
+\ui{Ältere Netzwerkkarte} & Windows ohne Treiber, Start über das Netz \\
+\ui{Diskettenlaufwerk} & sehr alte Systeme, Treiberdisketten \\
+\end{tab}
+
+\subsection*{BIOS, Firmware und Sicherheit}
+\begin{enumerate}
+\item \ui{BIOS}: In der Liste ein Gerät anklicken, \ui{Nach oben} oder \ui{Nach unten}, \ui{OK}. Von oben nach unten sucht der Computer ein Betriebssystem.
+\shot[0.72]{hvl-bios}{Startreihenfolge}
+\item \ui{Sicherheit} gibt es nur bei Generation 2. \ui{Sicheren Start aktivieren (Secure Boot)} lässt nur unterschriebene Systeme starten; Windows und die großen Linux-Distributionen sind es. \ui{Trusted Platform Module aktivieren (TPM 2.0)} verlangt Windows 11; auf dem Server muss dafür \prog{swtpm-tools} installiert sein.
+\end{enumerate}
 \begin{achtung}
-Eine Livemigration überträgt den Arbeitsspeicher unverschlüsselt. Verwenden Sie sie nur in einem Netz, dem Sie vertrauen. Ist im Gast BitLocker mit TPM eingerichtet, brauchen Sie nach dem Wechsel zwischen QEMU/KVM und Proxmox den Wiederherstellungsschlüssel.
+Nehmen Sie das TPM nicht wieder heraus, wenn im Gast BitLocker eingeschaltet ist. Der Schlüssel darin geht verloren.
 \end{achtung}
 
-\subsection*{Klonen}
-\ui{Klonen...} legt auf demselben Server eine vollständige, unabhängige Kopie an, bei QEMU/KVM und bei Proxmox. Sie geben den Namen an und wohin die Festplatten kommen, bei Proxmox auch die Nummer. Das Original darf dabei laufen; die Kopie hat dann den Stand, als wäre es in diesem Moment ausgeschaltet worden. Für Datenbanken fahren Sie es besser vorher herunter. Unter Proxmox muss ein Computer mit TPM zum Klonen aus sein.
+\subsection*{Arbeitsspeicher}
+\begin{enumerate}
+\item \ui{RAM beim Start} in MB eintragen.
+\item Für \ui{Dynamischen Arbeitsspeicher} den Haken setzen, \ui{Minimaler RAM}, \ui{Maximaler RAM} und \ui{Puffer} ausfüllen. Der Server gibt laufend so viel, wie der Gast braucht, und lässt den Puffer frei. \ui{OK}.
+\shot[0.72]{hvl-ram}{Fester und dynamischer Arbeitsspeicher}
+\end{enumerate}
+Das Zuteilen erledigt der Dienst \prog{ice2k-hvhost}, auch wenn der Hyper-V-Manager nicht läuft.
 
-Die Kopie hat eine eigene Kennung und eigene MAC-Adressen, bleibt ausgeschaltet und startet nicht automatisch. Snapshots werden nicht übernommen.
+\subsection*{Prozessor}
+\begin{enumerate}
+\item \ui{Anzahl virtueller Prozessoren} wählen, höchstens so viele, wie der Server hat. \ui{OK}.
+\shot[0.72]{hvl-cpu}{Anzahl der Prozessoren}
+\end{enumerate}
+
+\subsection*{Festplatte und DVD-Laufwerk}
+\begin{enumerate}
+\item \textbf{Festplatte:} \ui{Neu...} startet den Assistenten für eine neue Datei (Seite~\pageref{sec:plattehinzu}), \ui{Durchsuchen...} nimmt eine vorhandene. \ui{Bearbeiten...} ändert Größe und Format, \ui{Überprüfen...} zeigt beides an.
+\shot[0.72]{hvl-disk}{Die Festplatte ist eine Datei auf dem Server}
+\item \textbf{DVD:} \ui{Abbilddatei} und den Pfad der ISO-Datei, oder \ui{Physisches CD/DVD-Laufwerk des Servers (/dev/sr0)}, oder \ui{Keine}.
+\item \ui{Entfernen} trennt das Laufwerk. Die Datei bleibt auf dem Server liegen.
+\end{enumerate}
+
+\subsection*{Netzwerkkarte}
+\begin{enumerate}
+\item Bei \ui{Netzwerk} ein virtuelles Netzwerk wählen (Abschnitt~\ref{sec:vmnetz}), \ui{OK}.
+\item \ui{MAC-Adresse}: \ui{Dynamisch} lassen. \ui{Statisch} nur, wenn ein DHCP-Server diese Adresse schon kennt.
+\shot[0.72]{hvl-nic}{Netzwerk, VLAN und MAC-Adresse}
+\end{enumerate}
+
+\subsection*{COM 1 und COM 2}
+\begin{enumerate}
+\item \ui{Benannte Pipe} legt eine Datei auf dem Server an. Verbinden mit \prog{sudo socat -,raw,echo=0 UNIX-CONNECT:/run/...}; den Pfad zeigt das Feld.
+\item \ui{Netzwerk (Telnet)} öffnet einen Anschluss. Lassen Sie \prog{127.0.0.1} stehen: Telnet kennt weder Kennwort noch Verschlüsselung.
+\shot[0.72]{hvl-com}{Serielle Konsole für Geräte ohne Bildschirm}
+\end{enumerate}
+
+\subsection*{Anzeige und Ton}
+\begin{enumerate}
+\item \ui{VNC} überträgt nur das Bild, \ui{SPICE} auch den Ton. Für SPICE braucht der Server unter Debian das Paket \prog{qemu-system-modules-spice}.
+\item Für Ton zusätzlich \ui{Virtuelle Soundkarte hinzufügen} anhaken, \ui{OK}, \ui{Starten}.
+\shot[0.72]{hvl-anzeige}{Ton gibt es nur mit SPICE}
+\end{enumerate}
+
+\subsection*{Name, Integrationsdienste}
+\begin{enumerate}
+\item \ui{Name}: Name und Notizen, wie bei Proxmox.
+\item \ui{Integrationsdienste}: \ui{Gastagent} anhaken und im Gast \prog{qemu-guest-agent} installieren. Danach zeigt das Hauptfenster auch die IP-Adresse. Für Windows \ui{Uhr in Ortszeit stellen} anhaken, sonst geht die Uhr im Gast eine oder zwei Stunden falsch.
+\shot[0.72]{hvl-integ}{Gastagent und Uhr}
+\end{enumerate}
+
+\subsection*{Automatische Startaktion und Stoppaktion}
+\begin{enumerate}
+\item \ui{Automatische Startaktion}: \ui{Diesen virtuellen Computer immer automatisch starten} für alle Server.
+\item \ui{Automatische Stoppaktion}: was geschieht, wenn der \emph{Server} herunterfährt. \ui{Gastbetriebssystem herunterfahren} ist die beste Wahl, \ui{Zustand des virtuellen Computers speichern} die schnellste, \ui{ausschalten} die schlechteste.
+\shot[0.72]{hvl-stop}{Verhalten beim Herunterfahren des Servers}
+\end{enumerate}
+
+\section{Festplatten}\label{sec:vmplatten}
+\subsection*{Festplatte hinzufügen (Proxmox)}\label{sec:plattehinzu}
+\begin{enumerate}
+\item \menuweg{Hyper-V-Manager}, links den Server, in der Mitte den virtuellen Computer anklicken, rechts \ui{Einstellungen...}
+\item Links \ui{Hardware hinzufügen}, rechts \ui{Festplatte} markieren, \ui{Hinzufügen}.
+\item Rechts die Felder ausfüllen, \ui{OK}. Das geht auch im Betrieb.
+\shot[0.72]{hvm-neueplatte}{Eine neue Festplatte mit allen Angaben}
+\end{enumerate}
+\begin{longtab}{L{26mm}L{122mm}}{\textbf{Feld} & \textbf{Was eintragen?}}
+\ui{Speicher} & wo die Platte liegt. In Klammern stehen Art und freier Platz. \\\addlinespace
+\ui{Größe} & in GB \\\addlinespace
+\ui{Anschluss} & \ui{SCSI} für Linux und für Windows mit den Treibern der CD \emph{virtio-win}. \ui{SATA} für Windows ohne diese Treiber, \ui{IDE} für Windows 2000 und XP. \\\addlinespace
+\ui{Format} & \ui{qcow2} wächst mit dem Inhalt und kann Snapshots: der Normalfall. \ui{raw} ist etwas schneller, kann auf einem Verzeichnis aber keine Snapshots und ist Pflicht für gemeinsame Festplatten. Wählen können Sie nur bei Speicher, der aus Dateien besteht (\prog{dir}, \prog{nfs}, \prog{cifs}). LVM, ZFS und Ceph speichern immer raw. \\\addlinespace
+\ui{Von mehreren virtuellen Computern benutzen} & nur für Cluster, siehe Seite~\pageref{sec:sharedisk} \\
+\end{longtab}
+\textbf{Testen:} Der Gast zeigt eine neue, leere Platte: unter Windows in der \ui{Datenträgerverwaltung}, unter Linux mit \prog{lsblk}.
+
+\subsection*{Festplatte hinzufügen (QEMU/KVM)}
+\begin{enumerate}
+\item Den virtuellen Computer ausschalten. \ui{Einstellungen...}, links \ui{SCSI-Controller} anklicken. Fehlt er, zuerst unter \ui{Hardware hinzufügen} anlegen.
+\item Rechts \ui{Festplatte}, \ui{Hinzufügen}, dann \ui{Neu...} Der Assistent öffnet sich. Eine Festplatte ohne Computer legen Sie im Hauptfenster mit \ui{Neu\then Festplatte...} an.
+\item Seite \ui{Datenträgertyp auswählen}: \ui{Dynamisch erweiterbar}, \ui{Weiter}.
+\shot[0.72]{hvl-platte2}{Die Art der Festplatte}
+\item Seite \ui{Name und Pfad angeben}: Name und \ui{Format}, \ui{Weiter}. Die Endung ergänzt der Assistent.
+\shot[0.72]{hvl-platte3}{qcow2 oder raw}
+\item Größe in GB, \ui{Weiter}, \ui{Fertig stellen}. In den Einstellungen \ui{OK}, dann \ui{Starten}.
+\end{enumerate}
+\begin{longtab}{L{40mm}L{108mm}}{\textbf{Art} & \textbf{Bedeutung}}
+\ui{Dynamisch erweiterbar} & wächst mit. Achten Sie darauf, dass die Platte des Servers nicht vollläuft: Dann halten \emph{alle} virtuellen Computer an. \\\addlinespace
+\ui{Feste Größe} & belegt sofort alles, etwas schneller und berechenbar \\\addlinespace
+\ui{Differenzierung} & speichert nur Unterschiede zu einer übergeordneten Platte. Für Tests: zehn Computer aus einer Vorlage. Ändern oder löschen Sie die übergeordnete, sind alle verloren. \\
+\end{longtab}
+
+\subsection*{Datenträger bearbeiten..., Datenträger überprüfen... (QEMU/KVM)}
+\begin{enumerate}
+\item Den virtuellen Computer ausschalten. Links den Server anklicken, rechts \ui{Datenträger bearbeiten...}
+\item Seite \ui{Datenträger suchen}: Datei eintragen, etwa \file{/var/lib/libvirt/images/srv2.qcow2}, \ui{Weiter}.
+\item Seite \ui{Aktion auswählen}: Aktion anklicken, \ui{Weiter}, die nächste Seite ausfüllen, \ui{Fertig stellen}.
+\shot[0.72]{hvl-bearb}{Was soll mit der Datei geschehen?}
+\item Nachsehen mit \ui{Datenträger überprüfen...}: Datei eintragen, \ui{OK}. Das Fenster zeigt Format, wirkliche und größte Größe.
+\shot[0.45]{hvl-pruef}{Die Datei belegt viel weniger, als der Gast sieht}
+\end{enumerate}
+\begin{longtab}{L{34mm}L{114mm}}{\textbf{Aktion} & \textbf{Wirkung}}
+\ui{Komprimieren} & macht die Datei kleiner, nicht die Festplatte. Auf dem Server muss kurz Platz für eine Kopie sein. \\\addlinespace
+\ui{Konvertieren} & schreibt eine neue Datei in qcow2, raw, VHDX, VHD oder VMDK. So holen Sie Platten von Hyper-V und VMware. \\\addlinespace
+\ui{Erweitern} & vergrößert, danach die Partition im Gast nachziehen \\\addlinespace
+\ui{Verkleinern} & siehe Seite~\pageref{sec:plattekleiner} \\
+\end{longtab}
+
+\subsection*{Format ändern: qcow2 und raw}\label{sec:plattenformat}
+\begin{enumerate}
+\item In der Liste den virtuellen Computer anklicken, rechts \ui{Einstellungen...}, links die Festplatte anklicken, etwa \ui{Festplatte scsi2 (7G)}.
+\item Rechts steht das jetzige Format. \ui{In raw umwandeln...} anklicken, die Frage mit \ui{Ja} beantworten.
+\shot[0.72]{hvm-format}{Der Knopf zum Umwandeln steht neben dem Format}
+\item Warten, bis das Fenster mit dem Balken verschwindet. Bei 100~GB dauert das einige Minuten.
+\end{enumerate}
+\textbf{Testen:} Der Name der Platte endet jetzt auf \prog{.raw}. Der Inhalt ist derselbe. Solange kopiert wird, braucht der Speicher Platz für beide Fassungen; hat der Computer Snapshots, löschen Sie diese vorher. Bei QEMU/KVM wandelt \ui{Datenträger bearbeiten...}, \ui{Konvertieren} um.
+
+\subsection*{Festplatte vergrößern}
+\begin{enumerate}
+\item \ui{Einstellungen...}, links die Festplatte anklicken, bei \ui{Größe} die neue Größe eintragen, \ui{OK}. Das geht bei Proxmox auch im Betrieb.
+\item Im Gast die Partition nachziehen: Windows in der \ui{Datenträgerverwaltung}, Rechtsklick auf das Volume, \ui{Volume erweitern...}; ice2k in der \ui{Datenträgerverwaltung}, Rechtsklick auf die Partition, \ui{Partition erweitern...}
+\end{enumerate}
+\textbf{Testen:} Der Gast meldet den zusätzlichen freien Platz. Bei QEMU/KVM schalten Sie den Computer aus und nehmen \ui{Datenträger bearbeiten...}, \ui{Erweitern}.
+
+\subsection*{Festplatte verkleinern}\label{sec:plattekleiner}
+Die Oberfläche von Proxmox kann das nicht, der Hyper-V-Manager schon. Beispiel: Eine Platte mit 10~GB soll auf 7~GB.
 \begin{achtung}
-Im Betriebssystem der Kopie sind Computername und feste IP-Adressen noch dieselben. Ändern Sie sie, bevor beide zugleich im Netz sind: Trennen Sie die Kopie dazu in den \ui{Einstellungen} erst vom Netzwerk. Klonen Sie keinen Domänencontroller, um einen zweiten zu bekommen.
+Abgeschnitten wird das \emph{Ende} der Platte. Verkleinern Sie deshalb immer zuerst im Gast die Partition, und machen Sie vorher eine Sicherung. Rückgängig machen lässt sich das Verkleinern nicht.
 \end{achtung}
+\textbf{Teil 1: Platz am Ende schaffen, im Gast}
+\begin{enumerate}
+\item Windows: \ui{Start\then Ausführen}, \prog{diskmgmt.msc}. Rechtsklick auf das letzte Volume der Platte, \ui{Volume verkleinern...}, den Betrag in MB eintragen, hier \prog{4096}, \ui{Verkleinern}.
+\item ice2k: \menuweg{Computerverwaltung}, links \ui{Datenträgerverwaltung}, Rechtsklick auf die letzte Partition, \ui{Partition verkleinern...} Das Startlaufwerk und XFS gehen so nicht; starten Sie den Computer dafür von einer GParted-CD.
+\item Ganz rechts in der Zeile der Platte steht jetzt nicht zugeordneter Platz. Liegt dahinter noch eine Partition, etwa Auslagerung oder Wiederherstellung, muss auch sie weiter nach vorn oder weg.
+\item Den Gast herunterfahren.
+\end{enumerate}
+\textbf{Teil 2: Die Platte abschneiden, im Hyper-V-Manager}
+\begin{enumerate}
+\item In der Liste den Computer anklicken. Unter \ui{Phase} muss \ui{Aus} stehen. Rechts \ui{Einstellungen...}
+\item Links die Festplatte anklicken, bei \ui{Größe} \prog{7} eintragen.
+\shot[0.72]{hvm-groesse}{Die Größe lässt sich in beide Richtungen ändern}
+\item \ui{Übernehmen}. Das Programm liest die Partitionen und sagt, wo die letzte endet. Passt sie, antworten Sie mit \ui{Ja}.
+\shot[0.50]{hvm-klein-ja}{Es geht nur freier Platz verloren}
+\item Passt sie nicht, bricht es ab, und nichts hat sich geändert. Dann zurück zu Teil 1.
+\shot[0.56]{hvm-klein-nein}{Die Partition ist noch zu groß}
+\end{enumerate}
+\textbf{Testen:} Links steht die neue Größe. Computer starten, im Gast eine Datei auf der Platte öffnen.
 
-\subsection*{Replikation}
-\ui{Replikation...} hält auf einem zweiten Server eine Kopie, die regelmäßig abgeglichen wird, auch im laufenden Betrieb. Fällt der erste Server aus, starten Sie auf dem zweiten \ui{<Name> (Replikat)}. Verloren geht, was seit dem letzten Abgleich geschrieben wurde. \ui{Geplantes Failover...} fährt den Computer herunter, gleicht ein letztes Mal ab und startet ihn drüben.
-\begin{itemize}
-\item Beide Server brauchen \prog{rsync}. Der erste meldet sich am zweiten mit einem eigenen Schlüssel als root an; dort muss SSH das erlauben (\prog{PermitRootLogin prohibit-password}).
-\item Solange das Replikat läuft, wird es nicht überschrieben. Der Abgleich meldet dann einen Fehler.
-\item Zwischen Proxmox-Knoten übernimmt das Proxmox selbst, aber nur für Festplatten auf ZFS.
-\end{itemize}
+Bei GPT liegt am Ende der Platte eine Kopie der Partitionstabelle. Das Programm setzt sie an das neue Ende, von Hand ist dafür nichts zu tun. Warnt es vor \ui{keine lesbare Partitionstabelle}, liegt ein Dateisystem oder LVM direkt auf der Platte; dann kann es nicht prüfen, was verloren ginge.
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Geht nicht bei} & \textbf{Warum und was tun}}
+Computern mit Snapshots & sie brauchen die alte Größe. Erst die Snapshots löschen. \\\addlinespace
+gemeinsamen Festplatten & OCFS2 kann nur wachsen \\\addlinespace
+Ceph, iSCSI und VMDK & erst mit \ui{Im Cluster verschieben...} auf Verzeichnis, LVM oder ZFS legen \\
+\end{longtab}
+QEMU/KVM: Computer ausschalten, im Hyper-V-Manager rechts \ui{Datenträger bearbeiten...}, Datei wählen, \ui{Verkleinern}, neue Größe eintragen. Die Prüfung ist dieselbe.
+\begin{hinweis}
+Verkleinert wurde bisher an Testabbildern in qcow2 und raw, mit GPT und MBR. Auf LVM und ZFS und an einem echten Proxmox ist es noch nicht geprüft.
+\end{hinweis}
+\textbf{Dasselbe im Terminal} des Proxmox-Knotens, für eine raw-Datei des ausgeschalteten Computers 116:
+\begin{lstlisting}
+sfdisk -l /var/lib/vz/images/116/vm-116-disk-2.raw     # Ende der letzten Partition
+qemu-img resize --shrink -f raw /var/lib/vz/images/116/vm-116-disk-2.raw 7G
+sgdisk -e /var/lib/vz/images/116/vm-116-disk-2.raw     # nur bei GPT
+qm disk rescan --vmid 116
+\end{lstlisting}
+
 
 \subsection*{Dieselbe Festplatte an mehrere virtuelle Computer hängen}\label{sec:sharedisk}
-Ein Cluster braucht eine Festplatte, die mehrere Server zugleich sehen. Der ausfallsichere Dateiserver in Abschnitt~\ref{sec:smbcluster} ist so ein Fall. Die Oberfläche von Proxmox kann das nicht, dort ginge es nur mit Befehlen. Hier macht es ein Assistent.
+Ein Cluster braucht eine Festplatte, die mehrere Server zugleich sehen. Der ausfallsichere Dateiserver in Abschnitt~\ref{sec:smbcluster} ist so ein Fall. Die Oberfläche von Proxmox kann das nicht, dort ginge es nur mit Befehlen. Hier genügt ein Haken in den Einstellungen.
 \begin{achtung}
 Auf eine gemeinsame Festplatte gehört ein \emph{Clusterdateisystem}, hier OCFS2. NTFS, ext4, XFS oder btrfs gehen kaputt, sobald zwei Computer sie einhängen, auch wenn nur einer schreibt. Formatieren Sie die Platte deshalb nicht von Hand.
 \end{achtung}
@@ -166,122 +633,171 @@ qm set 101 --args "-global scsi-hd.share-rw=on"
 qm set 102 --args "-global scsi-hd.share-rw=on"
 \end{lstlisting}
 
-\subsection*{Festplatte hinzufügen (Proxmox)}
-\begin{enumerate}
-\item \menuweg{Hyper-V-Manager}, links den Server, in der Mitte den virtuellen Computer anklicken, rechts \ui{Einstellungen...}
-\item Links \ui{Hardware hinzufügen}, rechts \ui{Festplatte} markieren, \ui{Hinzufügen}.
-\item Rechts die Felder ausfüllen, \ui{OK}. Das geht auch im Betrieb.
-\shot[0.72]{hvm-neueplatte}{Eine neue Festplatte mit allen Angaben}
-\end{enumerate}
-\begin{longtab}{L{26mm}L{122mm}}{\textbf{Feld} & \textbf{Was eintragen?}}
-\ui{Speicher} & wo die Platte liegt. In Klammern stehen Art und freier Platz. \\\addlinespace
-\ui{Größe} & in GB \\\addlinespace
-\ui{Anschluss} & \ui{SCSI} für Linux und für Windows mit den Treibern der CD \emph{virtio-win}. \ui{SATA} für Windows ohne diese Treiber, \ui{IDE} für Windows 2000 und XP. \\\addlinespace
-\ui{Format} & \ui{qcow2} wächst mit dem Inhalt und kann Snapshots: der Normalfall. \ui{raw} ist etwas schneller, kann auf einem Verzeichnis aber keine Snapshots und ist Pflicht für gemeinsame Festplatten. Wählen können Sie nur bei Speicher, der aus Dateien besteht (\prog{dir}, \prog{nfs}, \prog{cifs}). LVM, ZFS und Ceph speichern immer raw. \\\addlinespace
-\ui{Von mehreren virtuellen Computern benutzen} & nur für Cluster, siehe Seite~\pageref{sec:sharedisk} \\
-\end{longtab}
-\textbf{Testen:} Der Gast zeigt eine neue, leere Platte: unter Windows in der \ui{Datenträgerverwaltung}, unter Linux mit \prog{lsblk}.
 
-\subsection*{Format ändern: qcow2 und raw}\label{sec:plattenformat}
-\begin{enumerate}
-\item In der Liste den virtuellen Computer anklicken, rechts \ui{Einstellungen...}, links die Festplatte anklicken, etwa \ui{Festplatte scsi2 (7G)}.
-\item Rechts steht das jetzige Format. \ui{In raw umwandeln...} anklicken, die Frage mit \ui{Ja} beantworten.
-\shot[0.72]{hvm-format}{Der Knopf zum Umwandeln steht neben dem Format}
-\item Warten, bis das Fenster mit dem Balken verschwindet. Bei 100~GB dauert das einige Minuten.
-\end{enumerate}
-\textbf{Testen:} Der Name der Platte endet jetzt auf \prog{.raw}. Der Inhalt ist derselbe. Solange kopiert wird, braucht der Speicher Platz für beide Fassungen; hat der Computer Snapshots, löschen Sie diese vorher. Bei QEMU/KVM wandelt \ui{Datenträger bearbeiten...}, \ui{Konvertieren} um.
+\section{Netzwerke für virtuelle Computer}\label{sec:vmnetz}
+\textbf{Proxmox:} Die Netzwerke heißen dort Bridges und entstehen in der Oberfläche von Proxmox unter \emph{Knoten\then System\then Network}, \emph{Create\then Linux Bridge}. Bei \emph{Bridge ports} steht die Netzwerkkarte, danach \emph{Apply Configuration}. Im Hyper-V-Manager wählen Sie die Bridge auf der Seite \ui{Netzwerkkarte}.
 
-\subsection*{Festplatte vergrößern}
+\textbf{QEMU/KVM:}
 \begin{enumerate}
-\item \ui{Einstellungen...}, links die Festplatte anklicken, bei \ui{Größe} die neue Größe eintragen, \ui{OK}. Das geht bei Proxmox auch im Betrieb.
-\item Im Gast die Partition nachziehen: Windows in der \ui{Datenträgerverwaltung}, Rechtsklick auf das Volume, \ui{Volume erweitern...}; ice2k in der \ui{Datenträgerverwaltung}, Rechtsklick auf die Partition, \ui{Partition erweitern...}
+\item Links den Server anklicken, rechts \ui{Manager für virtuelle Netzwerke...} (ab \prog{tools=srv12}: \ui{virtuelle Switches}).
+\item Links \ui{Neues virtuelles Netzwerk} anklicken, rechts bei \ui{Name} etwa \prog{Firmennetz} eintragen.
+\item Den \ui{Verbindungstyp} wählen, hier \ui{Extern}, und in der Liste darunter die Bridge oder Netzwerkkarte.
+\shot[0.72]{hvl-netz}{Ein neues Netzwerk mit Verbindung nach außen}
+\item \ui{Übernehmen}, \ui{Schließen}. Das Netzwerk steht jetzt in den Einstellungen jeder Netzwerkkarte zur Wahl.
 \end{enumerate}
-\textbf{Testen:} Der Gast meldet den zusätzlichen freien Platz. Bei QEMU/KVM schalten Sie den Computer aus und nehmen \ui{Datenträger bearbeiten...}, \ui{Erweitern}.
+\begin{tab}{L{26mm}L{124mm}}{\textbf{Typ} & \textbf{Verbindet}}
+\ui{Extern} & die virtuellen Computer mit Ihrem Netz. Sollen sie auch den Server selbst erreichen, brauchen Sie auf ihm eine Bridge. \\
+\ui{Intern} & virtuelle Computer und den Server miteinander \\
+\ui{Privat} & nur die virtuellen Computer untereinander \\
+\ui{NAT (Zusatz)} & wie intern, dazu Zugang nach außen über die Adresse des Servers \\
+\end{tab}
+Bei \ui{Intern} und \ui{NAT} tragen Sie die Adresse des Servers ein, etwa \prog{192.168.100.1/24}. \ui{Adressen über DHCP verteilen} gibt den Gästen Adressen aus diesem Netz. Läuft auf dem Server schon ein DHCP-Server, etwa Kea aus \prog{dhcpmgr}, richtet das Programm einen zweiten, getrennten ein (Dienst \prog{ice2k-vmdhcp-virbr0}, Paket \prog{kea-dhcp4-server}). Die Bereiche in \prog{dhcpmgr} bleiben unberührt.
 
-\subsection*{Festplatte verkleinern}\label{sec:plattekleiner}
-Die Oberfläche von Proxmox kann das nicht, der Hyper-V-Manager schon. Beispiel: Eine Platte mit 10~GB soll auf 7~GB.
+\textbf{Ändern und Entfernen:} links das Netzwerk anklicken, rechts ändern und \ui{Übernehmen}, oder \ui{Entfernen}. Laufende virtuelle Computer verlieren dabei die Verbindung, bis Sie sie aus- und wieder einschalten.
+
+\section{Snapshots}\label{sec:vmsnap}
+Ein Snapshot hält den ganzen Computer fest, im Betrieb mitsamt dem Arbeitsspeicher. Ab \prog{tools=srv12r2} heißen sie \ui{Prüfpunkte}. Beispiel: Vor einem Update wollen Sie zurückkönnen.
+\begin{enumerate}
+\item In der Liste den Computer anklicken, rechts \ui{Snapshot}. Unten im Feld \ui{Snapshots} erscheint ein Eintrag mit Datum und Uhrzeit.
+\item Den Eintrag mit der rechten Maustaste anklicken, \ui{Umbenennen...}, einen sprechenden Namen eintragen, etwa \prog{Vor dem Update}.
+\item Update einspielen.
+\item \textbf{Ging es schief:} Computer anklicken, rechts \ui{Wiederherstellen...}, \ui{Ja}. Er steht wieder dort, wo er beim letzten Snapshot war. Alles seitdem ist verloren.
+\shot[0.55]{hvm-wieder}{Der jetzige Stand geht verloren}
+\item \textbf{Weiter zurück:} einen älteren Snapshot mit der rechten Maustaste anklicken, \ui{Anwenden...}, \ui{Ja}.
+\item \textbf{Ging es gut:} den Snapshot mit der rechten Maustaste anklicken, \ui{Snapshot löschen...}, \ui{Ja}. Der Computer behält seinen jetzigen Stand.
+\shot[0.60]{hvm-snapm}{Rechtsklick auf einen Snapshot; "`Jetzt"' zeigt, worauf der laufende Stand aufbaut}
+\end{enumerate}
+\begin{tab}{L{56mm}L{94mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Wiederherstellen...} & zurück zum letzten Snapshot \\
+\ui{Anwenden...} & zurück zu dem, den Sie angeklickt haben \\
+\ui{Snapshot löschen...} & nur diesen entfernen \\
+\ui{Snapshot-Unterstruktur löschen...} & diesen und alle, die darauf aufbauen \\
+\end{tab}
 \begin{achtung}
-Abgeschnitten wird das \emph{Ende} der Platte. Verkleinern Sie deshalb immer zuerst im Gast die Partition, und machen Sie vorher eine Sicherung. Rückgängig machen lässt sich das Verkleinern nicht.
+Ein Snapshot ist keine Sicherung: Er liegt auf demselben Speicher wie die Festplatte. Löschen Sie ihn nach ein paar Tagen, er kostet Platz und Geschwindigkeit. Domänencontroller setzen Sie nur zurück, wenn es der einzige ist; sonst stellen Sie sie nach Kapitel~\ref{ch:sicherung} wieder her.
 \end{achtung}
-\textbf{Teil 1: Platz am Ende schaffen, im Gast}
-\begin{enumerate}
-\item Windows: \ui{Start\then Ausführen}, \prog{diskmgmt.msc}. Rechtsklick auf das letzte Volume der Platte, \ui{Volume verkleinern...}, den Betrag in MB eintragen, hier \prog{4096}, \ui{Verkleinern}.
-\item ice2k: \menuweg{Computerverwaltung}, links \ui{Datenträgerverwaltung}, Rechtsklick auf die letzte Partition, \ui{Partition verkleinern...} Das Startlaufwerk und XFS gehen so nicht; starten Sie den Computer dafür von einer GParted-CD.
-\item Ganz rechts in der Zeile der Platte steht jetzt nicht zugeordneter Platz. Liegt dahinter noch eine Partition, etwa Auslagerung oder Wiederherstellung, muss auch sie weiter nach vorn oder weg.
-\item Den Gast herunterfahren.
-\end{enumerate}
-\textbf{Teil 2: Die Platte abschneiden, im Hyper-V-Manager}
-\begin{enumerate}
-\item In der Liste den Computer anklicken. Unter \ui{Phase} muss \ui{Aus} stehen. Rechts \ui{Einstellungen...}
-\item Links die Festplatte anklicken, bei \ui{Größe} \prog{7} eintragen.
-\shot[0.72]{hvm-groesse}{Die Größe lässt sich in beide Richtungen ändern}
-\item \ui{Übernehmen}. Das Programm liest die Partitionen und sagt, wo die letzte endet. Passt sie, antworten Sie mit \ui{Ja}.
-\shot[0.50]{hvm-klein-ja}{Es geht nur freier Platz verloren}
-\item Passt sie nicht, bricht es ab, und nichts hat sich geändert. Dann zurück zu Teil 1.
-\shot[0.56]{hvm-klein-nein}{Die Partition ist noch zu groß}
-\end{enumerate}
-\textbf{Testen:} Links steht die neue Größe. Computer starten, im Gast eine Datei auf der Platte öffnen.
+\ui{Snapshot} schlägt fehl bei raw-Dateien auf einem Verzeichnis, bei gewöhnlichem LVM und bei gemeinsamen Festplatten. qcow2, LVM-Thin, ZFS und Ceph können es.
 
-Bei GPT liegt am Ende der Platte eine Kopie der Partitionstabelle. Das Programm setzt sie an das neue Ende, von Hand ist dafür nichts zu tun. Warnt es vor \ui{keine lesbare Partitionstabelle}, liegt ein Dateisystem oder LVM direkt auf der Platte; dann kann es nicht prüfen, was verloren ginge.
-\begin{longtab}{L{62mm}L{86mm}}{\textbf{Geht nicht bei} & \textbf{Warum und was tun}}
-Computern mit Snapshots & sie brauchen die alte Größe. Erst die Snapshots löschen. \\\addlinespace
-gemeinsamen Festplatten & OCFS2 kann nur wachsen \\\addlinespace
-Ceph, iSCSI und VMDK & erst mit \ui{Im Cluster verschieben...} auf Verzeichnis, LVM oder ZFS legen \\
+\section{Kopieren, verschieben, löschen}
+\subsection*{Klonen...}
+\begin{enumerate}
+\item Computer anklicken, rechts \ui{Klonen...}
+\item \ui{Name der Kopie} eintragen. Bei Proxmox schlägt das Programm eine freie \ui{Nummer (VM-ID)} vor; bei \ui{Speicher} genügt \ui{Wie beim Original}. Bei QEMU/KVM wählen Sie unter \ui{Ort} den Ordner. \ui{OK}.
+\shot[0.55]{hvm-klon}{Eine vollständige, unabhängige Kopie}
+\item Warten, bis das Fenster mit dem Fortschritt verschwindet.
+\item \ui{Einstellungen...} der Kopie, \ui{Netzwerkkarte}: bei Proxmox \ui{Netzwerkkabel abgezogen} anhaken, bei QEMU/KVM \ui{Nicht verbunden} wählen. Erst dann \ui{Starten}.
+\item Im Gast Computernamen und feste IP-Adresse ändern, danach das Netzwerk wieder verbinden.
+\end{enumerate}
+Die Kopie hat eigene MAC-Adressen, keine Snapshots und startet nicht automatisch. Das Original darf laufen; die Kopie hat dann den Stand wie nach einem Stromausfall. Datenbanken fahren Sie besser vorher herunter, und Computer mit TPM müssen bei Proxmox aus sein.
+\begin{achtung}
+Klonen Sie nie einen Domänencontroller, um einen zweiten zu bekommen. Installieren Sie ihn neu, und stufen Sie ihn mit \prog{dcpromo} herauf.
+\end{achtung}
+
+\subsection*{Im Cluster verschieben... (Proxmox)}
+Bringt den Computer auf einen anderen Knoten, im Betrieb und ohne Unterbrechung. Oder nur seine Festplatten auf einen anderen Speicher; das geht auch mit einem einzelnen Server.
+\begin{enumerate}
+\item Computer anklicken, rechts \ui{Im Cluster verschieben...}
+\item Seite \ui{Verschiebungstyp auswählen}: \ui{Virtuellen Computer verschieben} oder \ui{Speicher des virtuellen Computers verschieben}. \ui{Weiter}.
+\shot[0.72]{hvm-cl1}{Der ganze Computer oder nur seine Platten}
+\item Seite \ui{Was und wohin}: den Knoten anklicken. In der Spalte \ui{Status} muss \ui{Bereit} stehen, sonst steht dort der Grund. Beim Verschieben des Speichers haken Sie die Festplatten an und wählen den \ui{Zielspeicher}. \ui{Weiter}.
+\shot[0.72]{hvm-cl2}{Zielknoten und Zielspeicher}
+\item \ui{Zusammenfassung} prüfen, \ui{Fertig stellen}. Ein Fenster zeigt den Fortschritt.
+\shot[0.72]{hvm-cl3}{So geschieht es}
+\end{enumerate}
+\textbf{Testen:} Neben der Vorschau steht der neue Knoten. Der Gast war höchstens einen Augenblick nicht erreichbar.
+\begin{longtab}{L{64mm}L{84mm}}{\textbf{Meldung} & \textbf{Lösung}}
+\ui{Im CD-Laufwerk liegt ein Abbild auf lokalem Speicher} & CD herausnehmen (Seite~\pageref{sec:vmdvd}) \\\addlinespace
+\ui{Nicht möglich: Dieser Cluster hat nur einen Knoten} & nur das Verschieben des Speichers geht \\\addlinespace
+\ui{verwendet Geräte dieses Knotens} & durchgereichte PCI- oder USB-Geräte entfernen \\\addlinespace
+\ui{Bereit, Zielspeicher nötig} & bei \ui{Zielspeicher} einen wählen, den es dort gibt \\
 \end{longtab}
-QEMU/KVM: Computer ausschalten, im Hyper-V-Manager rechts \ui{Datenträger bearbeiten...}, Datei wählen, \ui{Verkleinern}, neue Größe eintragen. Die Prüfung ist dieselbe.
+Computer, die Proxmox als hochverfügbar verwaltet, verschiebt es selbst; den Fortschritt zeigt dann nur seine Oberfläche.
+
+\subsection*{Auf anderen Server verschieben..., Verschieben...}\label{sec:verschieben}
+Für Server, die \emph{nicht} im selben Cluster sind, auch von QEMU/KVM nach Proxmox und zurück.
+\begin{enumerate}
+\item Den Hyper-V-Manager mit beiden Servern verbinden. Beide einmal links anklicken.
+\item Den Computer anklicken, rechts \ui{Auf anderen Server verschieben...} (bei QEMU/KVM heißt es \ui{Verschieben...}).
+\item Seite \ui{Zielserver angeben}: Server anklicken. Bei \ui{Name am Ziel} können Sie ihn umbenennen. \ui{Weiter}.
+\shot[0.72]{hvm-tr1}{Zur Wahl stehen alle verbundenen Server}
+\item Seite \ui{Verschiebeoptionen}: Ordner oder Speicher und das Netzwerk am Ziel wählen. \ui{Original samt Festplatten löschen} lassen Sie beim ersten Mal weg. \ui{Weiter}.
+\shot[0.72]{hvm-tr2}{Wohin mit Platten und Netzwerkkarte?}
+\item \ui{Zusammenfassung} prüfen, \ui{Fertig stellen}. Läuft der Computer, wird er heruntergefahren, kopiert und am Ziel gestartet.
+\shot[0.72]{hvm-tr3}{Das Original bleibt ausgeschaltet erhalten}
+\end{enumerate}
+\textbf{Testen:} Links den Zielserver anklicken. Dort steht der Computer und läuft. Starten Sie das Original nicht zusammen mit der Kopie; löschen Sie es nach ein paar Tagen.
+\begin{tab}{L{45mm}L{105mm}}{\textbf{Weg} & \textbf{Was geschieht}}
+QEMU/KVM nach QEMU/KVM & auf Wunsch ohne Unterbrechung: \ui{Im laufenden Betrieb verschieben (Livemigration)}. Die Server müssen sich direkt erreichen (TCP 49152 bis 49215), ähnliche Prozessoren und gleich benannte Netzwerke haben. \\
+QEMU/KVM nach Proxmox und zurück & herunterfahren, kopieren, starten. Die Server müssen sich nicht kennen, die Daten laufen verschlüsselt durch dieses Programm. \\
+\end{tab}
+\begin{achtung}
+Eine Livemigration überträgt den Arbeitsspeicher unverschlüsselt. Verwenden Sie sie nur in einem Netz, dem Sie vertrauen. Ist im Gast BitLocker mit TPM eingerichtet, brauchen Sie nach dem Wechsel zwischen QEMU/KVM und Proxmox den Wiederherstellungsschlüssel.
+\end{achtung}
+
+\subsection*{Replikation...}
+Hält auf einem zweiten Server eine Kopie, die regelmäßig abgeglichen wird, auch im Betrieb. Fällt der erste aus, starten Sie dort. Verloren geht, was seit dem letzten Abgleich geschrieben wurde.
+\begin{enumerate}
+\item Computer anklicken, rechts \ui{Replikation...}
+\item Den \ui{Zielknoten} (QEMU/KVM: \ui{Replikatserver}) und bei \ui{Abgleich} den Abstand wählen, etwa \ui{Alle 15 Minuten}. \ui{OK}.
+\shot[0.55]{hvm-repl}{Einmal einrichten, danach läuft es von selbst}
+\item Denselben Befehl noch einmal: Jetzt zeigt das Fenster den Zustand. \ui{Normal} bei \ui{Zustand} heißt, es läuft. \ui{Jetzt abgleichen} holt den neuesten Stand sofort.
+\item \ui{Replikation entfernen...} beendet sie.
+\end{enumerate}
+\textbf{Ausfall bei QEMU/KVM:} auf dem zweiten Server \ui{<Name> (Replikat)} anklicken, \ui{Starten}. Für eine geplante Wartung nehmen Sie \ui{Geplantes Failover...} im Fenster der Replikation: Es fährt herunter, gleicht ein letztes Mal ab und startet drüben, ohne Verlust.
+\begin{itemize}
+\item QEMU/KVM: Beide Server brauchen \prog{rsync}. Der erste meldet sich am zweiten mit einem eigenen Schlüssel als root an; dort muss SSH das erlauben (\prog{PermitRootLogin prohibit-password}). Solange das Replikat läuft, wird es nicht überschrieben.
+\item Proxmox: nur zwischen Knoten eines Clusters und nur für Festplatten auf ZFS. Nach einem Ausfall übernimmt die Hochverfügbarkeit von Proxmox, falls sie eingerichtet ist.
+\end{itemize}
+
+\subsection*{Exportieren..., Virtuellen Computer importieren... (QEMU/KVM)}
+Zum Archivieren oder Mitnehmen auf einer Platte.
+\begin{enumerate}
+\item Den Computer ausschalten und anklicken, rechts \ui{Exportieren...}
+\item Bei \ui{Ort} einen Ordner auf dem Server wählen, \ui{OK}. Darin entsteht ein Ordner mit dem Namen des Computers.
+\shot[0.50]{hvl-export}{Beschreibung und Festplatten in einem Ordner}
+\item Auf dem anderen Server diesen Ordner ablegen. Im Hyper-V-Manager links den Server anklicken, rechts \ui{Virtuellen Computer importieren...}
+\item Den Ordner angeben. \ui{Virtuellen Computer verschieben oder wiederherstellen}, wenn es das Original nicht mehr gibt, sonst \ui{Virtuellen Computer kopieren}. \ui{OK}.
+\shot[0.55]{hvl-import}{Verschieben oder kopieren}
+\end{enumerate}
+\textbf{Testen:} Der Computer steht in der Liste und startet. Snapshots sind nicht dabei. Bei Proxmox nehmen Sie stattdessen dessen Sicherung, in der Oberfläche unter \emph{Backup\then Backup now}.
+
+\subsection*{Umbenennen...}
+\begin{enumerate}
+\item Computer anklicken, rechts \ui{Umbenennen...}, neuen Namen eintragen, \ui{OK}.
+\end{enumerate}
+Den Namen im Betriebssystem ändern Sie im Gast.
+
+\subsection*{Löschen...}
+\begin{enumerate}
+\item Computer herunterfahren. Erst wenn er \ui{Aus} ist, steht rechts \ui{Löschen...}
+\item \ui{Löschen...}, die Frage genau lesen, \ui{Ja}.
+\shot[0.55]{hvm-loesch}{Bei Proxmox sind die Festplatten danach weg}
+\end{enumerate}
+\begin{achtung}
+\textbf{Proxmox} löscht die Festplatten mit. \textbf{QEMU/KVM} lässt die Dateien liegen; brauchen Sie sie nicht mehr, löschen Sie sie im Ordner selbst.
+\end{achtung}
+Verweigert das Programm das Löschen, benutzt ein anderer Computer eine seiner Platten mit. Trennen Sie sie zuerst dort.
+
+\section{Beispiel, Prüfliste und Grenzen}
+\subsection*{Die vier Server von Berg \& Kurz}
+\begin{tab}{L{16mm}L{22mm}L{26mm}L{28mm}L{48mm}}{ & \textbf{CPU} & \textbf{RAM} & \textbf{Platte} & \textbf{Start}}
+\prog{srv1} & 2 & 4 GB fest & 40 GB & sofort \\
+\prog{srv2} & 2 & 4--8 GB & 40 GB + 2 TB & nach 60 Sekunden \\
+\prog{srv3} & 2 & 2--4 GB & 40 GB & nach 90 Sekunden \\
+\prog{srv4} & 6 & 8--24 GB & 80 GB & nach 90 Sekunden \\
+\end{tab}
+Der Server selbst behält 4 GB für sich. Er ist \emph{kein} Mitglied der Domäne, die auf ihm läuft, oder hat zumindest ein lokales Konto. Sonst kommen Sie nach einem Stromausfall nicht an ihn heran, weil \prog{srv1} noch aus ist.
+
+\subsection*{Prüfliste für jeden neuen Computer}
+\begin{enumerate}
+\item Er bekommt eine Adresse aus Ihrem Netz (\prog{ipconfig}, \prog{ip a}).
+\item Gastagent installiert; \ui{Herunterfahren...} schaltet ihn in unter zwei Minuten aus.
+\item CD herausgenommen.
+\item \ui{Automatische Startaktion} eingestellt. Server neu starten: Kommt er von selbst wieder?
+\item In die Sicherung aufgenommen (Kapitel~\ref{ch:sicherung}).
+\item Zweck und Datum stehen in den \ui{Notizen}.
+\end{enumerate}
+
 \begin{hinweis}
-Verkleinert wurde bisher an Testabbildern in qcow2 und raw, mit GPT und MBR. Auf LVM und ZFS und an einem echten Proxmox ist es noch nicht geprüft.
+Die Teile für Proxmox sind bisher an einem nachgestellten Proxmox geprüft, nicht an einem echten Cluster. Probieren Sie Verschieben, Verkleinern und Replikation zuerst mit einem unwichtigen Computer.
 \end{hinweis}
-\textbf{Dasselbe im Terminal} des Proxmox-Knotens, für eine raw-Datei des ausgeschalteten Computers 116:
-\begin{lstlisting}
-sfdisk -l /var/lib/vz/images/116/vm-116-disk-2.raw     # Ende der letzten Partition
-qemu-img resize --shrink -f raw /var/lib/vz/images/116/vm-116-disk-2.raw 7G
-sgdisk -e /var/lib/vz/images/116/vm-116-disk-2.raw     # nur bei GPT
-qm disk rescan --vmid 116
-\end{lstlisting}
-
-\subsection*{Export}
-\ui{Exportieren...} kopiert einen ausgeschalteten Computer in einen Ordner, \ui{Virtuellen Computer importieren...} holt ihn zurück oder auf einen anderen Server.
-
-\subsection*{Proxmox}
-Verbinden Sie sich mit einem Proxmox-Knoten, zeigt die Liste alle virtuellen Computer des Clusters. Fast alles geht von hier aus: neue Computer, Einstellungen, Bildschirm, Starten, Snapshots, Verschieben und Löschen. Beim \ui{Löschen...} entfernt Proxmox auch die Festplatten. Durchgereichte Geräte und Hochverfügbarkeit richten Sie in der Oberfläche von Proxmox ein.
-\shot[0.7]{hvpve}{Einstellungen eines virtuellen Computers auf Proxmox}
-\begin{achtung}
-Einstellungen, Assistent, Bildschirm und Verschieben sind bisher nur an einem nachgestellten Proxmox geprüft. Probieren Sie sie zuerst mit einem unwichtigen Computer.
-\end{achtung}
-
-\ui{Im Cluster verschieben...} bringt einen virtuellen Computer auf einen anderen Knoten, laufende ohne Unterbrechung (Livemigration). Liegen die Festplatten auf lokalem Speicher, werden sie mit kopiert. Derselbe Assistent verschiebt nur die Festplatten auf einen anderen Speicher, das geht auch mit einem einzelnen Knoten. Vorher muss ein ISO-Abbild auf lokalem Speicher aus dem CD-Laufwerk heraus. Computer, die Proxmox als hochverfügbar verwaltet, verschiebt es selbst; den Fortschritt zeigt dann nur seine Oberfläche.
-
-\subsection*{Alle Befehle}
-\begin{longtab}{L{62mm}L{86mm}}{\textbf{Befehl} & \textbf{Wirkung}}
-\multicolumn{2}{@{}l}{\textbf{Am Server}} \\
-\ui{Neu\then Virtueller Computer...}, \ui{Festplatte...} & anlegen \\
-\ui{Virtuellen Computer importieren...} & exportierten Computer aufnehmen \\
-\ui{Hyper-V-Einstellungen...} & Ordner für Computer und Festplatten \\
-\ui{Manager für virtuelle Netzwerke...} & Netzwerke, siehe oben \\
-\ui{Datenträger bearbeiten...}, \ui{Datenträger überprüfen...} & Festplattendatei verkleinern, vergrößern, umwandeln, ansehen \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Am virtuellen Computer}} \\
-\ui{Verbinden...} & Bildschirm öffnen \\
-\ui{Starten}, \ui{Herunterfahren...} & Herunterfahren bittet das Betriebssystem, sich zu beenden \\
-\ui{Ausschalten...}, \ui{Zurücksetzen...} & wie Stecker ziehen und Reset-Taste \\
-\ui{Speichern}, \ui{Anhalten}, \ui{Fortsetzen} & Zustand auf die Platte schreiben, einfrieren, weiterlaufen lassen \\
-\ui{Einstellungen...} & Arbeitsspeicher, Prozessoren, Festplatten, Netzwerk, Sicherheit, Start und Stopp \\
-\ui{Gemeinsame Festplatte...} & dieselbe Platte an mehrere Computer, für Cluster \\
-\ui{Snapshot}, \ui{Wiederherstellen...}, \ui{Anwenden...} & Stand festhalten und zurückkehren \\
-\ui{Klonen...}, \ui{Exportieren...}, \ui{Verschieben...}, \ui{Replikation...} & kopieren, auslagern, umziehen, zweite Kopie pflegen \\
-\ui{Umbenennen...}, \ui{Löschen...} & Bei QEMU/KVM bleiben die Festplatten beim Löschen erhalten, bei Proxmox nicht. \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Im Verbindungsfenster}} \\
-\ui{STRG+ALT+ENTF} & zur Anmeldung an Windows \\
-\ui{DVD einlegen...}, \ui{DVD auswerfen} & ISO-Datei wechseln \\
-\ui{Text aus Zwischenablage eingeben} & tippt langen Text, etwa ein Kennwort \\
-\ui{Bildschirm aufzeichnen}, \ui{Vollbild} & Bild speichern, ganzer Bildschirm \\
-\end{longtab}
-
-\subsection*{Testen}
-\begin{enumerate}
-\item Der virtuelle Computer bekommt eine Adresse aus Ihrem Netz (\prog{ipconfig}), wenn er am externen Netzwerk hängt.
-\item Server neu starten: Kommen die Computer mit \ui{Automatische Startaktion} von selbst wieder?
-\item Snapshot anlegen, eine Datei löschen, \ui{Wiederherstellen...}: Ist sie wieder da?
-\end{enumerate}
-
-\input{felder/hvmgr-de}
