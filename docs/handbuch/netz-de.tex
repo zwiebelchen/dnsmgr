@@ -669,9 +669,9 @@ Alle Befehle und Programme dieses Kapitels laufen auf dem Dateiserver, angemelde
 \section{Den Dateiserver vorbereiten}\label{sec:dateiserver}
 \begin{enumerate}
 \item Debian und die ice2k-Pakete installieren, Name \prog{srv2}, feste Adresse \prog{192.168.1.11}, DNS-Server \prog{192.168.1.10}.
-\item Der Domäne beitreten wie in Abschnitt~\ref{sec:linuxclient}, dazu \prog{sudo apt install samba acl}.
+\item Der Domäne beitreten wie in Abschnitt~\ref{sec:linuxclient}. \prog{samba} und \prog{acl} sind schon da, sie kommen mit der Computerverwaltung.
 \item Auf \prog{srv1} in \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Computers} anklicken, rechts \textbf{Rechtsklick} auf \prog{SRV2}\then \ui{Verschieben...}, als Ziel \prog{Firma}, darunter \prog{Server} wählen, \ui{OK}.
-\item \textbf{Testen:} \prog{getent group 'FIRMA\textbackslash Vertrieb'} muss die Gruppe zeigen. Erst dann lassen sich Rechte vergeben.
+\item \textbf{Testen:} In der Computerverwaltung beim Anlegen einer Freigabe (Abschnitt~\ref{sec:freigabe}) müssen hinter \ui{Hinzufügen...} die Gruppen der Domäne erscheinen. Im Terminal zeigt sie \prog{getent group 'FIRMA\textbackslash Vertrieb'}. Erst dann lassen sich Rechte vergeben.
 \end{enumerate}
 
 \section{Ordner und Rechte}\label{sec:freigabe}
@@ -679,42 +679,44 @@ Alle Befehle und Programme dieses Kapitels laufen auf dem Dateiserver, angemelde
 \textbf{Sollen Benutzer überschriebene Dateien selbst zurückholen können?} Das geht nur auf einer eigenen Platte mit dem Dateisystem btrfs. Das erledigen Sie, nachdem die ersten Freigaben stehen, in Abschnitt~\ref{sec:vorversionen}. Je weniger Daten es dann sind, desto schneller geht es. Planen Sie die zweite Festplatte jetzt schon ein.
 \end{hinweis}
 
-Ein gemeinsamer Ordner entsteht in drei Schritten: Ordner anlegen, Rechte vergeben, freigeben. Die ersten beiden erledigen Sie im Terminal, den dritten in der Computerverwaltung.
+Ordner anlegen, Rechte vergeben und freigeben geht in einem einzigen Fenster der Computerverwaltung. Das Terminal brauchen Sie dafür nicht.
 
-Unter Windows gibt es Freigabe- und Dateirechte. Hier entscheiden die Dateirechte des Ordners unter Linux. Die Freigabe selbst kennt nur \ui{Schreibgeschützt}.
+Unter Windows gibt es Freigabe- und Dateirechte. Hier entscheiden die Rechte des Ordners. Die Freigabe selbst kennt nur \ui{Schreibgeschützt}.
 
-\subsection*{Schritt 1 und 2: Ordner und Rechte}
-Terminal öffnen (\ui{Start\then Ausführen...}, \prog{cmd}) und für die Abteilung Vertrieb eingeben. Das Paket \prog{acl} bringt \prog{setfacl} mit.
-\begin{lstlisting}
-sudo apt install acl
-sudo mkdir -p /srv/daten/vertrieb
-sudo chmod 770 /srv/daten/vertrieb
-sudo setfacl -m  'g:FIRMA\Vertrieb:rwx' \
-             -m  'd:g:FIRMA\Vertrieb:rwx,d:o::---' /srv/daten/vertrieb
-\end{lstlisting}
-\prog{FIRMA\textbackslash Vertrieb} ist die \emph{Gruppe} aus Abschnitt 7.3, nicht die OU. Der erste Eintrag gilt für den Ordner, die mit \prog{d:} beginnenden vererben sich auf alles, was darin entsteht. Wer nicht zur Gruppe gehört, kommt nicht hinein.
-
-\textbf{Testen:} \prog{sudo getfacl /srv/daten/vertrieb} muss eine Zeile mit \prog{vertrieb:rwx} zeigen. Meldet \prog{setfacl} \emph{Invalid argument}, kennt der Server die Gruppe nicht: Schreibweise prüfen, dann \prog{getent group 'FIRMA\textbackslash Vertrieb'}.
-
-\subsection*{Schritt 3: Freigeben}
+\subsection*{Die Freigabe anlegen}
 \begin{enumerate}
 \item \menuweg{Computerverwaltung} öffnen (\prog{compmgmt}).
 \item Links den Baum aufklappen: \ui{Computerverwaltung (Lokal)\then System\then Freigegebene Ordner\then Freigaben}.
 \item \textbf{Rechtsklick} auf \ui{Freigaben}\then \ui{Neue Dateifreigabe...}
 \shot[0.66]{cm-freimenue}{Rechtsklick auf Freigaben}
-\item Im Fenster \ui{Neue Freigabe} ausfüllen:
-\begin{tab}{L{40mm}L{48mm}L{50mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
-\ui{Ordnerpfad} & \file{/srv/daten/vertrieb} & der Ordner von oben. Eintippen, denn \ui{Durchsuchen...} zeigt nur Ordner, die Ihr Debian-Benutzer sehen darf. \\
+\item Im Fenster \ui{Neue Freigabe} die drei Felder ausfüllen:
+\begin{tab}{L{34mm}L{46mm}L{58mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
+\ui{Ordnerpfad} & \file{/srv/daten/vertrieb} & Wo die Dateien auf dem Server liegen. Den Ordner gibt es noch nicht, das Programm legt ihn an. \\
 \ui{Freigabename} & \prog{Vertrieb} & unter diesem Namen sehen ihn die Benutzer \\
 \ui{Beschreibung} & \prog{Angebote und Preislisten} & freiwillig \\
-\ui{Schreibgeschützt} & leer lassen & sonst kann niemand speichern \\
 \end{tab}
+\item Unter \ui{Wer darf hinein?} auf \ui{Hinzufügen...} klicken.
+\item Im Fenster \ui{Gruppe oder Benutzer hinzufügen} bei \ui{Suchen} \prog{vertr} eintippen. Die Liste zeigt \prog{FIRMA\textbackslash vertrieb}, Art \ui{Gruppe}. Auf einem eigenen Dateiserver fehlt \prog{FIRMA\textbackslash} davor. Gemeint ist die \emph{Gruppe} aus Abschnitt~\ref{sec:gruppen}, nicht die OU. Zeile anklicken, \ui{Zugriff} auf \ui{Ändern (lesen, schreiben, löschen)} lassen, \ui{OK}.
+\shot[0.42]{cm-gruppe-waehlen}{Die Gruppe Vertrieb suchen}
+\item Kontrollieren: In der Liste steht \prog{FIRMA\textbackslash vertrieb} mit \ui{Ändern}, bei \ui{Alle anderen angemeldeten Benutzer} steht \ui{Kein Zugriff}. Die beiden Kästchen unten bleiben leer.
 \shot[0.5]{cm-neu-vertrieb}{So sieht das ausgefüllte Fenster aus}
 \item \ui{Erstellen}. Es erscheint \emph{Die Freigabe \glqq Vertrieb\grqq{} wurde erfolgreich erstellt.} \ui{OK}.
 \item Das Fenster bleibt für die nächste Freigabe offen. Sind Sie fertig, \ui{Schließen}.
 \end{enumerate}
-Die Freigabe steht jetzt rechts in der Liste. Bei Paketen vor dem 1.1.2027, 14:20~Uhr fehlt sie dort zunächst: Rechtsklick auf \ui{Freigaben}\then \ui{Aktualisieren}.
+Die Freigabe steht jetzt rechts in der Liste. Fehlt \ui{Wer darf hinein?}, ist Ihr Paket von vor dem 1.1.2027, 19:35~Uhr.
 \bild[0.8]{cm-freigaben}{Die Freigaben von Berg \& Kurz}
+
+\subsection*{Alles im Fenster \ui{Neue Freigabe}}
+\begin{longtab}{L{48mm}L{100mm}}{\textbf{Element} & \textbf{Was es tut}}
+\ui{Durchsuchen...} & Wählt einen vorhandenen Ordner. Ordner, die Ihr Debian-Benutzer nicht öffnen darf, erscheinen dort nicht: eintippen. Gibt es den Ordner schon, zeigt die Liste seine jetzigen Rechte. \\\addlinespace
+\ui{Hinzufügen...} & Nimmt eine Gruppe oder einen einzelnen Benutzer auf, mit \ui{Ändern} oder \ui{Lesen}. Besser sind Gruppen: Kommt jemand dazu, ändern Sie nur die Mitgliedschaft. \\\addlinespace
+\ui{Lesen/Ändern} & Schaltet die markierte Zeile zwischen den beiden Stufen um. \\\addlinespace
+\ui{Entfernen} & Nimmt der markierten Zeile das Recht. Gruppe und Benutzer selbst bleiben bestehen. \\\addlinespace
+\ui{Alle anderen angemeldeten Benutzer} & Gilt für jedes Konto der Domäne, das nicht über die Liste hineinkommt. \\\addlinespace
+\ui{Schreibgeschützt} & Über diese Freigabe kann dann niemand schreiben, auch nicht mit \ui{Ändern}. \\\addlinespace
+\ui{Für jeden Benutzer ... einen eigenen Ordner anlegen} & Nur für Basisordner, Abschnitt~\ref{sec:basisordner}. \\
+\end{longtab}
+Rechte vererben sich auf alles, was in dem Ordner neu entsteht. Gehört jemand zu mehreren Gruppen der Liste, gilt das weitestgehende Recht. Ein ausdrückliches Verbot gibt es nicht.
 
 \subsection*{Testen}
 An einem Windows-Computer der Domäne als Clara anmelden, \key{Windows}+\key{R} drücken, \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb} eingeben. \textbf{Prüfen Sie immer beide Seiten:} Clara muss eine Datei anlegen können. Georg, der nicht zum Vertrieb gehört, muss \emph{Zugriff verweigert} sehen.
@@ -729,14 +731,45 @@ Gefragt wird nach dem Kennwort des Domänenbenutzers. Bei Clara erscheint der Or
 Eine neue Gruppenmitgliedschaft wirkt erst nach dem nächsten Anmelden am Client.
 \end{hinweis}
 \subsection*{Übliche Fälle zum Abschreiben}
-\begin{longtab}{L{46mm}L{100mm}}{\textbf{Ziel} & \textbf{Rechte (statt Vertrieb Ihre Gruppe)}}
-Gruppe schreibt, sonst niemand & \prog{setfacl -m 'g:FIRMA\textbackslash Vertrieb:rwx,d:g:FIRMA\textbackslash Vertrieb:rwx'} \\\addlinespace
-Eine schreibt, eine zweite liest & zusätzlich \prog{-m 'g:FIRMA\textbackslash Werkstatt:r-x,d:g:FIRMA\textbackslash Werkstatt:r-x'} \\\addlinespace
-Alle lesen, niemand schreibt & \prog{chmod 755}, Freigabe \ui{Schreibgeschützt} \\\addlinespace
-Alle legen ab, jeder löscht nur Eigenes & \prog{chmod 1777}. Die 1 vorn sorgt dafür. \\\addlinespace
-Recht wieder wegnehmen & \prog{setfacl -x 'g:FIRMA\textbackslash Vertrieb,d:g:FIRMA\textbackslash Vertrieb'} \\
+\begin{longtab}{L{46mm}L{50mm}L{46mm}}{\textbf{Ziel} & \textbf{Wer darf hinein?} & \textbf{Alle anderen}}
+Nur eine Abteilung & \prog{Vertrieb}: \ui{Ändern} & \ui{Kein Zugriff} \\\addlinespace
+Eine schreibt, eine zweite liest & \prog{Vertrieb}: \ui{Ändern}, \prog{Werkstatt}: \ui{Lesen} & \ui{Kein Zugriff} \\\addlinespace
+Alle lesen, eine Gruppe pflegt & \prog{Verwaltung}: \ui{Ändern} & \ui{Lesen} \\\addlinespace
+Tauschordner für alle & leer & \ui{Ändern} \\\addlinespace
+Archiv, niemand ändert etwas & \prog{Verwaltung}: \ui{Lesen} & \ui{Kein Zugriff} \\
 \end{longtab}
-Was gerade gilt, zeigt \prog{getfacl /srv/daten/vertrieb}. Für vorhandene Dateien darunter fügen Sie \prog{-R} hinzu und nehmen \prog{X} statt \prog{x}, damit Dokumente nicht ausführbar werden: \prog{setfacl -R -m 'g:FIRMA\textbackslash Vertrieb:rwX' ...}
+
+\subsection*{Rechte später ändern}
+Die Verwaltung soll die Angebote jetzt lesen dürfen.
+\begin{enumerate}
+\item In der Computerverwaltung links \ui{Freigaben} anklicken, rechts \textbf{Rechtsklick} auf \prog{Vertrieb}\then \ui{Eigenschaften}.
+\item \ui{Hinzufügen...}, \prog{verwaltung} suchen, \ui{Zugriff} auf \ui{Lesen}, \ui{OK}.
+\item Haken bei \ui{Auch für vorhandene Dateien und Unterordner übernehmen}. Ohne den Haken gilt die Änderung nur für Dateien, die danach entstehen.
+\shot[0.5]{cm-rechte}{Vertrieb ändert, Verwaltung liest}
+\item \ui{OK}. Bei sehr vielen Dateien dauert es etwas.
+\item \textbf{Testen} wie oben: Jemand aus der Verwaltung öffnet eine alte Datei. Speichern muss scheitern.
+\end{enumerate}
+\begin{achtung}
+Mit dem Haken bekommen \emph{alle} Unterordner dieselben Rechte. Abweichende Rechte einzelner Unterordner gehen verloren.
+\end{achtung}
+Verliert jemand ein Recht, wirkt das für geöffnete Dateien erst, wenn er sie schließt oder sich neu anmeldet.
+
+\subsection*{Alternative: dasselbe im Terminal}
+\begin{lstlisting}
+sudo mkdir -p /srv/daten/vertrieb
+sudo chmod 770 /srv/daten/vertrieb
+sudo setfacl -m  'g:FIRMA\Vertrieb:rwx' \
+             -m  'd:g:FIRMA\Vertrieb:rwx,d:o::---' /srv/daten/vertrieb
+\end{lstlisting}
+Der erste Eintrag gilt für den Ordner, die mit \prog{d:} beginnenden vererben sich auf alles, was darin entsteht. Freigeben müssen Sie ihn danach trotzdem wie oben. Das Fenster zeigt dann die Rechte, die Sie hier vergeben haben.
+\begin{longtab}{L{46mm}L{100mm}}{\textbf{Ziel} & \textbf{Befehl}}
+Nachsehen, was gilt & \prog{getfacl /srv/daten/vertrieb} \\\addlinespace
+Zweite Gruppe liest & \prog{setfacl -m 'g:FIRMA\textbackslash Werkstatt:r-x,d:g:FIRMA\textbackslash Werkstatt:r-x' ...} \\\addlinespace
+Recht wegnehmen & \prog{setfacl -x 'g:FIRMA\textbackslash Vertrieb,d:g:FIRMA\textbackslash Vertrieb' ...} \\\addlinespace
+Alle legen ab, jeder löscht nur Eigenes & \prog{chmod 1777 ...} Das gibt es nur im Terminal. Die 1 vorn sorgt dafür. \\\addlinespace
+Auch für Vorhandenes & \prog{-R} ergänzen und \prog{X} statt \prog{x} schreiben, damit Dokumente nicht ausführbar werden: \prog{setfacl -R -m 'g:FIRMA\textbackslash Vertrieb:rwX' ...} \\
+\end{longtab}
+Meldet \prog{setfacl} \emph{Invalid argument}, kennt der Server die Gruppe nicht: Schreibweise prüfen, dann \prog{getent group 'FIRMA\textbackslash Vertrieb'}.
 
 \subsection*{Wie viele Freigaben?}
 Wenige. Bewährt hat sich eine je Abteilung, eine für alle und eine für die Software. Unterordner mit abweichenden Rechten verwirren: Lieber eine zweite Freigabe als eine Ausnahme in der dritten Ebene.
@@ -746,24 +779,27 @@ Jeder Benutzer bekommt einen eigenen Ordner auf dem Server, den nur er sieht und
 
 \subsection*{Einmalig: der Oberordner}
 \begin{enumerate}
-\item Im Terminal anlegen:
+\item In der Computerverwaltung (\prog{compmgmt}) derselbe Weg wie in Abschnitt~\ref{sec:freigabe}: \ui{Computerverwaltung (Lokal)\then System\then Freigegebene Ordner}, \textbf{Rechtsklick} auf \ui{Freigaben}\then \ui{Neue Dateifreigabe...}
+\begin{tab}{L{40mm}L{48mm}L{50mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
+\ui{Ordnerpfad} & \file{/srv/daten/benutzer} & der Oberordner, nicht der eines Benutzers. Er wird angelegt. \\
+\ui{Freigabename} & \prog{Benutzer\$} & mit Dollarzeichen am Ende: So taucht die Freigabe in der Netzwerkumgebung nicht auf. \\
+\ui{Beschreibung} & \prog{Basisordner} & freiwillig \\
+\ui{Schreibgeschützt} & leer lassen & \\
+\ui{Für jeden Benutzer beim ersten Zugriff einen eigenen Ordner anlegen} & \textbf{Haken setzen} & Der Ordner entsteht beim ersten Anmelden, heißt wie der Anmeldename und gehört nur diesem Benutzer. \\
+\end{tab}
+\item Mit dem Haken wird \ui{Wer darf hinein?} grau. Das ist richtig: Die Rechte setzt das Programm selbst. Jeder kommt in seinen eigenen Ordner, in fremde niemand.
+\shot[0.5]{cm-neu-benutzer}{Freigabe für die Basisordner}
+\item \ui{Erstellen}, \ui{OK}, \ui{Schließen}.
+\end{enumerate}
+Besteht die Freigabe schon, setzen Sie den Haken nachträglich: Rechtsklick auf die Freigabe\then \ui{Eigenschaften}. Vorhandene Ordner bleiben, wie sie sind.
+
+\textbf{Alternative im Terminal:} den Ordner vorher selbst anlegen, danach freigeben wie oben.
 \begin{lstlisting}
 sudo mkdir -p /srv/daten/benutzer
 sudo chgrp 'FIRMA\Domain Users' /srv/daten/benutzer
 sudo chmod 1770 /srv/daten/benutzer
 sudo setfacl -d -m u::rwx,g::---,o::--- /srv/daten/benutzer
 \end{lstlisting}
-\item In der Computerverwaltung (\prog{compmgmt}) freigeben, derselbe Weg wie in Abschnitt~\ref{sec:freigabe}: \ui{Computerverwaltung (Lokal)\then System\then Freigegebene Ordner}, \textbf{Rechtsklick} auf \ui{Freigaben}\then \ui{Neue Dateifreigabe...}
-\begin{tab}{L{40mm}L{48mm}L{50mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
-\ui{Ordnerpfad} & \file{/srv/daten/benutzer} & der Oberordner, nicht der eines Benutzers \\
-\ui{Freigabename} & \prog{Benutzer\$} & mit Dollarzeichen am Ende: So taucht die Freigabe in der Netzwerkumgebung nicht auf. \\
-\ui{Schreibgeschützt} & leer lassen & \\
-\ui{Für jeden Benutzer beim ersten Zugriff einen eigenen Ordner anlegen} & \textbf{Haken setzen} & Der Ordner entsteht beim ersten Anmelden, heißt wie der Anmeldename und gehört nur diesem Benutzer. \\
-\end{tab}
-\shot[0.5]{cm-neu-benutzer}{Freigabe für die Basisordner}
-\ui{Erstellen}, \ui{OK}, \ui{Schließen}.
-\end{enumerate}
-Fehlt das Kästchen, ist Ihr Paket von vor dem 1.1.2027, 14:35~Uhr. Besteht die Freigabe schon, setzen Sie den Haken nachträglich: Rechtsklick auf die Freigabe\then \ui{Eigenschaften}. Vorhandene Ordner bleiben, wie sie sind.
 
 \subsection*{H: verbinden: welcher Weg?}
 Der Server legt die Ordner jetzt an. Fehlt noch, dass Windows \prog{H:} verbindet. Dafür gibt es vier Wege. Nehmen Sie \emph{einen}:
@@ -794,16 +830,14 @@ Weg D: Richtlinie \ui{Basisordner für Benutzer festlegen} & jeden, der sich an 
 \end{achtung}
 
 \subsection*{Weg B: mehrere Benutzer auf einmal}
-Mehrere Benutzer zugleich markieren kann \prog{dsadmin} erst ab der Ausgabe 2003. Für diesen einen Start genügt es, im Terminal einzugeben:
-\begin{lstlisting}
-ICE2K_TOOLS=srv03 dsadmin
-\end{lstlisting}
 \begin{enumerate}
-\item Links die OU anklicken, etwa \prog{Vertrieb}. Rechts den ersten Benutzer anklicken, dann mit gedrückter \key{Umschalt}-Taste den letzten.
-\item \textbf{Rechtsklick} auf einen der markierten\then \ui{Eigenschaften}, Reiter \ui{Profil}.
+\item In \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Firma\then Benutzer\then Vertrieb} anklicken. Rechts den ersten Benutzer anklicken, dann mit gedrückter \key{Umschalt}-Taste den letzten. Einzelne fügen Sie mit \key{Strg} hinzu.
+\item \textbf{Rechtsklick} auf einen der markierten\then \ui{Eigenschaften}. Das Fenster heißt \ui{Eigenschaften für mehrere Objekte}. Reiter \ui{Profil}.
+\shot[0.8]{ad-mehrere-menue}{Zwei Benutzer markiert, Rechtsklick auf einen davon}
 \item Haken bei \ui{Basisordner verbinden}, \prog{H:} wählen, als Pfad \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash \%username\%} eintippen, genau so. \ui{OK}. Das Programm setzt bei jedem seinen Anmeldenamen ein.
 \shot[0.5]{ad-mehrere-basis}{Ein Eintrag für alle markierten Benutzer}
 \end{enumerate}
+Lässt sich nur einer markieren, ist Ihr Paket von vor dem 1.1.2027, 19:30~Uhr.
 
 \subsection*{Weg C: einzelner Benutzer}
 \begin{enumerate}
@@ -849,12 +883,21 @@ Clara meldet sich am Windows-Computer ab und wieder an. Im Explorer steht jetzt 
 
 Fehlt \prog{H:}, stimmt meist der Servername im Feld \ui{mit} nicht. Ob der Ordner angelegt wurde, zeigt auf dem Server \prog{sudo ls -l /srv/daten/benutzer}.
 
-\subsection*{Alternative: Ordner einzeln von Hand anlegen}
-Passend, wenn nur wenige bestimmte Personen einen Basisordner bekommen sollen oder der Ordner schon vor der ersten Anmeldung gefüllt werden soll. Lassen Sie bei der Freigabe das Kästchen leer und geben Sie für jeden Benutzer auf dem Dateiserver ein:
+\subsection*{Alternative: eine Freigabe je Person}
+Passend, wenn nur wenige bestimmte Personen einen Ordner bekommen sollen oder er schon vor der ersten Anmeldung gefüllt sein soll.
+\begin{enumerate}
+\item In der Computerverwaltung \textbf{Rechtsklick} auf \ui{Freigaben}\then \ui{Neue Dateifreigabe...}
+\item \ui{Ordnerpfad} \file{/srv/daten/einzeln/cberg}, \ui{Freigabename} \prog{cberg\$}.
+\item \ui{Hinzufügen...}, \prog{cberg} suchen. Die Zeile mit Art \ui{Benutzer} anklicken, \ui{Ändern}, \ui{OK}.
+\shot[0.5]{cm-neu-einzeln}{Ein Ordner nur für Clara}
+\item \ui{Erstellen}, \ui{OK}, \ui{Schließen}.
+\item \prog{H:} nach Weg~C verbinden, mit \prog{\textbackslash\textbackslash srv2\textbackslash cberg\$} als Pfad.
+\end{enumerate}
+Oder Sie bleiben bei der gemeinsamen Freigabe \prog{Benutzer\$}, lassen das Kästchen leer und legen die Ordner im Terminal an:
 \begin{lstlisting}
 sudo install -d -o 'FIRMA\cberg' -m 700 /srv/daten/benutzer/cberg
 \end{lstlisting}
-\prog{H:} verbinden Sie danach mit Weg~A, B oder~C. Beides verträgt sich: Auch mit Haken dürfen Sie Ordner vorab von Hand anlegen.
+\prog{H:} verbinden Sie danach mit Weg~A, B oder~C. Auch mit Haken dürfen Sie Ordner vorab von Hand anlegen.
 
 \section{Laufwerke verbinden}\label{sec:laufwerke}
 Clara soll \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb} nicht eintippen müssen, sondern ein Laufwerk \prog{V:} vorfinden. Dafür gibt es zwei Wege:
@@ -895,15 +938,12 @@ Den Zweig \ui{Einstellungen} haben Pakete ab dem 1.1.2027, 14:45~Uhr. Windows XP
 \subsection*{Alternative: mit Anmeldeskript}
 Der klassische Weg. Ein kleines Skript verbindet den Ordner bei jeder Anmeldung. Verteilt wird es ebenfalls über eine Gruppenrichtlinie.
 
-\textbf{Das Skript schreiben.} Auf \prog{srv1} im Terminal, in Ihrem persönlichen Ordner:
-\begin{lstlisting}
-nano ~/laufwerke.bat
-\end{lstlisting}
-Inhalt, dann mit \key{Strg}+\key{O}, \key{Eingabe} speichern und mit \key{Strg}+\key{X} beenden:
+\textbf{Das Skript schreiben.} Auf \prog{srv1} \ui{Start\then Programme\then Zubehör\then Editor} öffnen und eintippen:
 \begin{lstlisting}
 @echo off
 net use V: \\srv2\Vertrieb /persistent:no
 \end{lstlisting}
+In Ihrem persönlichen Ordner unter dem Namen \file{laufwerke.bat} speichern. Im Terminal geht es mit \prog{nano \textasciitilde/laufwerke.bat}: \key{Strg}+\key{O}, \key{Eingabe} speichert, \key{Strg}+\key{X} beendet.
 
 \textbf{Die Richtlinie anlegen:}
 \begin{enumerate}
@@ -999,12 +1039,13 @@ Get-WinEvent -MaxEvents 6 -FilterHashtable @{LogName='Application';
   Format-List TimeCreated, Id, Message
 \end{lstlisting}
 Ereignis 501 heißt: umgeleitet. Ereignis 502 heißt: gescheitert. Der Grund steht dahinter.
-\item \textbf{Besitzer prüfen}, auf dem Dateiserver:
+\item \textbf{Besitzer berichtigen.} Jeder Ordner und jede Datei in Claras Basisordner muss ihr gehören. Wurde dort etwas mit \prog{sudo} angelegt, gehört es \prog{root}, und mit \ui{Dem Benutzer exklusive Zugriffsrechte ... erteilen} scheitert die Umleitung daran. Auf dem Dateiserver in der Computerverwaltung links \ui{Freigaben} anklicken, rechts \textbf{Rechtsklick} auf \prog{Benutzer\$}\then \ui{Eigenschaften}. Haken bei \ui{Vorhandene Basisordner ihren Benutzern übereignen}, \ui{OK}.
+\shot[0.5]{cm-uebereignen}{Alle Basisordner gehören danach wieder ihren Benutzern}
+Das Programm nennt die Ordner, die jetzt ihrem Benutzer gehören. Ordner, zu deren Namen es keinen Benutzer gibt, lässt es in Ruhe.
+
+Im Terminal für einen einzelnen Benutzer:
 \begin{lstlisting}
 sudo ls -la /srv/daten/benutzer/cberg /srv/daten/benutzer/cberg/*
-\end{lstlisting}
-Jeder Ordner und jede Datei muss \prog{FIRMA\textbackslash cberg} gehören. Steht dort \prog{root}, wurde etwas mit \prog{sudo} angelegt. Mit \ui{Dem Benutzer exklusive Zugriffsrechte ... erteilen} scheitert die Umleitung daran. Berichtigen:
-\begin{lstlisting}
 sudo chown -R 'FIRMA\cberg' /srv/daten/benutzer/cberg
 \end{lstlisting}
 \item Clara meldet sich ab und wieder an.
@@ -1054,7 +1095,17 @@ Sie muss größer sein als Ihre Daten, mit Platz für Jahre. Doppelt so groß is
 \item \textbf{Virtueller Server in Proxmox:} links den virtuellen Computer anklicken, \emph{Hardware\then Add\then Hard Disk}, bei \emph{Disk size} die Größe in GB, \emph{Add}. Der Server kann dabei laufen.
 \item \textbf{Echter Server:} herunterfahren, Platte einbauen, einschalten.
 \end{itemize}
-Formatieren oder einhängen müssen Sie nichts. Sie muss leer sein.
+Formatieren oder einhängen müssen Sie nichts. Sie muss nur leer sein, also ohne Partitionen. Haben Sie sie in der Datenträgerverwaltung schon initialisiert, stört das nicht.
+
+\textbf{Die Platte war schon einmal in Gebrauch?} Dann leeren Sie sie:
+\begin{enumerate}
+\item In der Computerverwaltung links \ui{Datenspeicher\then Datenträgerverwaltung} anklicken.
+\item Unten im Bild die richtige Festplatte suchen. Name und Größe stehen links im grauen Block, etwa \ui{Datenträger 1}, 20~GB.
+\item \textbf{Rechtsklick} auf diesen grauen Block, nicht auf den Balken rechts daneben\then \ui{Festplatte leeren...}
+\shot[0.6]{dm-leeren}{Rechtsklick auf den grauen Block der Festplatte}
+\item Das Programm zählt auf, welche Partitionen verloren gehen. Stimmt die Festplatte, \ui{Ja}. Das lässt sich nicht rückgängig machen.
+\end{enumerate}
+Festplatten, von denen etwas eingehängt ist, lehnt das Programm ab, also auch die Systemplatte.
 
 \subsection*{2. Daten umziehen}
 \begin{achtung}
@@ -1067,7 +1118,7 @@ Vorher sichern (Kapitel~\ref{ch:sicherung}). Alle Benutzer müssen abgemeldet se
 \item Oben steht das Volume \file{/} mit \ui{Nicht möglich}. Das ist die Systemplatte. Anklicken, dann \ui{Daten umziehen...}
 \shot[0.55]{cm-schatten1}{Die Systemplatte kann keine Schattenkopien}
 \item \ui{Ordner}: \file{/srv/daten}. Das Programm schlägt den Ordner mit den meisten Freigaben vor. Es zieht immer der ganze Ordner um, mit allem darin.
-\item In der Liste die neue Festplatte anklicken. Angezeigt werden nur \emph{leere}. Eine Platte mit Daten kann Ihnen hier nicht versehentlich verloren gehen. Ist die Liste leer, \ui{Neu einlesen} klicken.
+\item Die Liste zeigt alle Festplatten des Servers. Die neue anklicken, bei ihr steht unter \ui{Zustand} \ui{leer, kann verwendet werden}. Andere nimmt das Programm nicht an und nennt dort den Grund, etwa \ui{enthält Partitionen} oder \ui{in Benutzung: /}. Fehlt die neue, \ui{Neu einlesen} klicken.
 \shot[0.5]{cm-umziehen}{Ordner und leere Festplatte wählen}
 \item \ui{OK}, Hinweis lesen, \ui{Ja}. Ein Balken zeigt den Fortschritt. Das Programm formatiert die Platte mit btrfs, hält Samba an, kopiert, vergleicht beide Seiten, hängt die neue Platte unter \file{/srv/daten} ein und startet Samba wieder.
 \item Steht dort \ui{Der Umzug ist fertig}, \ui{Schließen}. Die Frage, ob Sie die Schattenkopien gleich aktivieren möchten, mit \ui{Ja} beantworten und die folgende auch. Damit ist Schritt~3 erledigt.
@@ -1084,7 +1135,7 @@ Nur nötig, wenn Sie die Frage nach dem Umzug verneint haben oder die Daten scho
 \shot[0.55]{cm-schattenan}{Eingeschaltet: nächste Ausführung und die erste Kopie}
 \item Vorgabe sind Kopien von Montag bis Freitag um 7 und um 12 Uhr. Unter \ui{Einstellungen...} ändern Sie Zeiten und Höchstzahl. \ui{Schließen}.
 \end{enumerate}
-Fehlt \ui{Daten umziehen...}, ist Ihr Paket von vor dem 1.1.2027, 19:15~Uhr.
+Fehlt \ui{Daten umziehen...}, ist Ihr Paket von vor dem 1.1.2027, 19:15~Uhr. Zeigt die Liste keine Spalte \ui{Zustand}, ist es von vor 19:35~Uhr und verschweigt Festplatten, die schon initialisiert sind.
 
 \subsection*{4. Testen}
 Eine Vorgängerversion gibt es nur, wenn sich die Datei \emph{nach} einer Kopie geändert hat.
