@@ -102,6 +102,73 @@ public:
 	}
 };
 
+// Zusätzlich zu den Schattenkopien: jede gespeicherte Änderung aufheben
+class VersionsDialog : public Dlg {
+	FXCheckButton *on1, *days, *copies, *gb, *maxmb;
+	FXSpinner *nDays, *nCopies, *nGb, *nMax;
+	FXListBox* mode;
+	FXTextField* skip;
+	void update() {
+		const bool on = on1->getCheck();
+		for (auto p : { std::make_pair(days, nDays), std::make_pair(copies, nCopies), std::make_pair(gb, nGb), std::make_pair(maxmb, nMax) }) {
+			if (on) p.first->enable(); else p.first->disable();
+			if (on && p.first->getCheck()) p.second->enable(); else p.second->disable();
+		}
+		const int n = (days->getCheck() != 0) + (copies->getCheck() != 0) + (gb->getCheck() != 0);
+		if (on && n > 1) mode->enable(); else mode->disable();
+		if (on) skip->enable(); else skip->disable();
+	}
+	void limit(FXComposite* g, const char* t, const char* unit, FXCheckButton*& c, FXSpinner*& s, int value, int fallback, int top) {
+		FXHorizontalFrame* r = row(g);
+		FXHorizontalFrame* l = new FXHorizontalFrame(r, LAYOUT_FIX_WIDTH | LAYOUT_CENTER_Y, 0,0,235,0, 0,0,0,0);
+		c = new FXCheckButton(l, t, this->on([this] { update(); }));
+		c->setCheck(value > 0);
+		s = new FXSpinner(r, 5, NULL, 0, FIELD); s->setRange(1, top); s->setValue(value > 0 ? value : fallback);
+		label(r, unit);
+	}
+public:
+	Versions v;
+	VersionsDialog(FXWindow* owner, const std::string& mount, const Versions& now) : Dlg(owner, "Dateiversionen"), v(now) {
+		okCancel([this] {
+			v.on = on1->getCheck();
+			v.days = days->getCheck() ? nDays->getValue() : 0;
+			v.copies = copies->getCheck() ? nCopies->getValue() : 0;
+			v.gb = gb->getCheck() ? nGb->getValue() : 0;
+			v.maxMb = maxmb->getCheck() ? nMax->getValue() : 0;
+			v.all = mode->getCurrentItem() == 1;
+			v.skip = trimmed(skip->getText());
+			if (v.on && !v.days && !v.copies && !v.gb)
+				return warning(this, MBOX_YES_NO, "Dateiversionen", "Ohne Grenze bleiben alle Versionen liegen, bis auf dem Volume zu wenig Platz frei ist.\n\nMöchten Sie das so übernehmen?") == MBOX_CLICKED_YES;
+			return true;
+		});
+		text(this, "Zusätzlich zu den Schattenkopien nach Zeitplan hebt der Server jeden gespeicherten Stand\n"
+		           "einer freigegebenen Datei auf. Benutzer finden ihn in Windows unter \"Vorgängerversionen\".");
+		on1 = new FXCheckButton(this, fx("&Jede gespeicherte Änderung auf " + mount + " archivieren"), this->on([this] { update(); }));
+		on1->setCheck(v.on);
+		FXVerticalFrame* g = group(this, "Wie lange aufheben?");
+		limit(g, "Höchstens so &viele Tage:", "Tage", days, nDays, v.days, 14, 3650);
+		limit(g, "Höchstens so viele &Kopien je Datei:", "Kopien", copies, nCopies, v.copies, 64, 10000);
+		limit(g, "Höchstens so viel &Platz für alle Versionen:", "GB", gb, nGb, v.gb, 10, 100000);
+		FXHorizontalFrame* r = row(g);
+		label(r, "&Gelöscht wird eine Version:");
+		mode = new FXListBox(r, NULL, 0, FIELD | LISTBOX_NORMAL | LAYOUT_FILL_X);
+		mode->appendItem("ODER: sobald eine der Grenzen überschritten ist");
+		mode->appendItem("UND: erst, wenn alle Grenzen überschritten sind");
+		mode->setNumVisible(2);
+		mode->setCurrentItem(v.all ? 1 : 0);
+		text(g, "Zuerst gehen immer die ältesten. Wird der Platz auf dem Volume knapp (Einstellungen der\n"
+		        "Schattenkopien), löscht der Server auch vor Erreichen der Grenzen.");
+		g = group(this, "Ausnahmen");
+		limit(g, "&Nur Dateien bis zu dieser Größe:", "MB", maxmb, nMax, v.maxMb, 500, 1000000);
+		r = row(g);
+		label(r, "&Diese Dateien nicht:");
+		skip = field(r, v.skip, 44);
+		text(this, v.on ? fx("Zurzeit: " + std::to_string(v.count) + " Versionen aus " + std::to_string(v.files) + (v.files == 1 ? " Datei" : " Dateien") + ", zusammen " + sizeText(std::to_string(v.bytes)) + " (volle Dateigrößen)." + (v.active ? "" : "\nDer Dienst läuft nicht! Grund: Ereignisanzeige, Dienst ice2k-dateiversionen."))
+		                : FXString("Zurzeit ausgeschaltet."));
+		update();
+	}
+};
+
 // FSRVP uses a separate, opt-in Snapper backend for individual shares.
 class VssDialog : public Dlg {
 	mmc::List* list;
@@ -188,6 +255,7 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	r = row(this);
 	moveBtn = btn(r, "Daten &umziehen...", [this] { moveData(); });
 	dropBtn = btn(r, "Alte Daten lös&chen...", [this] { dropOld(); });
+	verBtn = btn(r, "Datei&versionen...", [this] { versions(); });
 	btn(r, "Remote-VSS (FSRVP)...", [this] { VssDialog(this).execute(PLACEMENT_OWNER); reload(); });
 	note = text(this, " \n ");
 	FXVerticalFrame* g = group(this, "Schattenkopien des ausgewählten Volumes", LAYOUT_FILL_X | LAYOUT_FILL_Y);
@@ -196,7 +264,7 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	FXVerticalFrame* c = new FXVerticalFrame(r, PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 0,6);
 	newBtn = btn(c, "&Jetzt erstellen", [this] { create1(); });
 	delBtn = btn(c, "Jetzt &löschen", [this] { delete1(); });
-	for (FXButton* b : { onBtn, offBtn, setBtn, newBtn, delBtn, moveBtn, dropBtn }) b->disable();
+	for (FXButton* b : { onBtn, offBtn, setBtn, newBtn, delBtn, moveBtn, dropBtn, verBtn }) b->disable();
 }
 
 Volume* Panel::current() {
@@ -245,6 +313,7 @@ void Panel::showCopies() {
 	en(offBtn, v && v->enabled);
 	en(setBtn, v && v->possible());
 	en(newBtn, v && v->enabled);
+	en(verBtn, v && v->enabled && v->kind == "btrfs");
 	en(moveBtn, v && !v->possible() && (v->why == "fs" || v->why == "thick") && !v->shares.empty());
 	en(dropBtn, v && old.count(v->mount));
 	if (v && !v->copies.empty()) copies->selectRow(0);
@@ -343,6 +412,23 @@ void Panel::settings() {
 	action("Einstellungen", [&](std::string& e) { return shadow::enable(root, d.v, e); });
 }
 
+void Panel::versions() {
+	Volume* c = current();
+	if (!c) return;
+	const Volume v = *c;
+	Versions now;
+	std::string e;
+	getApp()->beginWaitCursor();
+	const bool ok = loadVersions(root, v, now, e);
+	getApp()->endWaitCursor();
+	if (!ok) { error(this, MBOX_OK, "Dateiversionen", "%s", e.c_str()); return; }
+	VersionsDialog d(this, v.mount, now);
+	if (!d.execute(PLACEMENT_OWNER) || (!d.v.on && !now.on)) return;
+	if (!d.v.on && warning(this, MBOX_YES_NO, "Dateiversionen", "Alle %lld Dateiversionen auf %s werden gelöscht.\nDie Schattenkopien und die aktuellen Dateien bleiben.\n\nMöchten Sie den Vorgang fortsetzen?", now.count, v.mount.c_str()) != MBOX_CLICKED_YES) return;
+	if (!action("Dateiversionen", [&](std::string& err) { return setVersions(root, v, d.v, err); })) return;
+	if (d.v.on && !now.on) information(this, MBOX_OK, "Dateiversionen", "Ab jetzt wird jede gespeicherte Änderung auf %s archiviert.\n\nDer Stand von vor der ersten Änderung steckt in der letzten Schattenkopie.", v.mount.c_str());
+}
+
 void Panel::create1() {
 	Volume* c = current();
 	if (!c) return;
@@ -366,7 +452,7 @@ public:
 	ConfigureDialog(FXWindow* owner) : Dlg(owner, TITLE) {
 		button(buttons(), "Schließen", [this] { finish(true); }, BUTTON_DEFAULT | BUTTON_INITIAL);
 		panel = new Panel(this);
-		setWidth(520); setHeight(500);
+		setWidth(545); setHeight(500);
 	}
 	virtual void create() { Dlg::create(); panel->loadOnce(); }
 };

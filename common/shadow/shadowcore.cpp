@@ -1,6 +1,7 @@
 // shadowcore.cpp -- siehe shadowcore.h
 #include "shadowcore.h"
 #include "shadowscript.h"
+#include "versionscript.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -290,6 +291,44 @@ static bool locate(const Runner& run, const std::vector<Share>& shares, std::vec
 	return true;
 }
 
+static bool versionScript(const Runner& run, const Args& args, std::string& out, std::string& error, bool feed = false) {
+	Args a = { "python3", "-c", VERSION_SCRIPT };
+	a.insert(a.end(), args.begin(), args.end());
+	std::string err;
+	const int rc = run(a, feed ? VERSION_SCRIPT : "", out, err);
+	if (rc == 0) return true;
+	error = trim(err).empty() ? "Der Vorgang wurde mit dem Code " + std::to_string(rc) + " beendet." : trim(err);
+	return false;
+}
+
+Versions parseVersions(const std::string& status) {
+	Versions v;
+	for (auto& l : lines(status)) {
+		const size_t t = l.find('\t');
+		if (t == std::string::npos) continue;
+		const std::string k = l.substr(0, t), x = l.substr(t + 1);
+		const long long n = atoll(x.c_str());
+		if (k == "ON") v.on = n; else if (k == "ACTIVE") v.active = n;
+		else if (k == "DAYS") v.days = (int)n; else if (k == "COPIES") v.copies = (int)n; else if (k == "GB") v.gb = (int)n;
+		else if (k == "MODE") v.all = x == "und"; else if (k == "MAXMB") v.maxMb = (int)n; else if (k == "SKIP") v.skip = x;
+		else if (k == "FILES") v.files = n; else if (k == "VERSIONS") v.count = n; else if (k == "BYTES") v.bytes = n;
+	}
+	return v;
+}
+
+bool loadVersions(const Runner& run, const Volume& v, Versions& out, std::string& error) {
+	std::string s;
+	if (!versionScript(run, { "status", v.mount }, s, error)) return false;
+	out = parseVersions(s);
+	return true;
+}
+
+bool setVersions(const Runner& run, const Volume& v, const Versions& s, std::string& error) {
+	std::string out;
+	if (!s.on) return versionScript(run, { "disable", v.mount }, out, error);
+	return versionScript(run, { "enable", v.mount, std::to_string(s.days), std::to_string(s.copies), std::to_string(s.gb), s.all ? "und" : "oder", std::to_string(s.maxMb), s.skip }, out, error, true);
+}
+
 bool load(const Runner& run, std::vector<Volume>& v, std::string& error) {
 	std::string out, conf;
 	if (!script(run, { "probe" }, out, error)) return false;
@@ -335,7 +374,10 @@ bool enable(const Runner& run, const Volume& v, std::string& error) {
 }
 
 bool disable(const Runner& run, const Volume& v, std::string& error) {
-	std::string out;
+	std::string out, ignore;
+	// Dateiversionen brauchen die Schattenkopien und gehen mit ihnen
+	Versions x;
+	if (v.kind == "btrfs" && loadVersions(run, v, x, ignore) && x.on) { x.on = false; if (!setVersions(run, v, x, error)) return false; }
 	// Zuerst die Freigaben, sonst zeigen sie auf einen Ordner, den es nicht gibt
 	return syncShares(run, error, v.mount) && script(run, { "disable", v.mount }, out, error);
 }

@@ -14,7 +14,7 @@ class Panel : public FXVerticalFrame {
 	std::vector<std::unique_ptr<ice2kui::Act> > acts;
 	std::vector<Volume> vols;
 	mmc::List *volumes, *copies;
-	FXButton *onBtn, *offBtn, *setBtn, *newBtn, *delBtn, *moveBtn, *dropBtn;
+	FXButton *onBtn, *offBtn, *setBtn, *newBtn, *delBtn, *moveBtn, *dropBtn, *verBtn;
 	std::map<std::string, std::string> old;   // Volume -> Größe der alten Daten nach einem Umzug
 	FXLabel* note;
 	std::string wanted;
@@ -29,6 +29,7 @@ class Panel : public FXVerticalFrame {
 	void turnOn();
 	void turnOff();
 	void settings();
+	void versions();
 	void create1();
 	void delete1();
 public:

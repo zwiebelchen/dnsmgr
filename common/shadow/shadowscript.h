@@ -64,7 +64,8 @@ copies() {
 	if [ "$KIND" = thin ]; then
 		lvs --noheadings -o lv_name "$VG" 2>/dev/null | tr -d ' ' | sed -n "s/^${LV}_sc_\([0-9]\{4\}\)\([0-9][0-9]\)\([0-9][0-9]\)\([0-9][0-9]\)\([0-9][0-9]\)\([0-9][0-9]\)\$/@GMT-\1.\2.\3-\4.\5.\6/p" | sort
 	else
-		ls "$DIR" 2>/dev/null | grep -E '^@GMT-[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]{2}\.[0-9]{2}\.[0-9]{2}$' | sort
+		# Nur Untervolumes: gewoehnliche Ordner gehoeren zu den Dateiversionen
+		find "$DIR" -mindepth 1 -maxdepth 1 -inum 256 -printf '%f\n' 2>/dev/null | grep -E '^@GMT-[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]{2}\.[0-9]{2}\.[0-9]{2}$' | sort
 	fi
 }
 
@@ -86,7 +87,11 @@ make() {
 		# Eine Kopie, die sich nicht oeffnen laesst, nuetzt niemandem
 		attach "$name" || { remove "$name"; return 1; }
 	else
-		[ ! -e "$DIR/$name" ] || return 0
+		if [ -e "$DIR/$name" ]; then
+			[ "$(stat -c %i "$DIR/$name")" != 256 ] || return 0
+			# Denselben Namen hat gerade eine Dateiversion bekommen
+			while [ -e "$DIR/$name" ]; do sleep 1; name=@GMT-$(date -u +%Y.%m.%d-%H.%M.%S); done
+		fi
 		btrfs subvolume snapshot -r "$M" "$DIR/$name" >/dev/null
 	fi
 }

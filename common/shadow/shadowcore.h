@@ -40,6 +40,17 @@ struct Volume {
 std::vector<Volume> parseProbe(const std::string& out);
 time_t copyTime(const std::string& name);               // "@GMT-..." -> Zeit, 0 = ungültig
 
+// ---- Dateiversionen: jede gespeicherte Änderung (versionscript.h) ----
+struct Versions {
+	bool on = false, active = false;                    // eingeschaltet; Dienst läuft
+	int days = 14, copies = 64, gb = 10;                // 0 = keine Grenze
+	bool all = false;                                   // erst löschen, wenn alle Grenzen überschritten sind
+	int maxMb = 500;                                    // größere Dateien nicht; 0 = alle
+	std::string skip = "~$*;~*;*.tmp;.~lock*;Thumbs.db;desktop.ini";
+	long long files = 0, count = 0, bytes = 0;          // Belegung
+};
+Versions parseVersions(const std::string& status);
+
 // ---- smb.conf ----
 struct Share { std::string name, path; };
 // Freigaben, die Schattenkopien bekommen können. Nicht dabei: [global],
@@ -64,6 +75,8 @@ bool enable(const Runner& run, const Volume& v, std::string& error);       // au
 bool disable(const Runner& run, const Volume& v, std::string& error);
 bool create(const Runner& run, const Volume& v, std::string& error);
 bool remove(const Runner& run, const Volume& v, const std::string& copy, std::string& error);
+bool loadVersions(const Runner& run, const Volume& v, Versions& out, std::string& error);
+bool setVersions(const Runner& run, const Volume& v, const Versions& s, std::string& error);   // s.on = false löscht alle
 // smb.conf an die eingeschalteten Volumes anpassen; except gilt als ausgeschaltet
 bool syncShares(const Runner& run, std::string& error, const std::string& except = "");
 

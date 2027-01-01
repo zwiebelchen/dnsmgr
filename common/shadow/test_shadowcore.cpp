@@ -3,6 +3,7 @@
 // Dazu test_shadow.sh mit echtem btrfs und Samba (root, nur auf einem Testserver).
 #include "shadowcore.h"
 #include "shadowscript.h"
+#include "versionscript.h"
 #include "../remote/remote.h"
 #include <cstdio>
 
@@ -39,8 +40,14 @@ static int action(const std::string& what, const std::string& mount, const std::
 int main(int argc, char** argv) {
 	using namespace shadow;
 	if (argc == 2 && std::string(argv[1]) == "--script") { fputs(SHADOW_SCRIPT, stdout); return 0; }
+	if (argc == 2 && std::string(argv[1]) == "--versions") { fputs(VERSION_SCRIPT, stdout); return 0; }
 	if (argc >= 3) return action(argv[1], argv[2], argc > 3 ? argv[3] : "");
 	setenv("TZ", "Europe/Berlin", 1); tzset();
+
+	// Dateiversionen
+	const Versions w = parseVersions("DAYS\t7\nCOPIES\t0\nGB\t5\nMODE\tund\nMAXMB\t100\nSKIP\t*.tmp;~$*\nON\t1\nACTIVE\t0\nFILES\t3\nVERSIONS\t9\nBYTES\t12345678901\n");
+	CHECK(w.on && !w.active && w.days == 7 && w.copies == 0 && w.gb == 5 && w.all && w.maxMb == 100 && w.skip == "*.tmp;~$*" && w.count == 9 && w.bytes == 12345678901LL);
+	CHECK(!parseVersions("ON\t0\n").on && parseVersions("").days == 14);
 
 	// Zeitplan
 	auto d = defaultSchedule();

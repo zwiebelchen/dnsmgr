@@ -100,3 +100,11 @@ cd common/shadow
 g++ -std=c++17 test_shadowcore.cpp shadowcore.cpp -o test_shadowcore && ./test_shadowcore
 sudo ./test_shadow.sh ./test_shadowcore /mnt/test   # nur Testserver: leeres btrfs, ändert smb.conf
 ```
+
+## Dateiversionen
+
+`versionscript.h` ist ein Dienst (Python, nur Standardbibliothek), der über fanotify
+jede gespeicherte Änderung freigegebener Dateien als Reflink in einen `@GMT-...`-Ordner
+neben den Schattenkopien legt. `shadow_copy2` zeigt beides an. Gewöhnliche Ordner sind
+Dateiversionen, Untervolumes sind Schattenkopien. Test: `test_versions.sh SKRIPT`
+(Skript mit `test_shadowcore --versions`), der Umzug auf btrfs mit `test_move.sh`.
