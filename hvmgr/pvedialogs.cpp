@@ -8,6 +8,7 @@
 #include "res/foxres.h"
 #include "../common/ui/wizard08.h"
 
+#include <set>
 #include <algorithm>
 #include <sstream>
 
@@ -60,7 +61,7 @@ static void fillFormats(FXListBox* l, bool files) {
 // ---------------------------------------------------------------------
 namespace {
 class PveSettings : public Dlg {
-	enum Page { ADD, BIOS, MEMORY, CPU, DISK, DVD, NIC, SERIAL, UNUSED, OTHERS, NAME, INTEGRATION, AUTOSTART, DISPLAY, HEADING };
+	enum Page { ADD, SHAREDADD, BIOS, MEMORY, CPU, DISK, DVD, NIC, SERIAL, UNUSED, OTHERS, NAME, INTEGRATION, AUTOSTART, DISPLAY, HEADING };
 	struct Ref { Page page; std::string key; };
 	Host& h;
 	hv::Proxmox& p;
@@ -70,7 +71,7 @@ class PveSettings : public Dlg {
 	std::map<std::string, long> grow;      // Festplatte -> neue Größe in GB
 	std::vector<hv::Storage> stores;
 	std::vector<std::string> bridges, isos;
-	bool haveIsos = false;
+	bool haveIsos = false, wantShared = false;
 	long hostMemory = 0;
 	int hostCpus = 0;
 	FXTreeList* tree;
@@ -158,6 +159,7 @@ private:
 		later(r.page, r.key);
 	}
 	void later(Page g, const std::string& k) {
+		if (g == SHAREDADD) { wantShared = true; g = ADD; }
 		getApp()->removeChore(pending, 0);
 		pending = on([=] { pending = NULL; take = nullptr; fill(); select(find(g, k)); }, SEL_CHORE);
 		getApp()->addChore(pending, 0);
@@ -212,7 +214,10 @@ private:
 		const size_t q = t.find(" (");
 		caption->setText(fx(q == std::string::npos ? t : t.substr(0, q)));
 		caption->setIcon(item->getOpenIcon());
-		page(refs[item]);
+		Ref ref = refs[item];
+		if (wantShared && ref.page == ADD) { ref.page = SHAREDADD; caption->setText("Gemeinsame Festplatte hinzufügen"); }
+		wantShared = false;
+		page(ref);
 		right->create();
 		right->recalc();
 		right->layout();
@@ -240,10 +245,7 @@ private:
 			l->selectRow(0);
 			button(right, "&Hinzufügen", [=] {
 				const int k = l->currentRow();
-				if (k == 4) {
-					if (ice2kui::question(this, MBOX_OK_CANCEL, TITLE, "Der Assistent legt eine gemeinsame Festplatte an oder hängt eine vorhandene an diesen\nvirtuellen Computer. Weitere Computer können Sie jederzeit später anhängen.\n\nDieses Fenster wird geschlossen und der Assistent geöffnet. Änderungen, die Sie hier noch nicht\nübernommen haben, gehen verloren.") == MBOX_CLICKED_OK) { g_sharedWanted = true; finish(false); }
-					return;
-				}
+				if (k == 4) { later(SHAREDADD, ""); return; }
 				const std::string n = k == 0 ? hv::freeKey(now, "scsi") : k == 1 ? (hv::freeKey(now, "ide").empty() ? hv::freeKey(now, "sata") : hv::freeKey(now, "ide")) : hv::freeKey(now, k == 2 ? "net" : "serial");
 				if (n.empty()) { fail("Dafür ist kein Platz mehr frei."); return; }
 				if (k == 0) { if (stores.empty()) { fail("Auf diesem Knoten gibt es keinen Speicher für virtuelle Festplatten."); return; } now[n] = newDisk(stores[0], 32); later(DISK, n); }
@@ -253,6 +255,7 @@ private:
 			}, LAYOUT_RIGHT);
 			break;
 		}
+		case SHAREDADD: sharedPage(); break;
 		case BIOS: {
 			const bool uefi = val(now, "bios") == "ovmf";
 			const Prop efi(val(now, "efidisk0"));
@@ -506,6 +509,51 @@ private:
 		}
 		}
 	}
+	// Neu anlegen oder eine nehmen, die schon bei einem anderen Computer hängt
+	void sharedPage() {
+		const auto uses = std::make_shared<std::vector<hv::SharedUse> >();
+		std::vector<hv::Vm> all;
+		auto owner = [&](const hv::SharedUse& u) { for (auto& v : all) if (v.id == u.node + "/" + u.number) return v.name; return "Nummer " + u.number; };
+		std::string e;
+		if (!work(this, "Die gemeinsamen Festplatten werden gesucht...", [&] { std::string x; p.list(all, x); return p.sharedDisks(*uses, e); })) fail("Die gemeinsamen Festplatten konnten nicht gelesen werden.\n\n" + e);
+		std::set<std::string> seen;
+		for (auto& x : now) if (hv::isDisk(x.first)) seen.insert(Prop(x.second).get(""));      // hat er schon
+		uses->erase(std::remove_if(uses->begin(), uses->end(), [&](const hv::SharedUse& u) { return !seen.insert(Prop(u.prop).get("")).second; }), uses->end());
+		wrapped(right, "Eine gemeinsame Festplatte benutzen mehrere virtuelle Computer zugleich, für Cluster. Darauf\ngehört ein Clusterdateisystem wie OCFS2, nie NTFS oder ext4.");
+		FXRadioButton* a = new FXRadioButton(right, "&Neue Festplatte anlegen");
+		FXRadioButton* b = new FXRadioButton(right, "&Vorhandene gemeinsame Festplatte mitbenutzen:");
+		mmc::List* l = listBox(right, 110, { { "Festplatte", 230 }, { "Größe", 60 }, { "Hängt schon an", 130 } });
+		for (auto& u : *uses) { const Prop d(u.prop); l->appendItem(fx(d.get("") + "\t" + d.get("size") + "\t" + owner(u) + " (" + u.node + ")"), NULL, ic(resico_hv_disk)); }
+		if (uses->empty()) wrapped(right, "Andere Computer haben keine weitere gemeinsame Festplatte. Um eine vorhandene Platte\ndieses Computers zu teilen, klicken Sie links auf die Platte und setzen dort den Haken.");
+		else l->selectRow(0);
+		(uses->empty() ? a : b)->setCheck(TRUE);
+		auto sync = [=] { setOn(l, b->getCheck()); };
+		radios({ a, b }, sync);
+		if (uses->empty()) setOn(b, false);
+		sync();
+		button(right, "&Hinzufügen", [=] {
+			const std::string n = hv::freeKey(now, "scsi");
+			if (n.empty()) { fail("Am Anschluss SCSI ist kein Platz mehr frei."); return; }
+			if (a->getCheck()) {
+				if (stores.empty()) { fail("Auf diesem Knoten gibt es keinen Speicher für virtuelle Festplatten."); return; }
+				now[n] = newDisk(stores[0], 32, true);
+				now = hv::sharePve(now, n, Prop(now[n]).get(""), hv::SHARED + hv::randomPassword().substr(0, 8));
+				later(DISK, n);
+				return;
+			}
+			const int i = l->currentRow();
+			if (i < 0 || i >= (int)uses->size()) { fail("Wählen Sie eine Festplatte aus."); return; }
+			const hv::SharedUse& u = (*uses)[i];
+			const Prop d(u.prop);
+			const std::string vol = d.get(""), st = vol.substr(0, vol.find(':'));
+			bool everywhere = vol[0] == '/';
+			for (auto& s : stores) everywhere = everywhere || (s.id == st && s.shared);
+			if (u.node != vm.node && !everywhere) { fail("Die Festplatte liegt auf dem Speicher \"" + st + "\" des Knotens " + u.node + ". Dieser Computer läuft auf " + vm.node + " und erreicht sie nicht.\n\nVerschieben Sie die Festplatte oder den Computer mit \"Im Cluster verschieben...\"."); return; }
+			now[n] = "iothread=1" + (d.get("size").empty() ? std::string() : ",size=" + d.get("size"));
+			now = hv::sharePve(now, n, vol, d.get("serial"));
+			later(DISK, n);
+		}, LAYOUT_RIGHT);
+	}
 	static std::string newDisk(const hv::Storage& s, long size, bool raw = false) { return s.id + ":" + std::to_string(size) + (onFiles(s.type) ? raw ? ",format=raw" : ",format=qcow2" : "") + ",iothread=1"; }
 
 	void convert(const std::string& key, const std::string& to) {
@@ -559,7 +607,7 @@ private:
 				setOn(fm, is && !sh->getCheck());
 				setOn(b, !sh->getCheck());
 				const hv::Storage& s = stores[l->getCurrentItem()];
-				why->setText(!sh->getCheck() ? FXString(" \n \n ") : fx("Weitere Computer hängen Sie später an: Aktion, \"Gemeinsame Festplatte...\".\n" + std::string(s.shared ? "\"" + s.id + "\" erreichen alle Knoten des Clusters, auf denen der Speicher eingerichtet ist." : "\"" + s.id + "\" gibt es nur auf " + vm.node + ". Alle beteiligten Computer müssen dort laufen.") + "\nDarauf gehört ein Clusterdateisystem wie OCFS2, nie NTFS oder ext4."));
+				why->setText(!sh->getCheck() ? FXString(" \n \n ") : fx("Weitere Computer bekommen sie später in ihren Einstellungen unter \"Hardware hinzufügen\".\n" + std::string(s.shared ? "\"" + s.id + "\" erreichen alle Knoten des Clusters, auf denen der Speicher eingerichtet ist." : "\"" + s.id + "\" gibt es nur auf " + vm.node + ". Alle beteiligten Computer müssen dort laufen.") + "\nDarauf gehört ein Clusterdateisystem wie OCFS2, nie NTFS oder ext4."));
 			};
 			l->setTarget(on(formats, SEL_COMMAND));
 			sh->setTarget(on(formats, SEL_COMMAND));
