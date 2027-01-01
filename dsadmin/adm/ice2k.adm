@@ -6,7 +6,7 @@ CATEGORY "System"
   CATEGORY "Benutzerprofile"
     KEYNAME "Software\Policies\Microsoft\Windows\System"
     POLICY "Basisordner für Benutzer festlegen"
-      EXPLAIN "Ab Windows 8 und Windows Server 2012.\n\nVerbindet bei jedem, der sich an diesen Computern anmeldet, seinen Basisordner mit einem Laufwerk. Windows hängt den Anmeldenamen selbst an den Pfad an und legt den Ordner an, wenn er fehlt. Er kann auch Anmeldename.DOMÄNE heißen, zum Beispiel cberg.FIRMA. Soll er nur cberg heißen, verwenden Sie statt dieser Richtlinie eine Laufwerkzuordnung mit %LogonUser%.\n\nGeben Sie als Pfad nur die Freigabe an, zum Beispiel \\srv2\Benutzer$. Platzhalter wie %USERNAME% sind nicht erlaubt.\n\nDie Richtlinie gehört an eine Organisationseinheit mit Computern. Sie gilt für alle, die sich dort anmelden, auch für Administratoren."
+      EXPLAIN "Ab Windows 8 und Windows Server 2012.\n\nVerbindet bei jedem, der sich an diesen Computern anmeldet, seinen Basisordner mit einem Laufwerk. Windows hängt den Anmeldenamen selbst an den Pfad an und legt den Ordner an, wenn er fehlt. Der Ordner heißt Anmeldename.DOMÄNE, zum Beispiel cberg.FIRMA. Soll er nur cberg heißen, verwenden Sie statt dieser Richtlinie eine Laufwerkzuordnung mit %LogonUser%.\n\nGeben Sie als Pfad nur die Freigabe an, zum Beispiel \\srv2\Benutzer$. Platzhalter wie %USERNAME% sind nicht erlaubt.\n\nDie Richtlinie gehört an eine Organisationseinheit mit Computern. Sie gilt für alle, die sich dort anmelden, auch für Administratoren."
       PART "Ort:" DROPDOWNLIST REQUIRED
         VALUENAME "HomeDirLocation"
         ITEMLIST
