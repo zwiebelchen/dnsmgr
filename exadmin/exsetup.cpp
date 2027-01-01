@@ -804,7 +804,7 @@ int main(int argc, char* argv[]) {
 		else if (a == "/domainprep" || a == "--domainprep" || a == "-domainprep") mode = MODE_DOMAINPREP;
 	}
 	FXApp application("ExSetup", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	application.init(argc, argv);
 	application.create();
 

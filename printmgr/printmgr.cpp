@@ -480,7 +480,7 @@ int main(int argc, char* argv[]) {
 		else if (!strcmp(argv[i], "--queue") && i + 1 < argc) queue = argv[++i];
 	}
 	FXApp app("Printmgr", "Ice2KProj");
-	ice2kui::german(app);
+	ice2kui::Session ice2kSession(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	g_haveRoot = sysrun::run({ "true" }, true) == 0;

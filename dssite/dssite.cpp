@@ -1080,7 +1080,7 @@ long DsSiteWindow::onSysvol(FXObject*, FXSelector, void*) {
 
 int main(int argc, char* argv[]) {
 	FXApp application("DsSite", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	app = &application;
 	application.init(argc, argv);
 	g_haveRoot = (runAsRoot({ "true" }) == 0);

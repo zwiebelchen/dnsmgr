@@ -469,7 +469,7 @@ int main(int argc, char* argv[]) {
 		else if (a == "--edition" && i + 1 < argc) g_edition = argv[++i];
 	}
 	FXApp app("ServerMgr", "Ice2KProj");
-	ice2kui::german(app);
+	ice2kui::Session ice2kSession(app);
 	app.init(argc, argv);
 	if (geteuid() == 0) { app.create(); ice2kui::error(app.getRootWindow(), MBOX_OK, "Server-Manager", "Starten Sie den Server-Manager als normaler Benutzer.\nFür Änderungen fragt er selbst nach dem Administratorkennwort."); return 1; }
 	dialogTitle() = "Server-Manager";

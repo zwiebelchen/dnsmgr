@@ -2152,7 +2152,7 @@ int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	if (int rc = haops::direct(argc, argv, haops::Dialog::SMB, "--smb-settings"); rc >= 0) return rc;
 	FXApp application("CompMgmt", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	app = &application;
 	application.init(argc, argv);
 

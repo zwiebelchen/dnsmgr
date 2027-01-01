@@ -443,7 +443,7 @@ public:
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("CluAdmin", "Ice2KProj");
-	ice2kui::german(app);
+	ice2kui::Session ice2kSession(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	mmc3::Window* w = new mmc3::Window(&app, TITLE, resico_cl_32, resico_cl_16, 1020, 660);

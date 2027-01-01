@@ -327,7 +327,7 @@ public:
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("Adfs", "Ice2KProj");
-	ice2kui::german(app);
+	ice2kui::Session ice2kSession(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	mmc3::Window* w = new mmc3::Window(&app, TITLE, resico_fs_32, resico_fs_16, 1040, 660);

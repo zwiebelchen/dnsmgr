@@ -236,7 +236,7 @@ public:
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("Ipamgr", "Ice2KProj");
-	ice2kui::german(app);
+	ice2kui::Session ice2kSession(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	if (geteuid() == 0) { app.create(); ice2kui::error(app.getRootWindow(), MBOX_OK, TITLE, "Starten Sie das Programm als normaler Benutzer, nicht als root."); return 1; }

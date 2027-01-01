@@ -83,7 +83,7 @@ int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	if (int rc = haops::direct(argc, argv, haops::Dialog::Replica, "--storage-replica"); rc >= 0) return rc;
 	FXApp application("DiskMgmt", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	application.init(argc, argv);
 	new DiskMgmtWindow(&application);
 	application.create();

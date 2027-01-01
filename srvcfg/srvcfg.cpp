@@ -642,7 +642,7 @@ int main(int argc, char* argv[]) {
 		perror("servermgr");
 	}
 	FXApp application("SrvCfg", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	app = &application;
 	application.init(argc, argv);
 	// Ab Server 2003 heißt das Programm "Serververwaltung" und sieht anders aus.

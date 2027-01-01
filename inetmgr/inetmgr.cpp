@@ -1600,7 +1600,7 @@ long InetMgr::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("InetMgr", "Ice2KProj");
-	ice2kui::german(app);
+	ice2kui::Session ice2kSession(app);
 	app.init(argc, argv);
 	dialogTitle() = programTitle();
 	g_haveRoot = sysrun::run({ "true" }, true) == 0;

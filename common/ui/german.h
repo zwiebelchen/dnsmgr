@@ -2,7 +2,7 @@
 // (Datei öffnen/speichern, Ordner wählen, Suchen und Ersetzen).
 //
 //     FXApp app("Name", "Ice2KProj");
-//     ice2kui::german(app);
+//     ice2kui::Session ice2kSession(app);
 #ifndef ICE2K_UI_GERMAN_H
 #define ICE2K_UI_GERMAN_H
 
@@ -58,7 +58,21 @@ public:
 	}
 };
 
-inline void german(FXApp& app) { app.setTranslator(new German(&app)); }
+// Gehört in jedes Programm, direkt hinter die FXApp. Endet main, läuft der
+// Destruktor vor dem der FXApp: FOX löscht dort zuerst das Hauptfenster und
+// dann die Menüs. Ein Menübefehl mit Tastenkürzel meldet sich dabei aber noch
+// beim Hauptfenster ab, und das Programm stürzte beim Schließen ab.
+class Session {
+	FXApp& app;
+	struct Key : public FXMenuCommand { static void forget(FXMenuCommand* c) { c->*(&Key::acckey) = 0; } };
+	static void forget(FXWindow* w) {
+		if (FXMenuCommand* c = dynamic_cast<FXMenuCommand*>(w)) Key::forget(c);
+		for (FXWindow* c = w->getFirst(); c; c = c->getNext()) forget(c);
+	}
+public:
+	Session(FXApp& a) : app(a) { app.setTranslator(new German(&app)); }
+	~Session() { forget(app.getRootWindow()); }
+};
 
 } // namespace ice2kui
 #endif

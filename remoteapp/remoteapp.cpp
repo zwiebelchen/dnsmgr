@@ -855,7 +855,7 @@ long RemoteApp::onCommand(FXObject*, FXSelector sel, void*) {
 
 int main(int argc, char* argv[]) {
 	FXApp application("RemoteApp", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	application.init(argc, argv);
 	signal(SIGCHLD, SIG_DFL);
 	std::string out;

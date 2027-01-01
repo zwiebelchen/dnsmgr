@@ -161,7 +161,7 @@ public:
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("Sysvolmgr", "Ice2KProj");
-	ice2kui::german(app);
+	ice2kui::Session ice2kSession(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	mmc3::Window* w = new mmc3::Window(&app, TITLE, resico_sy_32, resico_sy_16, 1040, 600);

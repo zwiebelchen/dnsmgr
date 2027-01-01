@@ -147,7 +147,7 @@ long Services::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char** argv) {
 	remote::start(argc, argv);
 	FXApp application("Dienste", "ice2k");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	application.init(argc, argv);
 	new Services(&application);
 	application.create();

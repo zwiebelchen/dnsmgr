@@ -151,7 +151,7 @@ long EventViewer::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp application("EventVwr", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	app = &application;
 	application.init(argc, argv);
 	new EventViewer(&application);

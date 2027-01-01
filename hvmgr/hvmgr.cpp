@@ -872,7 +872,7 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("HvMgr", "Ice2KProj");
-	ice2kui::german(app);
+	ice2kui::Session ice2kSession(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	for (int i = 1; i < argc; i++) if (!strncmp(argv[i], "--connect=", 10)) return vmConnect(app, argv[i] + 10);

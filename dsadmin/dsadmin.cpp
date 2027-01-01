@@ -12390,7 +12390,7 @@ static std::string findDefaultGpoGuid(const DomainInfo& domain, const char* disp
 
 int main(int argc, char* argv[]) {
 	FXApp application("SecPol", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	app = &application;
 	application.init(argc, argv);
 
@@ -12457,7 +12457,7 @@ int main(int argc, char* argv[]) {
 
 int main(int argc, char* argv[]) {
 	FXApp application("Gpmc", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	app = &application;
 	application.init(argc, argv);
 	ice2kui::dialogTitle() = gpmc::TITLE;
@@ -12480,7 +12480,7 @@ int main(int argc, char* argv[]) {
 
 int main(int argc, char* argv[]) {
 	FXApp application("DsAdmin", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	app = &application;
 	application.init(argc, argv);
 

@@ -806,7 +806,7 @@ long TsAdmin::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp application("TsAdmin", "Ice2KProj");
-	ice2kui::german(application);
+	ice2kui::Session ice2kSession(application);
 	if (argc == 4 && strcmp(argv[1], "--message") == 0) {
 		application.init(argc, argv);
 		FXDialogBox dlg(&application, argv[2], DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,0,0, 16,16,14,12, 0,12);
