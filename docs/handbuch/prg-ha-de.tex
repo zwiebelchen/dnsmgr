@@ -20,40 +20,169 @@ Ausfallsicherheit ersetzt keine Sicherung. Löscht jemand einen Ordner, ist er a
 \end{achtung}
 
 \section{Ausfallsicherer Dateiserver}\label{sec:smbcluster}
-\steckbrief{Mehrere Server bieten dieselben Freigaben an. Fällt einer aus, arbeiten die Benutzer nach einer kurzen Pause weiter, auch mit offenen Dateien.}{\menuweg{Computerverwaltung}, dann \ui{Freigegebene Ordner\then SMB-Einstellungen...}, Zweig \ui{Dateiservercluster}}{compmgmt --smb-settings}{ab \prog{tools=srv12}}{Samba 4.25, CTDB, OCFS2 auf einer SAN-LUN}
-\shot[0.8]{smbcluster}{Zwei Server, ein Name}
-Mehrere Server bieten dieselben Freigaben unter einem Namen an. Fällt einer aus, übernimmt ein anderer. Offene Dateien bleiben offen; der Zugriff steht währenddessen still.
-
-\textbf{Sie brauchen:}
-\begin{itemize}
-\item mindestens zwei Server mit Debian 13, keine Domänencontroller; \prog{ice2k-cli} auf jedem
-\item eine SAN-LUN, die alle Server gleichzeitig sehen (in Proxmox im Format raw, nicht qcow2)
-\item je Server eine freie Adresse für Clients
-\item Clients ab Windows 8 oder Server 2012
-\end{itemize}
-\textbf{Einrichten:}
-\begin{enumerate}
-\item \ui{Dateiservercluster\then Dateiservercluster einrichten...}
-\item \ui{Server}: die anderen Server mit \ui{Hinzufügen...} über SSH aufnehmen.
-\item \ui{Samba 4.25}: \ui{Samba 4.25 installieren...}. Der Assistent trägt trixie-backports ein, sichert die Konfiguration nach \file{/var/backups/ice2k-samba} und kommentiert Einstellungen aus, die es nicht mehr gibt.
-\item \ui{Gemeinsamer Datenträger}: LUN wählen. Ein leerer Datenträger wird formatiert, ein vorhandenes OCFS2 übernommen.
-\item \ui{Zugriff für Clients}: Name und Adressen, z.\,B. \file{192.168.20.21/24}.
-\item \ui{Verhalten bei einem Ausfall}: 30 Sekunden passen meist. Die Zeit muss länger sein als ein Pfadwechsel im SAN, sonst starten gesunde Server neu.
-\item \ui{Domäne}: Konto angeben, das Computer aufnehmen darf.
-\item \ui{Jetzt prüfen}, dann \ui{Fertig stellen}. Nach einem Fehler beheben Sie die Ursache und drücken noch einmal \ui{Fertig stellen}.
-\item Unter \ui{Freigaben im Cluster} Freigaben anlegen oder bei vorhandenen \ui{Kontinuierliche Verfügbarkeit einschalten...} wählen.
-\end{enumerate}
-\shot[0.7]{smbcluster-assistent}{Zusammenfassung vor dem Einrichten}
-\begin{tab}{L{55mm}L{95mm}}{\textbf{Aufgabe} & \textbf{Weg}}
-Server aktualisieren oder neu starten & Auf diesem Server \ui{Wartung beginnen...}, danach \ui{Wartung beenden}. Laufende Kopien gehen weiter. \\\addlinespace
-Sehen, welche Clients geschützt sind & \ui{Verbundene Clients} \\\addlinespace
-\file{smb.conf} ändern & Auf einem beliebigen Server; die anderen übernehmen sie innerhalb einer Minute. \\\addlinespace
-Cluster von Hand übernehmen & Der Assistent schlägt die vorhandenen Angaben vor und behält die Daten. \\
+\steckbrief{Mehrere Server bieten dieselben Freigaben an. Fällt einer aus, arbeiten die Benutzer nach einer kurzen Pause weiter, auch mit offenen Dateien.}{\menuweg{Computerverwaltung}, links \ui{Computerverwaltung (Lokal)\then System}, \textbf{Rechtsklick} auf \ui{Freigegebene Ordner}\then \ui{SMB-Einstellungen...}, links \ui{Dateiservercluster}}{compmgmt --smb-settings}{alle Versionen}{Samba 4.25, CTDB, OCFS2 auf einer gemeinsamen Platte}
+\begin{firma}{Montag, 7.40 Uhr}
+\prog{srv2} will nach einem Update nicht mehr starten. Im Vertrieb öffnet niemand mehr ein Angebot. Danach beschließen Berg \& Kurz: Die Dateien bekommen zwei Server, \prog{datei1} und \prog{datei2}. Für die Benutzer heißt beides zusammen \prog{\textbackslash\textbackslash DATEIEN}.
+\end{firma}
+Diese Anleitung beginnt bei null und endet mit dem gezogenen Stecker. Planen Sie einen halben Tag.
+\begin{tab}{L{52mm}L{44mm}L{48mm}}{\textbf{Was} & \textbf{Im Beispiel} & \textbf{Ihre Angabe}}
+Server 1, feste Adresse & \prog{datei1}, 192.168.1.21 & \\
+Server 2, feste Adresse & \prog{datei2}, 192.168.1.22 & \\
+Name für die Benutzer & \prog{DATEIEN} & \\
+zwei freie Adressen dafür & 192.168.1.31 und .32 & \\
+gemeinsame Platte & 100 GB & \\
 \end{tab}
-\begin{warnbox}{Vor dem Einsatz testen}
-Die Übernahme offener Dateien ist in Samba 4.25 noch ein Versuch. ice2k hat sie mit zwei Knoten auf einem Rechner geprüft, nicht mit echtem SAN und nicht mit Windows. Schalten Sie jeden Server einmal hart aus, während Ihre Programme arbeiten und große Dateien kopieren, bevor Sie wichtige Daten darauf legen.
+Die vier Adressen dürfen \emph{nicht} im DHCP-Bereich liegen (Abschnitt~\ref{sec:dhcp}).
+
+\textbf{Warum vier Adressen?} .21 und .22 gehören fest den Servern. .31 und .32 sind die Adressen, die die Benutzer verwenden. Sie wandern: Fällt \prog{datei1} aus, bekommt \prog{datei2} beide.
+
+\subsection*{Schritt 1: Zwei virtuelle Computer anlegen}
+Den folgenden Schritt zweimal, für \prog{datei1} und \prog{datei2}:
+\begin{enumerate}
+\item Auf \prog{srv1} \menuweg{Hyper-V-Manager} öffnen (\prog{hvmgr}), links den Server anklicken, etwa \ui{PROXMOX}. Rechts \ui{Neuer virtueller Computer...}
+\item Name \prog{datei1}, Betriebssystem \ui{Linux}. Haben Sie mehrere Knoten, legen Sie \prog{datei1} auf den ersten und \prog{datei2} auf den zweiten.
+\item 4096~MB Arbeitsspeicher, 2 Prozessoren, 32~GB Festplatte, als Medium das ISO-Abbild von Debian~13. \ui{Fertig stellen}.
+\item Debian installieren, Rechnername \prog{datei1}, Domäne \prog{firma.example}. Beim \emph{root}-Kennwort nichts eintragen, dann darf Ihr Benutzer, hier \prog{admin}, \prog{sudo} verwenden. Bei der Softwareauswahl nur \emph{SSH-Server} und \emph{Standard-Systemwerkzeuge}. Kein Desktop.
+\end{enumerate}
+\begin{achtung}
+Nehmen Sie den normalen Kernel von Debian, kein fertiges \emph{Cloud}-Abbild. Dessen Kernel enthält kein OCFS2. Und nehmen Sie \textbf{nie} den Domänencontroller \prog{srv1} als Dateiserver im Cluster. Der Assistent lehnt ihn ab.
+\end{achtung}
+
+\subsection*{Schritt 2: Name und Adresse festlegen}
+Auf \emph{beiden} Servern anmelden (rechts \ui{Verbinden...} oder \prog{ssh admin@...}). Hier für \prog{datei1}, bei \prog{datei2} mit .22 und \prog{datei2}:
+\begin{enumerate}
+\item \prog{ip address} nennt den Namen der Netzwerkkarte, meist \prog{ens18}.
+\item \prog{sudo nano /etc/network/interfaces}, den Abschnitt der Karte ersetzen, mit \key{Strg+O}, \key{Eingabe}, \key{Strg+X} speichern:
+\begin{lstlisting}
+auto ens18
+iface ens18 inet static
+    address 192.168.1.21/24
+    gateway 192.168.1.1
+\end{lstlisting}
+\item \prog{sudo nano /etc/resolv.conf}: nur der Domänencontroller steht darin.
+\begin{lstlisting}
+search firma.example
+nameserver 192.168.1.10
+\end{lstlisting}
+\item \prog{sudo nano /etc/hosts}: Die Zeile mit \prog{127.0.1.1} ersetzen. Bleibt sie stehen, bricht der Assistent später ab.
+\begin{lstlisting}
+192.168.1.21   datei1.firma.example datei1
+\end{lstlisting}
+\item \prog{sudo reboot}
+\end{enumerate}
+Jetzt die Namen im DNS: auf \prog{srv1} \menuweg{DNS} öffnen (\prog{dnsmgr}), links \ui{srv1\then Forward-Lookupzonen}, \textbf{Rechtsklick} auf \ui{firma.example}\then \ui{Neuer Host...} Name \prog{datei1}, Adresse 192.168.1.21, \ui{Host hinzufügen}. Dasselbe für \prog{datei2}.
+
+\textbf{Testen:} auf \prog{srv1} \ui{Start\then Ausführen...}, \prog{cmd}: \prog{ping datei1} und \prog{ping datei2} antworten mit .21 und .22.
+
+\subsection*{Schritt 3: Domäne vorbereiten und Paket installieren}
+Auf \emph{beiden} Servern aus Abschnitt~\ref{sec:linuxclient} die Schritte 1, 2 und 4: Pakete, \file{smb.conf} und \file{nsswitch.conf}. Den Beitritt, Schritt~3 dort, lassen Sie aus. Den macht der Assistent unter dem gemeinsamen Namen.
+
+Danach von \prog{srv1} aus das Paket \prog{ice2k-cli} auf beide bringen. Es enthält den Teil, der auf den Dateiservern arbeitet:
+\begin{lstlisting}
+cd ~/dnsmgr
+for s in datei1 datei2; do
+  scp debs/ice2k-cli_*.deb admin@$s:/tmp/
+  ssh -t admin@$s 'sudo apt install -y /tmp/ice2k-cli_*.deb'
+done
+\end{lstlisting}
+
+\subsection*{Schritt 4: Die gemeinsame Festplatte anhängen}
+\begin{enumerate}
+\item Im Hyper-V-Manager beide Computer markieren (\key{Strg}-Taste), rechts \ui{Herunterfahren...}
+\item Rechts \ui{Gemeinsame Festplatte...}, neue Festplatte mit 100~GB, \ui{Fertig stellen}. Jeden Klick mit Bild zeigt Seite~\pageref{sec:sharedisk}.
+\item Beide starten.
+\end{enumerate}
+\textbf{Testen:} Auf beiden Servern zeigt \prog{lsblk -o NAME,SIZE,SERIAL} eine zweite Platte mit 100~GB und derselben Seriennummer. \textbf{Nicht formatieren.}
+
+Echte Server statt virtueller: Geben Sie im SAN dieselbe LUN für beide frei, bei zwei Wegen mit Multipath.
+
+\subsection*{Schritt 5: Den Assistenten öffnen}
+\begin{enumerate}
+\item Auf \prog{srv1} \menuweg{Computerverwaltung} öffnen (\prog{compmgmt}).
+\item Links \textbf{Rechtsklick} auf den obersten Eintrag \ui{Computerverwaltung (Lokal)}\then \ui{Verbindung mit anderem Computer herstellen...} Bei \ui{Anderen Computer} \prog{admin@datei1} eintragen, \ui{OK}. Der oberste Eintrag nennt jetzt \prog{datei1}.
+\item Links \ui{System} aufklappen, \textbf{Rechtsklick} auf \ui{Freigegebene Ordner}\then \ui{SMB-Einstellungen...}
+\shot[0.85]{dc-menue}{SMB-Einstellungen im Kontextmenü von Freigegebene Ordner}
+\item Im neuen Fenster links \ui{Dateiservercluster} anklicken, rechts daneben \ui{Dateiservercluster einrichten...}
+\shot[0.88]{dc-start}{Noch ist kein Cluster eingerichtet}
+\end{enumerate}
+
+\subsection*{Schritt 6: Der Assistent, Seite für Seite}
+\begin{enumerate}
+\item \ui{Vorbemerkungen}: \ui{Weiter}. Das Fenster \ui{Adresse von datei1} fragt, worüber sich die Server gegenseitig prüfen. 192.168.1.21 ist richtig, \ui{OK}. Haben die Server eine zweite Netzwerkkarte nur füreinander, nehmen Sie deren Adresse.
+\item \ui{Server}: \ui{Hinzufügen...}, bei \ui{Anderen Computer} \prog{admin@datei2}, \ui{OK}. Beim ersten Mal den Fingerabdruck bestätigen und das Kennwort eingeben. Adresse 192.168.1.22, \ui{OK}. Beide stehen in der Liste, \ui{Weiter}.
+\shot[0.45]{dc-verbinden}{Den zweiten Server angeben}
+\shot[0.72]{dc-server}{Beide Server sind aufgenommen}
+\item \ui{Samba 4.25}: \ui{Samba 4.25 installieren...} Das Fenster listet die Pakete auf, \ui{Installieren}. Danach erscheint es noch einmal für \prog{datei2}. Der Assistent trägt die Paketquelle \prog{trixie-backports} ein, sichert die Konfiguration nach \file{/var/backups/ice2k-samba} und installiert auch CTDB und die Werkzeuge für OCFS2. Stehen beide auf \ui{Bereit}, \ui{Weiter}.
+\shot[0.64]{dc-samba}{Was auf datei1 installiert wird}
+\shot[0.72]{dc-bereit}{Beide Server sind bereit}
+\item \ui{Gemeinsamer Datenträger}: Die Platte aus Schritt~4 steht da, 100~GB, \ui{Leer}. Anklicken. Den \ui{Ordner auf allen Servern} \file{/srv/cluster} lassen. \ui{Weiter}. \textbf{Der Assistent formatiert sie am Ende selbst mit OCFS2.} Steht bei \ui{Inhalt} \ui{Enthält Daten}, ist es vielleicht die falsche Platte. Dann müssen Sie ihren Namen eintippen, bevor es weitergeht.
+\shot[0.72]{dc-platte}{Nur Platten, die beide Server sehen}
+\item \ui{Zugriff für Clients}: Name \prog{DATEIEN}. Bei den Adressen zwei Zeilen: \prog{192.168.1.31/24} und \prog{192.168.1.32/24}. \ui{Netzwerkverbindung} ist die Karte, hier \prog{ens18}. \ui{Weiter}.
+\shot[0.72]{dc-clients}{Name und wandernde Adressen}
+\item \ui{Verhalten bei einem Ausfall}: Die Vorgaben passen. \ui{Weiter}.
+\begin{longtab}{L{46mm}L{100mm}}{\textbf{Feld} & \textbf{Bedeutung}}
+\ui{Name des Clusters (intern)} & sieht kein Benutzer. Später nicht mehr änderbar, er steht auch auf der Platte. \\\addlinespace
+\ui{Ausfall erkennen nach} & So lange warten die anderen nach einem Absturz. 30~Sekunden sind richtig, wenn die Platte über ein SAN mit zwei Wegen kommt. Ohne Multipath gehen auch 14. Zu kurz ist gefährlich: Ein kurzer Aussetzer des SAN startet dann gesunde Server neu. Über 60~Sekunden geben Windows-Clients offene Dateien auf. \\\addlinespace
+\ui{Offene Dateien überstehen} & \ui{auch den Ausfall aller Server} ist sicherer, \ui{den Ausfall einzelner Server} schneller \\
+\end{longtab}
+\shot[0.72]{dc-ausfall}{Die Vorgaben passen meist}
+\item \ui{Domäne}: \prog{Administrator} und das Kennwort der Domäne. Sind die Felder grau, fehlt auf \prog{datei1} die \file{smb.conf} aus Schritt~3. \ui{Weiter}.
+\shot[0.72]{dc-domaene}{Ein Konto, das Computer aufnehmen darf}
+\item \ui{Bestätigung}: Alles lesen, vor allem \ui{WIRD FORMATIERT}. Den Haken \ui{Auf die Dateien wird nur über SMB zugegriffen ...} setzen. \ui{Jetzt prüfen} muss \ui{Alle Server sind bereit} melden. Dann \ui{Fertig stellen}. Es dauert einige Minuten.
+\shot[0.72]{dc-pruefen}{Erst prüfen, dann fertig stellen}
+\end{enumerate}
+Bricht der Assistent ab, nennt er den Server und den Grund. Ursache beheben, \ui{Fertig stellen} noch einmal. Was schon erledigt ist, macht er nicht doppelt, und formatiert wird kein zweites Mal.
+
+\textbf{Erfolg:} Beide Server stehen auf \ui{Online}, jeder ist für eine der Adressen .31 und .32 zuständig.
+\shot[0.88]{dc-status}{Der Cluster läuft}
+
+\subsection*{Schritt 7: Eine Freigabe anlegen}
+\begin{enumerate}
+\item Im selben Fenster links \ui{Dateiservercluster\then Freigaben im Cluster} anklicken, rechts \ui{Neue Freigabe...}
+\item Name \prog{Vertrieb}, Gruppe \prog{Vertrieb}, \ui{OK}. Die Gruppe muss es in der Domäne schon geben.
+\shot[0.5]{dc-freigabe}{Der Ordner entsteht auf der gemeinsamen Platte}
+\item In der Liste steht bei \ui{Kontinuierlich verfügbar} ein \ui{Ja}. Nur dann überstehen offene Dateien einen Ausfall.
+\shot[0.85]{dc-freigaben}{Kontinuierlich verfügbar: Ja}
+\end{enumerate}
+Haben Sie auf \prog{datei1} schon eine Freigabe, kopieren Sie ihren Ordner nach \file{/srv/cluster}, passen den Pfad an und wählen hier \textbf{Rechtsklick}\then \ui{Kontinuierliche Verfügbarkeit einschalten...}
+
+Zum Schluss \prog{V:} umstellen: In der Gruppenrichtlinie \prog{Laufwerke Vertrieb} (Abschnitt~\ref{sec:laufwerke}) den Pfad auf \prog{\textbackslash\textbackslash DATEIEN\textbackslash Vertrieb} ändern. Benutzer verwenden immer \prog{DATEIEN}, nie \prog{datei1}.
+
+\subsection*{Schritt 8: Den Ausfall testen}
+Machen Sie das \textbf{vor} dem ersten echten Arbeitstag, am Windows-Computer mit Claras Konto.
+\begin{enumerate}
+\item PowerShell öffnen: \prog{Get-SmbConnection | select ServerName,ShareName,ContinuouslyAvailable}. Bei \prog{Vertrieb} muss \prog{True} stehen.
+\item Auf \prog{srv1} im Fenster \ui{SMB-Einstellungen} links \ui{Verbundene Clients}: Claras Computer steht in der Liste, hinten \ui{Ja}.
+\shot[0.85]{dc-verbunden}{Wer ist verbunden und geschützt?}
+\item \textbf{Wartung:} Clara kopiert eine große Datei nach \prog{V:}. Links \ui{Dateiservercluster}, rechts \ui{Wartung beginnen...}, \ui{Ja}. Die Kopie stockt höchstens ein paar Sekunden und läuft weiter. Alle Adressen liegen jetzt bei \prog{datei2}. Danach \ui{Wartung beenden}.
+\shot[0.88]{dc-wartung}{datei1 ist in Wartung, datei2 bedient beide Adressen}
+\item \textbf{Stromausfall:} Clara kopiert noch einmal. Im Hyper-V-Manager \prog{datei1} anklicken, rechts \ui{Ausschalten...} Das ist wie Stecker ziehen. Die Kopie steht etwa 30~Sekunden still und läuft dann weiter.
+\item \textbf{Ist die Datei heil?} In der Eingabeaufforderung für Original und Kopie: \prog{certutil -hashfile DATEI SHA256}. Beide Zeilen müssen gleich sein.
+\item \prog{datei1} wieder starten und warten, bis er \ui{Online} ist. Dann dasselbe mit \prog{datei2}.
+\end{enumerate}
+\begin{warnbox}{Ehrlich gesagt}
+Die Übernahme offener Dateien ist in Samba 4.25 noch ein Versuch. ice2k hat sie mit zwei Knoten auf einem Rechner geprüft, nicht mit echtem SAN, nicht mit Windows und nicht auf einem echten Proxmox. Deshalb ist Schritt~8 Pflicht. Ein Cluster ersetzt außerdem keine Sicherung: Was jemand löscht, ist auf beiden Servern weg.
 \end{warnbox}
-Kontinuierlich verfügbare Freigaben nur über SMB verwenden, nicht über NFS oder lokale Programme. Das SAN selbst muss redundant sein. Einzelheiten: \file{common/haops/SMB.md}.
+
+\subsection*{Wenn etwas nicht klappt}
+\begin{longtab}{L{64mm}L{84mm}}{\textbf{Meldung} & \textbf{Lösung}}
+\ui{Kein Datenträger ist auf allen Servern sichtbar} & Schritt~4 wiederholen, beide Server ganz aus- und einschalten, \ui{Neu einlesen} \\\addlinespace
+\ui{Der Name datei1 zeigt in /etc/hosts auf 127.0.x.1} & Schritt~2, Zeile in \file{/etc/hosts} ersetzen \\\addlinespace
+\ui{Der Kernel enthält kein OCFS2} & \prog{sudo apt install linux-image-amd64}, Cloud-Kernel entfernen, neu starten \\\addlinespace
+\ui{Das Paket ice2k-cli ist hier nicht installiert} & Schritt~3, Paket installieren \\\addlinespace
+\ui{Die Clientadresse ... wird schon verwendet} & eine freie nehmen, auch außerhalb des DHCP-Bereichs \\\addlinespace
+\ui{Die Gruppe ... gibt es auf diesem Server nicht} & \prog{getent group vertrieb} muss etwas ausgeben. Sonst fehlt \prog{winbind} in \file{/etc/nsswitch.conf}. \\\addlinespace
+\prog{ContinuouslyAvailable} ist \prog{False} & Laufwerk trennen und neu verbinden, oder neu anmelden. Alte Verbindungen merken die Änderung nicht. \\\addlinespace
+Ein Server startet von selbst neu & Er hat die gemeinsame Platte zu lange nicht erreicht. Das ist Absicht und schützt die Daten. SAN und Netz prüfen. \\
+\end{longtab}
+
+\subsection*{Im Alltag}
+\begin{tab}{L{55mm}L{95mm}}{\textbf{Aufgabe} & \textbf{Weg}}
+Server aktualisieren oder neu starten & Im Fenster \ui{SMB-Einstellungen} für \emph{diesen} Server links \ui{Dateiservercluster}, \ui{Wartung beginnen...}, aktualisieren, neu starten, \ui{Wartung beenden}. Erst danach der andere. \\\addlinespace
+\file{smb.conf} ändern & auf einem beliebigen Server; die anderen übernehmen sie innerhalb einer Minute \\\addlinespace
+Einen von Hand gebauten Cluster übernehmen & Der Assistent schlägt dessen Angaben vor und behält die Daten. \\
+\end{tab}
+Kontinuierlich verfügbare Freigaben nur über SMB verwenden, nicht über NFS oder lokale Programme. Einzelheiten: \file{common/haops/SMB.md}.
 
 \subsection*{Was beim Ausfall passiert}
 \begin{enumerate}
@@ -72,15 +201,6 @@ Bei einer Wartung entfällt das Warten. Gemessen mit zwei Knoten auf einem Rechn
 \ui{Neue Freigabe...} & Ordner auf dem gemeinsamen Datenträger, gleich ausfallsicher \\
 \ui{Kontinuierliche Verfügbarkeit einschalten...} & für eine vorhandene Freigabe \\
 \end{longtab}
-
-\subsection*{Client und Test}
-Clients verwenden den Namen des Clusters: \prog{\textbackslash\textbackslash DATEIEN\textbackslash Vertrieb}, nie den eines einzelnen Servers.
-\begin{enumerate}
-\item PowerShell am Client: \prog{Get-SmbConnection | select ShareName,ContinuouslyAvailable} muss \prog{True} zeigen.
-\item Eine große Datei kopieren, währenddessen \ui{Wartung beginnen...}. Der Balken stockt kurz.
-\item Dasselbe, aber dem Server hart den Strom nehmen. Danach die Kopie mit dem Original vergleichen: \prog{certutil -hashfile DATEI SHA256}.
-\item Den Server wieder einschalten und warten, bis er \ui{Online} zeigt. Erst dann den anderen testen.
-\end{enumerate}
 
 \section{Speicherreplikat (Datenträgerverwaltung)}\label{sec:replikat}
 \steckbrief{Spiegelt ein Volume laufend auf einen zweiten Server, ohne SAN.}{\menuweg{Computerverwaltung}, dann \ui{Datenspeicher\then Datenträgerverwaltung}, \ui{Vorgang\then Speicherreplikat...}}{diskmgmt --storage-replica}{ab \prog{tools=srv16}}{DRBD 9}

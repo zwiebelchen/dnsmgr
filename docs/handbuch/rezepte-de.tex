@@ -338,7 +338,7 @@ Schritt für Schritt in Abschnitt~\ref{sec:vorversionen}. Die Daten müssen auf 
 \end{enumerate}
 
 \rezept{Dateien sollen beim Ausfall eines Servers offen bleiben}
-Ausfallsicherer Dateiserver, Abschnitt~\ref{sec:smbcluster}. Sie brauchen ein SAN und zwei Server. Ohne SAN: DFS mit zwei Zielen; dann bleiben die Dateien erreichbar, aber offene gehen verloren.
+Ausfallsicherer Dateiserver. Abschnitt~\ref{sec:smbcluster} führt in acht Schritten von zwei leeren virtuellen Computern bis zum Ausfalltest. Sie brauchen zwei Server und eine gemeinsame Platte. Ohne SAN: DFS mit zwei Zielen; dann bleiben die Dateien erreichbar, aber offene gehen verloren.
 
 \rezept{Von einem alten Server umziehen}
 \begin{enumerate}
@@ -422,6 +422,16 @@ Vertrauensstellung, Abschnitt~\ref{sec:domadmin}. Danach fremde Gruppen in eine 
 \item Der Domäne beitreten (Abschnitt~\ref{sec:linuxclient}).
 \item In die Sicherung aufnehmen. \textbf{Das wird gern vergessen.}
 \end{enumerate}
+
+\rezept{Zwei virtuelle Server sollen dieselbe Festplatte benutzen}
+\begin{enumerate}
+\item \prog{srv1}, \menuweg{Hyper-V-Manager}, links den Server anklicken, etwa \ui{PROXMOX}.
+\item Beide Computer mit gedrückter \key{Strg}-Taste markieren, rechts \ui{Herunterfahren...}
+\item Rechts \ui{Gemeinsame Festplatte...}, Speicher und Größe wählen, \ui{Fertig stellen}, beide starten.
+\item \textbf{Test:} \prog{lsblk -o NAME,SIZE,SERIAL} zeigt auf beiden dieselbe Seriennummer.
+\item Mit einem Clusterdateisystem formatieren. Für einen Dateiserver macht das der Assistent aus Abschnitt~\ref{sec:smbcluster}.
+\end{enumerate}
+Mit Bildern: Seite~\pageref{sec:sharedisk}.
 
 \rezept{Updates einspielen, ohne dass es jemand merkt}
 \begin{enumerate}
