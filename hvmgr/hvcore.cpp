@@ -197,6 +197,8 @@ static bool readDom(const xml::Node& d, Config& c) {
 			k.bus = x.attr("target", "bus");
 			k.dev = x.attr("target", "dev");
 			if (const xml::Node* s = x.find("source")) for (const char* a : { "file", "dev", "dir", "volume", "name" }) if (k.path.empty()) k.path = s->attr(a);
+			k.shared = x.find("shareable") != NULL;
+			k.serial = x.value("serial");
 			c.disks.push_back(k);
 			ordered(x, k.kind == Disk::DVD ? "cdrom" : k.kind == Disk::FLOPPY ? "fd" : "hd");
 		} else if (x.name == "interface") {
@@ -253,6 +255,9 @@ static void writeDisk(xml::Node& x, const Disk& k, const std::string& format) {
 	xml::Node& t = x.get("target");
 	if (t.attr("dev") != k.dev || t.attr("bus") != k.bus) { x.drop("address"); t.set("dev", k.dev); t.set("bus", k.bus); }
 	if (k.kind == Disk::DVD && !x.find("readonly")) x.add("readonly");
+	// Ohne Zwischenspeicher, sonst sieht ein Computer nicht, was der andere schreibt
+	if (k.shared && !x.find("shareable")) { x.add("shareable"); x.get("driver").set("cache", "none"); x.get("driver").set("type", "raw"); }
+	if (!k.serial.empty() && x.value("serial") != k.serial) x.get("serial").setText(k.serial);
 }
 
 static void writeNic(xml::Node& x, const Nic& n) {
@@ -1787,6 +1792,165 @@ bool Proxmox::alloc(const std::string& node, const std::string& storage, const s
 	return true;
 }
 bool Proxmox::freeVolume(const std::string& node, const std::string& v, std::string& e) { Args a; return onNode(node, { "pvesm", "free", v }, a, e) && command(a, e); }
+
+// ---------------------------------------------------------------------
+// Gemeinsame Festplatten
+// ---------------------------------------------------------------------
+const char* const SHARED = "shared-";
+// Startet QEMU zwei Computer mit derselben Platte auf einem Server, lehnt es
+// den zweiten ab ("Failed to get write lock"). share-rw erlaubt es. Als -global
+// und nicht für die eine Platte (-set device.scsi1...): Sonst startet der
+// Computer nicht mehr, sobald jemand die Platte entfernt.
+static const char* const SHARE_RW = "-global scsi-hd.share-rw=on";
+
+std::string owner(const std::string& volume) {
+	const size_t c = volume.find(':');
+	if (c == std::string::npos || starts(volume, "/")) return "";
+	for (const char* pre : { "vm-", "base-" }) {
+		for (size_t p = volume.find(pre, c); p != std::string::npos; p = volume.find(pre, p + 1)) {
+			if (volume[p - 1] != ':' && volume[p - 1] != '/') continue;
+			const size_t a = p + strlen(pre), b = volume.find('-', a);
+			if (b != std::string::npos && b > a && volume.find_first_not_of("0123456789", a) == b) return volume.substr(a, b - a);
+		}
+	}
+	return "";
+}
+
+PveConf sharePve(const PveConf& c, const std::string& key, const std::string& volume, const std::string& serial) {
+	PveConf n = c;
+	const auto i = c.find(key);
+	PveProp p(i == c.end() ? "" : i->second);
+	p.set("", volume);
+	p.set("cache", "");                          // Vorgabe: kein Zwischenspeicher
+	p.set("serial", serial);
+	p.set("backup", "0");                        // eine laufend von zwei Seiten beschriebene Platte sichert man im Gast
+	if (starts(volume, "/")) p.set("shared", "1");   // Gerät: auf allen Knoten dasselbe
+	n[key] = p.str();
+	const auto a = c.find("args");
+	if (a == c.end() || a->second.find("share-rw=on") == std::string::npos) n["args"] = (a == c.end() || a->second.empty() ? "" : a->second + " ") + SHARE_RW;
+	bool scsi = false;
+	for (auto& x : c) scsi = scsi || numbered(x.first, "scsi");
+	if (!scsi && !c.count("scsihw")) n["scsihw"] = "virtio-scsi-single";
+	return n;
+}
+
+bool parseLuns(const std::string& text, std::vector<Lun>& out) {
+	std::map<std::string, Lun> by;               // echtes Gerät -> Platte; der Multipath-Name steht zuerst
+	out.clear();
+	for (auto& l : lines(text)) {
+		std::vector<std::string> f;
+		std::string cur;
+		for (char c : l + "|") if (c == '|') { f.push_back(trim(cur)); cur.clear(); } else cur += c;
+		if (f.size() < 4 || !starts(f[0], "/dev/") || by.count(f[1])) continue;
+		Lun u;
+		u.path = f[0]; u.size = atof(f[2].c_str()); u.model = f[3];
+		if (u.size <= 0) continue;
+		by[f[1]] = u;
+		out.push_back(u);
+	}
+	return true;
+}
+Args lunCommand() {
+	// Nur ganze Platten ohne Partitionen und ohne Inhalt. OCFS2 ist erlaubt: So
+	// kommt ein weiterer Server an einen vorhandenen Cluster.
+	return { "sh", "-c", "for l in /dev/disk/by-id/dm-uuid-mpath-* /dev/disk/by-id/wwn-*; do [ -b \"$l\" ] || continue; case $l in *-part*) continue;; esac; "
+		"[ \"$(lsblk -nro NAME \"$l\" | wc -l)\" = 1 ] || continue; f=$(lsblk -dnro FSTYPE \"$l\"); [ -z \"$f\" ] || [ \"$f\" = ocfs2 ] || continue; "
+		"[ -z \"$(blkid -p -s PTTYPE -o value \"$l\" 2>/dev/null)\" ] || continue; "
+		"echo \"$l|$(readlink -f \"$l\")|$(lsblk -dnbro SIZE \"$l\")|$(lsblk -dnro MODEL \"$l\" | sed 's/\\\\x20/ /g')\"; done" };
+}
+bool Proxmox::luns(const std::string& node, std::vector<Lun>& out, std::string& e) { Args a; std::string o; return onNode(node, lunCommand(), a, e) && command(a, o, e) && parseLuns(o, out); }
+bool Libvirt::luns(std::vector<Lun>& out, std::string& e) { std::string o; return command(lunCommand(), o, e) && parseLuns(o, out); }
+
+bool Proxmox::borrowers(const Vm& vm, std::vector<std::string>& names, std::string& e) {
+	const std::string id = vm.id.substr(vm.id.find('/') + 1);
+	std::vector<Vm> all;
+	names.clear();
+	if (!list(all, e)) return false;
+	for (auto& v : all) if (v.id != vm.id) {
+		PveConf c;
+		if (!conf(v, c, e)) return false;
+		for (auto& x : c) if ((isDisk(x.first) || numbered(x.first, "unused")) && owner(PveProp(x.second).get("")) == id) { names.push_back(v.name); break; }
+	}
+	return true;
+}
+
+bool Proxmox::share(const std::vector<Vm>& vms, SharedDisk& d, std::vector<std::string>& done, std::string& e) {
+	std::vector<PveConf> c(vms.size());
+	done.clear();
+	for (size_t i = 0; i < vms.size(); i++) if (!conf(vms[i], c[i], e)) { e = vms[i].name + ": " + e; return false; }
+	// Wer hat die Platte schon? Sonst derselbe Anschluss bei allen, das hilft beim Nachsehen
+	std::vector<std::string> key(vms.size());
+	if (!d.volume.empty()) for (size_t i = 0; i < vms.size(); i++) for (auto& x : c[i]) if (isDisk(x.first) && PveProp(x.second).get("") == d.volume) {
+		if (!numbered(x.first, "scsi")) { e = vms[i].name + ": Die Festplatte hängt an " + x.first + ". Gemeinsame Festplatten müssen am SCSI-Anschluss hängen."; return false; }
+		key[i] = x.first;
+		const std::string s = PveProp(x.second).get("serial");
+		if (!s.empty()) d.serial = s;            // schon vergeben: dabei bleiben
+	}
+	std::string same;
+	for (int n = 1; n < 31 && same.empty(); n++) { bool ok = true; for (auto& x : c) ok = ok && !x.count("scsi" + std::to_string(n)); if (ok) same = "scsi" + std::to_string(n); }
+	for (auto& k : key) if (!k.empty()) { bool ok = true; for (size_t i = 0; i < c.size(); i++) ok = ok && (!key[i].empty() || !c[i].count(k)); if (ok) same = k; break; }
+	for (size_t i = 0; i < vms.size(); i++) if (key[i].empty()) {
+		key[i] = same.empty() ? freeKey(c[i], "scsi") : same;
+		if (key[i].empty()) { e = vms[i].name + ": Am SCSI-Anschluss ist kein Platz mehr frei."; return false; }
+	}
+	for (size_t i = 0; i < vms.size(); i++) {
+		const bool fresh = d.volume.empty();
+		PveConf n = sharePve(c[i], key[i], fresh ? d.storage + ":" + std::to_string(d.gb) : d.volume, d.serial);
+		if (fresh) { PveProp p(n[key[i]]); p.set("format", "raw"); n[key[i]] = p.str(); }
+		std::vector<std::string> wait;
+		if (!apply(vms[i], c[i], n, wait, e)) { e = vms[i].name + ": " + e; return false; }
+		done.push_back(vms[i].name);
+		if (fresh) {
+			PveConf now;
+			if (!conf(vms[i], now, e)) return false;
+			d.volume = PveProp(now[key[i]]).get("");
+			if (owner(d.volume).empty()) { d.volume.clear(); e = "Proxmox hat die neue Festplatte nicht bestätigt (" + key[i] + ")."; return false; }
+		}
+	}
+	return true;
+}
+
+bool Libvirt::share(const std::vector<Vm>& vms, SharedDisk& d, std::vector<std::string>& done, std::string& e) {
+	std::vector<Config> c(vms.size());
+	done.clear();
+	for (size_t i = 0; i < vms.size(); i++) {
+		if (!config(vms[i].id, c[i], e)) { e = vms[i].name + ": " + e; return false; }
+		for (auto& k : c[i].disks) if (!d.volume.empty() && k.path == d.volume && !k.serial.empty()) d.serial = k.serial;
+	}
+	if (d.volume.empty()) {
+		std::string o;
+		e = checkPath(d.storage);
+		if (!e.empty()) return false;
+		if (run({ "test", "-e", d.storage }, o, o, NULL) == 0) { e = "Die Datei \"" + d.storage + "\" gibt es bereits."; return false; }
+		if (!command({ "sh", "-c", "umask 077; exec \"$@\"", "sh", "qemu-img", "create", "-q", "-f", "raw", "-o", "preallocation=falloc", "--", d.storage, std::to_string(d.gb) + "G" }, e)) {
+			std::string x;
+			command({ "rm", "-f", "--", d.storage }, x);
+			return false;
+		}
+		d.volume = d.storage;
+	} else if (!starts(d.volume, "/dev/")) {
+		ImageInfo i;
+		if (!imageInfo(d.volume, i, e)) return false;
+		if (i.format != "raw") { e = "Die Datei hat das Format " + i.format + ". Gemeinsam benutzen lässt sich nur das Format raw."; return false; }
+	}
+	for (size_t i = 0; i < vms.size(); i++) {
+		Config n = c[i];
+		Disk* k = NULL;
+		for (auto& x : n.disks) if (x.path == d.volume) k = &x;
+		if (!k) {
+			Disk x;
+			x.bus = "scsi"; x.path = d.volume; x.dev = freeDev(n, "scsi", 0);
+			if (x.dev.empty()) { e = vms[i].name + ": Am SCSI-Anschluss ist kein Platz mehr frei."; return false; }
+			n.disks.push_back(x);
+			k = &n.disks.back();
+		}
+		k->shared = true;
+		k->serial = d.serial;
+		if (!save(c[i], n, false, e)) { e = vms[i].name + ": " + e; return false; }
+		done.push_back(vms[i].name);
+	}
+	return true;
+}
 
 void fromPve(const PveConf& p, Config& c) {
 	auto get = [&](const char* k) { const auto i = p.find(k); return i == p.end() ? std::string() : i->second; };

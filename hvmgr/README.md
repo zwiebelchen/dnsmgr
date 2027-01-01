@@ -30,6 +30,10 @@ nachempfunden, die Symbole selbst gezeichnet.
   Kopie auf demselben Server, auch im laufenden Betrieb, bei QEMU/KVM und Proxmox
 - **Verschieben** auf einen anderen Server: QEMU/KVM nach QEMU/KVM im laufenden
   Betrieb oder ausgeschaltet, QEMU/KVM nach Proxmox und zurück
+- **Gemeinsame Festplatte**: dieselbe Platte an mehrere Computer, für Cluster (OCFS2); neu,
+  vorhanden oder direkt eine LUN, bei QEMU/KVM (`<shareable/>`) und Proxmox (`serial=`,
+  `backup=0`, `args: -global scsi-hd.share-rw=on`, sonst lehnt QEMU den zweiten Computer auf
+  demselben Knoten ab). Löschen ist gesperrt, solange andere die Platte mitbenutzen
 - **Replikation** auf einen zweiten Server, geplantes Failover
 - mehrere Computer zugleich markieren und starten, ausschalten, löschen ...
 - **Verbindung mit virtuellem Computer**: eigenes Fenster mit Bildschirm,

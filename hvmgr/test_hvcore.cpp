@@ -259,6 +259,54 @@ int main(int argc, char* argv[]) {
 		z = hv::readMove("drive-scsi0: transferred 1.2 GiB of 32.0 GiB (3.75%) in 10s\n2026-12-28 13:20:02 ERROR: migration aborted (duration 00:00:01): no space\nTASK ERROR: migration aborted\n\"UPID:x\"\nICE2K-GRUND migration aborted\nICE2K-FEHLER\n");
 		ok(z.done && !z.ok && z.error == "ERROR: migration aborted (duration 00:00:01): no space" && z.percent == 3, "Fehler beim Verschieben", z.error);
 	}
+	{	// Gemeinsame Festplatten
+		ok(hv::owner("san:vm-101-disk-1") == "101" && hv::owner("nfs:101/vm-101-disk-0.raw") == "101" && hv::owner("/dev/mapper/vm-1-x").empty() && hv::owner("san:abc").empty() && hv::owner("none").empty(), "Besitzer eines Volumes");
+		hv::PveConf c = { { "scsi0", "san:vm-7-disk-0,size=32G" }, { "scsi1", "san:vm-7-disk-1,cache=writeback,size=9G" }, { "args", "-foo" } };
+		hv::PveConf n = hv::sharePve(c, "scsi1", "san:vm-7-disk-1", "shared-1");
+		ok(n["scsi1"] == "san:vm-7-disk-1,size=9G,serial=shared-1,backup=0" && n["args"] == "-foo -global scsi-hd.share-rw=on" && n["scsi0"] == c["scsi0"], "Proxmox: teilen", n["scsi1"] + " " + n["args"]);
+		ok(hv::sharePve(n, "scsi1", "san:vm-7-disk-1", "shared-1") == n, "Proxmox: zweimal teilen ändert nichts");
+		n = hv::sharePve({}, "scsi1", "/dev/disk/by-id/wwn-1", "s");
+		ok(n["scsi1"] == "/dev/disk/by-id/wwn-1,serial=s,backup=0,shared=1" && n["scsihw"] == "virtio-scsi-single", "Proxmox: LUN teilen", n["scsi1"]);
+		std::map<std::string, std::string> cfg = { { "pve1/101", "{\"scsi0\":\"san:vm-101-disk-0\"}" }, { "pve2/102", "{\"scsi0\":\"san:vm-102-disk-0\",\"scsi1\":\"san:vm-102-disk-1\"}" } };
+		std::vector<std::string> did;
+		bool refuse = false;
+		hv::Proxmox q([&](const hv::Args& a, std::string& o, std::string& e, const std::string*) {
+			if (a[2] == "/cluster/resources") { o = "[{\"vmid\":101,\"name\":\"a\",\"node\":\"pve1\",\"type\":\"qemu\",\"status\":\"stopped\"},{\"vmid\":102,\"name\":\"b\",\"node\":\"pve2\",\"type\":\"qemu\",\"status\":\"stopped\"}]"; return 0; }
+			const std::string k = a[2].find("/102/") != std::string::npos ? "pve2/102" : "pve1/101";
+			if (a[1] == "get" && a[2].find("/config") != std::string::npos) o = cfg[k];
+			if (a[1] == "create") {
+				if (refuse && k == "pve2/102") { e = "nein"; return 2; }
+				std::string t = k;
+				for (size_t i = 3; i + 1 < a.size(); i += 2) { t += " " + a[i] + "=" + a[i + 1]; if (a[i] == "--scsi2" && k == "pve1/101") cfg[k] = "{\"scsi0\":\"san:vm-101-disk-0\",\"scsi2\":\"san:vm-101-disk-1,size=5G,serial=shared-x\"}"; }
+				did.push_back(t);
+			}
+			return 0;
+		});
+		std::vector<hv::Vm> two(2);
+		two[0].id = "pve1/101"; two[0].node = "pve1"; two[0].name = "a"; two[1].id = "pve2/102"; two[1].node = "pve2"; two[1].name = "b";
+		hv::SharedDisk sd;
+		sd.storage = "san"; sd.gb = 5; sd.serial = "shared-x";
+		std::vector<std::string> done;
+		std::string e;
+		refuse = true;
+		ok(!q.share(two, sd, done, e) && done.size() == 1 && sd.volume == "san:vm-101-disk-1" && e == "b: nein", "Proxmox: zweiter scheitert", e);
+		refuse = false;
+		did.clear();
+		ok(q.share(two, sd, done, e) && done.size() == 2 && !did.empty() && did.back().find("pve2/102 ") == 0 && did.back().find("--scsi2=san:vm-101-disk-1,") != std::string::npos, "Proxmox: noch einmal, ohne neue Festplatte", did.empty() ? e : did.back());
+		cfg["pve2/102"] = "{\"scsi2\":\"san:vm-101-disk-1,size=5G\"}";
+		ok(q.borrowers(two[0], done, e) && done == std::vector<std::string>({ "b" }) && q.borrowers(two[1], done, e) && done.empty(), "Proxmox: wer benutzt sie mit?");
+		std::vector<hv::Lun> lu;
+		hv::parseLuns("/dev/disk/by-id/dm-uuid-mpath-36|/dev/dm-3|1099511627776|Unity SAN\n/dev/disk/by-id/wwn-36|/dev/dm-3|1099511627776|\n/dev/disk/by-id/wwn-5|/dev/sdb|0|x\n", lu);
+		ok(lu.size() == 1 && lu[0].path.find("mpath") != std::string::npos && lu[0].model == "Unity SAN", "LUNs: jede nur einmal");
+		hv::Config k;
+		hv::readConfig("<domain type='kvm'><name>x</name><memory>1</memory><vcpu>1</vcpu><devices/></domain>", k);
+		hv::Disk h;
+		h.bus = "scsi"; h.dev = "sda"; h.path = "/srv/g.raw"; h.shared = true; h.serial = "shared-1";
+		k.disks.push_back(h);
+		const std::string t = hv::writeConfig(k);
+		hv::Config z;
+		ok(t.find("<shareable/>") != std::string::npos && t.find("cache='none'") != std::string::npos && t.find("<serial>shared-1</serial>") != std::string::npos && hv::readConfig(t, z) && z.disks.size() == 1 && z.disks[0].shared && z.disks[0].serial == "shared-1" && hv::writeConfig(z) == t, "QEMU/KVM: teilen", t);
+	}
 	{	// Klonen
 		ok(hv::cloneCommands(v[1], "105", "web-Kopie", "", false) == std::vector<hv::Args>({ { "pvesh", "create", "/nodes/pve1/qemu/100/clone", "--newid", "105", "--name", "web-Kopie", "--full", "1" } }), "Proxmox: klonen");
 		const std::vector<hv::Args> k = hv::cloneCommands(v[1], "105", "x", "san", true);

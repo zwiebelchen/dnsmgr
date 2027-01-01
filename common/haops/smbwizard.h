@@ -130,7 +130,7 @@ class ClusterWizard : public ice2kui::Wizard08 {
 			disk->appendItem(ice2kui::fx(worker::str(d, "name") + "\t" + size(d) + "\t" + (fs.empty() ? "Leer" : fs == "ocfs2" ? "OCFS2 (wird übernommen)" : "Enthält Daten: " + fs) + "\t" + worker::str(d, "path")));
 		}
 		if (!disks.empty()) disk->selectRow(0);
-		notes->setText(mmc3::wrap(disks.empty() ? "Kein Datenträger ist auf allen Servern sichtbar. Verbinden Sie dieselbe SAN-LUN mit allen Servern (in Proxmox als Datenträger im Format raw, nicht qcow2, mit derselben Seriennummer), und drücken Sie \"Neu einlesen\"." : "Aufgeführt sind nur Datenträger, die alle Server sehen.", 480));
+		notes->setText(mmc3::wrap(disks.empty() ? "Kein Datenträger ist auf allen Servern sichtbar. Verbinden Sie dieselbe SAN-LUN mit allen Servern (virtuelle Computer: Hyper-V-Manager, \"Gemeinsame Festplatte...\"), und drücken Sie \"Neu einlesen\"." : "Aufgeführt sind nur Datenträger, die alle Server sehen.", 480));
 	}
 	bool leaveStorage() {
 		const int r = disk->currentRow();

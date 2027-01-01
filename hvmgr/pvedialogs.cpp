@@ -109,6 +109,8 @@ private:
 	void select(FXTreeItem* i) { tree->killSelection(); tree->setCurrentItem(i); tree->selectItem(i); tree->makeItemVisible(i); showItem(i); }
 	static std::string diskSize(const Prop& d) { const std::string s = d.get("size"); return !s.empty() ? s : d.get("").find(':') != std::string::npos && isdigit((unsigned char)d.get("")[d.get("").find(':') + 1]) ? "neu, " + d.get("").substr(d.get("").find(':') + 1) + "G" : ""; }
 
+	static bool shared(const Prop& d) { return d.get("serial").compare(0, strlen(hv::SHARED), hv::SHARED) == 0; }
+
 	void fill() {
 		tree->clearItems();
 		refs.clear();
@@ -122,7 +124,7 @@ private:
 		for (auto& x : now) if (hv::isDisk(x.first)) {
 			const Prop d(x.second);
 			if (d.get("media") == "cdrom") add(hw, "DVD-Laufwerk " + x.first + " (" + (d.get("") == "none" ? "Keins" : file(d.get(""))) + ")", resico_hv_dvd, DVD, x.first);
-			else add(hw, "Festplatte " + x.first + " (" + diskSize(d) + ")", resico_hv_disk, DISK, x.first);
+			else add(hw, (shared(d) ? "Gemeinsame Festplatte " : "Festplatte ") + x.first + " (" + diskSize(d) + ")", resico_hv_disk, DISK, x.first);
 		}
 		for (auto& x : now) if (is(x.first, "net")) { const Prop n(x.second); add(hw, "Netzwerkkarte " + x.first + " (" + (n.get("bridge").empty() ? "Nicht verbunden" : n.get("bridge")) + ")", resico_hv_nic, NIC, x.first); }
 		for (auto& x : now) if (is(x.first, "serial")) add(hw, "COM " + std::to_string(atoi(x.first.c_str() + 6) + 1) + " (" + x.second + ")", resico_hv_ctrl, SERIAL, x.first);
@@ -531,7 +533,8 @@ private:
 		if (is(key, "virtio")) setOn(sd, false);
 		FXCheckButton* bk = new FXCheckButton(right, "Bei Sicherungen &einschließen");
 		bk->setCheck(d.get("backup") != "0");
-		wrapped(right, "\"Trennen\" nimmt die Festplatte aus dem virtuellen Computer. Ihr Inhalt bleibt erhalten;\nsie steht danach unter \"Nicht angeschlossen\".");
+		if (shared(d)) wrapped(right, "Mehrere virtuelle Computer benutzen diese Festplatte zugleich. Darauf gehört ein\nClusterdateisystem wie OCFS2, nie NTFS oder ext4. Sichern Sie die Dateien darin vom\nGast aus. \"Trennen\" entfernt sie nur hier, der Inhalt bleibt erhalten.");
+		else wrapped(right, "\"Trennen\" nimmt die Festplatte aus dem virtuellen Computer. Ihr Inhalt bleibt erhalten;\nsie steht danach unter \"Nicht angeschlossen\".");
 		button(right, "&Trennen", [=] { remove(key); }, LAYOUT_RIGHT);
 		take = [=] {
 			const long n = atol(g->getText().text());

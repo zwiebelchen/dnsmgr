@@ -174,7 +174,7 @@ public:
 	enum {
 		ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_THUMB, ID_SNAPS, ID_TICK, ID_REFRESH, ID_ABOUT, ID_BUILD,
 		ID_CMD,
-		C_SERVER = ID_CMD, C_NEWVM, C_NEWDISK, C_IMPORT, C_HOST, C_NETS, C_EDITDISK, C_INSPECT, C_SERVICE, C_FORGET, C_INSTALL,
+		C_SERVER = ID_CMD, C_NEWVM, C_NEWDISK, C_IMPORT, C_HOST, C_NETS, C_EDITDISK, C_INSPECT, C_SHARED, C_SHAREDVM, C_SERVICE, C_FORGET, C_INSTALL,
 		C_CONNECT, C_SETTINGS, C_START, C_OFF, C_SHUTDOWN, C_SAVE, C_PAUSE, C_RESUME, C_RESET, C_REBOOT, C_DISCARD, C_SNAPSHOT, C_REVERT, C_EXPORT, C_RENAME, C_DELETE, C_MOVE, C_TRANSFER, C_REPLICA, C_CLONE,
 		C_APPLY, C_SNAPRENAME, C_SNAPDELETE, C_SNAPTREE,
 		ID_CMD_LAST
@@ -364,6 +364,7 @@ public:
 			v.push_back(one("Datenträger ü&berprüfen...", C_INSPECT, I_DISK));
 		}
 		else if (s->backend) v.push_back(one("&Neuer virtueller Computer...", C_NEWVM, I_NEW));
+		if (s->backend) v.push_back(one("&Gemeinsame Festplatte...", C_SHARED, I_DISK, s->vms.size() > 1));
 		if (s->found == hv::LIBVIRT_STOPPED) v.push_back(one("Dienst &starten", C_SERVICE, I_START));
 		else if (s->host.virt) v.push_back(one("Dienst b&eenden", C_SERVICE, I_STOP));
 		v.push_back(one("Server ent&fernen", C_FORGET, I_DELETE, servers.size() > 1));
@@ -389,6 +390,7 @@ public:
 			if (on) one("&Zurücksetzen...", C_RESET, I_RESET);
 			one("-", 0);
 			one("&" + wordSnapshot(), C_SNAPSHOT, I_SNAP);
+			one("&Gemeinsame Festplatte...", C_SHAREDVM, I_DISK);
 			if (own && rest) { one("-", 0); one("&Löschen...", C_DELETE, I_DELETE); }
 			return v;
 		}
@@ -755,12 +757,22 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 	case C_EDITDISK: editDiskWizard(this, h); return 1;
 	case C_INSPECT: inspectDisk(this, h); return 1;
 	}
+	if ((c == C_SHARED || c == C_SHAREDVM) && s->backend) {
+		std::vector<hv::Vm> m = marked();
+		if (m.size() < 2) { m.clear(); if (vm()) m.push_back(*vm()); }
+		if (sharedDiskWizard(this, h, s->vms, m)) { load(true); select(selected); }
+		return 1;
+	}
 	if (!vm()) return 1;
 	const hv::Vm v = *vm();
 	if (c == C_CONNECT) { openConnection(); return 1; }
 	if (c == C_SETTINGS) { if (vmSettings(this, h, v)) { load(true); select(selected); } return 1; }
 	if (c == C_DELETE && !h.virt) {
 		hv::Proxmox* p = dynamic_cast<hv::Proxmox*>(s->backend.get());
+		// Mit dem Computer verschwinden seine Festplatten, auch wenn andere sie mitbenutzen
+		std::vector<std::string> others;
+		if (!work(this, "Die Festplatten werden geprüft...", [&] { return p->borrowers(v, others, e); })) { failed("\"" + v.name + "\" wurde nicht gelöscht.", e); return 1; }
+		if (!others.empty()) { failed("\"" + v.name + "\" wurde nicht gelöscht.", "Eine seiner Festplatten benutzen auch: " + joined(others, ", ") + ". Proxmox würde sie mit allen Daten löschen.\n\nEntfernen Sie die gemeinsame Festplatte zuerst dort: Einstellungen..., Festplatte, Trennen."); return 1; }
 		if (!ask("Möchten Sie den virtuellen Computer \"" + v.name + "\" wirklich löschen?\n\nProxmox löscht dabei auch seine virtuellen Festplatten mit allen Daten. Das lässt sich nicht\nrückgängig machen.")) return 1;
 		if (!work(this, "\"" + fx(v.name) + "\" wird gelöscht...", [&] { return p->remove(v, e); })) failed("\"" + v.name + "\" konnte nicht gelöscht werden.", e);
 		load(true);

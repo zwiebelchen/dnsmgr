@@ -36,6 +36,8 @@ bool vmSettings(FXWindow* owner, Host& h, const hv::Vm& vm);
 bool pveSettings(FXWindow* owner, Host& h, const hv::Vm& vm);
 bool pveNewVm(FXWindow* owner, Host& h, std::string& id);
 void pveDvd(FXWindow* owner, Host& h, const hv::Vm& vm, bool eject);
+// Eine Festplatte an mehrere Computer hängen; vms: vorher ausgewählte. true: geändert
+bool sharedDiskWizard(FXWindow* owner, Host& h, const std::vector<hv::Vm>& all, const std::vector<hv::Vm>& vms);
 void networkManager(FXWindow* owner, Host& h);
 bool hostSettings(FXWindow* owner, Host& h);
 bool exportDialog(FXWindow* owner, Host& h, const hv::Vm& vm);

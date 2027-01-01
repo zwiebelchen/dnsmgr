@@ -44,6 +44,8 @@ struct Disk {
 	std::string bus, dev;        // ide|scsi|virtio|sata|fdc, hda ...
 	std::string path;            // leer: kein Medium
 	int node = -1;               // Nummer des <disk> in der Vorlage, -1 = neu
+	bool shared = false;         // mehrere Computer schreiben zugleich darauf
+	std::string serial;          // Seriennummer, die der Gast sieht
 };
 
 struct Nic {
@@ -104,6 +106,18 @@ struct ImageInfo {
 };
 
 struct Console { std::string password; int port = 0; std::string kind; };   // kind: vnc, spice, ""
+
+// --- Gemeinsame Festplatten: eine Platte an mehreren Computern (Cluster) ---
+struct Lun { std::string path, model; double size = 0; };      // ganze, unbenutzte Platte des Servers
+struct SharedDisk {
+	std::string volume;          // vorhandenes Volume oder Gerät; leer: neu anlegen
+	std::string storage;         // Proxmox: Speicher, QEMU/KVM: Pfad der neuen Datei
+	long gb = 0;
+	std::string serial;          // gleich auf allen, daran erkennt sie der Cluster-Assistent
+};
+extern const char* const SHARED;                               // Anfang dieser Seriennummern
+bool parseLuns(const std::string& text, std::vector<Lun>& out);
+Args lunCommand();
 
 class Backend {
 public:
@@ -169,6 +183,8 @@ public:
 	bool saveNetwork(const Network* old, const Network& now, std::string& error);
 	bool removeNetwork(const Network& n, std::string& error);
 	bool interfaces(std::vector<Interface>& out);
+	bool luns(std::vector<Lun>& out, std::string& error);
+	bool share(const std::vector<Vm>& vms, SharedDisk& d, std::vector<std::string>& done, std::string& error);
 
 	bool imageInfo(const std::string& path, ImageInfo& i, std::string& error);
 	enum DiskType { DYNAMIC, FIXED, DIFFERENCING };
@@ -222,6 +238,9 @@ double pveSize(const std::string& text);                       // "32G" in Bytes
 std::string freeKey(const PveConf& c, const std::string& bus); // erster freier Platz
 void fromPve(const PveConf& p, Config& c);                     // für den Umzug zu libvirt
 PveConf toPve(const Config& c);                                // ohne Festplatten und Netzwerk
+// Hängt ein Volume als gemeinsame Festplatte an key
+PveConf sharePve(const PveConf& c, const std::string& key, const std::string& volume, const std::string& serial);
+std::string owner(const std::string& volume);                  // "san:vm-101-disk-1" -> 101
 
 class Proxmox : public Backend {
 public:
@@ -253,6 +272,11 @@ public:
 	// Befehl auf dem Knoten, auf dem der Computer liegt (sonst wie angegeben)
 	bool onNode(const std::string& node, const Args& a, Args& out, std::string& error);
 	bool hostInfo(const std::string& node, long& memory, int& cpus, std::string& error);
+	bool luns(const std::string& node, std::vector<Lun>& out, std::string& error);
+	// done: Computer, die die Platte schon haben, auch wenn es danach scheitert
+	bool share(const std::vector<Vm>& vms, SharedDisk& d, std::vector<std::string>& done, std::string& error);
+	// Andere Computer, die Festplatten von vm mitbenutzen
+	bool borrowers(const Vm& vm, std::vector<std::string>& names, std::string& error);
 
 	bool moveInfo(const Vm& vm, MoveInfo& out, std::string& error);
 	bool storages(const std::string& node, std::vector<Storage>& out, std::string& error);
