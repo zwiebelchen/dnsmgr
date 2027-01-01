@@ -40,8 +40,9 @@ clean:
 
 install:
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)
+	install -D -m 755 basisordner /usr/lib/ice2k/basisordner
 
 uninstall:
-	rm -f $(PREFIX)/bin/$(EXECUTABLE)
+	rm -f $(PREFIX)/bin/$(EXECUTABLE) /usr/lib/ice2k/basisordner
 
 -include $(DEPS)

@@ -1,0 +1,22 @@
+#!/bin/sh
+# basisordner PFAD BENUTZER -- legt den Basisordner eines Benutzers an, wenn er
+# zum ersten Mal auf die Freigabe zugreift. Samba ruft das Skript als root auf
+# ("root preexec", gesetzt von der Computerverwaltung). Vorhandene Ordner
+# bleiben unangetastet; ein Fehler hier darf die Verbindung nicht verhindern.
+set -u
+dir=${1:-} user=${2:-}
+name=${user##*\\}
+case $name in
+	'' | .* | */* | *\$ | root | nobody | guest | Guest ) exit 0 ;;   # *$: Computerkonten
+esac
+[ -d "$dir" ] || exit 0
+new=$dir/$name
+if [ -e "$new" ] || [ -L "$new" ]; then exit 0; fi
+id -u -- "$user" >/dev/null 2>&1 || exit 0
+# Erst verschlossen für root anlegen, dann übergeben: mkdir folgt keiner Verknüpfung.
+mkdir -m 700 -- "$new" 2>/dev/null || exit 0
+setfacl -b -m "d:u::rwx,d:g::---,d:o::---" -- "$new" 2>/dev/null
+chmod 700 -- "$new"
+chown -h -- "$user" "$new" || { rmdir -- "$new"; logger -t basisordner "$new: Besitzer $user nicht gesetzt"; exit 0; }
+logger -t basisordner "$new angelegt"
+exit 0

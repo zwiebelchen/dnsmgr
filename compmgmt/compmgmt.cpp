@@ -155,6 +155,8 @@ struct GroupInfo {
 struct ShareInfo {
 	FXString name, path, comment;
 	bool readOnly = false;
+	bool homes = false;      // legt Basisordner beim ersten Zugriff an
+	bool preexec = false;    // anderes "root preexec" des Administrators
 };
 struct SessionInfo {
 	FXString username, remoteMachine, shares, dialect, pid;
@@ -267,6 +269,11 @@ static bool isHiddenShareName(const FXString& name) {
 	return false;
 }
 
+// Basisordner: Samba ruft beim Verbinden dieses Skript als root auf.
+static const char* const HOMES_SCRIPT = "/usr/lib/ice2k/basisordner";
+static const char* const HOMES_LINE = "\troot preexec = /usr/lib/ice2k/basisordner \"%P\" \"%u\"\n";
+static const char* const HOMES_LABEL = "Für jeden Benutzer beim ersten Zugriff einen eigenen Ordner anlegen\n(Basisordner, nur für ihn lesbar)";
+
 static std::vector<ShareInfo> parseShares() {
 	std::vector<ShareInfo> out;
 	remote::ifstream in("/etc/samba/smb.conf");
@@ -292,18 +299,19 @@ static std::vector<ShareInfo> parseShares() {
 		if (key == "path") cur.path = val;
 		else if (key == "comment") cur.comment = val;
 		else if (key == "read only") cur.readOnly = (val.lower() == "yes" || val.lower() == "true");
+		else if (key == "root preexec") (val.find(HOMES_SCRIPT) == 0 ? cur.homes : cur.preexec) = true;
 	}
 	flush();
 	return out;
 }
 
-static bool createShare(const FXString& name, const FXString& path, const FXString& comment, bool readOnly, FXString& errorMsg) {
+static bool createShare(const FXString& name, const FXString& path, const FXString& comment, bool readOnly, bool homes, FXString& errorMsg) {
 	for (auto& s : parseShares()) if (s.name == name) { errorMsg = "Die Freigabe \"" + name + "\" existiert bereits."; return false; }
 	std::string block = "\n[" + std::string(name.text()) + "]\n"
 	                     "\tpath = " + path.text() + "\n"
 	                     "\tcomment = " + comment.text() + "\n"
 	                     "\tread only = " + std::string(readOnly ? "yes" : "no") + "\n"
-	                     "\tguest ok = no\n";
+	                     "\tguest ok = no\n" + (homes ? HOMES_LINE : "");
 	std::string out;
 	int rc = runAsRootWithStdin({ FXString("bash"), FXString("-c"), FXString("cat >> /etc/samba/smb.conf") }, block);
 	(void)out;
@@ -315,7 +323,7 @@ static bool createShare(const FXString& name, const FXString& path, const FXStri
 // Ersetzt eine bestehende Freigabe komplett (Pfad/Kommentar/Schreib-
 // schutz) -- einfacher und robuster als gezieltes In-Place-Bearbeiten
 // der smb.conf-Zeilen.
-static bool modifyShare(const FXString& name, const FXString& newPath, const FXString& newComment, bool newReadOnly, FXString& errorMsg) {
+static bool modifyShare(const FXString& name, const FXString& newPath, const FXString& newComment, bool newReadOnly, bool homes, FXString& errorMsg) {
 	remote::ifstream in("/etc/samba/smb.conf");
 	std::stringstream out;
 	std::string line;
@@ -329,7 +337,7 @@ static bool modifyShare(const FXString& name, const FXString& newPath, const FXS
 				out << "[" << name.text() << "]\n";
 				out << "\tpath = " << newPath.text() << "\n";
 				out << "\tcomment = " << newComment.text() << "\n";
-				out << "\tread only = " << (newReadOnly ? "yes" : "no") << "\n";
+				out << "\tread only = " << (newReadOnly ? "yes" : "no") << "\n" << (homes ? HOMES_LINE : "");
 				wrote = true;
 				continue;
 			}
@@ -343,6 +351,7 @@ static bool modifyShare(const FXString& name, const FXString& newPath, const FXS
 			static const char* const ours[] = { "path", "directory", "comment", "read only", "writeable", "writable", "write ok" };
 			bool skip = false;
 			for (auto o : ours) if (key == o) skip = true;
+			if (key == "root preexec" && trimmed.find(HOMES_SCRIPT) >= 0) skip = true;
 			if (skip) continue;
 		}
 		out << line << "\n";
@@ -626,7 +635,7 @@ class NewShareDialog : public FXDialogBox {
 	FXDECLARE(NewShareDialog)
 private:
 	FXTextField *pathField, *nameField, *commentField;
-	FXCheckButton *readOnlyCheck;
+	FXCheckButton *readOnlyCheck, *homesCheck;
 	CompMgmt* mgr;
 protected:
 	NewShareDialog() {}
@@ -660,6 +669,7 @@ public:
 		new FXLabel(main, "Beschreibung:");
 		commentField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
 		readOnlyCheck = new FXCheckButton(main, "Schreibgeschützt");
+		homesCheck = new FXCheckButton(main, HOMES_LABEL, NULL, 0, CHECKBUTTON_NORMAL | JUSTIFY_LEFT);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,8,0);
 		new FXFrame(btnf, LAYOUT_FILL_X);
@@ -669,7 +679,7 @@ public:
 		             BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	}
 	virtual void create() { FXDialogBox::create(); pathField->setFocus(); }
-	void resetFields() { pathField->setText(""); nameField->setText(""); commentField->setText(""); readOnlyCheck->setCheck(false); pathField->setFocus(); }
+	void resetFields() { pathField->setText(""); nameField->setText(""); commentField->setText(""); readOnlyCheck->setCheck(false); homesCheck->setCheck(false); pathField->setFocus(); }
 	virtual ~NewShareDialog() {}
 };
 FXDEFMAP(NewShareDialog) NewShareDialogMap[] = {
@@ -687,7 +697,7 @@ class SharePropertiesDialog : public FXDialogBox {
 	FXDECLARE(SharePropertiesDialog)
 private:
 	FXTextField *pathField, *commentField;
-	FXCheckButton *readOnlyCheck;
+	FXCheckButton *readOnlyCheck, *homesCheck;
 	FXString shareName;
 protected:
 	SharePropertiesDialog() {}
@@ -705,6 +715,9 @@ public:
 		commentField->setText(s.comment);
 		readOnlyCheck = new FXCheckButton(main, "Schreibgeschützt");
 		readOnlyCheck->setCheck(s.readOnly);
+		homesCheck = new FXCheckButton(main, HOMES_LABEL, NULL, 0, CHECKBUTTON_NORMAL | JUSTIFY_LEFT);
+		homesCheck->setCheck(s.homes);
+		if (s.preexec) homesCheck->disable();   // die Freigabe ruft schon ein eigenes Skript auf
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
 		new FXFrame(btnf, LAYOUT_FILL_X);
@@ -714,6 +727,7 @@ public:
 	FXString getPath() const { return pathField->getText(); }
 	FXString getComment() const { return commentField->getText(); }
 	bool getReadOnly() const { return readOnlyCheck->getCheck(); }
+	bool getHomes() const { return homesCheck->getCheck(); }
 	virtual ~SharePropertiesDialog() {}
 };
 FXIMPLEMENT(SharePropertiesDialog, FXDialogBox, NULL, 0)
@@ -1750,7 +1764,7 @@ long CompMgmt::onShareProperties(FXObject*, FXSelector, void*) {
 		return 1;
 	}
 	FXString errorMsg;
-	if (modifyShare(s.name, dlg.getPath(), dlg.getComment(), dlg.getReadOnly(), errorMsg)) {
+	if (modifyShare(s.name, dlg.getPath(), dlg.getComment(), dlg.getReadOnly(), dlg.getHomes(), errorMsg)) {
 		std::string e;
 		if (dlg.getPath() != s.path && !shadow::sharesChanged(e)) ice2kui::warning(this, MBOX_OK, "Schattenkopien", "Die Freigabe ist geändert, aber die Schattenkopien ließen sich nicht anpassen.\n\n%s", e.c_str());
 		showListFor(NK_SHARES);
@@ -1896,7 +1910,7 @@ long NewShareDialog::onCreate(FXObject*, FXSelector, void*) {
 		return 1;
 	}
 	FXString errorMsg;
-	if (createShare(name, path, comment, readOnlyCheck->getCheck(), errorMsg)) {
+	if (createShare(name, path, comment, readOnlyCheck->getCheck(), homesCheck->getCheck(), errorMsg)) {
 		std::string e;
 		if (!shadow::sharesChanged(e)) ice2kui::warning(this, MBOX_OK, "Schattenkopien", "Die Freigabe ist angelegt, bekommt aber noch keine Schattenkopien.\n\n%s", e.c_str());
 		mgr->handle(this, FXSEL(SEL_COMMAND, CompMgmt::ID_REFRESH), NULL);   // sofort in der Liste zeigen

@@ -125,7 +125,7 @@ clustermgr|Failover-Cluster-Verwaltung (Pacemaker und Corosync)|
 smbmgr|Übergangspaket: SMB3 in der Computerverwaltung|ice2k-compmgmt
 drbdmgr|Übergangspaket: Speicherreplikat in der Datenträgerverwaltung|ice2k-diskmgmt
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
-compmgmt|Computerverwaltung|samba, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
+compmgmt|Computerverwaltung|samba, acl, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
 dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec, ice2k-sysvol, python3-samba
 dfs|Verteiltes Dateisystem (Samba msdfs, Active Directory, Replikation)|samba, python3-samba, syncthing
 dhcpmgr|DHCP-Verwaltung (Kea)|kea-dhcp4-server
@@ -391,6 +391,10 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 		fi
 		if [ "$prog" = domadmin ]; then
 			make -C "$ROOT/domadmin" -s install-adlevels DESTDIR="$stage" PREFIX=/usr >/dev/null
+		fi
+		if [ "$prog" = compmgmt ]; then
+			# legt Basisordner an, von Samba aufgerufen
+			install -D -m 755 "$ROOT/compmgmt/basisordner" "$stage/usr/lib/ice2k/basisordner"
 		fi
 		if [ "$prog" = dhcpmgr ]; then
 			install -D -m 755 "$ROOT/dhcpmgr/keaops.py" "$stage/usr/lib/ice2k/dhcpmgr-keaops"

@@ -3733,7 +3733,11 @@ public:
 		return 1;
 	}
 
-	std::string wantedHomeDir() const { return trimStr((homeMode ? homeUnc : homeLocal)->getText().text()); }
+	std::string wantedHomeDir() const {
+		std::string v = trimStr((homeMode ? homeUnc : homeLocal)->getText().text());
+		for (size_t p; (p = lowerCopy(v).find("%username%")) != std::string::npos; ) v.replace(p, 10, accountName.text());   // wie im Original
+		return v;
+	}
 	std::string wantedHomeDrive() const {
 		return homeMode ? std::string(homeDriveBox->getItemText(homeDriveBox->getCurrentItem()).text()) : std::string();
 	}

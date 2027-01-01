@@ -333,7 +333,7 @@ static bool multiProperties(FXWindow* owner, const DomainInfo& dom, const std::v
 		ice2kui::label(r, "mit");
 		homePath = ice2kui::field(r, "", 40);
 		bind(homeOn, { drive, homePath });
-		ice2kui::text(p, "%username% steht für den Anmeldenamen des jeweiligen Benutzers. Die Ordner müssen\nauf dem Server schon vorhanden sein.");
+		ice2kui::text(p, "%username% steht für den Anmeldenamen des jeweiligen Benutzers. Legt die\nFreigabe Basisordner nicht selbst an, müssen sie auf dem Server schon vorhanden sein.");
 	}
 	text("Organisation", { { "title", "&Anrede:" }, { "department", "A&bteilung:" }, { "company", "&Firma:" } });
 	return d.execute(PLACEMENT_OWNER);
