@@ -10695,7 +10695,7 @@ public:
 		ID_NEW_USER, ID_NEW_GROUP, ID_NEW_OU, ID_NEW_COMPUTER, ID_DELETE_OBJECT, ID_PROPERTIES, ID_GROUP_PROPS,
 		ID_USER_PROPS, ID_MOVE_OBJECT, ID_RENAME_OBJECT, ID_RESET_PASSWORD, ID_ADVANCED_VIEW,
 		ID_FIND,
-		ID_ADD_TO_GROUP, ID_NEW_CONTACT, ID_NEW_DYNGROUP, ID_CONTACT_PROPS, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK,
+		ID_ADD_TO_GROUP, ID_ADD_MEMBERS, ID_NEW_CONTACT, ID_NEW_DYNGROUP, ID_CONTACT_PROPS, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK,
 		ID_ENABLE_ACCOUNT, ID_DISABLE_ACCOUNT, ID_RESET_COMPUTER, ID_COPY_USER, ID_OPSMASTER, ID_FILTER,
 		ID_NEW_QUERY, ID_NEW_QFOLDER, ID_EDIT_QUERY, ID_EXPORT_QUERY, ID_IMPORT_QUERY, ID_DELETE_QUERY, ID_RENAME_QUERY, ID_MULTI_PROPS, ID_PSO, ID_MSA, ID_COMPUTER_PROPS
 	};
@@ -10737,6 +10737,7 @@ public:
 	long onMultiProps(FXObject*, FXSelector, void*);
 	long onUpdNew(FXObject*, FXSelector, void*);
 	long onAddToGroup(FXObject*, FXSelector, void*);
+	long onAddMembers(FXObject*, FXSelector, void*);
 	long onUpdAddToGroup(FXObject*, FXSelector, void*);
 	long onUpdSelObject(FXObject*, FXSelector, void*);
 	long onNewContact(FXObject*, FXSelector, void*);
@@ -10794,6 +10795,7 @@ FXDEFMAP(DsAdminWindow) DsAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_MULTI_PROPS, DsAdminWindow::onMultiProps),
 	FXMAPFUNCS(SEL_UPDATE, DsAdminWindow::ID_NEW_USER, DsAdminWindow::ID_NEW_OU, DsAdminWindow::onUpdNew),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_ADD_TO_GROUP, DsAdminWindow::onAddToGroup),
+	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_ADD_MEMBERS, DsAdminWindow::onAddMembers),
 	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_ADD_TO_GROUP, DsAdminWindow::onUpdAddToGroup),
 	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_MOVE_OBJECT, DsAdminWindow::onUpdSelObject),
 	FXMAPFUNC(SEL_UPDATE, DsAdminWindow::ID_RENAME_OBJECT, DsAdminWindow::onUpdSelObject),
@@ -11182,7 +11184,13 @@ void DsAdminWindow::listMenu(FXMenuPane* menu) {
 	const bool known = obj.type == OBJ_USER || obj.type == OBJ_GROUP || obj.type == OBJ_COMPUTER || obj.type == OBJ_OU ||
 	                   kind == "contact" || kind == "volume" || kind == "printqueue";
 	if (obj.type == OBJ_USER) new FXMenuCommand(menu, "Kop&ieren...", NULL, this, ID_COPY_USER);
-	if (obj.type == OBJ_USER || obj.type == OBJ_GROUP || obj.type == OBJ_COMPUTER)
+	// Der Text des Originals ("Mitglieder einer Gruppe hinzufügen") ist an einer
+	// Gruppe missverständlich: Er fügt sie selbst einer anderen hinzu.
+	if (obj.type == OBJ_GROUP) {
+		new FXMenuCommand(menu, "&Mitglieder hinzufügen...", NULL, this, ID_ADD_MEMBERS);
+		new FXMenuCommand(menu, "Einer anderen &Gruppe hinzufügen...", NULL, this, ID_ADD_TO_GROUP);
+	}
+	if (obj.type == OBJ_USER || obj.type == OBJ_COMPUTER)
 		new FXMenuCommand(menu, "Mitglieder einer &Gruppe hinzufügen...", NULL, this, ID_ADD_TO_GROUP);
 	if (obj.type == OBJ_USER || obj.type == OBJ_COMPUTER)
 		new FXMenuCommand(menu, obj.disabled ? "K&onto aktivieren" : "K&onto deaktivieren", NULL, this, obj.disabled ? ID_ENABLE_ACCOUNT : ID_DISABLE_ACCOUNT);
@@ -11936,6 +11944,40 @@ long DsAdminWindow::onAddToGroup(FXObject*, FXSelector, void*) {
 		return 1;
 	}
 	ice2kui::information(this, MBOX_OK, "Active Directory", "Der Vorgang \"Zu Gruppe hinzufügen\" wurde erfolgreich abgeschlossen.");
+	return 1;
+}
+
+// Gegenstück zu onAddToGroup: Mitglieder für die markierte Gruppe aussuchen.
+long DsAdminWindow::onAddMembers(FXObject*, FXSelector, void*) {
+	const int idx = selectedListIndex();
+	if (idx < 0 || currentObjects[idx].type != OBJ_GROUP) return 1;
+	const std::string group = relDNToFullDN(currentObjects[idx].dn, domain).text();
+	getApp()->beginWaitCursor();
+	std::vector<GroupEntry> choices;
+	for (auto& c : listMemberCandidates(domain)) if (lowerCopy(c.dn) != lowerCopy(group)) choices.push_back(c);
+	std::set<std::string> have;
+	for (auto& r : ldapiSearch(group, "base", "(objectClass=group)", { "member" })) {
+		auto range = r.equal_range("member");
+		for (auto it = range.first; it != range.second; ++it) have.insert(lowerCopy(it->second));
+	}
+	getApp()->endWaitCursor();
+	GroupPickerDialog dlg(this, domain.realm, choices, "Benutzer, Kontakte, Computer oder Gruppen auswählen", resico_users);
+	if (!dlg.execute(PLACEMENT_OWNER) || dlg.getResult().empty()) return 1;
+	std::string ldif;
+	int added = 0;
+	for (int i : dlg.getResult()) {
+		if (!have.insert(lowerCopy(choices[i].dn)).second) continue;
+		ldif += "dn: " + group + "\nchangetype: modify\nadd: member\n" + ldifAttrLine("member", choices[i].dn) + "-\n\n";
+		added++;
+	}
+	if (!added) { ice2kui::information(this, MBOX_OK, "Active Directory", "Alle ausgewählten Objekte sind bereits Mitglied."); return 1; }
+	std::string log;
+	FXString errorMsg;
+	if (!runLdapChange(this, domain.realm, ldif, false, log, errorMsg)) {
+		ice2kui::error(this, MBOX_OK, "Active Directory", "%s", errorMsg.text());
+		return 1;
+	}
+	ice2kui::information(this, MBOX_OK, "Active Directory", "%s hat jetzt %d %s mehr.", dnLeafName(group).text(), added, added == 1 ? "Mitglied" : "Mitglieder");
 	return 1;
 }
 
