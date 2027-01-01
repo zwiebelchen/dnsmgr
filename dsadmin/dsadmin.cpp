@@ -7642,7 +7642,7 @@ private:
 protected:
 	ScriptEventDialog() {}
 public:
-	enum { ID_UP = FXDialogBox::ID_LAST, ID_DOWN, ID_ADD, ID_EDIT, ID_REMOVE, ID_SHOW_FILES, ID_OK, ID_APPLY };
+	enum { ID_UP = FXDialogBox::ID_LAST, ID_DOWN, ID_ADD, ID_EDIT, ID_REMOVE, ID_SHOW_FILES, ID_OK, ID_APPLY, ID_LAYOUT };
 	ScriptEventDialog(FXWindow* owner, const DomainInfo& domain_, const std::string& guid_, const std::string& gpoName, const ScriptEventDef& ev_)
 		: FXDialogBox(owner, FXString("Eigenschaften von ") + ev_.label, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,500,460),
 		  domain(domain_), guid(guid_), ev(&ev_) {
@@ -7681,6 +7681,13 @@ public:
 		(new FXButton(btnf, "Ü&bernehmen", NULL, this, ID_APPLY, bs, 0,0,88,0, 4,4,3,3))->disable();
 		reload(0);
 	}
+
+	// Nach einem Doppelklick kommt die erste Größenmeldung des Fenstermanagers
+	// durcheinander: Der Inhalt bliebe kleiner als das Fenster. Darum kurz
+	// danach noch einmal anordnen.
+	virtual void create() { FXDialogBox::create(); getApp()->addTimeout(this, ID_LAYOUT, 150); }
+	static void redraw(FXWindow* w) { w->update(); for (FXWindow* c = w->getFirst(); c; c = c->getNext()) redraw(c); }
+	long onLayout(FXObject*, FXSelector, void*) { layout(); redraw(this); return 1; }
 
 	std::string eventDir() const { return resolveSysvolPath(scriptsDir(domain, guid, ev->machine), { ev->section }, false); }
 
@@ -7770,9 +7777,10 @@ public:
 	long onUpdApply(FXObject* sender, FXSelector, void*) { sender->handle(this, FXSEL(SEL_COMMAND, dirty() ? ID_ENABLE : ID_DISABLE), NULL); return 1; }
 	long onApply(FXObject*, FXSelector, void*) { apply(); return 1; }
 	long onOk(FXObject*, FXSelector, void*) { if (!apply()) return 1; return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL); }
-	virtual ~ScriptEventDialog() {}
+	virtual ~ScriptEventDialog() { getApp()->removeTimeout(this, ID_LAYOUT); }
 };
 FXDEFMAP(ScriptEventDialog) ScriptEventDialogMap[] = {
+	FXMAPFUNC(SEL_TIMEOUT, ScriptEventDialog::ID_LAYOUT, ScriptEventDialog::onLayout),
 	FXMAPFUNC(SEL_COMMAND, ScriptEventDialog::ID_UP, ScriptEventDialog::onUp),
 	FXMAPFUNC(SEL_UPDATE, ScriptEventDialog::ID_UP, ScriptEventDialog::onUpdNeedsSel),
 	FXMAPFUNC(SEL_COMMAND, ScriptEventDialog::ID_DOWN, ScriptEventDialog::onDown),
