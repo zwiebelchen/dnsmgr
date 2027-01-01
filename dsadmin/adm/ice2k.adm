@@ -59,4 +59,28 @@ CATEGORY "System"
       END PART
     END POLICY
   END CATEGORY
+  CATEGORY "Anmelden"
+    POLICY "Bildschirm bei Inaktivität sperren"
+      KEYNAME "Software\Microsoft\Windows\CurrentVersion\Policies\System"
+      EXPLAIN "Ab Windows 8 und Windows Server 2012.\n\nSperrt den Bildschirm, wenn so lange niemand Maus oder Tastatur benutzt hat. Weiter geht es nur mit dem Kennwort. Gilt für alle, die sich an diesen Computern anmelden.\n\n600 Sekunden sind zehn Minuten.\n\nIn aktuellem Windows heißt diese Einstellung \"Interaktive Anmeldung: Inaktivitätsgrenze des Computers\".\n\nDie Richtlinie gehört an eine Organisationseinheit mit Computern."
+      PART "Sekunden ohne Eingabe:" NUMERIC REQUIRED
+        VALUENAME "InactivityTimeoutSecs"
+        MIN 60 MAX 599940 DEFAULT 600
+      END PART
+    END POLICY
+    POLICY "Beim Start und bei der Anmeldung auf das Netzwerk warten"
+      KEYNAME "Software\Policies\Microsoft\Windows NT\CurrentVersion\Winlogon"
+      EXPLAIN "Ab Windows XP.\n\nWindows zeigt den Anmeldebildschirm sonst schon an, bevor das Netzwerk bereit ist. Software, Ordnerumleitung und Anmeldeskripts wirken dann erst bei der zweiten oder dritten Anmeldung.\n\nAktiviert: Windows wartet. Neue Richtlinien wirken schneller, der Start dauert etwas länger.\n\nDie Richtlinie gehört an eine Organisationseinheit mit Computern."
+      VALUENAME "SyncForegroundPolicy"
+      VALUEON NUMERIC 1 VALUEOFF NUMERIC 0
+    END POLICY
+  END CATEGORY
+  CATEGORY "Wechselmedienzugriff"
+    POLICY "Zugriff auf alle Wechselmedien verweigern"
+      KEYNAME "Software\Policies\Microsoft\Windows\RemovableStorageDevices"
+      EXPLAIN "Ab Windows Vista.\n\nAktiviert: USB-Sticks, externe Festplatten, Speicherkarten, CDs und DVDs lassen sich weder lesen noch beschreiben. Maus, Tastatur und Drucker am USB-Anschluss funktionieren weiter.\n\nDie Richtlinie gehört an eine Organisationseinheit mit Computern. Nach dem Ändern den Computer neu starten."
+      VALUENAME "Deny_All"
+      VALUEON NUMERIC 1 VALUEOFF NUMERIC 0
+    END POLICY
+  END CATEGORY
 END CATEGORY

@@ -20,10 +20,11 @@
 //         NAME !!ref VALUE NUMERIC|"..." n
 //   [strings] Abschnitt: key=Wert  (fuer !!ref-Aufloesung)
 //
-// Bewusst NICHT unterstuetzt (kommt in den Kern-Dateien praktisch nicht
-// vor, wuerde den Parser unnoetig aufblaehen): #if version-Bedingungen,
-// ACTIONLIST/ACTIONLISTOFF, SUPPORTED-Versionsbedingungen im Detail
-// (der Text wird nur roh mitgefuehrt, nicht ausgewertet).
+//       ACTIONLISTON/ACTIONLISTOFF/ACTIONLIST, TXTCONVERT, EXPANDABLETEXT,
+//       SUGGESTIONS, ADDITIVE, EXPLICITVALUE, VALUEPREFIX
+//   #if version OP n ... #else ... #endif  (ausgewertet wie Windows XP/2003)
+//
+// SUPPORTED wird überlesen.
 
 #ifndef ADMPARSER_H
 #define ADMPARSER_H
@@ -44,10 +45,22 @@ enum AdmPartType {
 	ADMPART_UNKNOWN
 };
 
+// Ein Registrierungswert: REG_DWORD, REG_SZ oder "Wert löschen".
+struct AdmValue {
+	std::string text;
+	bool numeric = false;
+	bool del = false;
+};
+inline AdmValue admNumber(const char* n) { AdmValue v; v.text = n; v.numeric = true; return v; }
+inline AdmValue admDelete() { AdmValue v; v.del = true; return v; }
+struct AdmAction { std::string keyname, valuename; AdmValue value; };
+
 struct AdmItem {
 	std::string label;      // aufgeloester Anzeigename (aus !!ref oder woertlich)
 	std::string value;      // Wert als String (auch fuer NUMERIC -- Anzeige/Registry als Text)
 	bool isNumeric = false;
+	bool isDelete = false;
+	std::vector<AdmAction> actions;
 };
 
 struct AdmPart {
@@ -60,6 +73,12 @@ struct AdmPart {
 	bool hasMinMax = false;
 	int maxLen = 0;
 	std::vector<AdmItem> items; // fuer DROPDOWNLIST/COMBOBOX
+	std::string keyname;        // eigener Schluessel, sonst leer
+	bool required = false, txtConvert = false, expandable = false;
+	AdmValue on = admNumber("1"), off = admNumber("0"); // CHECKBOX
+	std::vector<AdmAction> actionsOn, actionsOff;       // CHECKBOX
+	bool additive = false, explicitValue = false, hasPrefix = false; // LISTBOX
+	std::string valuePrefix;
 };
 
 struct AdmPolicy {
@@ -67,8 +86,8 @@ struct AdmPolicy {
 	std::string explainText;    // aufgeloester Erklaerungstext
 	std::string keyname;        // eigener Schluessel (falls von der Kategorie abweichend), sonst leer
 	std::string valuename;      // fuer einfache An/Aus-Richtlinien ohne PART
-	std::string valueOn, valueOff;
-	bool hasValueOnOff = false;
+	AdmValue on = admNumber("1"), off = admDelete();
+	std::vector<AdmAction> actionsOn, actionsOff;
 	std::vector<AdmPart> parts;
 };
 

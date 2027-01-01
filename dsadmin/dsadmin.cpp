@@ -15,6 +15,7 @@
 #include <FXGIFIcon.h>
 #include "res/foxres.h"
 #include "admparser.h"
+#include "admvalues.h"
 #include "regpol.h"
 #include "aas.h"
 #include "drivemaps.h"
@@ -32,15 +33,6 @@
 // (weiter unten) den Typ PolicyState in seiner Konstruktor-Signatur
 // braucht.
 // ---------------------------------------------------------------------
-enum PolicyState { POLSTATE_NOT_CONFIGURED, POLSTATE_ENABLED, POLSTATE_DISABLED };
-
-struct RegLookup {
-	// Schluessel: (Registrierungsschluessel in Kleinbuchstaben, Wertname in
-	// Kleinbuchstaben) -- fuer verlaessliche Gross-/Kleinschreibungs-
-	// unabhaengige Suche, genau wie die echte Registrierung es handhabt.
-	std::map<std::pair<std::string, std::string>, RegPolEntry> values;
-};
-
 static std::string lowerCopy(const std::string& s) {
 	std::string r = s;
 	std::transform(r.begin(), r.end(), r.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -96,26 +88,7 @@ static std::string resolveEffectiveKey(const AdmPolicy& pol, const std::vector<c
 }
 
 static PolicyState determinePolicyState(const AdmPolicy& pol, const std::string& effectiveKey, const RegLookup& lk) {
-	if (pol.hasValueOnOff) {
-		auto it = lk.values.find({ lowerCopy(effectiveKey), lowerCopy(pol.valuename) });
-		if (it == lk.values.end()) return POLSTATE_NOT_CONFIGURED;
-		// Wert vorhanden -- vergleiche den Dateninhalt mit VALUEON/VALUEOFF.
-		if (it->second.type == REG_TYPE_DWORD && it->second.data.size() >= 4) {
-			uint32_t v = (uint32_t)it->second.data[0] | ((uint32_t)it->second.data[1] << 8)
-			           | ((uint32_t)it->second.data[2] << 16) | ((uint32_t)it->second.data[3] << 24);
-			if (std::to_string(v) == pol.valueOn) return POLSTATE_ENABLED;
-			if (std::to_string(v) == pol.valueOff) return POLSTATE_DISABLED;
-		}
-		return POLSTATE_ENABLED; // Wert vorhanden, aber nicht eindeutig zuordenbar -- als aktiviert werten
-	}
-	if (!pol.parts.empty()) {
-		for (auto& part : pol.parts) {
-			std::string vn = !part.valuename.empty() ? part.valuename : pol.valuename;
-			if (lk.values.count({ lowerCopy(effectiveKey), lowerCopy(vn) })) return POLSTATE_ENABLED;
-		}
-		return POLSTATE_NOT_CONFIGURED;
-	}
-	return POLSTATE_NOT_CONFIGURED;
+	return admvalues::state(pol, effectiveKey, lk);
 }
 
 #include <stdio.h>
@@ -840,7 +813,7 @@ static bool tryAutoDownloadMsi(const FXString& destPath, std::string& log) {
 	log += "Versuche automatischen Download von " + std::string(destPath.text()) + "...\n";
 	std::string out;
 	int rc = runAsRootCaptured({ FXString("wget"), FXString("-q"), FXString("-O"), destPath,
-	                              FXString("https://download.microsoft.com/download/f/0/0/f00b6d78-011f-42d5-b2e5-2f5e0f2e6b0c/2000admsetup.msi") }, out);
+	                              FXString("https://download.microsoft.com/download/3/0/2/302167b8-9307-419c-98dc-9098787052db/2000admsetup.msi") }, out);
 	log += out + "\n";
 	if (rc != 0 || access(destPath.text(), F_OK) != 0) {
 		runAsRoot({ FXString("rm"), FXString("-f"), destPath });
@@ -892,9 +865,9 @@ static bool extractAdmFromMsi(const FXString& msiPath, std::string& log, FXStrin
 		log += "Automatischer Download nicht erfolgreich.\n";
 		ice2kui::information(owner, MBOX_OK, "Manueller Download nötig",
 			"Der automatische Download hat nicht funktioniert.\n\n"
-			"Bitte lade das Paket \"2000admsetup.msi\" manuell von\n"
+			"Bitte laden Sie das Paket \"2000admsetup.msi\" von\n"
 			"https://www.microsoft.com/en-us/download/details.aspx?id=18664\n"
-			"herunter und wähle es im nächsten Dialog aus.");
+			"herunter und wählen Sie es im nächsten Dialog aus.");
 		FXString picked = FXFileDialog::getOpenFilename(owner, "2000admsetup.msi auswählen", FXSystem::getHomeDirectory(), "MSI-Dateien (*.msi)");
 		if (picked.empty()) { errorMsg = "Kein Download und keine Datei ausgewählt."; return false; }
 		std::string out;
@@ -4468,6 +4441,7 @@ FXIMPLEMENT(MoveObjectDialog, FXDialogBox, NULL, 0)
 // ---------------------------------------------------------------------
 // Ein Eingabe-Widget pro Part einer Richtlinie (mehrere Parts moeglich).
 struct PartWidget {
+	FXText* list = NULL;
 	FXCheckButton* checkbox = NULL;
 	FXTextField* textField = NULL;
 	FXComboBox* combo = NULL;
@@ -4485,7 +4459,7 @@ private:
 protected:
 	PolicyEditDialog() {}
 public:
-	enum { ID_STATE = FXDialogBox::ID_LAST, ID_PREV, ID_NEXT };
+	enum { ID_STATE = FXDialogBox::ID_LAST, ID_PREV, ID_NEXT, ID_SAVE };
 	enum { NAV_NONE = 0, NAV_PREV = 1, NAV_NEXT = 2 };
 	long onStateChanged(FXObject*, FXSelector, void*) {
 		bool enabled = (stateVar == 1);
@@ -4493,6 +4467,7 @@ public:
 			if (pw.checkbox) enabled ? pw.checkbox->enable() : pw.checkbox->disable();
 			if (pw.textField) enabled ? pw.textField->enable() : pw.textField->disable();
 			if (pw.combo) enabled ? pw.combo->enable() : pw.combo->disable();
+			if (pw.list) enabled ? pw.list->enable() : pw.list->disable();
 		}
 		return 1;
 	}
@@ -4521,7 +4496,8 @@ public:
 		new FXRadioButton(main, "&Aktiviert", stateTarget, FXDataTarget::ID_OPTION + 1);
 		new FXRadioButton(main, "&Deaktiviert", stateTarget, FXDataTarget::ID_OPTION + 2);
 
-		FXVerticalFrame* dynamicArea = new FXVerticalFrame(main, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,6,4);
+		FXScrollWindow* scroll = new FXScrollWindow(main, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+		FXVerticalFrame* dynamicArea = new FXVerticalFrame(scroll, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,6,4);
 		for (size_t i = 0; i < pol.parts.size(); i++) {
 			auto& part = pol.parts[i];
 			std::string initVal = i < initialPartValues.size() ? initialPartValues[i] : "";
@@ -4529,7 +4505,7 @@ public:
 			switch (part.type) {
 				case ADMPART_CHECKBOX:
 					pw.checkbox = new FXCheckButton(dynamicArea, part.label.c_str());
-					if (initVal == "1") pw.checkbox->setCheck(true);
+					if ((!initVal.empty() ? initVal : initialState == POLSTATE_NOT_CONFIGURED ? part.defaultValue : "") == "1") pw.checkbox->setCheck(true);
 					break;
 				case ADMPART_EDITTEXT:
 					new FXLabel(dynamicArea, part.label.c_str());
@@ -4544,13 +4520,24 @@ public:
 				case ADMPART_DROPDOWNLIST:
 				case ADMPART_COMBOBOX:
 					new FXLabel(dynamicArea, part.label.c_str());
-					pw.combo = new FXComboBox(dynamicArea, 20, NULL, 0, COMBOBOX_STATIC | FRAME_SUNKEN | LAYOUT_FILL_X);
+					pw.combo = new FXComboBox(dynamicArea, 20, NULL, 0, (part.type == ADMPART_COMBOBOX ? COMBOBOX_NORMAL : COMBOBOX_STATIC) | FRAME_SUNKEN | LAYOUT_FILL_X);
 					pw.comboItems = part.items;
 					for (size_t j = 0; j < part.items.size(); j++) {
 						pw.combo->appendItem(part.items[j].label.c_str());
 						if (part.items[j].value == (!initVal.empty() ? initVal : part.defaultValue)) pw.combo->setCurrentItem((FXint)j);
 					}
+					if (part.type == ADMPART_COMBOBOX) pw.combo->setText((!initVal.empty() ? initVal : part.defaultValue).c_str());
 					break;
+				case ADMPART_TEXT:
+					new FXLabel(dynamicArea, part.label.c_str(), NULL, JUSTIFY_LEFT);
+					break;
+				case ADMPART_LISTBOX: {
+					new FXLabel(dynamicArea, (part.label + (part.explicitValue ? "  (je Zeile Name=Wert)" : "  (ein Eintrag je Zeile)")).c_str(), NULL, JUSTIFY_LEFT);
+					FXPacker* lf = new FXPacker(dynamicArea, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FIX_HEIGHT, 0,0,0,90, 0,0,0,0);
+					pw.list = new FXText(lf, NULL, 0, LAYOUT_FILL_X | LAYOUT_FILL_Y);
+					pw.list->setText(initVal.c_str());
+					break;
+				}
 				default: break;
 			}
 			partWidgets.push_back(pw);
@@ -4578,16 +4565,31 @@ public:
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(outer, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
 		new FXFrame(btnf, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
-		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,88,0, 4,4,3,3);
+		new FXButton(btnf, "OK", NULL, this, ID_SAVE, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,88,0, 4,4,3,3);
 		new FXButton(btnf, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK | LAYOUT_FIX_WIDTH, 0,0,88,0, 4,4,3,3);
 
 		onStateChanged(NULL, 0, NULL);
 	}
 
+	// Pflichtfelder und Zahlenbereiche prüfen, dann schließen.
+	long onSave(FXObject*, FXSelector, void*) {
+		const std::vector<std::string> v = getPartValues();
+		for (size_t i = 0; stateVar == 1 && i < policy->parts.size(); i++) {
+			const AdmPart& p = policy->parts[i];
+			const bool bad = p.type == ADMPART_NUMERIC && (v[i].empty() || v[i][0] == '-' || (p.hasMinMax && p.maxValue > 0 && (atol(v[i].c_str()) < p.minValue || atol(v[i].c_str()) > p.maxValue)));
+			if (!bad && !(p.required && v[i].empty())) continue;
+			navigation = NAV_NONE;
+			if (bad && p.hasMinMax && p.maxValue > 0) ice2kui::error(this, MBOX_OK, "Richtlinie", "%s\n\nGeben Sie eine Zahl von %ld bis %ld ein.", p.label.c_str(), p.minValue, p.maxValue);
+			else ice2kui::error(this, MBOX_OK, "Richtlinie", "%s\n\nDieses Feld muss ausgefüllt sein.", p.label.c_str());
+			return 1;
+		}
+		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
+	}
+
 	// "Vorherige/Nächste Richtlinie": wie OK (Aenderung wird uebernommen),
 	// der Aufrufer oeffnet danach den Nachbarn.
-	long onPrev(FXObject*, FXSelector, void*) { navigation = NAV_PREV; return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL); }
-	long onNext(FXObject*, FXSelector, void*) { navigation = NAV_NEXT; return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL); }
+	long onPrev(FXObject*, FXSelector, void*) { navigation = NAV_PREV; return onSave(NULL, 0, NULL); }
+	long onNext(FXObject*, FXSelector, void*) { navigation = NAV_NEXT; return onSave(NULL, 0, NULL); }
 	int getNavigation() const { return navigation; }
 
 	PolicyState getState() const {
@@ -4601,8 +4603,10 @@ public:
 			else if (pw.textField) out.push_back(pw.textField->getText().text());
 			else if (pw.combo) {
 				int idx = pw.combo->getCurrentItem();
-				out.push_back((idx >= 0 && idx < (int)pw.comboItems.size()) ? pw.comboItems[idx].value : "");
-			} else out.push_back("");
+				if (pw.combo->isEditable()) out.push_back(pw.combo->getText().text());
+				else out.push_back((idx >= 0 && idx < (int)pw.comboItems.size()) ? pw.comboItems[idx].value : "");
+			} else if (pw.list) out.push_back(trimStr(pw.list->getText().text()));
+			else out.push_back("");
 		}
 		return out;
 	}
@@ -4610,6 +4614,7 @@ public:
 };
 FXDEFMAP(PolicyEditDialog) PolicyEditDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, PolicyEditDialog::ID_STATE, PolicyEditDialog::onStateChanged),
+	FXMAPFUNC(SEL_COMMAND, PolicyEditDialog::ID_SAVE, PolicyEditDialog::onSave),
 	FXMAPFUNC(SEL_COMMAND, PolicyEditDialog::ID_PREV, PolicyEditDialog::onPrev),
 	FXMAPFUNC(SEL_COMMAND, PolicyEditDialog::ID_NEXT, PolicyEditDialog::onNext),
 };
@@ -4670,7 +4675,7 @@ static const char* admStateLabel(PolicyState st) {
 
 // Aktuell in der Registry.pol gespeicherter Wert eines Parts (fuer die
 // Vorbelegung des Bearbeiten-Dialogs).
-static std::string readStoredPartValue(const PolHive& hive, const std::string& key, const std::string& vn) {
+[[maybe_unused]] static std::string readStoredPartValue(const PolHive& hive, const std::string& key, const std::string& vn) {
 	auto it = hive.lookup.values.find({ lowerCopy(key), lowerCopy(vn) });
 	if (it == hive.lookup.values.end()) return "";
 	if (it->second.type == REG_TYPE_DWORD && it->second.data.size() >= 4) {
@@ -4684,70 +4689,6 @@ static std::string readStoredPartValue(const PolHive& hive, const std::string& k
 		return v;
 	}
 	return "";
-}
-
-// Wendet eine Richtlinienaenderung auf die Eintraege einer Registry.pol
-// an: alte Werte der Richtlinie entfernen, neue anhaengen bzw. bei
-// Deaktiviert/Nicht konfiguriert vorher gesetzte Parts aktiv loeschen.
-static void applyAdmPolicyEdit(std::vector<RegPolEntry>& finalEntries, const RegLookup& lookup,
-                               const AdmPolicy* pol, const PendingEdit& ed) {
-	auto removeEntry = [&](const std::string& key, const std::string& valuename) {
-		std::string lk = lowerCopy(key), lv = lowerCopy(valuename);
-		finalEntries.erase(std::remove_if(finalEntries.begin(), finalEntries.end(), [&](const RegPolEntry& e) {
-			return lowerCopy(e.key) == lk && lowerCopy(e.valuename) == lv;
-		}), finalEntries.end());
-	};
-	std::string key = ed.effectiveKey;
-	if (pol->hasValueOnOff) {
-		removeEntry(key, pol->valuename);
-		if (ed.state == POLSTATE_ENABLED) {
-			uint32_t v = 0; try { v = (uint32_t)std::stol(pol->valueOn.empty() ? "1" : pol->valueOn); } catch (...) {}
-			finalEntries.push_back(makeRegDwordEntry(key, pol->valuename, v));
-		} else if (ed.state == POLSTATE_DISABLED) {
-			uint32_t v = 0; try { v = (uint32_t)std::stol(pol->valueOff.empty() ? "0" : pol->valueOff); } catch (...) {}
-			finalEntries.push_back(makeRegDwordEntry(key, pol->valuename, v));
-		}
-		// POLSTATE_NOT_CONFIGURED: Zeile bleibt entfernt, keine neue.
-	}
-	for (size_t i = 0; i < pol->parts.size(); i++) {
-		auto& part = pol->parts[i];
-		std::string vn = !part.valuename.empty() ? part.valuename : pol->valuename;
-		std::string pv = i < ed.partValues.size() ? ed.partValues[i] : "";
-		removeEntry(key, vn);
-		removeEntry(key, "**del." + vn);
-		bool wasConfigured = lookup.values.count({ lowerCopy(key), lowerCopy(vn) }) > 0;
-		if (ed.state == POLSTATE_ENABLED) {
-			switch (part.type) {
-				case ADMPART_CHECKBOX:
-				case ADMPART_NUMERIC: {
-					uint32_t v = 0; try { v = (uint32_t)std::stol(pv.empty() ? "0" : pv); } catch (...) {}
-					finalEntries.push_back(makeRegDwordEntry(key, vn, v));
-					break;
-				}
-				case ADMPART_EDITTEXT:
-					finalEntries.push_back(makeRegSzEntry(key, vn, pv));
-					break;
-				case ADMPART_DROPDOWNLIST:
-				case ADMPART_COMBOBOX: {
-					bool isNum = false;
-					for (auto& it2 : part.items) if (it2.value == pv) isNum = it2.isNumeric;
-					if (isNum) {
-						uint32_t v = 0; try { v = (uint32_t)std::stol(pv.empty() ? "0" : pv); } catch (...) {}
-						finalEntries.push_back(makeRegDwordEntry(key, vn, v));
-					} else {
-						finalEntries.push_back(makeRegSzEntry(key, vn, pv));
-					}
-					break;
-				}
-				default: break;
-			}
-		} else if (wasConfigured) {
-			// Deaktiviert ODER (wieder) Nicht konfiguriert, aber vorher
-			// gesetzt -- aktiv loeschen, damit ein Client den Wert
-			// tatsaechlich entfernt statt ihn stehen zu lassen.
-			finalEntries.push_back(makeDeleteValueEntry(key, vn));
-		}
-	}
 }
 
 // Registry.pol als root lesen -- im SYSVOL darf der angemeldete Benutzer
@@ -8402,10 +8343,7 @@ public:
 		const std::string& key = rowPolicyKeys[pIdx];
 		PolicyState curState = determinePolicyState(*pol, key, h.lookup);
 		std::vector<std::string> curPartValues;
-		for (auto& part : pol->parts) {
-			std::string vn = !part.valuename.empty() ? part.valuename : pol->valuename;
-			curPartValues.push_back(readStoredPartValue(h, key, vn));
-		}
+		for (auto& part : pol->parts) curPartValues.push_back(admvalues::partValue(*pol, part, key, h.lookup));
 
 		PolicyEditDialog dlg(this, *pol, curState, curPartValues, pIdx > 0, pIdx + 1 < (int)rowPolicies.size());
 		if (!dlg.execute(PLACEMENT_OWNER)) return -1;
@@ -8423,7 +8361,7 @@ public:
 		}
 
 		std::vector<RegPolEntry> entries = h.file.entries;
-		applyAdmPolicyEdit(entries, h.lookup, pol, ed);
+		admvalues::apply(entries, *pol, key, ed.state, ed.partValues);
 
 		std::string err;
 		FXString tmpPath = privateTmp("regpol-tmp");

@@ -59,6 +59,9 @@ test_admenc: test_admenc.cpp admparser.cpp admparser.h
 test_admparser: test_admparser.cpp admparser.cpp
 	$(CC) -Wall -std=c++17 -o test_admparser test_admparser.cpp admparser.cpp
 
+test_admvalues: test_admvalues.cpp admvalues.h admparser.cpp admparser.h regpol.cpp
+	$(CC) -Wall -Wextra -std=c++17 -o test_admvalues test_admvalues.cpp admparser.cpp regpol.cpp
+
 test_regpol: test_regpol.cpp regpol.cpp
 	$(CC) -Wall -std=c++17 -o test_regpol test_regpol.cpp regpol.cpp
 
@@ -66,7 +69,7 @@ test_aas: test_aas.cpp aas.cpp
 	$(CC) -Wall -std=c++17 -o test_aas test_aas.cpp aas.cpp
 
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_admparser test_admenc test_regpol test_aas test_aas_struct test_unixids test_pso test_drivemaps test_msa test_rodc
+	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_admparser test_admenc test_regpol test_aas test_aas_struct test_unixids test_pso test_drivemaps test_msa test_rodc test_admvalues
 
 install:
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)

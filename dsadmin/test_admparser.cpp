@@ -37,7 +37,7 @@ static void printPolicy(const AdmPolicy& pol, int indent) {
 	if (!pol.valuename.empty()) {
 		printIndent(indent + 1);
 		std::cout << "VALUENAME=" << pol.valuename;
-		if (pol.hasValueOnOff) std::cout << " VALUEON=" << pol.valueOn << " VALUEOFF=" << pol.valueOff;
+		std::cout << " VALUEON=" << pol.on.text << " VALUEOFF=" << (pol.off.del ? "DELETE" : pol.off.text);
 		std::cout << "\n";
 	}
 	for (auto& part : pol.parts) printPart(part, indent + 1);

@@ -58,6 +58,30 @@ static std::vector<Token> tokenize(const std::string& s) {
 	return out;
 }
 
+// "#if version >= 4" ... "#else" ... "#endif": nicht zutreffende Zeilen leeren.
+static std::string applyVersion(const std::string& s) {
+	static const long VERSION = 4;   // Gruppenrichtlinien-Editor von Windows XP
+	std::istringstream in(s);
+	std::string line, out;
+	std::vector<bool> use;
+	auto active = [&] { return std::find(use.begin(), use.end(), false) == use.end(); };
+	while (std::getline(in, line)) {
+		std::istringstream w(line);
+		std::string a, v, op;
+		long n = 0;
+		w >> a;
+		for (char& c : a) c = (char)std::tolower((unsigned char)c);
+		if (a == "#if") {
+			w >> v >> op >> n;
+			use.push_back(op == ">=" ? VERSION >= n : op == "<=" ? VERSION <= n : op == ">" ? VERSION > n : op == "<" ? VERSION < n : op == "!=" ? VERSION != n : VERSION == n);
+		} else if (a == "#else") { if (!use.empty()) use.back() = !use.back(); }
+		else if (a == "#endif") { if (!use.empty()) use.pop_back(); }
+		else if (active()) out += line;
+		out += '\n';
+	}
+	return out;
+}
+
 static std::string trimStr(const std::string& s) {
 	size_t a = s.find_first_not_of(" \t\r\n");
 	size_t b = s.find_last_not_of(" \t\r\n");
@@ -80,7 +104,7 @@ static std::map<std::string, std::string> parseStringsSection(const std::string&
 	std::string line;
 	while (std::getline(iss, line)) {
 		size_t semi = line.find(';');
-		if (semi != std::string::npos) line = line.substr(0, semi);
+		if (semi != std::string::npos && semi < line.find('"')) line = line.substr(0, semi); // in Anführungszeichen gehört es zum Text
 		size_t eq = line.find('=');
 		if (eq == std::string::npos) continue;
 		std::string key = trimStr(line.substr(0, eq));
@@ -125,6 +149,31 @@ public:
 		}
 		return t.text;
 	}
+	AdmValue parseValue() {
+		AdmValue v;
+		if (tokens[pos].type == TOK_WORD && peekWordUpper() == "DELETE") { advance(); v.del = true; return v; }
+		v.text = parseValueSpec(&v.numeric);
+		return v;
+	}
+	// ACTIONLIST, ACTIONLISTON, ACTIONLISTOFF: bis zum zugehörigen END
+	std::vector<AdmAction> parseActions() {
+		std::vector<AdmAction> out;
+		std::string key;
+		advance();
+		while (!atEnd() && peekWordUpper() != "END") {
+			const std::string w = peekWordUpper();
+			if (w == "KEYNAME") {
+				advance(); key = advance().text;
+				if (!out.empty() && out.back().value.text.empty() && !out.back().value.del) out.back().keyname = key;
+			}
+			else if (w == "VALUENAME") { advance(); AdmAction a; a.keyname = key; a.valuename = advance().text; out.push_back(a); }
+			else if (w == "VALUE") { advance(); AdmValue v = parseValue(); if (!out.empty()) out.back().value = v; }
+			else advance();
+		}
+		if (!atEnd()) advance();
+		if (!atEnd()) advance();
+		return out;
+	}
 	std::string parseValueSpec(bool* isNumericOut = nullptr) {
 		if (peekWordUpper() == "NUMERIC") {
 			advance();
@@ -161,10 +210,14 @@ public:
 				item.label = resolve(labelTok);
 				if (peekWordUpper() == "VALUE") {
 					advance();
-					item.value = parseValueSpec(&item.isNumeric);
+					const AdmValue v = parseValue();
+					item.value = v.text; item.isNumeric = v.numeric; item.isDelete = v.del;
 				}
 				// "DEFAULT" hinter einem Eintrag: Vorauswahl der Liste
-				if (!atEnd() && peekWordUpper() == "DEFAULT") { advance(); part.defaultValue = item.value; part.hasDefault = true; }
+				while (!atEnd() && (peekWordUpper() == "DEFAULT" || peekWordUpper() == "ACTIONLIST")) {
+					if (peekWordUpper() == "ACTIONLIST") item.actions = parseActions();
+					else { advance(); part.defaultValue = item.value; part.hasDefault = true; }
+				}
 				part.items.push_back(item);
 			} else {
 				advance();
@@ -190,23 +243,29 @@ public:
 			else if (w == "MAX") { advance(); part.maxValue = parseNumberValue(); part.hasMinMax = true; }
 			else if (w == "MAXLEN") { advance(); part.maxLen = (int)parseNumberValue(); }
 			else if (w == "ITEMLIST") { parseItemList(part); }
+			else if (w == "KEYNAME") { advance(); part.keyname = advance().text; }
+			else if (w == "REQUIRED") { advance(); part.required = true; }
+			else if (w == "TXTCONVERT") { advance(); part.txtConvert = true; }
+			else if (w == "EXPANDABLETEXT") { advance(); part.expandable = true; }
+			else if (w == "ADDITIVE") { advance(); part.additive = true; }
+			else if (w == "EXPLICITVALUE") { advance(); part.explicitValue = true; }
+			else if (w == "VALUEPREFIX") { advance(); part.valuePrefix = advance().text; part.hasPrefix = true; }
+			else if (w == "DEFCHECKED") { advance(); part.defaultValue = "1"; part.hasDefault = true; }
+			else if (w == "VALUEON") { advance(); part.on = parseValue(); }
+			else if (w == "VALUEOFF") { advance(); part.off = parseValue(); }
+			else if (w == "ACTIONLISTON") part.actionsOn = parseActions();
+			else if (w == "ACTIONLISTOFF") part.actionsOff = parseActions();
+			else if (w == "SUGGESTIONS") {
+				advance();
+				while (!atEnd() && peekWordUpper() != "END") { AdmItem i; i.label = i.value = resolve(advance()); part.items.push_back(i); }
+				if (!atEnd()) advance();
+				if (!atEnd()) advance();
+			}
 			else { advance(); }
 		}
 		if (!atEnd()) advance(); // END
 		if (!atEnd()) advance(); // PART
 		return part;
-	}
-
-	void skipUnknownBlock(const std::string& closer) {
-		while (!atEnd()) {
-			if (peekWordUpper() == "END") {
-				advance();
-				std::string next = peekWordUpper();
-				if (next == closer) { advance(); return; }
-			} else {
-				advance();
-			}
-		}
 	}
 
 	AdmPolicy parsePolicy() {
@@ -219,11 +278,12 @@ public:
 			if (w == "EXPLAIN") { advance(); pol.explainText = resolve(advance()); }
 			else if (w == "KEYNAME") { advance(); pol.keyname = advance().text; }
 			else if (w == "VALUENAME") { advance(); pol.valuename = advance().text; }
-			else if (w == "VALUEON") { advance(); pol.valueOn = parseValueSpec(); pol.hasValueOnOff = true; }
-			else if (w == "VALUEOFF") { advance(); pol.valueOff = parseValueSpec(); pol.hasValueOnOff = true; }
+			else if (w == "VALUEON") { advance(); pol.on = parseValue(); }
+			else if (w == "VALUEOFF") { advance(); pol.off = parseValue(); }
 			else if (w == "PART") { pol.parts.push_back(parsePart()); }
 			else if (w == "SUPPORTED") { advance(); if (!atEnd()) advance(); }
-			else if (w == "ACTIONLISTON" || w == "ACTIONLISTOFF") { advance(); skipUnknownBlock("ACTIONLIST"); }
+			else if (w == "ACTIONLISTON") pol.actionsOn = parseActions();
+			else if (w == "ACTIONLISTOFF") pol.actionsOff = parseActions();
 			else { advance(); }
 		}
 		if (!atEnd()) advance(); // END
@@ -377,7 +437,7 @@ AdmFile parseAdmContent(const std::string& rawContent) {
 	std::string stringsPart = (stringsPos == std::string::npos) ? "" : content.substr(stringsPos);
 
 	AdmParserImpl p;
-	p.tokens = tokenize(mainPart);
+	p.tokens = tokenize(applyVersion(mainPart));
 	p.strings = parseStringsSection(stringsPart);
 	return p.parse();
 }

@@ -243,15 +243,14 @@ static void reportAdm(const std::vector<AdmCategory>& cats, std::vector<const Ad
 			const std::string key = resolveEffectiveKey(pol, ch);
 			const PolicyState st = determinePolicyState(pol, key, h.lookup);
 			if (st == POLSTATE_NOT_CONFIGURED) continue;
-			used.insert({ lowerCopy(key), lowerCopy(pol.valuename) });
+			for (auto& e : h.file.entries) if (admvalues::owns(pol, key, e)) used.insert({ lowerCopy(e.key), lowerCopy(e.valuename) });
 			std::string v = admStateLabel(st);
 			for (auto& pt : pol.parts) {
-				const std::string vn = pt.valuename.empty() ? pol.valuename : pt.valuename;
-				used.insert({ lowerCopy(key), lowerCopy(vn) });
-				if (!h.lookup.values.count({ lowerCopy(key), lowerCopy(vn) })) continue;
-				std::string x = readStoredPartValue(h, key, vn);
+				std::string x = st == POLSTATE_ENABLED ? admvalues::partValue(pol, pt, key, h.lookup) : "";
+				if (x.empty()) continue;
 				for (auto& i : pt.items) if (i.value == x) { x = i.label; break; }
 				if (pt.type == ADMPART_CHECKBOX) x = x == "0" ? "nein" : "ja";
+				for (size_t n = 0; (n = x.find('\n', n)) != std::string::npos; n += 2) x.replace(n, 1, ", ");
 				v += "; " + (pt.label.empty() ? "" : trimStr(pt.label) + (pt.label.back() == ':' ? " " : ": ")) + x;
 			}
 			out.push_back({ part, "Administrative Vorlagen" + p, pol.label, v });
