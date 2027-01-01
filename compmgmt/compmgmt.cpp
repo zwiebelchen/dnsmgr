@@ -37,6 +37,8 @@
 #include <string>
 #include <fstream>
 #include <sstream>
+#include <functional>
+#include <memory>
 #include <algorithm>
 #include "../common/svcprobe/svcprobe.h"
 #include "../common/svcprobe/svcprompt.h"
@@ -45,6 +47,8 @@
 #include "../common/disk/diskpanel.h"
 #include "../common/edition/edition.h"
 #include "../common/shadow/shadowpanel.h"
+#include "../common/ui/dlg.h"
+#include "rights.h"
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
 #include "../common/nfs/nfsdlg.h"
@@ -632,20 +636,195 @@ FXIMPLEMENT(NewGroupDialog, FXDialogBox, NewGroupDialogMap, ARRAYNUMBER(NewGroup
 // Dialog nach dem Erstellen offen, damit gleich mehrere Freigaben
 // angelegt werden koennen.
 // ---------------------------------------------------------------------
+static int rightsRun(const std::vector<std::string>& args, std::string& out) {
+	std::vector<FXString> a;
+	for (auto& x : args) a.push_back(x.c_str());
+	out.clear();
+	return runAsRootCaptured(a, out);
+}
+
+// Gruppen und Benutzer der Domäne (winbind), sonst die lokalen ab UID/GID 1000.
+static std::vector<rights::Entry> accounts() {
+	std::vector<rights::Entry> out;
+	for (bool group : { true, false }) {
+		std::string raw;
+		bool domain = rightsRun({ "wbinfo", group ? "-g" : "-u" }, raw) == 0;
+		if (!domain) rightsRun({ "getent", group ? "group" : "passwd" }, raw);
+		std::istringstream in(raw);
+		for (std::string l; std::getline(in, l);) {
+			if (!domain) {
+				const size_t a = l.find(':'), b = a == std::string::npos ? a : l.find(':', a + 1);
+				const int id = b == std::string::npos ? 0 : atoi(l.c_str() + b + 1);
+				if (id < 1000 || id >= 65000) continue;
+				l = l.substr(0, a);
+			}
+			if (l.empty() || l.back() == '$' || l.find("krbtgt") != std::string::npos) continue;
+			rights::Entry e;
+			e.group = group; e.name = l;
+			out.push_back(e);
+		}
+	}
+	std::sort(out.begin(), out.end(), [](const rights::Entry& a, const rights::Entry& b) { return a.group != b.group ? a.group : a.name < b.name; });
+	return out;
+}
+
+class PickAccountDialog : public ice2kui::Dlg {
+	std::vector<rights::Entry> all, shown;
+	FXTextField* filter;
+	mmc::List* list;
+	void fill() {
+		FXString f = filter->getText(); f.trim(); f.lower();
+		shown.clear(); list->clearItems();
+		for (auto& e : all) {
+			FXString n = e.name.c_str(); n.lower();
+			if (!f.empty() && n.find(f) < 0) continue;
+			shown.push_back(e);
+			list->appendItem(FXString(e.name.c_str()) + "\t" + (e.group ? "Gruppe" : "Benutzer"));
+		}
+		if (!shown.empty()) list->selectRow(0);
+	}
+public:
+	rights::Entry result;
+	PickAccountDialog(FXWindow* owner) : Dlg(owner, "Gruppe oder Benutzer hinzufügen"), all(accounts()) {
+		FXListBox* acc = nullptr;
+		okCancel([this, &acc] {
+			const int i = list->currentRow();
+			if (i < 0) return fail("Wählen Sie eine Gruppe oder einen Benutzer aus der Liste.");
+			result = shown[i];
+			result.access = level->getCurrentItem() == 0 ? rights::CHANGE : rights::READ;
+			return true;
+		});
+		ice2kui::text(this, "&Suchen:");
+		filter = ice2kui::field(this, "", 50);
+		filter->setTarget(on([this] { fill(); }, SEL_CHANGED));
+		list = ice2kui::listBox(this, 200, { { "Name", 250 }, { "Art", 80 } });
+		FXHorizontalFrame* r = ice2kui::row(this);
+		ice2kui::label(r, "&Zugriff:");
+		acc = level = new FXListBox(r, NULL, 0, ice2kui::FIELD | LISTBOX_NORMAL);
+		level->appendItem("Ändern (lesen, schreiben, löschen)");
+		level->appendItem("Lesen");
+		level->setNumVisible(2);
+		focus(filter);
+		fill();
+	}
+private:
+	FXListBox* level = nullptr;
+};
+
+// Der Teil "Wer darf hinein?" in den Freigabedialogen
+class RightsPanel : public FXVerticalFrame {
+	mmc::List* list;
+	FXListBox* others;
+	FXButton *add, *change, *del;
+	std::vector<std::unique_ptr<ice2kui::Act> > acts;
+	FXButton* btn(FXComposite* p, const char* t, std::function<void()> f) {
+		acts.emplace_back(new ice2kui::Act(f, SEL_COMMAND));
+		return new FXButton(p, t, NULL, acts.back().get(), 0, ice2kui::BUTTON, 0,0,0,0, 8,8,3,3);
+	}
+	void fill(int sel) {
+		static const char* const A[] = { "Kein Zugriff", "Lesen", "Ändern" };
+		list->clearItems();
+		for (auto& e : value.entries) list->appendItem(FXString(e.name.c_str()) + "\t" + A[e.access]);
+		if (sel >= 0 && sel < (int)value.entries.size()) list->selectRow(sel);
+		others->setCurrentItem(value.others);
+	}
+public:
+	rights::Rights value;
+	RightsPanel(FXComposite* p) : FXVerticalFrame(p, LAYOUT_FILL_X, 0,0,0,0, 0,0,4,0, 0,4) {
+		new FXLabel(this, "Wer darf hinein?");
+		list = ice2kui::listBox(this, 90, { { "Gruppe oder Benutzer", 250 }, { "Zugriff", 110 } });
+		FXHorizontalFrame* b = new FXHorizontalFrame(this, LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 6,0);
+		add = btn(b, "&Hinzufügen...", [this] {
+			PickAccountDialog d(getShell());
+			if (!d.execute(PLACEMENT_OWNER)) return;
+			for (size_t i = 0; i < value.entries.size(); i++) if (value.entries[i].group == d.result.group && value.entries[i].name == d.result.name) { value.entries[i] = d.result; fill((int)i); return; }
+			value.entries.push_back(d.result);
+			fill((int)value.entries.size() - 1);
+		});
+		change = btn(b, "&Lesen/Ändern", [this] {
+			const int i = list->currentRow();
+			if (i < 0) return;
+			value.entries[i].access = value.entries[i].access == rights::CHANGE ? rights::READ : rights::CHANGE;
+			fill(i);
+		});
+		del = btn(b, "E&ntfernen", [this] { const int i = list->currentRow(); if (i >= 0) { value.entries.erase(value.entries.begin() + i); fill(i ? i - 1 : 0); } });
+		FXHorizontalFrame* o = new FXHorizontalFrame(this, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
+		new FXLabel(o, "Alle anderen angemeldeten Benutzer:", NULL, LAYOUT_CENTER_Y);
+		acts.emplace_back(new ice2kui::Act([this] { value.others = others->getCurrentItem(); }, SEL_COMMAND));
+		others = new FXListBox(o, acts.back().get(), 0, ice2kui::FIELD | LISTBOX_NORMAL);
+		for (const char* t : { "Kein Zugriff", "Lesen", "Ändern" }) others->appendItem(t);
+		others->setNumVisible(3);
+		fill(0);
+	}
+	void set(const rights::Rights& r) { value = r; fill(0); }
+	void allow(bool on) { for (FXWindow* w : std::initializer_list<FXWindow*>{ list, others, add, change, del }) { if (on) w->enable(); else w->disable(); } }
+};
+
+// Alle Benutzer der Domäne: FIRMA\domain users, auf einem Server ohne Domäne "users"
+static std::string everyoneGroup() {
+	for (auto& e : accounts()) {
+		FXString n = e.name.c_str(); n.lower();
+		if (e.group && (n.right(13) == "\\domain users" || n == "domain users" || n.right(18) == "\\domänen-benutzer")) return e.name;
+	}
+	return "users";
+}
+
+// Fehlt setfacl, das Paket nach Rückfrage installieren
+static bool ensureAcl(FXWindow* w) {
+	std::string out;
+	if (rightsRun({ "sh", "-c", "command -v setfacl" }, out) == 0) return true;
+	if (ice2kui::question(w, MBOX_YES_NO, "Fehlendes Paket", "Für Zugriffsrechte wird das Paket \"acl\" benötigt.\n\nJetzt installieren?") != MBOX_CLICKED_YES) return false;
+	if (rightsRun({ "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "acl" }, out) == 0) return true;
+	ice2kui::error(w, MBOX_OK, "Fehlendes Paket", "Das Paket \"acl\" ließ sich nicht installieren:\n\n%s", out.c_str());
+	return false;
+}
+
+// Legt den Ordner einer Freigabe an und setzt die Rechte. old: bestehende Freigabe.
+static bool saveRights(FXWindow* w, const FXString& path, bool homes, const rights::Rights& r, const ShareInfo* old, bool all) {
+	const std::string p = path.text();
+	if (rights::systemPath(p)) {
+		ice2kui::error(w, MBOX_OK, "Freigabe", "%s gehört zum System. Geben Sie einen eigenen Ordner frei, zum Beispiel\n/srv/daten/vertrieb.", p.c_str());
+		return false;
+	}
+	if (!homes && r.entries.empty() && r.others == rights::NONE &&
+	    ice2kui::question(w, MBOX_YES_NO, "Freigabe", "Niemand hat Zugriff auf diesen Ordner. Fügen Sie unter \"Wer darf hinein?\"\neine Gruppe hinzu.\n\nTrotzdem so speichern?") != MBOX_CLICKED_YES) return false;
+	if (!ensureAcl(w)) return false;
+	std::string e;
+	if (!old && !homes && remote::isDir(p)) {
+		// Vorhandener Ordner: Rechte nur anfassen, wenn sie sich unterscheiden
+		rights::Rights now;
+		if (rights::load(rightsRun, p, now, e) && now == r) return true;
+	}
+	if (homes ? rights::applyHomes(rightsRun, p, everyoneGroup(), e) : rights::apply(rightsRun, p, r, all, e)) return true;
+	ice2kui::error(w, MBOX_OK, "Freigabe", "Die Zugriffsrechte ließen sich nicht setzen:\n\n%s", e.c_str());
+	return false;
+}
+
 class NewShareDialog : public FXDialogBox {
 	FXDECLARE(NewShareDialog)
 private:
 	FXTextField *pathField, *nameField, *commentField;
 	FXCheckButton *readOnlyCheck, *homesCheck;
+	RightsPanel* who;
 	CompMgmt* mgr;
 protected:
 	NewShareDialog() {}
 public:
-	enum { ID_BROWSE = FXDialogBox::ID_LAST, ID_CREATE };
+	enum { ID_BROWSE = FXDialogBox::ID_LAST, ID_CREATE, ID_HOMES, ID_PATH };
+	long onHomes(FXObject*, FXSelector, void*) { who->allow(!homesCheck->getCheck()); return 1; }
+	// Gibt es den Ordner schon, seine jetzigen Rechte zeigen
+	long onPath(FXObject*, FXSelector, void*) {
+		FXString p = pathField->getText(); p.trim();
+		std::string e;
+		rights::Rights r;
+		if (!rights::systemPath(p.text()) && remote::isDir(p.text()) && rights::load(rightsRun, p.text(), r, e)) who->set(r);
+		return 1;
+	}
 	long onBrowse(FXObject*, FXSelector, void*) {
-		FXString picked = FXDirDialog::getOpenDirectory(this, "Ordner auswählen", FXSystem::getHomeDirectory());
+		FXString picked = FXDirDialog::getOpenDirectory(this, "Ordner auswählen", FXStat::isDirectory("/srv") ? FXString("/srv") : FXSystem::getHomeDirectory());
 		if (!picked.empty()) {
 			pathField->setText(picked);
+			onPath(NULL, 0, NULL);
 			if (nameField->getText().empty()) {
 				FXString base = picked;
 				int slash = base.rfind('/');
@@ -661,16 +840,17 @@ public:
 		: FXDialogBox(owner, "Neue Freigabe", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,420,0, 0,0,0,0),
 		  mgr(m) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
-		new FXLabel(main, "Ordnerpfad:");
+		new FXLabel(main, "Ordnerpfad (wird angelegt, wenn es ihn noch nicht gibt):");
 		FXHorizontalFrame* pf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
-		pathField = new FXTextField(pf, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		pathField = new FXTextField(pf, 30, this, ID_PATH, FRAME_SUNKEN | LAYOUT_FILL_X);
 		new FXButton(pf, "&Durchsuchen...", NULL, this, ID_BROWSE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
 		new FXLabel(main, "Freigabename:");
 		nameField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
 		new FXLabel(main, "Beschreibung:");
 		commentField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
-		readOnlyCheck = new FXCheckButton(main, "Schreibgeschützt");
-		homesCheck = new FXCheckButton(main, HOMES_LABEL, NULL, 0, CHECKBUTTON_NORMAL | JUSTIFY_LEFT);
+		who = new RightsPanel(main);
+		readOnlyCheck = new FXCheckButton(main, "Schreibgeschützt (für alle, auch mit dem Recht \"Ändern\")");
+		homesCheck = new FXCheckButton(main, HOMES_LABEL, this, ID_HOMES, CHECKBUTTON_NORMAL | JUSTIFY_LEFT);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,8,0);
 		new FXFrame(btnf, LAYOUT_FILL_X);
@@ -680,12 +860,14 @@ public:
 		             BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	}
 	virtual void create() { FXDialogBox::create(); pathField->setFocus(); }
-	void resetFields() { pathField->setText(""); nameField->setText(""); commentField->setText(""); readOnlyCheck->setCheck(false); homesCheck->setCheck(false); pathField->setFocus(); }
+	void resetFields() { pathField->setText(""); nameField->setText(""); commentField->setText(""); readOnlyCheck->setCheck(false); homesCheck->setCheck(false); who->set(rights::Rights()); who->allow(true); pathField->setFocus(); }
 	virtual ~NewShareDialog() {}
 };
 FXDEFMAP(NewShareDialog) NewShareDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, NewShareDialog::ID_BROWSE, NewShareDialog::onBrowse),
 	FXMAPFUNC(SEL_COMMAND, NewShareDialog::ID_CREATE, NewShareDialog::onCreate),
+	FXMAPFUNC(SEL_COMMAND, NewShareDialog::ID_HOMES, NewShareDialog::onHomes),
+	FXMAPFUNC(SEL_COMMAND, NewShareDialog::ID_PATH, NewShareDialog::onPath),
 };
 FXIMPLEMENT(NewShareDialog, FXDialogBox, NewShareDialogMap, ARRAYNUMBER(NewShareDialogMap))
 
@@ -698,8 +880,11 @@ class SharePropertiesDialog : public FXDialogBox {
 	FXDECLARE(SharePropertiesDialog)
 private:
 	FXTextField *pathField, *commentField;
-	FXCheckButton *readOnlyCheck, *homesCheck;
+	FXCheckButton *readOnlyCheck, *homesCheck, *allCheck;
 	FXString shareName;
+	RightsPanel* who;
+	rights::Rights before;
+	bool known = false;
 protected:
 	SharePropertiesDialog() {}
 public:
@@ -714,6 +899,12 @@ public:
 		new FXLabel(main, "Beschreibung:");
 		commentField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
 		commentField->setText(s.comment);
+		who = new RightsPanel(main);
+		allCheck = new FXCheckButton(main, s.homes ? "Vorhandene Basisordner ihren Benutzern übereignen" : "Auch für vorhandene Dateien und Unterordner übernehmen");
+		std::string e;
+		known = !s.homes && !rights::systemPath(s.path.text()) && rights::load(rightsRun, s.path.text(), before, e);
+		if (known) who->set(before);
+		else { who->allow(false); if (!s.homes) allCheck->disable(); }
 		readOnlyCheck = new FXCheckButton(main, "Schreibgeschützt");
 		readOnlyCheck->setCheck(s.readOnly);
 		homesCheck = new FXCheckButton(main, HOMES_LABEL, NULL, 0, CHECKBUTTON_NORMAL | JUSTIFY_LEFT);
@@ -729,6 +920,9 @@ public:
 	FXString getComment() const { return commentField->getText(); }
 	bool getReadOnly() const { return readOnlyCheck->getCheck(); }
 	bool getHomes() const { return homesCheck->getCheck(); }
+	bool rightsChanged() const { return known && (allCheck->getCheck() || !(who->value == before)); }
+	const rights::Rights& getRights() const { return who->value; }
+	bool getAll() const { return allCheck->getCheck(); }
 	virtual ~SharePropertiesDialog() {}
 };
 FXIMPLEMENT(SharePropertiesDialog, FXDialogBox, NULL, 0)
@@ -1766,6 +1960,20 @@ long CompMgmt::onShareProperties(FXObject*, FXSelector, void*) {
 		ice2kui::error(this, MBOX_OK, "Keine Root-Rechte", "Ohne Root-Rechte können keine Änderungen gespeichert werden.");
 		return 1;
 	}
+	if ((dlg.rightsChanged() || (dlg.getHomes() && !s.homes)) && !saveRights(this, dlg.getPath(), dlg.getHomes(), dlg.getRights(), &s, dlg.getAll())) return 1;
+	if (s.homes && dlg.getAll()) {
+		std::vector<std::string> users, done;
+		for (auto& a : accounts()) if (!a.group) users.push_back(a.name);
+		std::string e;
+		if (!rights::fixOwners(rightsRun, dlg.getPath().text(), users, done, e)) {
+			ice2kui::error(this, MBOX_OK, "Freigabe", "Der Besitzer ließ sich nicht ändern:\n\n%s", e.c_str());
+			return 1;
+		}
+		FXString names;
+		for (size_t i = 0; i < done.size() && i < 15; i++) names += FXString("\n") + done[i].c_str();
+		if (done.size() > 15) names += "\n...";
+		ice2kui::information(this, MBOX_OK, "Freigabe", "Diese Ordner gehören jetzt samt Inhalt ihren Benutzern (%d):\n%s", (int)done.size(), names.text());
+	}
 	FXString errorMsg;
 	if (modifyShare(s.name, dlg.getPath(), dlg.getComment(), dlg.getReadOnly(), dlg.getHomes(), errorMsg)) {
 		std::string e;
@@ -1909,9 +2117,18 @@ long NewShareDialog::onCreate(FXObject*, FXSelector, void*) {
 	FXString name = nameField->getText().trim();
 	FXString comment = commentField->getText().trim();
 	if (path.empty() || name.empty()) {
-		ice2kui::error(this, MBOX_OK, "Fehler", "Bitte sowohl Ordnerpfad als auch Freigabename angeben.");
+		ice2kui::error(this, MBOX_OK, "Fehler", "Geben Sie den Ordnerpfad und den Freigabenamen an.");
 		return 1;
 	}
+	if (path[0] != '/') {
+		ice2kui::error(this, MBOX_OK, "Fehler", "Der Ordnerpfad beginnt mit einem Schrägstrich, zum Beispiel /srv/daten/vertrieb.");
+		return 1;
+	}
+	for (auto& s : parseShares()) if (comparecase(s.name, name) == 0) {
+		ice2kui::error(this, MBOX_OK, "Fehler", "Die Freigabe \"%s\" gibt es schon.", name.text());
+		return 1;
+	}
+	if (!saveRights(this, path, homesCheck->getCheck(), who->value, NULL, false)) return 1;
 	FXString errorMsg;
 	if (createShare(name, path, comment, readOnlyCheck->getCheck(), homesCheck->getCheck(), errorMsg)) {
 		std::string e;

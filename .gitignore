@@ -110,3 +110,4 @@ dcpromo/test_joincore
 /dsadmin/test_rodc
 dsadmin/test_drivemaps
 dsadmin/test_admvalues
+compmgmt/test_rights

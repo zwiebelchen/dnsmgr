@@ -11145,7 +11145,7 @@ DsAdminWindow::DsAdminWindow(FXApp* a)
 	list->appendHeader("Name", NULL, 200);
 	list->appendHeader("Typ", NULL, 260);
 	list->appendHeader("Beschreibung", NULL, 260);
-	if (srv03) list->setMultiSelect(true);
+	list->setMultiSelect(true);   // im Original erst ab 2003, hier in jeder Ausgabe
 
 	statusLabel = new FXLabel(main, " ", NULL, LABEL_NORMAL | FRAME_SUNKEN | LAYOUT_FILL_X | JUSTIFY_LEFT, 0,0,0,0, 4,4,2,2);
 	console->part("Standardsym&bolleiste", toolbar);
