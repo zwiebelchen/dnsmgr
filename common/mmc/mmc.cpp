@@ -319,6 +319,17 @@ std::string List::exportText(bool csv) const {
 	return out;
 }
 
+void List::setCurrentItem(FXint index, FXbool notify) {
+	const FXint before = getCurrentItem();
+	if (!notify || (getListStyle() & (ICONLIST_EXTENDEDSELECT | ICONLIST_SINGLESELECT | ICONLIST_BROWSESELECT | ICONLIST_MULTIPLESELECT)) != ICONLIST_BROWSESELECT) { FXIconList::setCurrentItem(index, notify); return; }
+	const bool was = index >= 0 && index < getNumItems() && isItemSelected(index);
+	FXIconList::setCurrentItem(index, FALSE);   // markiert die Zeile gleich mit, ohne es zu melden
+	const FXint now = getCurrentItem();
+	if (now == before) return;
+	if (target && now >= 0 && !was && isItemSelected(now)) target->tryHandle(this, FXSEL(SEL_SELECTED, message), (void*)(FXival)now);
+	if (target) target->tryHandle(this, FXSEL(SEL_CHANGED, message), (void*)(FXival)now);
+}
+
 long List::handle(FXObject* sender, FXSelector sel, void* ptr) {
 	if (FXSELID(sel) == ID_HEADER_CHANGE) {
 		if (FXSELTYPE(sel) == SEL_COMMAND) { sortBy(columnAt((FXint)(FXival)ptr)); return 1; }

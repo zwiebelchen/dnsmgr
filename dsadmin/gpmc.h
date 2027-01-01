@@ -922,7 +922,7 @@ class Window : public FXMainWindow {
 		d.button(r, "&Hinzufügen", [&] { wmifilter::Query q; if (take(q)) { f.queries.push_back(q); fill(); query->setText(""); } });
 		d.button(r, "&Ändern", [&] { const int i = l->currentRow(); wmifilter::Query q; if (i < 0) { d.fail("Wählen Sie in der Liste eine Abfrage aus."); return; } if (take(q)) { f.queries[i] = q; fill(); } });
 		d.button(r, "&Entfernen", [&] { const int i = l->currentRow(); if (i >= 0) { f.queries.erase(f.queries.begin() + i); fill(); } });
-		l->setTarget(d.on([&] { const int i = l->currentRow(); if (i >= 0 && i < (int)f.queries.size()) { space->setText(f.queries[i].space.c_str()); query->setText(f.queries[i].text.c_str()); } }, SEL_CHANGED));
+		l->setTarget(d.on([&] { const int i = l->currentRow(); if (i >= 0 && i < (int)f.queries.size()) { space->setText(f.queries[i].space.c_str()); query->setText(f.queries[i].text.c_str()); } }, SEL_SELECTED));
 		fill();
 		d.focus(name);
 		if (d.execute(PLACEMENT_OWNER)) reload();

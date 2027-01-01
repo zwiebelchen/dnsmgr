@@ -213,7 +213,7 @@ public:
 		          "Eigenes Btrfs-Untervolume oder eingehängtes LVM-Thin-Volume je Freigabe erforderlich.\n"
 		          "Normale Schattenkopien und Snapper bleiben getrennt.");
 		list=listBox(this,205,{{"Freigabe",115},{"Pfad",210},{"Snapper",135},{"Status",200}});
-		list->setTarget(on([this]{update();},SEL_CHANGED));
+		list->setTarget(on([this]{update();},SEL_SELECTED));
 		FXHorizontalFrame* r=row(this);
 		label(r,"Neue Snapper-Konfiguration:");
 		name=field(r,"ice2k-vss");
@@ -247,7 +247,7 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	           "Benutzer holen gelöschte oder geänderte Dateien selbst unter \"Vorgängerversionen\" zurück.");
 	text(this, "Wählen Sie ein &Volume aus:");
 	volumes = listBox(this, 130, { { "Volume", 150 }, { "Nächste Ausführung", 125 }, { "Freigaben", 70 }, { "Kopien", 60 } });
-	volumes->setTarget(act([this] { showCopies(); }, SEL_CHANGED));
+	volumes->setTarget(act([this] { showCopies(); }, SEL_SELECTED));   // bei SEL_CHANGED ist die neue Zeile noch nicht markiert
 	FXHorizontalFrame* r = row(this, LAYOUT_RIGHT | PACK_UNIFORM_WIDTH);
 	onBtn = btn(r, "&Aktivieren", [this] { turnOn(); });
 	offBtn = btn(r, "&Deaktivieren", [this] { turnOff(); });

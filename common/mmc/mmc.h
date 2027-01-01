@@ -68,6 +68,9 @@ public:
 
 	virtual void layout();
 	virtual long handle(FXObject* sender, FXSelector sel, void* ptr);
+	// FOX meldet SEL_CHANGED, bevor die neue Zeile markiert ist: currentRow()
+	// wäre im Empfänger dann -1. Hier kommt die Meldung danach.
+	virtual void setCurrentItem(FXint index, FXbool notify = FALSE);
 
 private:
 	// Einstellungen je Spaltensatz: Dieselbe Liste zeigt je nach Knoten andere
