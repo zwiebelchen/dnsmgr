@@ -1254,6 +1254,55 @@ Die Schaltfläche fehlt & Ihr Paket ist von vor dem 1.1.2027, 20:10~Uhr. \\
 Geprüft ist die Funktion mit Samba und \prog{smbclient}, auch das Speichern über Zwischendateien, wie Word es macht. Mit echtem Office unter Windows noch nicht.
 \end{hinweis}
 
+\subsection*{6. Versionen auf dem Server verwalten}
+Clara hat \file{angebot.txt} versehentlich leer gespeichert, in der Datei steckte Eriks Arbeit vom Vormittag. Sie holen genau seinen Stand zurück, ohne an Claras oder Eriks Computer zu gehen.
+
+Unter Windows gibt es dafür kein eigenes Programm. Dort sieht ein Administrator dieselbe Registerkarte \emph{Vorgängerversionen} wie jeder Benutzer, und löschen lässt sich nur eine ganze Schattenkopie.
+
+\textbf{Das Fenster öffnen}, zwei Wege:
+\begin{enumerate}
+\item \emph{Für eine Freigabe:} Auf dem Dateiserver \menuweg{Computerverwaltung} öffnen. Links \ui{Computerverwaltung (Lokal)\then System\then Freigegebene Ordner}\then \ui{Freigaben} anklicken. Rechts \textbf{Rechtsklick} auf die Freigabe, etwa \prog{Vertrieb}\then \ui{Dateiversionen verwalten...}
+\shot[0.85]{cm-vmenue}{Rechtsklick auf eine Freigabe}
+\item \emph{Für alles:} Auf dem Dateiserver \menuweg{Computerverwaltung} öffnen. Links \ui{Computerverwaltung (Lokal)\then System}, dort \textbf{Rechtsklick} auf \ui{Freigegebene Ordner}\then \ui{Dateiversionen verwalten...}
+\end{enumerate}
+\bild[0.95]{cm-vverwalten}{Oben die Dateien, unten alle Stände der gewählten Datei}
+
+\textbf{Eine Datei finden:} In der oberen Liste steht jede Datei, von der es Dateiversionen gibt.
+\begin{longtab}{L{48mm}L{98mm}}{\textbf{Feld} & \textbf{Wirkung}}
+\ui{Benutzer} & nur Dateien, die dieser Benutzer gespeichert hat oder die ihm gehören \\\addlinespace
+\ui{Zeigen} & \ui{Nur gelöschte} zeigt Dateien, die es in der Freigabe nicht mehr gibt, auch umbenannte unter ihrem alten Namen \\\addlinespace
+\ui{Suchen in Name und Ordner} & ein Teil des Dateinamens oder Ordners genügt \\\addlinespace
+\ui{Aktualisieren} & liest neu ein, was seit dem Öffnen gespeichert wurde \\
+\end{longtab}
+
+\textbf{Eriks Stand zurückholen:}
+\begin{enumerate}
+\item Oben \file{angebot.txt} anklicken. Unten erscheinen alle Stände, der neueste zuerst. Die Spalte \ui{Gespeichert von} nennt, wer gespeichert hat.
+\item Die Zeile mit \prog{FIRMA\textbackslash elang} anklicken. \ui{Ansehen} öffnet eine Kopie, so sind Sie sicher, dass es die richtige ist.
+\item \ui{Wiederherstellen...}, \ui{Ja}. Die Datei liegt sofort wieder in der Freigabe, mit denselben Rechten wie vorher. Claras leere Fassung bleibt als Version erhalten.
+\item \textbf{Testen:} Clara öffnet \file{angebot.txt} unter \prog{V:}.
+\end{enumerate}
+Hat jemand die Datei gerade offen, warnt das Programm und nennt den Namen. Bitten Sie ihn, sie zu schließen. Sonst überschreibt er beim nächsten Speichern den zurückgeholten Stand.
+\shot[0.5]{cm-voffen}{Clara hat die Datei noch offen}
+
+\begin{longtab}{L{44mm}L{102mm}}{\textbf{Schaltfläche} & \textbf{Was sie tut}}
+\ui{Ansehen} & öffnet eine schreibgeschützte Kopie auf dem Server. Ein Doppelklick auf den Stand tut dasselbe. \\\addlinespace
+\ui{Wiederherstellen...} & legt den Stand an seinen Platz in der Freigabe zurück. Geht auch bei gelöschten Dateien, fehlende Ordner werden wieder angelegt. \\\addlinespace
+\ui{Kopie speichern...} & legt den Stand auf dem Server an einer Stelle Ihrer Wahl ab, etwa in Ihrem persönlichen Ordner. Die Freigabe bleibt, wie sie ist. \\\addlinespace
+\ui{Löschen...} & löscht die markierten Stände endgültig. Mehrere markieren Sie mit gedrückter \key{Strg}- oder \key{Umschalt}-Taste. \\\addlinespace
+\ui{Alle löschen...} & löscht alle Dateiversionen dieser einen Datei, etwa wenn sie nie hätte gespeichert werden dürfen. \\
+\end{longtab}
+Die Datei selbst rühren \ui{Löschen...} und \ui{Alle löschen...} nicht an. Stände mit der Herkunft \ui{Schattenkopie vom ...} lassen sich nicht einzeln löschen, denn eine Schattenkopie gibt es nur ganz oder gar nicht. Muss der Inhalt wirklich überall verschwinden, löschen Sie auch diese Schattenkopien (Schritt~3, Fenster \ui{Schattenkopien}, unten die Zeit anklicken, \ui{Jetzt löschen}).
+
+\textbf{Gut zu wissen:}
+\begin{itemize}
+\item \ui{Gespeichert von} ist bei Versionen leer, die vor dem 1.1.2027, 22:20~Uhr entstanden sind, und bei Ständen aus Schattenkopien.
+\item Gelöschte Dateien, die seit dem Einschalten der Dateiversionen nie gespeichert wurden, stehen nicht in der Liste. Sie holen Sie aus der Schattenkopie des Ordners, siehe Schritt~4.
+\item \textbf{Wo liegen die Dateien?} In \file{/srv/daten/.shadowcopy}, je Zeitpunkt ein Ordner, darin der gewohnte Weg, etwa \file{@GMT-2027.01.01-21.03.57/vertrieb/angebot.txt}. Die Zeit im Namen ist Weltzeit, im Winter eine Stunde früher als hier. Der Ordner beginnt mit einem Punkt und ist deshalb versteckt. Löschen oder ändern Sie dort nichts von Hand.
+\item Schattenkopien sind schreibgeschützte btrfs-Snapshots des ganzen Volumes. Dateiversionen sind Kopien einzelner Dateien, die sich gleiche Teile mit dem Original teilen (Reflinks). Deshalb lassen sie sich einzeln löschen.
+\end{itemize}
+Im Terminal listet \prog{sudo btrfs subvolume list -s /srv/daten} die Snapshots und \prog{sudo ls /srv/daten/.shadowcopy} alle Zeitpunkte. Dasselbe Fenster öffnet \prog{compmgmt -{}-versions /srv/daten/vertrieb}.
+
 \subsection*{Alternative: der Umzug im Terminal}
 Dasselbe wie \ui{Daten umziehen...}, von Hand. Für Fälle, die das Programm ablehnt.
 \begin{enumerate}
@@ -1318,13 +1367,13 @@ Es sind jetzt zwölf Computer. Bisher sind Sie für jede Einstellung herumgelauf
 Der häufigste Fehler: eine Computereinstellung in einer OU, in der nur Benutzer liegen. Sie wirkt dann nie.
 
 \section{Eine Richtlinie anlegen}\label{sec:gponeu}
-Der Weg ist immer derselbe. Alle Beispiele in diesem Kapitel beginnen so.
+Der Weg ist immer derselbe. Die Beispiele in Abschnitt~\ref{sec:gpoklick} gehen ihn Klick für Klick.
 \begin{enumerate}
-\item \prog{dsadmin} starten (\menuweg{Active Directory-Benutzer und -Computer}). Links im Baum \ui{FIRMA.EXAMPLE\then Firma} aufklappen.
+\item Auf dem Server \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}). Links im Baum auf das Pluszeichen vor \ui{FIRMA.EXAMPLE} klicken, dann auf das vor \ui{Firma}.
 \item Auf welchen Ordner gehört die Richtlinie?
 \begin{tab}{L{62mm}L{76mm}}{\textbf{Die Einstellung betrifft} & \textbf{Ordner}}
-Geräte, also alles unter \ui{Computerkonfiguration} & \prog{Computer} \\
-Personen, also alles unter \ui{Benutzerkonfiguration} & \prog{Benutzer} für alle oder eine Abteilung darunter, etwa \prog{Vertrieb} \\
+Geräte, also alles unter \ui{Computerkonfiguration} & \ui{Firma\then Computer} \\
+Personen, also alles unter \ui{Benutzerkonfiguration} & \ui{Firma\then Benutzer} für alle oder eine Abteilung darunter, etwa \ui{Firma\then Benutzer\then Vertrieb} \\
 \end{tab}
 Nicht \prog{Gruppen}: Dort liegen nur Gruppen, keine Personen und keine Geräte. Und nicht \prog{Computers} mit \emph{s}: Das ist der Sammelbehälter der Domäne, an ihn lässt sich nichts hängen.
 \item \textbf{Rechtsklick} auf diesen Ordner\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}.
@@ -1341,7 +1390,7 @@ Einige Regeln, die sich bewährt haben:
 \item \ui{Kein Vorrang} und \ui{Richtlinienvererbung deaktivieren} nur in Ausnahmen. Beides macht die Wirkung schwer durchschaubar.
 \end{itemize}
 
-\section{Was sich einstellen lässt}
+\section{Was sich einstellen lässt}\label{sec:gpoklick}
 \begin{longtab}{L{52mm}L{98mm}}{\textbf{Zweig} & \textbf{Beispiele}}
 Softwareinstallation & Programme verteilen (Kapitel~\ref{ch:software}) \\
 Skripts & Aufgaben beim Start und bei der Anmeldung \\
@@ -1354,44 +1403,85 @@ Jede Einstellung ist in Kapitel~\ref{ch:gporef} erklärt. Die folgenden vier Bei
 
 \subsection*{Beispiel 1: Der Bildschirm sperrt sich nach zehn Minuten}
 \begin{enumerate}
-\item Wie in Abschnitt~\ref{sec:gponeu} eine Richtlinie \prog{Bildschirmsperre} am Ordner \prog{Computer} anlegen, \ui{Bearbeiten}.
-\item Links \ui{Computerkonfiguration\then Administrative Vorlagen\then System\then Anmelden} anklicken. Die Pluszeichen vor \ui{Administrative Vorlagen} und \ui{System} müssen Sie erst aufklappen.
+\item Auf dem Server \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}).
+\item Links im Baum auf das Pluszeichen vor \ui{FIRMA.EXAMPLE} klicken, dann auf das Pluszeichen vor \ui{Firma}. Darunter stehen jetzt \ui{Benutzer}, \ui{Computer}, \ui{Gruppen} und \ui{Server}.
+\item Dort \textbf{Rechtsklick} auf \ui{Computer}\then \ui{Eigenschaften}. Der ganze Weg im Baum: \ui{FIRMA.EXAMPLE\then Firma\then Computer}. Nicht \ui{Computers} mit \emph{s}, das direkt unter \ui{FIRMA.EXAMPLE} steht.
+\shot[0.85]{gp-computermenue}{Rechtsklick auf Computer unter Firma. Rechts stehen die Geräte, für die die Richtlinie gelten wird.}
+\item Im Fenster \ui{Eigenschaften von Computer} oben auf den Reiter \ui{Gruppenrichtlinie} klicken.
+\shot[0.5]{gp-reiter}{Der Reiter Gruppenrichtlinie. Bei Ihnen ist die Liste anfangs leer.}
+\item Unten auf \ui{Neu} klicken, als Name \prog{Bildschirmsperre} eintippen, \ui{OK}. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, \prog{administrator} und dessen Kennwort eingeben.
+\shot[0.3]{gp-neuname}{Der Name sagt, wozu die Richtlinie da ist}
+\item In der Liste die neue Zeile \prog{Bildschirmsperre} anklicken, dann unten \ui{Bearbeiten}. Das Fenster \ui{Gruppenrichtlinie} öffnet sich. Ganz oben im Baum steht \prog{Bildschirmsperre}.
+\shot[0.5]{gp-zeile}{Erst die Zeile anklicken, dann Bearbeiten}
+\item Links im Baum, obere Hälfte, unter \ui{Computerkonfiguration}: auf das Pluszeichen vor \ui{Administrative Vorlagen} klicken, dann auf das vor \ui{System}, dann den Ordner \ui{Anmelden} anklicken. Den Zweig \ui{Administrative Vorlagen} gibt es weiter unten bei \ui{Benutzerkonfiguration} noch einmal, der ist hier falsch.
+\shot[0.74]{ge-anmelden}{Links der Ordner Anmelden, rechts die beiden Einstellungen darin}
 \item Rechts \textbf{Doppelklick} auf \ui{Bildschirm bei Inaktivität sperren}.
-\shot[0.74]{ge-anmelden}{Administrative Vorlagen, System, Anmelden}
-\item \ui{Aktiviert} wählen. \ui{Sekunden ohne Eingabe}: \prog{600} sind zehn Minuten. \ui{OK}. In der Liste steht jetzt \ui{Aktiviert}.
+\item Den Punkt bei \ui{Aktiviert} setzen. Darunter bei \ui{Sekunden ohne Eingabe} \prog{600} eintragen, das sind zehn Minuten. \ui{OK}.
 \shot[0.42]{ge-sperre}{600 Sekunden sind zehn Minuten}
-\item \textbf{Testen:} Den Client neu starten, anmelden und zehn Minuten nichts anfassen. Zum Ausprobieren vorübergehend \prog{60} eintragen. Der Bildschirm wird gesperrt, weiter geht es nur mit dem Kennwort.
+\item Rechts in der Liste steht jetzt hinter der Einstellung \ui{Aktiviert}.
+\item Das Fenster \ui{Gruppenrichtlinie} über das X schließen, im Fenster \ui{Eigenschaften von Computer} auf \ui{OK} klicken. Gespeichert ist schon alles.
+\item \textbf{Testen:} Einen Windows-Computer, der in \ui{Firma\then Computer} liegt, neu starten, anmelden und zehn Minuten nichts anfassen. Der Bildschirm wird gesperrt, weiter geht es nur mit dem Kennwort. Zum Ausprobieren vorübergehend \prog{60} statt \prog{600} eintragen.
 \end{enumerate}
 Wirkt ab Windows 8 und Server 2012. Der Reiter \ui{Erklärung} sagt bei jeder Vorlage, wofür sie gut ist und ab wann sie wirkt.
+
+\textbf{Später ändern:} Schritte 1 bis 4 wie oben, dann in der Liste \prog{Bildschirmsperre} anklicken und \ui{Bearbeiten}. \ui{Neu} brauchen Sie nur beim ersten Mal. Das gilt für alle Beispiele.
 
 \subsection*{Beispiel 2: Neue Richtlinien wirken gleich bei der ersten Anmeldung}
 Windows zeigt den Anmeldebildschirm schon an, bevor das Netzwerk bereit ist. Deshalb brauchen Software und Ordnerumleitung oft zwei Anmeldungen. Das lässt sich abstellen:
 \begin{enumerate}
-\item Richtlinie \prog{Auf Netzwerk warten} am Ordner \prog{Computer}, \ui{Bearbeiten}.
-\item \ui{Computerkonfiguration\then Administrative Vorlagen\then System\then Anmelden}, rechts Doppelklick auf \ui{Beim Start und bei der Anmeldung auf das Netzwerk warten}\then \ui{Aktiviert}, \ui{OK}.
-\item \textbf{Testen:} Den Client zweimal neu starten. Der Start dauert danach einige Sekunden länger.
+\item Auf dem Server \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}).
+\item Links im Baum auf das Pluszeichen vor \ui{FIRMA.EXAMPLE} klicken, dann auf das Pluszeichen vor \ui{Firma}. Darunter stehen jetzt \ui{Benutzer}, \ui{Computer}, \ui{Gruppen} und \ui{Server}.
+\item Dort \textbf{Rechtsklick} auf \ui{Computer}\then \ui{Eigenschaften}. Der ganze Weg im Baum: \ui{FIRMA.EXAMPLE\then Firma\then Computer}. Nicht \ui{Computers} mit \emph{s}, das direkt unter \ui{FIRMA.EXAMPLE} steht.
+\item Im Fenster \ui{Eigenschaften von Computer} oben auf den Reiter \ui{Gruppenrichtlinie} klicken.
+\item Unten auf \ui{Neu} klicken, als Name \prog{Auf Netzwerk warten} eintippen, \ui{OK}. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, \prog{administrator} und dessen Kennwort eingeben.
+\item In der Liste die neue Zeile \prog{Auf Netzwerk warten} anklicken, dann unten \ui{Bearbeiten}. Das Fenster \ui{Gruppenrichtlinie} öffnet sich. Ganz oben im Baum steht \prog{Auf Netzwerk warten}.
+\item Links im Baum, obere Hälfte, unter \ui{Computerkonfiguration}: auf das Pluszeichen vor \ui{Administrative Vorlagen} klicken, dann auf das vor \ui{System}, dann den Ordner \ui{Anmelden} anklicken. Den Zweig \ui{Administrative Vorlagen} gibt es weiter unten bei \ui{Benutzerkonfiguration} noch einmal, der ist hier falsch. Es ist derselbe Ordner wie im Bild zu Beispiel~1.
+\item Rechts \textbf{Doppelklick} auf \ui{Beim Start und bei der Anmeldung auf das Netzwerk warten}.
+\item Den Punkt bei \ui{Aktiviert} setzen, \ui{OK}. In der Liste steht jetzt \ui{Aktiviert}.
+\item Das Fenster \ui{Gruppenrichtlinie} über das X schließen, im Fenster \ui{Eigenschaften von Computer} auf \ui{OK} klicken. Gespeichert ist schon alles.
+\item \textbf{Testen:} Einen Windows-Computer aus \ui{Firma\then Computer} zweimal neu starten. Der Start dauert danach einige Sekunden länger.
 \end{enumerate}
 
 \subsection*{Beispiel 3: USB-Sticks sperren}
 \begin{enumerate}
-\item Richtlinie \prog{Keine USB-Sticks} am Ordner \prog{Computer}, \ui{Bearbeiten}.
-\item \ui{Computerkonfiguration\then Administrative Vorlagen\then System\then Wechselmedienzugriff}, rechts Doppelklick auf \ui{Zugriff auf alle Wechselmedien verweigern}\then \ui{Aktiviert}, \ui{OK}.
-\item \textbf{Testen:} Client neu starten, Stick einstecken. Der Explorer meldet \emph{Zugriff verweigert}. Maus, Tastatur und Drucker am USB-Anschluss gehen weiter.
+\item Auf dem Server \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}).
+\item Links im Baum auf das Pluszeichen vor \ui{FIRMA.EXAMPLE} klicken, dann auf das Pluszeichen vor \ui{Firma}. Darunter stehen jetzt \ui{Benutzer}, \ui{Computer}, \ui{Gruppen} und \ui{Server}.
+\item Dort \textbf{Rechtsklick} auf \ui{Computer}\then \ui{Eigenschaften}. Der ganze Weg im Baum: \ui{FIRMA.EXAMPLE\then Firma\then Computer}. Nicht \ui{Computers} mit \emph{s}, das direkt unter \ui{FIRMA.EXAMPLE} steht.
+\item Im Fenster \ui{Eigenschaften von Computer} oben auf den Reiter \ui{Gruppenrichtlinie} klicken.
+\item Unten auf \ui{Neu} klicken, als Name \prog{Keine USB-Sticks} eintippen, \ui{OK}. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, \prog{administrator} und dessen Kennwort eingeben.
+\item In der Liste die neue Zeile \prog{Keine USB-Sticks} anklicken, dann unten \ui{Bearbeiten}. Das Fenster \ui{Gruppenrichtlinie} öffnet sich. Ganz oben im Baum steht \prog{Keine USB-Sticks}.
+\item Links im Baum, obere Hälfte, unter \ui{Computerkonfiguration}: auf das Pluszeichen vor \ui{Administrative Vorlagen} klicken, dann auf das vor \ui{System}, dann den Ordner \ui{Wechselmedienzugriff} anklicken. Den Zweig \ui{Administrative Vorlagen} gibt es weiter unten bei \ui{Benutzerkonfiguration} noch einmal, der ist hier falsch.
+\shot[0.74]{ge-wechsel}{Links der Ordner Wechselmedienzugriff, rechts die Einstellung}
+\item Rechts \textbf{Doppelklick} auf \ui{Zugriff auf alle Wechselmedien verweigern}.
+\item Den Punkt bei \ui{Aktiviert} setzen, \ui{OK}. In der Liste steht jetzt \ui{Aktiviert}.
+\item Das Fenster \ui{Gruppenrichtlinie} über das X schließen, im Fenster \ui{Eigenschaften von Computer} auf \ui{OK} klicken. Gespeichert ist schon alles.
+\item \textbf{Testen:} Einen Windows-Computer aus \ui{Firma\then Computer} neu starten, einen Stick einstecken, im Explorer öffnen. Windows meldet \emph{Zugriff verweigert}. Maus, Tastatur und Drucker am USB-Anschluss gehen weiter.
 \end{enumerate}
-Die Sperre gilt auch für Administratoren an diesen Computern. Sollen einzelne Geräte ausgenommen sein, legen Sie für sie eine eigene OU neben \prog{Computer} an.
+Die Sperre gilt auch für Administratoren an diesen Computern. Sollen einzelne Geräte ausgenommen sein, brauchen sie eine eigene OU \emph{neben} \prog{Computer}, nicht darin:
+\begin{enumerate}
+\item In \prog{dsadmin} links unter \ui{FIRMA.EXAMPLE} \textbf{Rechtsklick} auf \ui{Firma}\then \ui{Neu\then Organisationseinheit}, Name \prog{Computer mit USB}, \ui{OK}.
+\item Links \ui{FIRMA.EXAMPLE\then Firma\then Computer} anklicken, rechts \textbf{Rechtsklick} auf das Gerät\then \ui{Verschieben...}, als Ziel \ui{Firma\then Computer mit USB} wählen, \ui{OK}. Das Gerät neu starten.
+\item Alle anderen Richtlinien von \prog{Computer} gelten dort nicht mehr. So hängen Sie eine vorhandene auch an die neue OU: links \textbf{Rechtsklick} auf \ui{Computer mit USB}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}, \ui{Hinzufügen...}, die Richtlinie auswählen, \ui{OK}.
+\end{enumerate}
 
 \subsection*{Beispiel 4: Lokale Administratoren festlegen}
-Die Gruppe \prog{PC-Betreuung} soll auf allen Arbeitsplätzen Administrator sein. Die Gruppe muss es schon geben, sonst zuerst Abschnitt~\ref{sec:gruppen}.
+Die Gruppe \prog{PC-Betreuung} soll auf allen Arbeitsplätzen Administrator sein. Die Gruppe muss es schon geben. So legen Sie sie an: in \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Firma}, \textbf{Rechtsklick} auf \ui{Gruppen}\then \ui{Neu\then Gruppe}, Name \prog{PC-Betreuung}, \ui{OK}. Mitglieder nehmen Sie auf wie in Abschnitt~\ref{sec:gruppen}.
 \begin{enumerate}
-\item Richtlinie \prog{Lokale Administratoren} am Ordner \prog{Computer}, \ui{Bearbeiten}.
-\item Links \ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen}, darin \textbf{Rechtsklick} auf \ui{Eingeschränkte Gruppen}\then \ui{Gruppe hinzufügen...}
+\item Auf dem Server \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}).
+\item Links im Baum auf das Pluszeichen vor \ui{FIRMA.EXAMPLE} klicken, dann auf das Pluszeichen vor \ui{Firma}. Darunter stehen jetzt \ui{Benutzer}, \ui{Computer}, \ui{Gruppen} und \ui{Server}.
+\item Dort \textbf{Rechtsklick} auf \ui{Computer}\then \ui{Eigenschaften}. Der ganze Weg im Baum: \ui{FIRMA.EXAMPLE\then Firma\then Computer}. Nicht \ui{Computers} mit \emph{s}, das direkt unter \ui{FIRMA.EXAMPLE} steht.
+\item Im Fenster \ui{Eigenschaften von Computer} oben auf den Reiter \ui{Gruppenrichtlinie} klicken.
+\item Unten auf \ui{Neu} klicken, als Name \prog{Lokale Administratoren} eintippen, \ui{OK}. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, \prog{administrator} und dessen Kennwort eingeben.
+\item In der Liste die neue Zeile \prog{Lokale Administratoren} anklicken, dann unten \ui{Bearbeiten}. Das Fenster \ui{Gruppenrichtlinie} öffnet sich. Ganz oben im Baum steht \prog{Lokale Administratoren}.
+\item Links im Baum, obere Hälfte: \ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen}. Darin \textbf{Rechtsklick} auf \ui{Eingeschränkte Gruppen}\then \ui{Gruppe hinzufügen...}
 \shot[0.6]{ge-eingruppen}{Rechtsklick auf Eingeschränkte Gruppen}
 \item Im Fenster \ui{Gruppen auswählen} unten in das große Feld \prog{PC-Betreuung} eintippen, \ui{OK}. Gemeint ist Ihre eigene Gruppe, \emph{nicht} \prog{Administrators}.
 \item Das Fenster \ui{Mitgliedschaft konfigurieren für ...} öffnet sich von selbst. Es hat zwei Listen. Klicken Sie auf das \textbf{untere} \ui{Hinzufügen...}, bei \ui{Diese Gruppe ist Mitglied von}.
 \item \prog{Administrators} eintippen, \ui{OK}. Der Name ist auch bei deutschen Clients englisch. Dort wirkt er auf die Gruppe \prog{Administratoren}.
 \shot[0.42]{ge-mitgliedvon}{Nur die untere Liste ausfüllen}
-\item \ui{OK}. In der Liste steht jetzt \prog{FIRMA\textbackslash PC-Betreuung}, unter \ui{Mitglied von} \prog{VORDEFINIERT\textbackslash Administrators}.
-\item \textbf{Testen:} Den Client neu starten. Dort in der Eingabeaufforderung \prog{net localgroup Administratoren} eingeben. \prog{FIRMA\textbackslash PC-Betreuung} muss dabeistehen, die bisherigen Mitglieder auch.
+\item \ui{OK}. Rechts in der Liste steht jetzt \prog{FIRMA\textbackslash PC-Betreuung}, unter \ui{Mitglied von} \prog{VORDEFINIERT\textbackslash Administrators}.
+\item Das Fenster \ui{Gruppenrichtlinie} über das X schließen, im Fenster \ui{Eigenschaften von Computer} auf \ui{OK} klicken. Gespeichert ist schon alles.
+\item \textbf{Testen:} Einen Windows-Computer aus \ui{Firma\then Computer} neu starten und anmelden. \key{Windows}+\key{R}, \prog{cmd}, \ui{OK}. \prog{net localgroup Administratoren} eingeben. \prog{FIRMA\textbackslash PC-Betreuung} muss dabeistehen, die bisherigen Mitglieder auch.
 \end{enumerate}
 \begin{achtung}
 Die obere Liste \ui{Mitglieder dieser Gruppe} bleibt leer. Wählen Sie nie den umgekehrten Weg, also \prog{Administrators} als eingeschränkte Gruppe mit einer Mitgliederliste: Die ersetzt \emph{alle} vorhandenen Administratoren auf jedem Computer.
@@ -1406,7 +1496,7 @@ Paket von vor dem 1.1.2027, 20~Uhr? Dann hat der Editor viele Vorlagen von Micro
 \end{achtung}
 
 \section{Alle Richtlinien an einer Stelle (gpmc)}\label{sec:gpmc}
-\menuweg{Gruppenrichtlinienverwaltung} (\prog{gpmc}) zeigt die ganze Domäne mit allen Richtlinien auf einen Blick. Ab einer Handvoll Richtlinien arbeiten Sie damit schneller als mit \prog{dsadmin}. Beide bearbeiten dieselben Richtlinien.
+Auf \prog{srv1} \menuweg{Gruppenrichtlinienverwaltung} öffnen (\prog{gpmc}). Das Programm zeigt die ganze Domäne mit allen Richtlinien auf einen Blick. Ab einer Handvoll Richtlinien arbeiten Sie damit schneller als mit \prog{dsadmin}. Beide bearbeiten dieselben Richtlinien.
 
 Klappen Sie links auf: \ui{Gruppenrichtlinienverwaltung\then Gesamtstruktur: firma.example\then Domänen\then firma.example\then Firma}. Die Ordner sind dieselben wie in \prog{dsadmin}. Darin stehen mit zwei Köpfen als Symbol die \textbf{Verknüpfungen}: Sie sagen, wo eine Richtlinie gilt. Die Richtlinien selbst liegen alle einmal unter \ui{Gruppenrichtlinienobjekte}.
 \shot[0.68]{gpmc-ou}{Rechtsklick auf eine OU in der Gruppenrichtlinienverwaltung}
@@ -1425,7 +1515,8 @@ Ganz löschen & unter \ui{Gruppenrichtlinienobjekte} Rechtsklick\then \ui{Lösch
 \subsection*{Nur für bestimmte Gruppen}
 Eine Richtlinie lässt sich auf eine Gruppe beschränken, ohne eine eigene OU anzulegen:
 \begin{enumerate}
-\item In \prog{gpmc} links unter \ui{Gruppenrichtlinienobjekte} die Richtlinie anklicken, rechts Reiter \ui{Bereich}. In der unteren Liste \ui{Sicherheitsfilterung} steht \ui{Authentifizierte Benutzer}, also alle.
+\item Auf \prog{srv1} \menuweg{Gruppenrichtlinienverwaltung} öffnen (\prog{gpmc}). Links \ui{Gesamtstruktur: firma.example\then Domänen\then firma.example} aufklappen, darin \ui{Gruppenrichtlinienobjekte}.
+\item Die Richtlinie anklicken, rechts Reiter \ui{Bereich}. In der unteren Liste \ui{Sicherheitsfilterung} steht \ui{Authentifizierte Benutzer}, also alle.
 \shot[0.8]{gpmc-bereich}{Reiter Bereich: oben die Orte, darunter, für wen die Richtlinie gilt}
 \item \ui{Hinzufügen...}, den Namen der Gruppe eintippen, \ui{OK}.
 \item \ui{Authentifizierte Benutzer} markieren, \ui{Entfernen}, mit \ui{Ja} bestätigen. Das Leserecht bleibt dabei absichtlich bestehen.
@@ -1435,7 +1526,7 @@ Die Reihenfolge ist wichtig: erst hinzufügen, dann entfernen. Die Benutzer oder
 \subsection*{Vorher ausrechnen}
 Bevor Sie jemanden verschieben oder wenn eine Richtlinie nicht ankommt:
 \begin{enumerate}
-\item Links ganz unten \textbf{Rechtsklick} auf \ui{Gruppenrichtlinienmodellierung}\then \ui{Gruppenrichtlinienmodellierungs-Assistent...}
+\item Auf \prog{srv1} \menuweg{Gruppenrichtlinienverwaltung} öffnen (\prog{gpmc}). Links ganz unten, unter \ui{Gesamtstruktur: firma.example}, \textbf{Rechtsklick} auf \ui{Gruppenrichtlinienmodellierung}\then \ui{Gruppenrichtlinienmodellierungs-Assistent...}
 \item \ui{Benutzer}: \prog{cberg}, \ui{Computer}: \prog{pc01}. \ui{Standort} bleibt auf \ui{(keiner)}. \ui{OK}.
 \item Reiter \ui{Gruppenrichtlinienobjekte}: Unter \ui{Ergebnis} steht \ui{Angewendet} oder \ui{Abgelehnt} mit Grund, etwa \ui{Leer} oder \ui{Sicherheitsfilterung}.
 \item Reiter \ui{Einstellungen}: jede Einstellung mit der Richtlinie, die sich durchgesetzt hat.
@@ -1446,13 +1537,13 @@ Fehlt Ihre Richtlinie in der Liste ganz, liegt das Konto oder der Computer nicht
 \subsection*{Nur für bestimmte Computer: WMI-Filter}
 Ein WMI-Filter fragt den Computer selbst, zum Beispiel ob er ein Arbeitsplatz und kein Server ist.
 \begin{enumerate}
-\item In \prog{gpmc} links \textbf{Rechtsklick} auf \ui{WMI-Filter}\then \ui{Neu...}
+\item Auf \prog{srv1} \menuweg{Gruppenrichtlinienverwaltung} öffnen (\prog{gpmc}). Links \ui{Gesamtstruktur: firma.example\then Domänen\then firma.example} aufklappen, darin \textbf{Rechtsklick} auf \ui{WMI-Filter}\then \ui{Neu...}
 \item \ui{Name}: \prog{Nur Arbeitsplätze}. \ui{Namespace} bleibt, wie er ist. In das Feld \ui{Abfrage}:
 \begin{lstlisting}
 SELECT * FROM Win32_OperatingSystem WHERE ProductType = "1"
 \end{lstlisting}
 \item Auf \ui{Hinzufügen} klicken. Erst wenn die Abfrage oben in der Liste steht, \ui{OK}.
-\item Unter \ui{Gruppenrichtlinienobjekte} die Richtlinie anklicken, Reiter \ui{Bereich}, ganz unten bei \ui{WMI-Filterung} den Filter auswählen, mit \ui{Ja} bestätigen.
+\item Links, direkt über \ui{WMI-Filter}, \ui{Gruppenrichtlinienobjekte} aufklappen, die Richtlinie anklicken. Rechts Reiter \ui{Bereich}, ganz unten bei \ui{WMI-Filterung} den Filter auswählen, mit \ui{Ja} bestätigen.
 \end{enumerate}
 \begin{tab}{L{44mm}L{106mm}}{\textbf{Zweck} & \textbf{Abfrage}}
 Nur Notebooks & \prog{SELECT * FROM Win32\_Battery} \\
@@ -1461,6 +1552,7 @@ Nur Windows 11 & \prog{SELECT * FROM Win32\_OperatingSystem WHERE BuildNumber >=
 Jeder Filter kostet beim Start etwas Zeit. Reicht eine Gruppe oder OU, nehmen Sie die. Linux-Computer beachten WMI-Filter nicht.
 
 \subsection*{Aufgaben abgeben}
+Auf \prog{srv1} \menuweg{Gruppenrichtlinienverwaltung} öffnen (\prog{gpmc}). Links \ui{Gesamtstruktur: firma.example\then Domänen\then firma.example} aufklappen. Die Richtlinien stehen unter \ui{Gruppenrichtlinienobjekte}, die OUs unter \ui{Firma}.
 \begin{tab}{L{50mm}L{100mm}}{\textbf{Jemand soll ...} & \textbf{Weg}}
 eine Richtlinie bearbeiten & Richtlinie anklicken, Reiter \ui{Delegierung}, \ui{Hinzufügen...}, Gruppe eintippen, \ui{OK}. Dann bei \ui{Berechtigungen} die Stufe \ui{Einstellungen bearbeiten} wählen. \\\addlinespace
 Richtlinien an einer OU verknüpfen & Ordner der OU anklicken, Reiter \ui{Delegierung}, \ui{Hinzufügen...} \\
@@ -1469,13 +1561,19 @@ Vergeben Sie die Rechte an eine Gruppe, nicht an einzelne Personen. Wer eine Ric
 
 \subsection*{Sichern und zurückholen}
 \begin{enumerate}
+\item Auf \prog{srv1} \menuweg{Gruppenrichtlinienverwaltung} öffnen (\prog{gpmc}). Links \ui{Gesamtstruktur: firma.example\then Domänen\then firma.example} aufklappen. \ui{Gruppenrichtlinienobjekte} steht darin.
 \item \textbf{Sichern}, vor jeder größeren Änderung: Rechtsklick auf \ui{Gruppenrichtlinienobjekte}\then \ui{Alle sichern...} Der vorgeschlagene \ui{Speicherort} ist ein Ordner auf dem Server. \ui{OK}.
-\item \textbf{Zurückholen:} Rechtsklick auf die einzelne Richtlinie\then \ui{Von Sicherung wiederherstellen...}
+\item \textbf{Zurückholen:} \ui{Gruppenrichtlinienobjekte} aufklappen, Rechtsklick auf die einzelne Richtlinie\then \ui{Von Sicherung wiederherstellen...}
 \item \textbf{Gelöschte zurückholen:} Rechtsklick auf \ui{Gruppenrichtlinienobjekte}\then \ui{Sicherungen verwalten...}, die Sicherung markieren und wiederherstellen. Verknüpfungen gehören nicht zur Sicherung: Danach Rechtsklick auf die OU\then \ui{Vorhandenes Gruppenrichtlinienobjekt verknüpfen...}
 \end{enumerate}
 
 \section{Prüfen, ob es wirkt}
-Auf dem Windows-Client. \textbf{Benutzerrichtlinien} prüfen Sie in einer normalen Eingabeaufforderung, angemeldet als die betroffene Person. \textbf{Computerrichtlinien} zeigt \prog{gpresult} nur in einer Eingabeaufforderung, die \emph{als Administrator} geöffnet ist.
+Immer am Windows-Computer, nicht am Server:
+\begin{itemize}
+\item \textbf{Benutzerrichtlinien:} als die betroffene Person anmelden, \key{Windows}+\key{R}, \prog{cmd}, \ui{OK}.
+\item \textbf{Computerrichtlinien:} Startmenü öffnen, \prog{cmd} eintippen, \textbf{Rechtsklick} auf \emph{Eingabeaufforderung}\then \emph{Als Administrator ausführen}. Ohne das zeigt \prog{gpresult} sie nicht.
+\end{itemize}
+Dort eingeben:
 \begin{lstlisting}
 gpupdate /force               Richtlinien sofort holen
 gpresult /r /scope user       Welche gelten für die Person?
