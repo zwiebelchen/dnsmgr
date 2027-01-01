@@ -161,18 +161,10 @@ Add-Computer -DomainName firma.example -Credential FIRMA\adm-sie `
 Kapitel~\ref{ch:software}. Kurz: MSI nach \file{/srv/software}, Richtlinie an der OU \prog{Computer}, \ui{Softwareinstallation\then Neu\then Paket...}, Netzwerkpfad angeben, \ui{Zugewiesen}. Zweimal neu starten.
 
 \rezept{Der Bildschirm soll sich nach zehn Minuten sperren}
-\begin{enumerate}
-\item In \prog{gpmc} links den Weg \ui{Gesamtstruktur\then Domänen\then firma.example\then Firma} aufklappen, \textbf{Rechtsklick} auf den Ordner \prog{Benutzer}\then \ui{Gruppenrichtlinienobjekt hier erstellen und verknüpfen...}: \prog{Bildschirmsperre}.
-\item \ui{Benutzerkonfiguration\then Administrative Vorlagen\then Systemsteuerung\then Anzeige}: Bildschirmschoner aktivieren, Kennwortschutz aktivieren, Zeitlimit 600 Sekunden.
-\item \textbf{Test:} \prog{gpupdate /force}, zehn Minuten nichts tun.
-\end{enumerate}
+Beispiel~1 in Kapitel~\ref{ch:gpo}. Kurz: Richtlinie am Ordner \prog{Computer}, \ui{Computerkonfiguration\then Administrative Vorlagen\then System\then Anmelden\then Bildschirm bei Inaktivität sperren}, \ui{Aktiviert}, \prog{600}.
 
 \rezept{USB-Sticks sperren}
-\ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen\then Systemdienste} hilft hier nicht. Setzen Sie per Startskript den Wert für den Speichertreiber:
-\begin{lstlisting}
-reg add HKLM\SYSTEM\CurrentControlSet\Services\USBSTOR /v Start /t REG_DWORD /d 4 /f
-\end{lstlisting}
-\prog{4} sperrt, \prog{3} erlaubt wieder. Maus und Tastatur sind nicht betroffen. \textbf{Test} mit einem Stick, der an diesem Computer noch nie steckte.
+Beispiel~3 in Kapitel~\ref{ch:gpo}. Kurz: Richtlinie am Ordner \prog{Computer}, \ui{Computerkonfiguration\then Administrative Vorlagen\then System\then Wechselmedienzugriff\then Zugriff auf alle Wechselmedien verweigern}, \ui{Aktiviert}, Client neu starten.
 
 \rezept{Ein Programm verlangt Administratorrechte}
 \emph{Georgs Auftragsprogramm startet nur, wenn man Administrator ist.}
