@@ -4600,7 +4600,7 @@ public:
 			const bool bad = p.type == ADMPART_NUMERIC && (v[i].empty() || v[i][0] == '-' || (p.hasMinMax && p.maxValue > 0 && (atol(v[i].c_str()) < p.minValue || atol(v[i].c_str()) > p.maxValue)));
 			if (!bad && !(p.required && v[i].empty())) continue;
 			navigation = NAV_NONE;
-			if (bad && p.hasMinMax && p.maxValue > 0) ice2kui::error(this, MBOX_OK, "Richtlinie", "%s\n\nGeben Sie eine Zahl von %ld bis %ld ein.", p.label.c_str(), p.minValue, p.maxValue);
+			if (bad && p.hasMinMax && p.maxValue > 0) ice2kui::error(this, MBOX_OK, "Richtlinie", "%s\n\n%s Erlaubt sind Zahlen von %ld bis %ld.", p.label.c_str(), v[i].empty() ? "Das Feld ist leer." : ("Der Wert " + v[i] + " ist nicht möglich.").c_str(), p.minValue, p.maxValue);
 			else ice2kui::error(this, MBOX_OK, "Richtlinie", "%s\n\nDieses Feld muss ausgefüllt sein.", p.label.c_str());
 			return 1;
 		}

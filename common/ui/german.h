@@ -9,6 +9,7 @@
 #include <fx.h>
 #include <FXTranslator.h>
 #include <cstring>
+#include "focus.h"
 
 namespace ice2kui {
 
