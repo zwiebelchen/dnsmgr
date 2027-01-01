@@ -19,6 +19,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "../common/svc/svcpanel.h"
 
@@ -1932,6 +1933,7 @@ int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	if (int rc = haops::direct(argc, argv, haops::Dialog::SMB, "--smb-settings"); rc >= 0) return rc;
 	FXApp application("CompMgmt", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 

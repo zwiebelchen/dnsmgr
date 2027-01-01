@@ -8,6 +8,7 @@
 // FXTreeList links, Detailansicht rechts, MMC-Toolbar-Icons.
 
 #include <fx.h>
+#include "../common/ui/german.h"
 #include "../common/ad/dcrole.h"
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
@@ -2546,6 +2547,7 @@ void DnsManager::create() {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp application("DnsMgr", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 

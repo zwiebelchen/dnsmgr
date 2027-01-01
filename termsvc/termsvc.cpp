@@ -13,6 +13,7 @@
 #include <fx.h>
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 
 #include <stdio.h>
@@ -399,6 +400,7 @@ long TermSvcWindow::onPoll(FXObject*, FXSelector, void*) {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp application("TermSvc", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 

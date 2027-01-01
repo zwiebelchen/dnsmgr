@@ -85,6 +85,11 @@ public:
 		u16((uint16_t)(0xC000 | (units.size() & 0x3FFF)));
 		for (auto u : units) { buf.push_back((uint8_t)(u & 0xFF)); buf.push_back((uint8_t)((u >> 8) & 0xFF)); }
 	}
+	// Windows schreibt ASCII. Umlaute passen dort nicht hinein.
+	void argText(const std::string& s) {
+		for (unsigned char c : s) if (c > 127) { argUnicodeString(s); return; }
+		argAsciiString(s);
+	}
 	void argNull() {
 		u16(0x8000); // "Null argument" -- leerer Binaerstrom
 	}
@@ -135,6 +140,14 @@ static void splitUncPath(const std::string& full, std::string& dir, std::string&
 // die Features des Pakets veroeffentlichen. Ohne die weiss der Windows
 // Installer nicht, was er installieren soll.
 // ---------------------------------------------------------------------
+static const int32_t AAS_X64 = 9 << 16;   // PROCESSOR_ARCHITECTURE_AMD64 im oberen Wort
+
+bool aasIsX64(const std::string& b) {
+	// Kopfsatz: 2 Byte Opcode, dann je Zahl 2 Byte Typ und 4 Byte Wert; die Plattform ist die fünfte
+	const size_t p = 2 + 4 * 6 + 2;
+	return b.size() >= p + 4 && b[0] == 2 && (unsigned char)b[p] == 0 && (unsigned char)b[p + 1] == 0 && (unsigned char)b[p + 2] == 9 && b[p + 3] == 0;
+}
+
 std::vector<uint8_t> buildAasFile(const AasPackageInfo& info) {
 	AasWriter w;
 	std::string dir, filename;
@@ -146,7 +159,10 @@ std::vector<uint8_t> buildAasFile(const AasPackageInfo& info) {
 	w.argInt32(200);                  // Version (Windows 2000 schreibt 200)
 	w.argInt32((int32_t)currentDosTimestamp());
 	w.argInt32((int32_t)info.langId);
-	w.argInt32(0);
+	// Plattform: 0 = x86, 0x90000 = x64 (so steht es im Installationsprotokoll
+	// von Windows-Clients, die ein x64-Paket per GPO bekommen). Mit 0 würde ein
+	// 64-Bit-Paket als 32-Bit-Produkt angekündigt.
+	w.argInt32(info.x64 ? AAS_X64 : 0);
 	w.argInt32(3);                    // ScriptType
 	w.argInt32(21);                   // ScriptMajorVersion
 	w.argInt32(4);                    // ScriptMinorVersion
@@ -155,7 +171,7 @@ std::vector<uint8_t> buildAasFile(const AasPackageInfo& info) {
 	// --- ProductInfo (Opcode 0x04, 13 Argumente) ---
 	w.record(0x04, 13);
 	w.argAsciiString(info.productCodeGuid);
-	w.argAsciiString(info.productName);      // ASCII, nicht Unicode
+	w.argText(info.productName);             // ASCII, nur mit Umlauten Unicode
 	w.argAsciiString(filename);              // ASCII, nicht Unicode
 	w.argInt32((int32_t)info.langId);
 	w.argInt32((int32_t)encodeVersion(info.versionString));
@@ -176,7 +192,7 @@ std::vector<uint8_t> buildAasFile(const AasPackageInfo& info) {
 
 	w.record(0x05, 2);
 	w.argInt32(1);
-	w.argAsciiString(info.productName);
+	w.argText(info.productName);
 
 	// --- Rollback-Aktionstexte (Opcode 0x06) -- feste Zeichenketten,
 	// die Windows unveraendert in jedes Skript schreibt.

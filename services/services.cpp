@@ -9,6 +9,7 @@
 #include <fx.h>
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "../common/svc/svcpanel.h"
 #include "../common/ui/msgbox.h"
@@ -146,6 +147,7 @@ long Services::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char** argv) {
 	remote::start(argc, argv);
 	FXApp application("Dienste", "ice2k");
+	ice2kui::german(application);
 	application.init(argc, argv);
 	new Services(&application);
 	application.create();

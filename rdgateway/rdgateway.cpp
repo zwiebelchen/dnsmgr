@@ -6,6 +6,7 @@
 // verbinden darf, entscheidet ein Anmeldedienst (OpenID Connect, z.B. Keycloak).
 
 #include <fx.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "../common/mmc3/worker.h"
 #include "../common/remote/connect.h"
@@ -287,6 +288,7 @@ public:
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("TsGateway", "Ice2KProj");
+	ice2kui::german(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	if (geteuid() == 0) { app.create(); ice2kui::error(app.getRootWindow(), MBOX_OK, TITLE, "Starten Sie das Programm als der Benutzer, dem die Gateways gehören, nicht als root."); return 1; }

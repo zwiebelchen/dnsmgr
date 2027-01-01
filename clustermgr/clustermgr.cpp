@@ -5,6 +5,7 @@
 // Änderung selbst noch einmal und führt sie als root aus.
 
 #include <fx.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "../common/edition/edition.h"
 #include "../common/mmc3/worker.h"
@@ -442,6 +443,7 @@ public:
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("CluAdmin", "Ice2KProj");
+	ice2kui::german(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	mmc3::Window* w = new mmc3::Window(&app, TITLE, resico_cl_32, resico_cl_16, 1020, 660);

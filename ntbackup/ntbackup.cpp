@@ -9,6 +9,7 @@
 #include <FXPNGIcon.h>
 #include <algorithm>
 #include <cstdlib>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "backupcore.h"
 #include "../common/mmc/mmc.h"
@@ -1272,6 +1273,7 @@ void BackupWindow::asrWizard() {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("Ntbackup", "Ice2KProj");
+	ice2kui::german(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	g_haveRoot = sysrun::run({ "true" }, true) == 0;

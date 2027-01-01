@@ -19,6 +19,7 @@
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
 #include <FXThread.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 
 #include <stdio.h>
@@ -2813,6 +2814,7 @@ long DcPromoWizard::onSysvol(FXObject*, FXSelector, void*) {
 
 int main(int argc, char* argv[]) {
 	FXApp application("DcPromo", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 

@@ -12,6 +12,7 @@
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
 #include <fxkeys.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "tscore.h"
 #include "../common/edition/edition.h"
@@ -805,6 +806,7 @@ long TsAdmin::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp application("TsAdmin", "Ice2KProj");
+	ice2kui::german(application);
 	if (argc == 4 && strcmp(argv[1], "--message") == 0) {
 		application.init(argc, argv);
 		FXDialogBox dlg(&application, argv[2], DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,0,0, 16,16,14,12, 0,12);

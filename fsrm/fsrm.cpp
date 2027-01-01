@@ -13,6 +13,7 @@
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "fsrmcore.h"
 #include "../common/mmc/ask.h"
@@ -820,6 +821,7 @@ long FsrmWindow::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("Fsrm", "Ice2KProj");
+	ice2kui::german(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	g_haveRoot = sysrun::run({ "true" }, true) == 0;

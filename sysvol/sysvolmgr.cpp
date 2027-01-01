@@ -5,6 +5,7 @@
 // Domänencontroller SYSVOL über SSH vom PDC-Emulator (ctl.py).
 
 #include <fx.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "../common/mmc3/worker.h"
 #include "../common/remote/connect.h"
@@ -160,6 +161,7 @@ public:
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("Sysvolmgr", "Ice2KProj");
+	ice2kui::german(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	mmc3::Window* w = new mmc3::Window(&app, TITLE, resico_sy_32, resico_sy_16, 1040, 600);

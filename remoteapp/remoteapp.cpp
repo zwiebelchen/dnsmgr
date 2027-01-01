@@ -8,6 +8,7 @@
 #include <fx.h>
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "railcore.h"
 #include "../common/edition/edition.h"
@@ -854,6 +855,7 @@ long RemoteApp::onCommand(FXObject*, FXSelector sel, void*) {
 
 int main(int argc, char* argv[]) {
 	FXApp application("RemoteApp", "Ice2KProj");
+	ice2kui::german(application);
 	application.init(argc, argv);
 	signal(SIGCHLD, SIG_DFL);
 	std::string out;

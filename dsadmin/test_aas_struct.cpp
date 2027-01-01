@@ -116,7 +116,22 @@ static void testStringEncoding() {
 	assert(bytes.find("\\\\Win2k-server\\Software\\") != std::string::npos);
 }
 
+static void testPlatform() {
+	auto i = sample();
+	auto d = buildAasFile(i);
+	assert(!aasIsX64(std::string((const char*)d.data(), d.size())));
+	i.x64 = true;
+	auto e = buildAasFile(i);
+	assert(aasIsX64(std::string((const char*)e.data(), e.size())));
+	assert(d.size() == e.size());
+	// Umlaute im Produktnamen: Unicode statt zerhackter Bytes
+	i.productName = "Müller";
+	e = buildAasFile(i);
+	assert(std::string((const char*)e.data(), e.size()).find(std::string("M\0\xFC\0l\0", 6)) != std::string::npos);
+}
+
 int main() {
+	testPlatform();
 	testRecordSequence();
 	testFeaturesDriveScript();
 	testStringEncoding();

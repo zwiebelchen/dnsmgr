@@ -13,6 +13,7 @@
 #include <fx.h>
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "../common/ui/msgbox.h"
 #include "../common/mmc/mmc.h"
@@ -848,6 +849,7 @@ long CertSrvWindow::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp application("CertSrv", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 	g_haveRoot = (runAsRoot({ "true" }) == 0);

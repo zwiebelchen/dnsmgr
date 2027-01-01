@@ -14,6 +14,7 @@
 
 #include <fx.h>
 #include <FXPNGImage.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "../common/edition/edition.h"
 #include "../common/ui/msgbox.h"
@@ -803,6 +804,7 @@ int main(int argc, char* argv[]) {
 		else if (a == "/domainprep" || a == "--domainprep" || a == "-domainprep") mode = MODE_DOMAINPREP;
 	}
 	FXApp application("ExSetup", "Ice2KProj");
+	ice2kui::german(application);
 	application.init(argc, argv);
 	application.create();
 

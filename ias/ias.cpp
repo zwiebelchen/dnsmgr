@@ -7,6 +7,7 @@
 #include <fx.h>
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "iascore.h"
 #include "../common/edition/edition.h"
@@ -846,6 +847,7 @@ long IasWindow::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("Ias", "Ice2KProj");
+	ice2kui::german(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	g_haveRoot = sysrun::run({ "true" }, true) == 0;

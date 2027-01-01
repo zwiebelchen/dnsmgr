@@ -10,6 +10,7 @@
 
 #include <fx.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "../common/disk/diskpanel.h"
 #include "../common/ui/msgbox.h"
@@ -82,6 +83,7 @@ int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	if (int rc = haops::direct(argc, argv, haops::Dialog::Replica, "--storage-replica"); rc >= 0) return rc;
 	FXApp application("DiskMgmt", "Ice2KProj");
+	ice2kui::german(application);
 	application.init(argc, argv);
 	new DiskMgmtWindow(&application);
 	application.create();

@@ -18,6 +18,7 @@
 #include <FXPNGIcon.h>
 #include <FXPNGImage.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "../common/ui/msgbox.h"
 #include "../common/svcprobe/svcprobe.h"
@@ -1925,6 +1926,7 @@ static int runRusCli() {
 int main(int argc, char* argv[]) {
 	if (argc > 1 && std::string(argv[1]) == "--rus") return runRusCli();
 	FXApp application("ExAdmin", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 	std::string probeOut;

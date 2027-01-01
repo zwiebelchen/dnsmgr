@@ -8,6 +8,7 @@
 // Ein Protokoll ist eine Datei in /etc/ice2k/perflogs, ausgeführt vom
 // Dienst ice2k-perflog@KENNUNG (perflogd.cpp).
 
+#include "../common/ui/german.h"
 #include "sysmon.h"
 #include "res/foxres.h"
 #include "../common/edition/edition.h"
@@ -722,6 +723,7 @@ long PerfMon::onAbout(FXObject*, FXSelector, void*) {
 
 int main(int argc, char* argv[]) {
 	FXApp application("PerfMon", "Ice2KProj");
+	ice2kui::german(application);
 	application.init(argc, argv);
 	PerfMon* w = new PerfMon(&application);
 	application.create();

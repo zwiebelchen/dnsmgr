@@ -1,5 +1,6 @@
 // console.cpp -- siehe launch.h
 #include <fx.h>
+#include "../ui/german.h"
 #include "launch.h"
 #include "haicons.h"
 #include "../mmc3/worker.h"
@@ -344,6 +345,7 @@ bool open(FXApp* app, Dialog d, const std::string& share) {
 int direct(int argc, char** argv, Dialog d, const char* flag) {
 	if (argc < 2 || strcmp(argv[1], flag)) return -1;
 	FXApp app("Haops", "Ice2KProj");
+	ice2kui::german(app);
 	app.init(argc, argv);
 	if (!available(d)) {
 		app.create();

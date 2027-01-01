@@ -13,6 +13,7 @@
 // die UPN-Suffixe (Attribut uPNSuffixes an CN=Partitions).
 
 #include <fx.h>
+#include "../common/ui/german.h"
 #include "../common/ad/dcrole.h"
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
@@ -994,6 +995,7 @@ long DomAdminWindow::onAbout(FXObject*, FXSelector, void*) {
 
 int main(int argc, char* argv[]) {
 	FXApp application("DomAdmin", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 	g_haveRoot = (runAsRoot({ "true" }) == 0);

@@ -10,6 +10,7 @@
 #include <fx.h>
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 
 #include <boost/json.hpp>
@@ -2556,6 +2557,7 @@ void DhcpManager::create() {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp application("DhcpMgr", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 

@@ -11,6 +11,7 @@
 #include <FXPNGIcon.h>
 #include <FXPNGImage.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "iiscore.h"
 #include "ftpcore.h"
@@ -1599,6 +1600,7 @@ long InetMgr::onAbout(FXObject*, FXSelector, void*) {
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("InetMgr", "Ice2KProj");
+	ice2kui::german(app);
 	app.init(argc, argv);
 	dialogTitle() = programTitle();
 	g_haveRoot = sysrun::run({ "true" }, true) == 0;

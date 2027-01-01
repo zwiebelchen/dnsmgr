@@ -5,6 +5,7 @@
 // (kcapi.py). Das Clientgeheimnis bleibt nur im Arbeitsspeicher.
 
 #include <fx.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "../common/identitydeploy/deploy.h"
 #include "../common/remote/connect.h"
@@ -326,6 +327,7 @@ public:
 int main(int argc, char* argv[]) {
 	remote::start(argc, argv);
 	FXApp app("Adfs", "Ice2KProj");
+	ice2kui::german(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	mmc3::Window* w = new mmc3::Window(&app, TITLE, resico_fs_32, resico_fs_16, 1040, 660);

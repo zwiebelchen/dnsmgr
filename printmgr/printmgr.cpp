@@ -7,6 +7,7 @@
 #include <fx.h>
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "prndialogs.h"
 #include "../common/edition/edition.h"
@@ -479,6 +480,7 @@ int main(int argc, char* argv[]) {
 		else if (!strcmp(argv[i], "--queue") && i + 1 < argc) queue = argv[++i];
 	}
 	FXApp app("Printmgr", "Ice2KProj");
+	ice2kui::german(app);
 	app.init(argc, argv);
 	dialogTitle() = TITLE;
 	g_haveRoot = sysrun::run({ "true" }, true) == 0;

@@ -13,6 +13,7 @@
 #include <fx.h>
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 #include "admparser.h"
 #include "admvalues.h"
@@ -601,7 +602,7 @@ public:
 	AdminCredsDialog(FXWindow* owner, const FXString& user, const FXString& problem)
 		: FXDialogBox(owner, "Administrator-Anmeldedaten", DECOR_TITLE | DECOR_BORDER, 0,0,360,0) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
-		new FXLabel(main, "Für diese Änderung werden Domain-Admin-\nAnmeldedaten benötigt (z.B. bei geschützten\nGruppen wie \"Domain Admins\" oder GPOs):");
+		new FXLabel(main, "Diese Änderung braucht ein Konto, das die Domäne\nverwalten darf, zum Beispiel administrator.\nEs ist nicht Ihr Debian-Benutzer.", NULL, JUSTIFY_LEFT);
 		if (!problem.empty()) {
 			FXLabel* l = new FXLabel(main, problem, NULL, JUSTIFY_LEFT);
 			l->setTextColor(FXRGB(192, 0, 0));
@@ -1503,6 +1504,15 @@ static std::string extractMsiPackageCode(const std::string& msiPath) {
 	return "";
 }
 
+// Für welche Prozessoren das Paket ist: "Intel", "x64", "Arm64" ... Steht vor dem
+// Strichpunkt im Feld "Template" der Zusammenfassung.
+static std::string extractMsiPlatform(const std::string& msiPath) {
+	std::string out;
+	runAsRootCaptured({ FXString("msiinfo"), FXString("suminfo"), FXString(msiPath.c_str()) }, out);
+	for (auto& line : splitLines(out)) if (line.compare(0, 9, "Template:") == 0) return trimStr(line.substr(9, line.find(';') == std::string::npos ? std::string::npos : line.find(';') - 9));
+	return "";
+}
+
 struct SoftwarePackageParams {
 	std::string localMsiPath;   // lokal lesbarer Pfad zur .msi (fuer msiinfo)
 	std::string msiUncPath;     // vollstaendiger UNC-Pfad, wie ein Client ihn erreicht
@@ -1560,6 +1570,12 @@ static bool addSoftwarePackage(FXWindow* owner, const DomainInfo& domain, const 
 	info.langId = props.count("ProductLanguage") ? (uint32_t)atoi(props["ProductLanguage"].c_str()) : 1031;
 	if (info.langId == 0) info.langId = 1031;
 	info.features = extractMsiFeatures(params.localMsiPath);
+	const std::string platform = lowerCopy(extractMsiPlatform(params.localMsiPath));
+	info.x64 = platform == "x64" || platform == "amd64";
+	if (!info.x64 && !platform.empty() && platform != "intel") {
+		errorMsg = ("Dieses Paket ist für Prozessoren vom Typ \"" + platform + "\". Verteilen lassen sich Pakete für\nIntel (32 Bit) und x64.").c_str();
+		return false;
+	}
 	if (info.features.empty())
 		log += "Achtung: In der .msi wurde keine Feature-Tabelle gefunden.\n"
 		       "Das Advertise-Skript veröffentlicht dann keine Features und der\n"
@@ -1618,6 +1634,10 @@ static bool addSoftwarePackage(FXWindow* owner, const DomainInfo& domain, const 
 	                      : params.published          ? PACKAGE_FLAGS_PUBLISHED
 	                                                  : PACKAGE_FLAGS_ASSIGNED_USER;
 
+	// Ein Paket in einer anderen Sprache als Deutsch und Englisch überspringt der
+	// Client sonst stillschweigend (ACTFLG_IgnoreLanguage, [MS-GPSI] 2.2.2.4.3).
+	if (info.langId != 1031 && info.langId != 1033) packageFlags |= 0x00020000;
+
 	// versionNumberHi/Lo sind schlicht Haupt- und Nebenversion.
 	int verHi = 0, verLo = 0;
 	sscanf(info.versionString.c_str(), "%d.%d", &verHi, &verLo);
@@ -1640,7 +1660,8 @@ static bool addSoftwarePackage(FXWindow* owner, const DomainInfo& domain, const 
 	                    "installUiLevel: 3\n"
 	                    "showInAdvancedViewOnly: TRUE\n"
 	                    "lastUpdateSequence: " + updateSequenceStamp() + "\n"
-	                    // 1282 ist der Wert, den ein echter Server fuer x86 schreibt.
+	                    // 1282 ist der Wert, den ein echter Server fuer x86 schreibt. Er gilt auch
+	                    // auf x64-Windows; ob das Paket selbst x64 ist, steht im Skript (aas.cpp).
 	                    "machineArchitecture: 1282\n";
 	if (!info.upgradeCodeGuid.empty())
 		ldif += "upgradeProductCode:: " + guidStringToBase64Binary(info.upgradeCodeGuid) + "\n";
@@ -4769,7 +4790,7 @@ private:
 protected:
 	SoftwareInstallDialog() {}
 public:
-	enum { ID_BROWSE = FXDialogBox::ID_LAST };
+	enum { ID_BROWSE = FXDialogBox::ID_LAST, ID_SAVE };
 	long onBrowse(FXObject*, FXSelector, void*) {
 		// Dort weitersuchen, wo der Benutzer zuletzt war: eingetippter
 		// Pfad vor Freigabenverzeichnis vor Home.
@@ -4778,8 +4799,9 @@ public:
 			start = FXPath::directory(start);
 			if (!FXStat::isDirectory(start)) start = "";
 		}
-		if (start.empty() && FXStat::isDirectory("/srv/freigaben")) start = "/srv/freigaben";
+		for (const char* d : { "/srv/software", "/srv/freigaben" }) if (start.empty() && FXStat::isDirectory(d)) start = FXString(d) + "/";
 		if (start.empty()) start = FXSystem::getHomeDirectory();
+		if (start.right(1) != "/") start += "/";   // sonst zeigt FOX den Ordner darüber
 
 		FXString picked = FXFileDialog::getOpenFilename(this, ".msi-Datei auswählen", start,
 		                                                 "MSI-Dateien (*.msi)\nAlle Dateien (*)");
@@ -4790,11 +4812,34 @@ public:
 		// UNC-Pfad gleich vorschlagen -- das ist die Angabe, die der
 		// Client spaeter wirklich benutzt, und sie von Hand zu tippen ist
 		// die fehleranfaelligste Stelle des Dialogs.
-		if (uncPathField->getText().empty()) {
-			FXString unc = suggestUncPath(picked);
-			if (!unc.empty()) uncPathField->setText(unc);
-		}
+		// Auch nach einem Wechsel der Datei: sonst bliebe der alte Name stehen.
+		uncPathField->setText(suggestUncPath(picked));
 		return 1;
+	}
+	// Prüft beide Pfade, solange der Fehler noch zu sehen ist: Auf dem Client
+	// fällt ein falscher Pfad erst beim übernächsten Neustart auf.
+	long onSave(FXObject*, FXSelector, void*) {
+		FXString local = localPathField->getText(), unc = uncPathField->getText();
+		local.trim(); unc.trim();
+		struct stat st;
+		auto fail = [&](const char* fmt, const char* a) { ice2kui::error(this, MBOX_OK, "Softwareinstallation", fmt, a); return 1L; };
+		if (local.empty()) return fail("Wählen Sie mit \"Durchsuchen...\" die MSI-Datei aus.%s", "");
+		if (stat(local.text(), &st) != 0 || !S_ISREG(st.st_mode)) return fail("Die Datei ist hier nicht zu finden:\n%s", local.text());
+		FXString ext = FXPath::extension(local); ext.lower();
+		if (ext != "msi") return fail("Verteilen lassen sich nur MSI-Dateien. Das ist keine:\n%s", local.text());
+		if (unc.empty()) {
+			unc = suggestUncPath(local);
+			if (unc.empty()) return fail("Der Ordner dieser Datei ist nicht freigegeben, die Clients kommen nicht heran:\n%s\n\n"
+			                             "Geben Sie ihn zuerst in der Computerverwaltung frei, oder tragen Sie den\nNetzwerkpfad von Hand ein.", local.text());
+			uncPathField->setText(unc);
+		}
+		if (unc.left(2) != "\\\\" || unc.contains('\\') < 4 || unc.find('/') >= 0)
+			return fail("Der Netzwerkpfad muss so lauten, wie ein Windows-Computer ihn erreicht, zum\nBeispiel \\\\srv1\\Software\\paket.msi. Das hier geht nicht:\n%s", unc.text());
+		if (!(st.st_mode & S_IROTH) &&
+		    ice2kui::question(this, MBOX_YES_NO, "Softwareinstallation", "Nicht jeder darf diese Datei lesen. Die Computer installieren vor der Anmeldung\n"
+		        "und brauchen das Leserecht. Abhilfe im Terminal:\n\n    sudo chmod 644 %s\n\nTrotzdem fortsetzen?", local.text()) != MBOX_CLICKED_YES) return 1;
+		localPathField->setText(local); uncPathField->setText(unc);
+		return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
 	}
 	SoftwareInstallDialog(FXWindow* owner)
 		: FXDialogBox(owner, "Öffnen", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,480,0) {
@@ -4803,12 +4848,12 @@ public:
 		FXHorizontalFrame* pf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0);
 		localPathField = new FXTextField(pf, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
 		new FXButton(pf, "&Durchsuchen...", NULL, this, ID_BROWSE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK);
-		new FXLabel(main, "UNC-Netzwerkpfad, unter dem Clients die Datei erreichen\n(z.B. \\\\server\\freigabe\\pfad\\datei.msi):");
+		new FXLabel(main, "Netzwerkpfad, unter dem die Clients dieselbe Datei erreichen\n(zum Beispiel \\\\srv1\\Software\\paket.msi):", NULL, JUSTIFY_LEFT);
 		uncPathField = new FXTextField(main, 40, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
 		new FXFrame(btnf, LAYOUT_FILL_X);
-		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
+		new FXButton(btnf, "OK", NULL, this, ID_SAVE, BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 		new FXButton(btnf, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	}
 	SoftwarePackageParams getParams() const {
@@ -4826,6 +4871,7 @@ public:
 // Code.
 FXDEFMAP(SoftwareInstallDialog) SoftwareInstallDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, SoftwareInstallDialog::ID_BROWSE, SoftwareInstallDialog::onBrowse),
+	FXMAPFUNC(SEL_COMMAND, SoftwareInstallDialog::ID_SAVE, SoftwareInstallDialog::onSave),
 };
 FXIMPLEMENT(SoftwareInstallDialog, FXDialogBox, SoftwareInstallDialogMap, ARRAYNUMBER(SoftwareInstallDialogMap))
 
@@ -4913,7 +4959,7 @@ public:
 		if (!dlg.execute(PLACEMENT_OWNER)) return 1;
 		SoftwarePackageParams params = dlg.getParams();
 		if (params.localMsiPath.empty() || params.msiUncPath.empty()) {
-			ice2kui::error(this, MBOX_OK, "Fehler", "Bitte sowohl den lokalen Pfad als auch den UNC-Pfad angeben.");
+			ice2kui::error(this, MBOX_OK, "Fehler", "Geben Sie den lokalen Pfad und den Netzwerkpfad an.");
 			return 1;
 		}
 		std::string log;
@@ -7762,7 +7808,7 @@ protected:
 	PackagePropertiesDialog() {}
 public:
 	enum { ID_OK = FXDialogBox::ID_LAST };
-	PackagePropertiesDialog(FXWindow* owner, const SoftwarePackageInfo& pkg_, bool machine_)
+	PackagePropertiesDialog(FXWindow* owner, const SoftwarePackageInfo& pkg_, bool machine_, bool x64)
 		: FXDialogBox(owner, FXString("Eigenschaften von ") + pkg_.displayName.c_str(), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,470,430),
 		  pkg(pkg_), machine(machine_), methodTarget(method) {
 		origPublished = pkg.published;
@@ -7786,7 +7832,7 @@ public:
 		};
 		row("Version:", (std::to_string(pkg.versionHi) + "." + std::to_string(pkg.versionLo)).c_str());
 		row("Sprache:", pkg.localeID ? FXString(std::to_string(pkg.localeID).c_str()) : FXString("Sprachneutral"));
-		row("Plattform:", pkg.machineArch == 1282 ? "Intel" : FXString(std::to_string(pkg.machineArch).c_str()));
+		row("Plattform:", x64 ? "x64" : "Intel");
 		row("Quelle:", pkg.sourcePath.c_str());
 		row("Bereitstellungszustand:", pkg.pendingRemoval ? "Wird deinstalliert" : pkg.published ? "Veröffentlicht" : "Zugewiesen");
 
@@ -8570,7 +8616,11 @@ public:
 		auto nit = nodes.find(shownItem);
 		if (nit == nodes.end()) return;
 		bool machine = nit->second.machine;
-		PackagePropertiesDialog dlg(this, rowPackages[row], machine);
+		std::string aas;
+		const std::string script = rowPackages[row].msiScriptPath, apps = findEntryCaseInsensitive(gpoBranchDir(domain, guid, machine), "Applications");
+		if (script.rfind('\\') != std::string::npos && !apps.empty())
+			runAsRootCaptured({ FXString("cat"), FXString(findEntryCaseInsensitive(apps, script.substr(script.rfind('\\') + 1)).c_str()) }, aas);
+		PackagePropertiesDialog dlg(this, rowPackages[row], machine, aasIsX64(aas));
 		if (!dlg.execute(PLACEMENT_OWNER) || !dlg.deploymentChanged()) return;
 		std::string log;
 		FXString errorMsg;
@@ -9042,7 +9092,7 @@ public:
 		if (!dlg.execute(PLACEMENT_OWNER)) return 1;
 		SoftwarePackageParams params = dlg.getParams();
 		if (params.localMsiPath.empty() || params.msiUncPath.empty()) {
-			ice2kui::error(this, MBOX_OK, "Fehler", "Bitte sowohl den lokalen Pfad als auch den UNC-Pfad angeben.");
+			ice2kui::error(this, MBOX_OK, "Fehler", "Geben Sie den lokalen Pfad und den Netzwerkpfad an.");
 			return 1;
 		}
 		// Der Knoten bestimmt den Zweig; die Bereitstellungsmethode wird wie
@@ -12332,6 +12382,7 @@ static std::string findDefaultGpoGuid(const DomainInfo& domain, const char* disp
 
 int main(int argc, char* argv[]) {
 	FXApp application("SecPol", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 
@@ -12398,6 +12449,7 @@ int main(int argc, char* argv[]) {
 
 int main(int argc, char* argv[]) {
 	FXApp application("Gpmc", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 	ice2kui::dialogTitle() = gpmc::TITLE;
@@ -12420,6 +12472,7 @@ int main(int argc, char* argv[]) {
 
 int main(int argc, char* argv[]) {
 	FXApp application("DsAdmin", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 

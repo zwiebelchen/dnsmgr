@@ -16,6 +16,7 @@
 #include <fx.h>
 #include <FXPNGIcon.h>
 #include <FXGIFIcon.h>
+#include "../common/ui/german.h"
 #include "res/foxres.h"
 
 #include <string>
@@ -641,6 +642,7 @@ int main(int argc, char* argv[]) {
 		perror("servermgr");
 	}
 	FXApp application("SrvCfg", "Ice2KProj");
+	ice2kui::german(application);
 	app = &application;
 	application.init(argc, argv);
 	// Ab Server 2003 heißt das Programm "Serververwaltung" und sieht anders aus.

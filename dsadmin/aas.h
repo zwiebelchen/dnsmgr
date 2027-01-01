@@ -39,12 +39,16 @@ struct AasPackageInfo {
 	std::string msiUncPath;      // volle UNC-Pfad-Angabe, z.B. "\\\\server\\share\\apps\\test.msi"
 	bool assignedPerMachine = true; // true = Computer-Zuweisung, false = Benutzer (zugewiesen ODER veroeffentlicht)
 	uint32_t langId = 1031;      // LCID, Standard Deutsch (Deutschland)
+	bool x64 = false;            // Template der .msi: "x64" statt "Intel"
 	std::string upgradeCodeGuid; // Property UpgradeCode der .msi
 	std::vector<AasFeature> features; // Feature-Tabelle der .msi, in Tabellenreihenfolge
 };
 
 // Baut die rohen Bytes einer .aas-Datei fuer ein einzelnes Paket.
 std::vector<uint8_t> buildAasFile(const AasPackageInfo& info);
+
+// Ist das Skript für ein 64-Bit-Paket? Liest die Plattform aus dem Kopfsatz.
+bool aasIsX64(const std::string& bytes);
 
 // Schreibt die Datei (unprivilegiert -- root-Rechte stellt der
 // Aufrufer selbst her, analog zu regpol.h).
