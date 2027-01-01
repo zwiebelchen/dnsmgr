@@ -473,7 +473,7 @@ Das sind Vorschläge. Verlangen Verträge oder Ihre Branche andere Werte, gelten
 
 \section{Eintritt und Austritt}
 \begin{longtab}{L{30mm}L{120mm}}{\textbf{Anlass} & \textbf{Schritte}}
-Neue Person & Konto kopieren, Gruppen prüfen, Basisordner anlegen (Abschnitt~\ref{sec:basisordner}), Postfach einrichten (Abschnitt~\ref{sec:postfach}) \\\addlinespace
+Neue Person & Konto kopieren, Gruppen prüfen, Basisordner \prog{H:} prüfen (Abschnitt~\ref{sec:basisordner}), Postfach einrichten (Abschnitt~\ref{sec:postfach}) \\\addlinespace
 Wechsel & in die neue OU verschieben, alte Gruppen entfernen, neue hinzufügen \\\addlinespace
 Austritt, sofort & \ui{Konto deaktivieren}, Kennwort zurücksetzen, VPN-Client löschen (Kapitel~\ref{ch:vpn}), E-Mail regeln (Kapitel~\ref{ch:postfach}) \\\addlinespace
 Austritt, später & Daten übergeben, Konto nach der vereinbarten Frist löschen. Ein gelöschtes Konto lässt sich nicht einfach neu anlegen: Das neue hat eine andere Kennung und keine Rechte an den alten Dateien. \\
@@ -679,7 +679,7 @@ Was gerade gilt, zeigt \prog{getfacl /srv/daten/vertrieb}. Für vorhandene Datei
 Wenige. Bewährt hat sich eine je Abteilung, eine für alle und eine für die Software. Unterordner mit abweichenden Rechten verwirren: Lieber eine zweite Freigabe als eine Ausnahme in der dritten Ebene.
 
 \section{Basisordner}\label{sec:basisordner}
-Jeder Benutzer bekommt einen eigenen Ordner auf dem Server, den nur er sieht und der gesichert wird. Unter Windows erscheint er als Laufwerk \prog{H:}.
+Jeder Benutzer bekommt einen eigenen Ordner auf dem Server, den nur er sieht und der gesichert wird. Unter Windows erscheint er als Laufwerk \prog{H:}. Das läuft von selbst: Der Server legt den Ordner an, sobald sich jemand zum ersten Mal anmeldet, und Windows verbindet ihn.
 
 \subsection*{Einmalig: der Oberordner}
 \begin{enumerate}
@@ -695,31 +695,85 @@ sudo setfacl -d -m u::rwx,g::---,o::--- /srv/daten/benutzer
 \ui{Ordnerpfad} & \file{/srv/daten/benutzer} & der Oberordner, nicht der eines Benutzers \\
 \ui{Freigabename} & \prog{Benutzer\$} & mit Dollarzeichen am Ende: So taucht die Freigabe in der Netzwerkumgebung nicht auf. \\
 \ui{Schreibgeschützt} & leer lassen & \\
+\ui{Für jeden Benutzer beim ersten Zugriff einen eigenen Ordner anlegen} & \textbf{Haken setzen} & Der Ordner entsteht beim ersten Anmelden, heißt wie der Anmeldename und gehört nur diesem Benutzer. \\
 \end{tab}
 \shot[0.5]{cm-neu-benutzer}{Freigabe für die Basisordner}
 \ui{Erstellen}, \ui{OK}, \ui{Schließen}.
 \end{enumerate}
+Fehlt das Kästchen, ist Ihr Paket von vor dem 1.1.2027, 14:35~Uhr. Besteht die Freigabe schon, setzen Sie den Haken nachträglich: Rechtsklick auf die Freigabe\then \ui{Eigenschaften}. Vorhandene Ordner bleiben, wie sie sind.
 
-\subsection*{Für jeden Benutzer}
+\subsection*{H: eintragen: ein Benutzer}
 \begin{enumerate}
-\item Seinen Ordner im Terminal anlegen, hier für Clara:
-\begin{lstlisting}
-sudo install -d -o 'FIRMA\cberg' -m 700 /srv/daten/benutzer/cberg
-\end{lstlisting}
 \item Auf \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}). Links \ui{FIRMA.EXAMPLE\then Firma\then Benutzer\then Vertrieb} anklicken, rechts Doppelklick auf \prog{Clara Berg}.
 \item Reiter \ui{Profil}. Unten im Rahmen \ui{Basisordner} den Punkt \ui{Verbinden von} wählen, daneben \prog{H:}.
 \item In das Feld \ui{mit} eintragen: \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}. \ui{OK}.
 \shot[0.55]{ad-profil-basis}{Reiter Profil: Laufwerk H: für Clara}
 \end{enumerate}
+Legen Sie später einen Benutzer mit \ui{Kopieren...} an, übernimmt er den Eintrag, mit seinem eigenen Namen am Ende.
+
+\subsection*{H: eintragen: alle auf einmal}
+Mehrere Benutzer zugleich markieren kann \prog{dsadmin} erst ab der Ausgabe 2003. Für diesen einen Start genügt es, im Terminal einzugeben:
+\begin{lstlisting}
+ICE2K_TOOLS=srv03 dsadmin
+\end{lstlisting}
+\begin{enumerate}
+\item Links die OU anklicken, etwa \prog{Vertrieb}. Rechts den ersten Benutzer anklicken, dann mit gedrückter \key{Umschalt}-Taste den letzten.
+\item \textbf{Rechtsklick} auf einen der markierten\then \ui{Eigenschaften}, Reiter \ui{Profil}.
+\item Haken bei \ui{Basisordner verbinden}, \prog{H:} wählen, als Pfad \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash \%username\%} eintippen, genau so. \ui{OK}. Das Programm setzt bei jedem seinen Anmeldenamen ein.
+\shot[0.5]{ad-mehrere-basis}{Ein Eintrag für alle markierten Benutzer}
+\end{enumerate}
+
 \textbf{Testen:} Clara meldet sich am Windows-Computer ab und wieder an. Im Explorer steht jetzt \prog{H:}, sie kann dort speichern. Meldet sich Erik an und öffnet \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}, sieht er \emph{Zugriff verweigert}.
 
-Fehlt \prog{H:}, stimmt meist der Servername im Feld \ui{mit} nicht oder der Ordner aus dem ersten Schritt fehlt.
+Fehlt \prog{H:}, stimmt meist der Servername im Feld \ui{mit} nicht. Ob der Ordner angelegt wurde, zeigt auf dem Server \prog{sudo ls -l /srv/daten/benutzer}.
+
+\subsection*{Alternative: Ordner einzeln von Hand anlegen}
+Passend, wenn nur wenige bestimmte Personen einen Basisordner bekommen sollen oder der Ordner schon vor der ersten Anmeldung gefüllt werden soll. Lassen Sie bei der Freigabe das Kästchen leer und geben Sie für jeden Benutzer auf dem Dateiserver ein:
+\begin{lstlisting}
+sudo install -d -o 'FIRMA\cberg' -m 700 /srv/daten/benutzer/cberg
+\end{lstlisting}
+\prog{H:} tragen Sie danach wie oben ein. Beides verträgt sich: Auch mit Haken dürfen Sie Ordner vorab von Hand anlegen.
 
 \section{Laufwerke verbinden}\label{sec:laufwerke}
-Clara soll \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb} nicht eintippen müssen. Ein kleines Skript verbindet den Ordner bei jeder Anmeldung als Laufwerk \prog{V:}. Verteilt wird es über eine Gruppenrichtlinie, die nur für die OU \prog{Vertrieb} gilt.
+Clara soll \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb} nicht eintippen müssen, sondern ein Laufwerk \prog{V:} vorfinden. Dafür gibt es zwei Wege:
+\begin{tab}{L{44mm}L{52mm}L{46mm}}{ & \textbf{Gruppenrichtlinie (empfohlen)} & \textbf{Anmeldeskript}}
+Clients & ab Windows 7 & alle, auch 2000 und XP \\
+Wann ist \prog{V:} da? & mit der Anmeldung & unter Windows 10 und 11 erst nach etwa 5 Minuten \\
+Je Gruppe verschieden & ja, im selben Fenster & nur mit eigenem Programmieraufwand \\
+\end{tab}
+Nehmen Sie \emph{einen} der beiden Wege je Laufwerk, nicht beide.
 
-\subsection*{Das Skript schreiben}
-Auf \prog{srv1} im Terminal, in Ihrem persönlichen Ordner:
+\subsection*{Empfohlen: per Gruppenrichtlinie, ohne Skript}
+\begin{enumerate}
+\item In \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Firma} aufklappen. \textbf{Rechtsklick} auf die OU \prog{Benutzer}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}. So gilt die Richtlinie für alle Abteilungen.
+\item \ui{Neu}, Name \prog{Laufwerke}, \ui{OK}. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, ist \prog{administrator} der Domäne gemeint.
+\item Die neue Zeile markieren, \ui{Bearbeiten}.
+\item Links ganz nach unten blättern: \ui{Benutzerkonfiguration\then Einstellungen\then Windows-Einstellungen\then Laufwerkzuordnungen} anklicken.
+\item Rechts in die leere Liste \textbf{Rechtsklick}\then \ui{Neues zugeordnetes Laufwerk...}
+\shot[0.74]{gp-laufwerkmenue}{Rechtsklick in die leere Liste}
+\item Ausfüllen:
+\begin{tab}{L{40mm}L{44mm}L{52mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
+\ui{Aktion} & \ui{Aktualisieren} & legt das Laufwerk an und hält es aktuell \\
+\ui{Ort} & \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb} & die Freigabe aus Abschnitt~\ref{sec:freigabe} \\
+\ui{Beschriftung} & \prog{Vertrieb} & Name im Explorer, freiwillig \\
+\ui{Laufwerkbuchstabe} & \prog{V:} & \\
+\ui{Nur für die Gruppe} & \ui{Auswählen...}, \prog{Vertrieb} & Nur Mitglieder sehen \prog{V:}. \ui{Alle} hebt die Beschränkung auf. \\
+\ui{Verbindung wiederherstellen} & leer lassen & nur für Notebooks, die \prog{V:} auch ohne Kontakt zur Domäne anzeigen sollen \\
+\end{tab}
+\shot[0.5]{gp-laufwerk}{Laufwerk V: für die Gruppe Vertrieb}
+\item \ui{OK}. Der Eintrag steht in der Liste und ist gespeichert.
+\item Für jede weitere Abteilung einen Eintrag in derselben Richtlinie anlegen, etwa \prog{W:} für die Gruppe \prog{Verwaltung}.
+\end{enumerate}
+\textbf{Testen:} Clara meldet sich am Windows-Computer ab und wieder an, notfalls zweimal. Im Explorer steht \prog{V:}. Georg meldet sich an: Bei ihm darf \prog{V:} fehlen. Erscheint es bei Clara nicht, geben Sie an ihrem Computer \prog{gpresult /r} ein. Steht \prog{Laufwerke} nicht unter den angewendeten Richtlinien, liegt ihr Konto nicht unterhalb der OU \prog{Benutzer}. Steht es dort, fehlt ihr die Gruppe: nach dem Aufnehmen neu anmelden.
+
+\begin{hinweis}
+Den Zweig \ui{Einstellungen} haben Pakete ab dem 1.1.2027, 14:45~Uhr. Windows XP braucht dafür ein Zusatzpaket von Microsoft (\emph{Group Policy Preference Client Side Extensions}), Windows 2000 kann es gar nicht.
+\end{hinweis}
+
+\subsection*{Alternative: mit Anmeldeskript}
+Der klassische Weg. Ein kleines Skript verbindet den Ordner bei jeder Anmeldung. Verteilt wird es ebenfalls über eine Gruppenrichtlinie.
+
+\textbf{Das Skript schreiben.} Auf \prog{srv1} im Terminal, in Ihrem persönlichen Ordner:
 \begin{lstlisting}
 nano ~/laufwerke.bat
 \end{lstlisting}
@@ -729,7 +783,7 @@ Inhalt, dann mit \key{Strg}+\key{O}, \key{Eingabe} speichern und mit \key{Strg}+
 net use V: \\srv2\Vertrieb /persistent:no
 \end{lstlisting}
 
-\subsection*{Die Richtlinie anlegen}
+\textbf{Die Richtlinie anlegen:}
 \begin{enumerate}
 \item In \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Firma\then Benutzer} aufklappen. \textbf{Rechtsklick} auf die OU \prog{Vertrieb}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}.
 \item \ui{Neu}. Als Name \prog{Laufwerke Vertrieb} eintragen, \ui{OK}. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, ist \prog{administrator} der Domäne gemeint.
@@ -743,7 +797,10 @@ net use V: \\srv2\Vertrieb /persistent:no
 \item Die Datei steht in der Liste. Noch einmal \ui{OK}, sonst ist nichts gespeichert.
 \shot[0.46]{gp-skriptliste}{Hier muss die Datei stehen}
 \end{enumerate}
-\textbf{Testen:} Clara meldet sich am Windows-Computer zweimal ab und wieder an. Im Explorer erscheint \prog{V:}. Fehlt das Laufwerk, zeigt \prog{gpresult /r} in Claras Eingabeaufforderung, ob \prog{Laufwerke Vertrieb} angewendet wird. Steht die Richtlinie dort nicht, liegt Claras Konto nicht in der OU \prog{Vertrieb}.
+\begin{achtung}
+\textbf{Geduld:} Ab Windows 8.1 startet Windows Anmeldeskripts aus Gruppenrichtlinien erst fünf Minuten nach der Anmeldung. \prog{V:} erscheint also verspätet, das ist kein Fehler.
+\end{achtung}
+\textbf{Testen:} Clara meldet sich am Windows-Computer zweimal ab und wieder an und wartet fünf Minuten. Im Explorer erscheint \prog{V:}. Fehlt das Laufwerk, zeigt \prog{gpresult /r} in Claras Eingabeaufforderung, ob \prog{Laufwerke Vertrieb} angewendet wird. Steht die Richtlinie dort nicht, liegt Claras Konto nicht in der OU \prog{Vertrieb}.
 
 Haben Sie das Skript später geändert, müssen Sie die neue Fassung noch einmal hineinkopieren: in der Liste markieren, \ui{Bearbeiten...\then Durchsuchen...} Die Datei in Ihrem persönlichen Ordner liest kein Client.
 
