@@ -602,7 +602,8 @@ public:
 	}
 	void fresh(Server& s, bool ok, std::vector<hv::Vm>& n, const std::string& e) {
 		const std::string problem = ok ? "" : "Die virtuellen Computer konnten nicht gelesen werden: " + e.substr(0, e.find('\n'));
-		if (!ok) n.clear();
+		// Eine Abfrage kann einmal scheitern; die Liste bleibt dann stehen
+		if (!ok) { if (problem != s.problem) { s.problem = problem; status->setText(fx(problem)); } return; }
 		if (problem == s.problem && n == s.vms) return;
 		const hv::Vm was = vm() ? *vm() : hv::Vm();
 		s.problem = problem;

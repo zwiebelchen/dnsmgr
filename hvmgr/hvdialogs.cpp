@@ -308,7 +308,7 @@ bool askShrink(FXWindow* owner, const std::string& name, const hv::DiskLayout& l
 bool newDiskWizard(FXWindow* owner, Host& h, std::string& result) {
 	Wizard08 w(owner, "Assistent für neue virtuelle Festplatten", icon(owner->getApp(), resico_hv_head), 690, 380);
 	FXVerticalFrame* p = w.page("Vorbereitung");
-	wrapped(p, "Dieser Assistent unterstützt Sie beim Erstellen einer neuen virtuellen Festplatte.\n\nDas Format qcow2 wächst mit dem Inhalt und kann " + fx(wordSnapshot(true)) + " speichern. raw ist etwas\nschneller und die Voraussetzung für gemeinsame Festplatten. Andere Formate (VHD, VHDX, VMDK) wandelt \"Datenträger bearbeiten\" um.");
+	wrapped(p, "Dieser Assistent unterstützt Sie beim Erstellen einer neuen virtuellen Festplatte.\n\nDas Format qcow2 wächst mit dem Inhalt und kann " + fx(wordSnapshot(true)) + " speichern. raw ist\netwas schneller und die Voraussetzung für gemeinsame Festplatten.\n\nAndere Formate (VHD, VHDX, VMDK) wandelt \"Datenträger bearbeiten\" um.");
 	p = w.page("Datenträgertyp auswählen");
 	wrapped(p, "Welche Art von virtueller Festplatte möchten Sie erstellen?");
 	FXRadioButton* fixed = new FXRadioButton(p, "&Feste Größe");
@@ -477,6 +477,7 @@ void inspectDisk(FXWindow* owner, Host& h, std::string path) {
 	std::string e;
 	if (!h.virt->imageInfo(path, i, e)) { fail(owner, "Die virtuelle Festplatte konnte nicht überprüft werden.", e); return; }
 	Dlg d(owner, "Eigenschaften der virtuellen Festplatte");
+	new FXFrame(&d, FRAME_NONE | LAYOUT_FIX_WIDTH | LAYOUT_FIX_HEIGHT, 0,0,360,1);      // sonst passt der Titel nicht
 	d.button(d.buttons(), "Schließen", [&] { d.finish(true); }, BUTTON_DEFAULT | BUTTON_INITIAL);
 	FXMatrix* m = new FXMatrix(&d, 2, MATRIX_BY_COLUMNS, 0,0,0,0, 0,0,0,0, 14,6);
 	auto line = [&](const char* a, const std::string& b) { label(m, a); label(m, fx(b)); };
