@@ -6,6 +6,7 @@
 
 #include "../ui/dlg.h"
 #include "shadowcore.h"
+#include <map>
 
 namespace shadow {
 
@@ -13,7 +14,8 @@ class Panel : public FXVerticalFrame {
 	std::vector<std::unique_ptr<ice2kui::Act> > acts;
 	std::vector<Volume> vols;
 	mmc::List *volumes, *copies;
-	FXButton *onBtn, *offBtn, *setBtn, *newBtn, *delBtn;
+	FXButton *onBtn, *offBtn, *setBtn, *newBtn, *delBtn, *moveBtn, *dropBtn;
+	std::map<std::string, std::string> old;   // Volume -> Größe der alten Daten nach einem Umzug
 	FXLabel* note;
 	std::string wanted;
 	bool loaded = false;
@@ -22,6 +24,8 @@ class Panel : public FXVerticalFrame {
 	void fill();                    // Listen aus vols
 	void showCopies();
 	bool action(const char* title, std::function<bool(std::string&)> f);
+	void moveData();
+	void dropOld();
 	void turnOn();
 	void turnOff();
 	void settings();

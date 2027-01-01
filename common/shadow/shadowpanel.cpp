@@ -1,5 +1,7 @@
 // shadowpanel.cpp -- siehe shadowpanel.h
 #include "shadowpanel.h"
+#include <algorithm>
+#include <sstream>
 
 using namespace ice2kui;
 
@@ -12,6 +14,10 @@ static int root(const Args& args, const std::string& input, std::string& out, st
 	a.insert(a.end(), args.begin(), args.end());
 	return remote::run(a, out, &err, false, &input);
 }
+
+} // namespace shadow
+#include "movedlg.h"
+namespace shadow {
 
 static std::string when(time_t t, bool seconds = false) {
 	char b[40];
@@ -171,7 +177,7 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	auto act = [this](std::function<void()> f, FXuint type = SEL_COMMAND) { acts.emplace_back(new Act(f, type)); return acts.back().get(); };
 	auto btn = [&](FXComposite* r, const char* t, std::function<void()> f) { return new FXButton(r, t, NULL, act(f), 0, BUTTON, 0,0,0,0, 10,10,3,3); };
 	text(this, "Schattenkopien halten den Inhalt freigegebener Ordner zu bestimmten Zeitpunkten fest.\n"
-	           "Benutzer holen gelöschte oder geänderte Dateien selbst unter \"Vorherige Versionen\" zurück.");
+	           "Benutzer holen gelöschte oder geänderte Dateien selbst unter \"Vorgängerversionen\" zurück.");
 	text(this, "Wählen Sie ein &Volume aus:");
 	volumes = listBox(this, 130, { { "Volume", 150 }, { "Nächste Ausführung", 125 }, { "Freigaben", 70 }, { "Kopien", 60 } });
 	volumes->setTarget(act([this] { showCopies(); }, SEL_CHANGED));
@@ -179,7 +185,10 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	onBtn = btn(r, "&Aktivieren", [this] { turnOn(); });
 	offBtn = btn(r, "&Deaktivieren", [this] { turnOff(); });
 	setBtn = btn(r, "&Einstellungen...", [this] { settings(); });
-	btn(row(this), "Remote-VSS (FSRVP)...", [this] { VssDialog(this).execute(PLACEMENT_OWNER); reload(); });
+	r = row(this);
+	moveBtn = btn(r, "Daten &umziehen...", [this] { moveData(); });
+	dropBtn = btn(r, "Alte Daten lös&chen...", [this] { dropOld(); });
+	btn(r, "Remote-VSS (FSRVP)...", [this] { VssDialog(this).execute(PLACEMENT_OWNER); reload(); });
 	note = text(this, " \n ");
 	FXVerticalFrame* g = group(this, "Schattenkopien des ausgewählten Volumes", LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	r = row(g, LAYOUT_FILL_X | LAYOUT_FILL_Y);
@@ -187,7 +196,7 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	FXVerticalFrame* c = new FXVerticalFrame(r, PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,0,0, 0,6);
 	newBtn = btn(c, "&Jetzt erstellen", [this] { create1(); });
 	delBtn = btn(c, "Jetzt &löschen", [this] { delete1(); });
-	for (FXButton* b : { onBtn, offBtn, setBtn, newBtn, delBtn }) b->disable();
+	for (FXButton* b : { onBtn, offBtn, setBtn, newBtn, delBtn, moveBtn, dropBtn }) b->disable();
 }
 
 Volume* Panel::current() {
@@ -205,6 +214,10 @@ void Panel::reload() {
 	getApp()->endWaitCursor();
 	if (!ok) { note->setText("Die Volumes konnten nicht gelesen werden."); error(this, MBOX_OK, TITLE, "%s", e.c_str()); return; }
 	vols = neu;
+	old.clear();
+	std::string out, err;
+	moveRun({ "old" }, out, err);
+	for (auto& t : table(out)) if (t.size() == 2) old[t[0]] = t[1];
 	fill();
 }
 
@@ -232,10 +245,13 @@ void Panel::showCopies() {
 	en(offBtn, v && v->enabled);
 	en(setBtn, v && v->possible());
 	en(newBtn, v && v->enabled);
+	en(moveBtn, v && !v->possible() && (v->why == "fs" || v->why == "thick") && !v->shares.empty());
+	en(dropBtn, v && old.count(v->mount));
 	if (v && !v->copies.empty()) copies->selectRow(0);
 	en(delBtn, v && v->possible() && !v->copies.empty());
 	std::string t = " ";
 	if (v && !v->possible()) t = v->reason();
+	else if (v && !v->enabled && old.count(v->mount)) t = "Die Daten sind umgezogen. Die alten liegen noch unter " + v->mount + ".alt (" + sizeText(old[v->mount]) + ").";
 	else if (v && v->enabled && v->shares.empty()) t = "Auf diesem Volume ist noch kein Ordner freigegeben.";
 	else if (v && !v->shares.empty()) { t = "Freigaben: " + joined(v->shares, ", "); if (t.size() > 80) t = t.substr(0, t.rfind(',', 80)) + ", ..."; }
 	if (t.find('\n') == std::string::npos) t += "\n ";
@@ -250,6 +266,44 @@ bool Panel::action(const char* title, std::function<bool(std::string&)> f) {
 	if (!ok) error(this, MBOX_OK, title, "%s", e.c_str());
 	reload();
 	return ok;
+}
+
+void Panel::moveData() {
+	Volume* c = current();
+	if (!c) return;
+	const Volume v = *c;
+	std::string conf, err;
+	if (root({ "cat", "/etc/samba/smb.conf" }, "", conf, err) != 0) { error(this, MBOX_OK, "Daten umziehen", "%s", err.c_str()); return; }
+	std::vector<std::string> folders;
+	std::map<std::string, int> uses;
+	for (auto& s : sharesOf(conf)) {
+		const std::string f = topFolder(s.path);
+		if (std::find(v.shares.begin(), v.shares.end(), s.name) == v.shares.end() || f.empty()) continue;
+		if (!uses[f]++) folders.push_back(f);
+	}
+	// Vorschlag: der Ordner mit den meisten Freigaben
+	std::stable_sort(folders.begin(), folders.end(), [&](const std::string& a, const std::string& b) { return uses[a] > uses[b]; });
+	if (folders.empty()) { error(this, MBOX_OK, "Daten umziehen", "Auf diesem Volume liegt kein freigegebener Datenordner."); return; }
+	MoveDialog d(this, folders);
+	if (!d.execute(PLACEMENT_OWNER)) return;
+	if (!d.start(err)) { error(this, MBOX_OK, "Daten umziehen", "%s", err.c_str()); return; }
+	MoveProgress p(this);
+	p.execute(PLACEMENT_OWNER);
+	if (p.done) wanted = d.source;
+	volumes->killSelection(); volumes->clearItems(); vols.clear();
+	reload();
+	if (!p.ok || !current() || current()->mount != d.source || !current()->possible()) return;
+	if (question(this, MBOX_YES_NO, TITLE, "Der Umzug ist fertig. Möchten Sie die Schattenkopien für %s gleich aktivieren?", d.source.c_str()) == MBOX_CLICKED_YES) turnOn();
+}
+
+void Panel::dropOld() {
+	Volume* c = current();
+	if (!c) return;
+	const std::string m = c->mount;
+	if (warning(this, MBOX_YES_NO, "Alte Daten löschen",
+		"Die Daten von vor dem Umzug werden endgültig gelöscht:\n\n    %s.alt  (%s)\n\n"
+		"Prüfen Sie vorher, ob in %s alles da ist und die Benutzer arbeiten können.\n\nMöchten Sie sie löschen?", m.c_str(), sizeText(old[m]).c_str(), m.c_str()) != MBOX_CLICKED_YES) return;
+	action("Alte Daten löschen", [&](std::string& e) { std::string out; return moveRun({ "drop", m }, out, e) == 0; });
 }
 
 void Panel::turnOn() {

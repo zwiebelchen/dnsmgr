@@ -1358,7 +1358,9 @@ void CompMgmt::treeMenu(FXMenuPane* menu) {
 		if (ice2kedition::tools() >= ice2kedition::Srv12 && haops::available(haops::Dialog::SMB))
 			new FXMenuCommand(menu, "S&MB-Einstellungen...", NULL, this, ID_SMBSETTINGS);
 		// Neu in Server 2003; dort unter "Alle Tasks"
-		if (ice2kedition::tools() >= ice2kedition::Srv03) new FXMenuCommand(menu, "&Schattenkopien konfigurieren...", NULL, this, ID_SHADOW);
+		// Gibt es im Original erst ab 2003. Hier in jeder Oberfläche: Ohne diesen Weg
+		// bleibt der Reiter "Vorgängerversionen" auf den Clients leer.
+		new FXMenuCommand(menu, "&Schattenkopien konfigurieren...", NULL, this, ID_SHADOW);
 	}
 	else if (item == sessionsItem) new FXMenuCommand(menu, "A&lle Sitzungen trennen", NULL, this, ID_CLOSEALLSESSIONS);
 	else if (item == openFilesItem) new FXMenuCommand(menu, "&Alle geöffneten Dateien trennen", NULL, this, ID_CLOSEALLFILES);

@@ -102,7 +102,7 @@ std::string Volume::reason() const {
 	if (possible()) return "";
 	if (why == "btrfs-progs") return "Auf dem Server fehlt das Paket btrfs-progs.";
 	if (why == "thick") return "Der LVM-Datenträger liegt nicht in einem Thin-Pool. Gewöhnliche LVM-Snapshots\nbremsen jeden Schreibzugriff und werden ungültig, sobald ihr Platz voll ist.";
-	return "Das Dateisystem " + fstype + " kennt hier keine Schattenkopien. Möglich sind sie auf\nbtrfs und auf Datenträgern in einem LVM-Thin-Pool.";
+	return "Das Dateisystem " + fstype + " kennt keine Schattenkopien. \"Daten umziehen...\" bringt Ihre\nOrdner auf eine leere Festplatte mit btrfs.";
 }
 
 std::vector<Volume> parseProbe(const std::string& out) {
