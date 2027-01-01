@@ -7931,7 +7931,7 @@ private:
 protected:
 	GpoEditorWindow() {}
 public:
-	enum { ID_TREE = FXDialogBox::ID_LAST, ID_LIST, ID_NEW_PACKAGE, ID_REMOVE_PACKAGE, ID_ADD_RGROUP, ID_DELETE_RGROUP, ID_EDIT_RGROUP, ID_ADD_OBJECT, ID_DELETE_OBJECT, ID_EDIT_OBJECT, ID_PACKAGE_PROPS, ID_NEW_DRIVE, ID_EDIT_DRIVE, ID_DELETE_DRIVE };
+	enum { ID_TREE = FXDialogBox::ID_LAST, ID_LIST, ID_NEW_PACKAGE, ID_REMOVE_PACKAGE, ID_ADD_RGROUP, ID_DELETE_RGROUP, ID_EDIT_RGROUP, ID_ADD_OBJECT, ID_DELETE_OBJECT, ID_EDIT_OBJECT, ID_PACKAGE_PROPS, ID_NEW_DRIVE, ID_EDIT_DRIVE, ID_DELETE_DRIVE, ID_OPEN_ROW, ID_TREE_PROPS, ID_REFRESH_NODE };
 
 	GpoEditorOptions opts;
 
@@ -8250,7 +8250,7 @@ public:
 					rowChildren.push_back(c);
 				}
 				if (node.kind == GN_REDIRFOLDER)
-					status->setText(FXString(" ") + node.redir->label + ": " + redirSummary(policies, node.redir) + "  (Doppelklick im Baum: Eigenschaften)");
+					status->setText(FXString(" ") + node.redir->label + ": " + redirSummary(policies, node.redir) + "  (Rechtsklick im Baum: Eigenschaften)");
 				break;
 			}
 			case GN_DRIVES: {
@@ -8904,6 +8904,44 @@ public:
 		return 0;
 	}
 
+	// ---- Kontextmenüs --------------------------------------------------
+	void popupAt(FXMenuPane& menu, const FXEvent* ev) {
+		menu.create();
+		menu.popup(NULL, ev->root_x, ev->root_y);
+		menu.grabKeyboard();   // sonst wirken Escape, Pfeiltasten und Buchstaben nicht
+		getApp()->runModalWhileShown(&menu);
+	}
+	long onOpenRow(FXObject*, FXSelector, void*) { return onListDoubleClick(NULL, 0, (void*)(FXival)list->getCurrentItem()); }
+	long onRefreshNode(FXObject*, FXSelector, void*) { if (shownItem) showNode(shownItem); return 1; }
+	// Im Baum: erst wählen, dann das anbieten, was der Knoten kann.
+	long onTreeRightClick(FXObject*, FXSelector, void* ptr) {
+		FXEvent* ev = (FXEvent*)ptr;
+		FXTreeItem* it = tree->getItemAt(ev->win_x, ev->win_y);
+		if (!it) return 1;
+		if (it != shownItem) selectTreeItem(it);
+		auto nit = nodes.find(it);
+		if (nit == nodes.end()) return 1;
+		FXMenuPane menu(this);
+		FXMenuPane neu(this);
+		switch (nit->second.kind) {
+			case GN_SOFTWARE:
+				new FXMenuCommand(&neu, "&Paket...", NULL, this, ID_NEW_PACKAGE);
+				new FXMenuCascade(&menu, "&Neu", NULL, &neu);
+				break;
+			case GN_RESTRICTED: new FXMenuCommand(&menu, "&Gruppe hinzufügen...", NULL, this, ID_ADD_RGROUP); break;
+			case GN_REGKEYS: new FXMenuCommand(&menu, "&Schlüssel hinzufügen...", NULL, this, ID_ADD_OBJECT); break;
+			case GN_FILES: new FXMenuCommand(&menu, "&Datei hinzufügen...", NULL, this, ID_ADD_OBJECT); break;
+			case GN_DRIVES: new FXMenuCommand(&menu, "&Neues zugeordnetes Laufwerk...", NULL, this, ID_NEW_DRIVE); break;
+			case GN_REDIRFOLDER: new FXMenuCommand(&menu, "Ei&genschaften", NULL, this, ID_TREE_PROPS); break;
+			default: break;
+		}
+		if (menu.getFirst()) new FXMenuSeparator(&menu);
+		new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH_NODE);
+		neu.create();
+		popupAt(menu, ev);
+		return 1;
+	}
+
 	// ---- Softwareinstallation: Kontextmenue --------------------------
 	long onListRightClick(FXObject*, FXSelector, void* ptr) {
 		auto nit = nodes.find(shownItem);
@@ -8920,9 +8958,7 @@ public:
 				new FXMenuCommand(&menu, "&Sicherheit...", NULL, this, ID_EDIT_OBJECT);
 				new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_OBJECT);
 			}
-			menu.create();
-			menu.popup(NULL, ev->root_x, ev->root_y);
-			getApp()->runModalWhileShown(&menu);
+			popupAt(menu, ev);
 			return 1;
 		}
 		if (nit->second.kind == GN_RESTRICTED) {
@@ -8933,9 +8969,7 @@ public:
 				new FXMenuCommand(&menu, "&Sicherheit...", NULL, this, ID_EDIT_RGROUP);
 				new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_RGROUP);
 			}
-			menu.create();
-			menu.popup(NULL, ev->root_x, ev->root_y);
-			getApp()->runModalWhileShown(&menu);
+			popupAt(menu, ev);
 			return 1;
 		}
 		if (nit->second.kind == GN_DRIVES) {
@@ -8947,12 +8981,24 @@ public:
 				new FXMenuSeparator(&menu);
 				new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_EDIT_DRIVE);
 			}
-			menu.create();
-			menu.popup(NULL, ev->root_x, ev->root_y);
-			getApp()->runModalWhileShown(&menu);
+			popupAt(menu, ev);
 			return 1;
 		}
-		if (nit->second.kind != GN_SOFTWARE) return 0;
+		if (nit->second.kind != GN_SOFTWARE) {
+			// Alles Übrige: dasselbe wie der Doppelklick, dazu Aktualisieren
+			FXMenuPane menu(this);
+			const NodeKind k = nit->second.kind;
+			if (idx >= 0 && k != GN_TODO) {
+				const char* text = k == GN_SECPOL || k == GN_RIGHTS ? "&Sicherheit..."
+				                 : k == GN_SCRIPTS || k == GN_FOLDERREDIR || k == GN_REDIRFOLDER || (k == GN_ADMCAT && idx >= (int)rowChildren.size()) ? "Ei&genschaften"
+				                 : "Ö&ffnen";
+				new FXMenuCommand(&menu, text, NULL, this, ID_OPEN_ROW);
+				new FXMenuSeparator(&menu);
+			}
+			new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH_NODE);
+			popupAt(menu, ev);
+			return 1;
+		}
 
 		FXMenuPane menu(this);
 		FXMenuPane neu(this);
@@ -8964,9 +9010,7 @@ public:
 			new FXMenuSeparator(&menu);
 			new FXMenuCommand(&menu, "Ei&genschaften", NULL, this, ID_PACKAGE_PROPS);
 		}
-		menu.create();
-		menu.popup(NULL, ev->root_x, ev->root_y);
-		getApp()->runModalWhileShown(&menu);
+		popupAt(menu, ev);
 		return 1;
 	}
 
@@ -9045,6 +9089,10 @@ FXDEFMAP(GpoEditorWindow) GpoEditorWindowMap[] = {
 	FXMAPFUNC(SEL_DOUBLECLICKED, GpoEditorWindow::ID_TREE, GpoEditorWindow::onTreeDoubleClick),
 	FXMAPFUNC(SEL_DOUBLECLICKED, GpoEditorWindow::ID_LIST, GpoEditorWindow::onListDoubleClick),
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, GpoEditorWindow::ID_LIST, GpoEditorWindow::onListRightClick),
+	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, GpoEditorWindow::ID_TREE, GpoEditorWindow::onTreeRightClick),
+	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_OPEN_ROW, GpoEditorWindow::onOpenRow),
+	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_TREE_PROPS, GpoEditorWindow::onTreeDoubleClick),
+	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_REFRESH_NODE, GpoEditorWindow::onRefreshNode),
 	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_NEW_PACKAGE, GpoEditorWindow::onNewPackage),
 	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_REMOVE_PACKAGE, GpoEditorWindow::onRemovePackage),
 	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_NEW_DRIVE, GpoEditorWindow::onNewDrive),
