@@ -21,6 +21,8 @@ int main() {
 	m.path = "\\\\srv2"; CHECK(!check(m).empty());
 	m.path = "C:\\x"; CHECK(!check(m).empty());
 	m.path = "\\\\srv2\\"; CHECK(!check(m).empty());
+	m.path = "\\\\srv2\\Benutzer$\\%UserName%"; CHECK(!check(m).empty());
+	m.path = "\\\\srv2\\Benutzer$\\%LogonUser%"; CHECK(check(m).empty());
 	printf("drivemaps: %s\n", fails ? "FEHLER" : "alles in Ordnung");
 	return fails != 0;
 }

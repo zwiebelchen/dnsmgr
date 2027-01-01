@@ -110,6 +110,11 @@ inline std::string check(const Map& m) {
 	const size_t server = m.path.find('\\', 2);
 	if (m.path.compare(0, 2, "\\\\") != 0 || server == std::string::npos || server == 2 || server + 1 >= m.path.size())
 		return "Der Ort muss ein Netzwerkpfad sein, zum Beispiel \\\\srv2\\Vertrieb.";
+	// Die Erweiterung läuft unter SYSTEM: %USERNAME% wäre das Konto des Computers.
+	std::string low = m.path;
+	for (char& c : low) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+	if (low.find("%username%") != std::string::npos || low.find("%benutzername%") != std::string::npos)
+		return "Schreiben Sie hier %LogonUser% für den Anmeldenamen.\n%USERNAME% wäre bei Laufwerkzuordnungen das Konto des Computers.";
 	return "";
 }
 inline const char* actionName(char a) { return a == 'C' ? "Erstellen" : a == 'R' ? "Ersetzen" : a == 'D' ? "Löschen" : "Aktualisieren"; }
