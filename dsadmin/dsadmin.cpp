@@ -17,6 +17,8 @@
 #include "admparser.h"
 #include "regpol.h"
 #include "aas.h"
+#include "drivemaps.h"
+#include "../common/ui/dlg.h"
 #include "../common/svc/svcpanel.h"
 #include "countries_w2k.h"
 #include "../common/ad/dcrole.h"
@@ -7888,7 +7890,7 @@ struct GpoEditorOptions {
 class GpoEditorWindow : public FXDialogBox, public SvcPanelDelegate {
 	FXDECLARE(GpoEditorWindow)
 private:
-	enum NodeKind { GN_FOLDER, GN_SOFTWARE, GN_SCRIPTS, GN_SECPOL, GN_RIGHTS, GN_RESTRICTED, GN_SERVICES, GN_REGKEYS, GN_FILES, GN_ADM, GN_ADMCAT, GN_FOLDERREDIR, GN_REDIRFOLDER, GN_TODO };
+	enum NodeKind { GN_FOLDER, GN_SOFTWARE, GN_SCRIPTS, GN_SECPOL, GN_RIGHTS, GN_RESTRICTED, GN_SERVICES, GN_REGKEYS, GN_FILES, GN_ADM, GN_ADMCAT, GN_FOLDERREDIR, GN_REDIRFOLDER, GN_DRIVES, GN_TODO };
 	struct Node {
 		NodeKind kind = GN_FOLDER;
 		bool machine = true;
@@ -7911,6 +7913,7 @@ private:
 	std::vector<FXTreeItem*> rowChildren;
 	std::vector<SoftwarePackageInfo> rowPackages;
 	std::vector<int> rowDefs;                 // GN_SECPOL/GN_RIGHTS: Zeile -> Tabellenindex
+	std::vector<drivemaps::Map> rowDrives;    // GN_DRIVES
 	std::vector<std::string> rowGroups;       // GN_RESTRICTED: Zeile -> "*SID" der Gruppe
 	std::vector<ObjectPolicy> rowObjects;     // GN_REGKEYS/GN_FILES
 	std::vector<GroupEntry> principals;       // einmal geladen, fuer SID-Namen
@@ -7928,7 +7931,7 @@ private:
 protected:
 	GpoEditorWindow() {}
 public:
-	enum { ID_TREE = FXDialogBox::ID_LAST, ID_LIST, ID_NEW_PACKAGE, ID_REMOVE_PACKAGE, ID_ADD_RGROUP, ID_DELETE_RGROUP, ID_EDIT_RGROUP, ID_ADD_OBJECT, ID_DELETE_OBJECT, ID_EDIT_OBJECT, ID_PACKAGE_PROPS };
+	enum { ID_TREE = FXDialogBox::ID_LAST, ID_LIST, ID_NEW_PACKAGE, ID_REMOVE_PACKAGE, ID_ADD_RGROUP, ID_DELETE_RGROUP, ID_EDIT_RGROUP, ID_ADD_OBJECT, ID_DELETE_OBJECT, ID_EDIT_OBJECT, ID_PACKAGE_PROPS, ID_NEW_DRIVE, ID_EDIT_DRIVE, ID_DELETE_DRIVE };
 
 	GpoEditorOptions opts;
 
@@ -8056,6 +8059,11 @@ public:
 			if (std::string(f.key) == "My Documents") docsItem = it;
 		}
 		FXTreeItem* admUser = add(usr, "Administrative Vorlagen", resico_folder, GN_ADM, false);
+		// Gibt es bei Microsoft erst seit Server 2008, wirkt aber auf jeden Client
+		// ab Windows 7. Deshalb unabhängig von der eingestellten Ausgabe.
+		FXTreeItem* uPref = add(usr, "Einstellungen", resico_folder, GN_FOLDER, false);
+		FXTreeItem* uPrefWin = add(uPref, "Windows-Einstellungen", resico_folder, GN_FOLDER, false);
+		add(uPrefWin, "Laufwerkzuordnungen", resico_folder, GN_DRIVES, false);
 		if (haveAdmFiles()) {
 			getApp()->beginWaitCursor();
 			loadAdmBranch(admMachine, 0);
@@ -8066,7 +8074,7 @@ public:
 		// Aufgeklappt wie im Original beim Oeffnen: die Computerkonfiguration
 		// bis in die Sicherheitseinstellungen, die Benutzerkonfiguration eine
 		// Ebene tiefer.
-		for (FXTreeItem* it : { root, comp, cSw, cWin, cSec, usr, uSw, uWin })
+		for (FXTreeItem* it : { root, comp, cSw, cWin, cSec, usr, uSw, uWin, uPref, uPrefWin })
 			tree->expandTree(it);
 		// Die Knoten unterhalb von "Sicherheitseinstellungen" stehen in
 		// buildSecurityNodes -- dort aufklappen.
@@ -8245,6 +8253,15 @@ public:
 					status->setText(FXString(" ") + node.redir->label + ": " + redirSummary(policies, node.redir) + "  (Doppelklick im Baum: Eigenschaften)");
 				break;
 			}
+			case GN_DRIVES: {
+				setHeaders({ { "Laufwerk", 70 }, { "Ort", 240 }, { "Nur für", 170 }, { "Aktion", 100 } });
+				if (!loadDrives()) { status->setText(" Die Datei Drives.xml ist nicht lesbar und bleibt unverändert."); break; }
+				FXIcon* ic = sharedPngIcon(resico_folder);
+				for (auto& m : rowDrives)
+					list->appendItem(FXString(m.letter, 1) + ":\t" + m.path.c_str() + "\t" + (m.group.empty() ? "alle" : m.group.c_str()) + "\t" + drivemaps::actionName(m.action), ic, ic);
+				status->setText(" Rechtsklick in die Liste: Laufwerk zuordnen, ändern oder löschen.");
+				break;
+			}
 			case GN_ADM: {
 				setHeaders({ { "Name", 320 } });
 				for (FXTreeItem* c = item->getFirst(); c; c = c->getNext()) {
@@ -8407,6 +8424,9 @@ public:
 			case GN_FOLDERREDIR:
 			case GN_REDIRFOLDER:
 				if (idx < (int)rowChildren.size()) editRedirFolder(nodes[rowChildren[idx]].redir);
+				break;
+			case GN_DRIVES:
+				editDrive(idx);
 				break;
 			default:
 				break;
@@ -8759,6 +8779,124 @@ public:
 		showNode(shownItem);
 	}
 
+	// ---- Laufwerkzuordnungen ------------------------------------------
+	std::string drivesPath(bool create, std::string* dir, FXString* errorMsg) {
+		std::string d = resolveSysvolPath(gpoSysvolBase(domain, guid), { SYSVOL_USER_DIR, "Preferences", "Drives" }, create, errorMsg);
+		if (d.empty()) return "";
+		if (dir) *dir = d;
+		std::string f = findEntryCaseInsensitive(d, "Drives.xml");
+		return f.empty() ? d + "/Drives.xml" : f;
+	}
+	bool loadDrives() {
+		rowDrives.clear();
+		const std::string path = drivesPath(false, nullptr, nullptr);
+		if (path.empty() || runAsRoot({ FXString("test"), FXString("-e"), FXString(path.c_str()) }) != 0) return true;
+		std::string raw;
+		return runAsRootCaptured({ FXString("cat"), FXString(path.c_str()) }, raw) == 0 && drivemaps::parse(raw, rowDrives);
+	}
+	void saveDrives(int row) {
+		FXString errorMsg;
+		getApp()->beginWaitCursor();
+		const bool ok = writeDrives(errorMsg);
+		getApp()->endWaitCursor();
+		if (!ok) ice2kui::error(this, MBOX_OK, "Fehler", "Die Laufwerkzuordnung konnte nicht gespeichert werden.\n\n%s", errorMsg.text());
+		reselect(row);
+	}
+	bool writeDrives(FXString& errorMsg) {
+		if (ensureAdminCreds(this).empty()) { errorMsg = "Ohne Administrator-Anmeldedaten geht das nicht."; return false; }
+		std::string dir;
+		const std::string path = drivesPath(true, &dir, &errorMsg);
+		if (path.empty()) return false;
+		char now[32]; time_t t = time(NULL); struct tm tm; gmtime_r(&t, &tm);
+		strftime(now, sizeof now, "%Y-%m-%d %H:%M:%S", &tm);
+		FXString tmp = privateTmp("drives.tmp");
+		{ std::ofstream o(tmp.text(), std::ios::binary); o << drivemaps::serialize(rowDrives, now); }
+		const bool existed = runAsRoot({ FXString("test"), FXString("-f"), FXString(path.c_str()) }) == 0;
+		const int rc = runAsRoot({ FXString("cp"), tmp, FXString(path.c_str()) });
+		runAsRoot({ FXString("rm"), FXString("-f"), tmp });
+		if (rc != 0) { errorMsg = "Drives.xml konnte nicht geschrieben werden."; return false; }
+		if (!existed) inheritSysvolPermissions(dir, path, false);
+		const std::string gpoDn = "CN=" + guid + ",CN=Policies,CN=System," + std::string(domain.baseDN.text());
+		std::string log;
+		return registerExtensionOnly(this, domain.realm, gpoDn, false, drivemaps::ZERO, drivemaps::TOOL, log, errorMsg) &&
+		       ensureExtensionRegistered(this, domain.realm, gpoDn, false, drivemaps::CSE, drivemaps::TOOL, log, errorMsg);
+	}
+	// row -1: neu
+	void editDrive(int row) {
+		if (!requireRoot()) return;
+		if (!loadDrives()) { ice2kui::error(this, MBOX_OK, "Laufwerkzuordnungen", "Die Datei Drives.xml ist nicht lesbar. Sie bleibt unverändert."); return; }
+		if (row >= (int)rowDrives.size()) { reselect(-1); return; }
+		drivemaps::Map m = row >= 0 ? rowDrives[row] : drivemaps::Map();
+		if (m.foreign) { ice2kui::information(this, MBOX_OK, "Laufwerkzuordnungen", "Dieser Eintrag enthält Angaben, die hier nicht angezeigt werden können.\nÄndern Sie ihn mit der Gruppenrichtlinienverwaltung von Windows."); return; }
+		ensurePrincipals();
+		std::vector<GroupEntry> groups;
+		for (auto& p : principals) if (p.icon == resico_users && !p.sid.empty()) groups.push_back(p);
+		FXString nb = smbConfValue(readFileUnprivileged("/etc/samba/smb.conf"), "workgroup"); nb.upper();
+
+		ice2kui::Dlg d(this, row < 0 ? "Neue Laufwerkeigenschaften" : "Eigenschaften von Laufwerk " + FXString(m.letter, 1) + ":");
+		FXMatrix* mx = new FXMatrix(&d, 2, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 8,6);
+		auto lab = [&](const char* t) { new FXLabel(mx, t, NULL, LAYOUT_CENTER_Y); };
+		static const char ACT[] = { 'U', 'C', 'R', 'D' };
+		lab("&Aktion:");
+		FXListBox* act = new FXListBox(mx, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LISTBOX_NORMAL);
+		for (char a : ACT) { act->appendItem(drivemaps::actionName(a)); if (a == m.action) act->setCurrentItem(act->getNumItems() - 1); }
+		act->setNumVisible(4);
+		lab("&Ort:");
+		FXTextField* path = new FXTextField(mx, 42, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_COLUMN);
+		path->setText(m.path.c_str());
+		lab("&Beschriftung:");
+		FXTextField* label = new FXTextField(mx, 42, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_COLUMN);
+		label->setText(m.label.c_str());
+		lab("&Laufwerkbuchstabe:");
+		FXListBox* letter = new FXListBox(mx, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LISTBOX_NORMAL);
+		for (char c = 'D'; c <= 'Z'; c++) { letter->appendItem(FXString(c, 1) + ":"); if (c == m.letter) letter->setCurrentItem(letter->getNumItems() - 1); }
+		letter->setNumVisible(8);
+		lab("&Nur für die Gruppe:");
+		FXHorizontalFrame* gr = new FXHorizontalFrame(mx, LAYOUT_FILL_X | LAYOUT_FILL_COLUMN, 0,0,0,0, 0,0,0,0, 6,0);
+		FXTextField* group = new FXTextField(gr, 20, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_CENTER_Y | TEXTFIELD_READONLY);
+		auto showGroup = [&] { group->setText(m.group.empty() ? "(alle)" : m.group.c_str()); };
+		showGroup();
+		d.button(gr, "Aus&wählen...", [&] {
+			GroupPickerDialog pick(&d, domain.realm, groups, "Gruppe auswählen", resico_users);
+			if (!pick.execute(PLACEMENT_OWNER) || pick.getResult().empty()) return;
+			if (pick.getResult().size() > 1) { d.fail("Es kann nur eine Gruppe ausgewählt werden. Legen Sie für weitere Gruppen einen eigenen Eintrag an."); return; }
+			const GroupEntry& g = groups[pick.getResult()[0]];
+			m.group = (nb + "\\" + g.sam).text(); m.groupSid = g.sid;
+			showGroup();
+		});
+		d.button(gr, "All&e", [&] { m.group.clear(); m.groupSid.clear(); showGroup(); });
+		FXCheckButton* keep = new FXCheckButton(&d, "&Verbindung wiederherstellen (auch ohne Kontakt zur Domäne)");
+		keep->setCheck(m.persistent);
+		ice2kui::text(&d, "Die Einstellung gilt für Benutzer, für die diese Richtlinie gilt, ab Windows 7.");
+		d.okCancel([&] {
+			m.action = ACT[act->getCurrentItem()];
+			m.letter = (char)('D' + letter->getCurrentItem());
+			m.path = trimStr(path->getText().text());
+			m.label = trimStr(label->getText().text());
+			m.persistent = keep->getCheck();
+			for (size_t i = 0; i < rowDrives.size(); i++)
+				if ((int)i != row && rowDrives[i].letter == m.letter && rowDrives[i].groupSid == m.groupSid && !rowDrives[i].foreign)
+					return d.fail(std::string("Laufwerk ") + m.letter + ": ist für diese Benutzer schon zugeordnet.");
+			return d.fail(drivemaps::check(m));
+		});
+		d.focus(path);
+		if (!d.execute(PLACEMENT_OWNER)) return;
+		if (m.uid.empty()) m.uid = generateNewGuidUpper();
+		m.raw.clear();
+		if (row < 0) { rowDrives.push_back(m); row = (int)rowDrives.size() - 1; } else rowDrives[row] = m;
+		saveDrives(row);
+	}
+	long onNewDrive(FXObject*, FXSelector, void*) { editDrive(-1); return 1; }
+	long onEditDrive(FXObject*, FXSelector, void*) { if (list->getCurrentItem() >= 0) editDrive(list->getCurrentItem()); return 1; }
+	long onDeleteDrive(FXObject*, FXSelector, void*) {
+		const int row = list->getCurrentItem();
+		if (row < 0 || !requireRoot() || !loadDrives() || row >= (int)rowDrives.size()) return 1;
+		if (ice2kui::question(this, MBOX_YES_NO, "Laufwerkzuordnungen", "Soll die Zuordnung für %c: gelöscht werden?\n\nWer das Laufwerk schon hat, behält es mindestens bis zur nächsten Abmeldung.", rowDrives[row].letter) != MBOX_CLICKED_YES) return 1;
+		rowDrives.erase(rowDrives.begin() + row);
+		saveDrives(-1);
+		return 1;
+	}
+
 	long onTreeDoubleClick(FXObject*, FXSelector, void*) {
 		FXTreeItem* cur = tree->getCurrentItem();
 		auto nit = nodes.find(cur);
@@ -8794,6 +8932,20 @@ public:
 				new FXMenuSeparator(&menu);
 				new FXMenuCommand(&menu, "&Sicherheit...", NULL, this, ID_EDIT_RGROUP);
 				new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_RGROUP);
+			}
+			menu.create();
+			menu.popup(NULL, ev->root_x, ev->root_y);
+			getApp()->runModalWhileShown(&menu);
+			return 1;
+		}
+		if (nit->second.kind == GN_DRIVES) {
+			FXMenuPane menu(this);
+			new FXMenuCommand(&menu, "&Neues zugeordnetes Laufwerk...", NULL, this, ID_NEW_DRIVE);
+			if (idx >= 0 && idx < (int)rowDrives.size()) {
+				new FXMenuSeparator(&menu);
+				new FXMenuCommand(&menu, "&Löschen", NULL, this, ID_DELETE_DRIVE);
+				new FXMenuSeparator(&menu);
+				new FXMenuCommand(&menu, "&Eigenschaften", NULL, this, ID_EDIT_DRIVE);
 			}
 			menu.create();
 			menu.popup(NULL, ev->root_x, ev->root_y);
@@ -8895,6 +9047,9 @@ FXDEFMAP(GpoEditorWindow) GpoEditorWindowMap[] = {
 	FXMAPFUNC(SEL_RIGHTBUTTONPRESS, GpoEditorWindow::ID_LIST, GpoEditorWindow::onListRightClick),
 	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_NEW_PACKAGE, GpoEditorWindow::onNewPackage),
 	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_REMOVE_PACKAGE, GpoEditorWindow::onRemovePackage),
+	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_NEW_DRIVE, GpoEditorWindow::onNewDrive),
+	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_EDIT_DRIVE, GpoEditorWindow::onEditDrive),
+	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_DELETE_DRIVE, GpoEditorWindow::onDeleteDrive),
 	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_ADD_RGROUP, GpoEditorWindow::onAddRestrictedGroup),
 	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_DELETE_RGROUP, GpoEditorWindow::onDeleteRestrictedGroup),
 	FXMAPFUNC(SEL_COMMAND, GpoEditorWindow::ID_EDIT_RGROUP, GpoEditorWindow::onEditRestrictedGroup),

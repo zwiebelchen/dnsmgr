@@ -41,6 +41,9 @@ test_rodc: test_rodc.cpp rodc.h msa.h pso.h
 test_msa: test_msa.cpp msa.h pso.h
 	$(CC) -Wall -Wextra -std=c++17 -o test_msa test_msa.cpp
 
+test_drivemaps: test_drivemaps.cpp drivemaps.h
+	$(CC) -Wall -Wextra -std=c++17 -o test_drivemaps test_drivemaps.cpp
+
 test_pso: test_pso.cpp pso.h
 	$(CC) -Wall -Wextra -std=c++17 -o test_pso test_pso.cpp
 
@@ -63,7 +66,7 @@ test_aas: test_aas.cpp aas.cpp
 	$(CC) -Wall -std=c++17 -o test_aas test_aas.cpp aas.cpp
 
 clean:
-	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_admparser test_admenc test_regpol test_aas test_aas_struct test_unixids test_pso test_msa test_rodc
+	rm -f res/foxres.h $(OBJECTS) $(DEPS) $(EXECUTABLE) test_admparser test_admenc test_regpol test_aas test_aas_struct test_unixids test_pso test_drivemaps test_msa test_rodc
 
 install:
 	cp $(EXECUTABLE) $(PREFIX)/bin/$(EXECUTABLE)
