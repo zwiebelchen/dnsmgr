@@ -45,7 +45,7 @@ inline void show(FXWindow* owner, const std::string& sam, const std::string& dn)
 		const int64_t ft = strtoll(ldapiReadAttr(dn, "pwdLastSet").c_str(), NULL, 10);
 		const int64_t set = ft / 10000000 - 11644473600LL;
 		const int64_t now = time(NULL);
-		if (adops::cannotChangePassword(dn)) { state = ft > 0 ? when(set) : "-"; next = "Nie: In den Eigenschaften ist \"Benutzer kann Kennwort nicht ändern\" angehakt."; warn = true; }
+		if (adops::cannotChangePassword(dn)) { state = ft > 0 ? when(set) : "-"; next = "Nie: In den Eigenschaften ist \"Benutzer kann das Kennwort nicht ändern\" angehakt."; warn = true; }
 		else if (ft <= 0) { state = "Muss bei der nächsten Anmeldung geändert werden"; next = "Jetzt"; }
 		else {
 			state = when(set);
