@@ -1126,7 +1126,7 @@ Vorher sichern (Kapitel~\ref{ch:sicherung}). Alle Benutzer müssen abgemeldet se
 \end{enumerate}
 Scheitert etwas, nennt das Programm den Grund. Die Daten liegen dann unverändert am alten Platz, und Samba läuft weiter.
 
-Die alten Daten bleiben als \file{/srv/daten.alt} liegen. Wenn nach einigen Tagen nichts fehlt, im selben Fenster \file{/srv/daten} anklicken, \ui{Alte Daten löschen...}
+Die alten Daten bleiben als \file{/srv/daten.alt} liegen. Wenn nach einigen Tagen nichts fehlt, löschen Sie sie: Auf dem Dateiserver \menuweg{Computerverwaltung} öffnen. Links \ui{Computerverwaltung (Lokal)\then System}, \textbf{Rechtsklick} auf \ui{Freigegebene Ordner}\then \ui{Schattenkopien konfigurieren...} Oben in der Liste \file{/srv/daten} anklicken, dann \ui{Alte Daten löschen...}
 
 \subsection*{Komprimierung: was ist das?}
 btrfs kann Dateien beim Schreiben verkleinern und beim Lesen wieder entpacken. Benutzer und Programme merken davon nichts. Die Größe im Explorer bleibt gleich, nur auf der Festplatte wird weniger belegt. Textdateien, Tabellenexporte, Protokolle und Datenbanken schrumpfen oft auf die Hälfte oder weniger. Fotos, Filme, ZIP-Archive und die neueren Word- und Excel-Formate sind schon gepackt und werden kaum kleiner.
@@ -1149,7 +1149,7 @@ Haben Sie vor dem 1.1.2027, 19:55~Uhr umgezogen, ist die Komprimierung noch aus.
 \shot[0.6]{dm-komprimierung}{Komprimierung für ein vorhandenes Volume}
 \item \ui{Vorhandene Dateien jetzt im Hintergrund komprimieren}: Ohne den Haken werden nur Dateien kleiner, die danach geschrieben werden. Mit Haken schreibt btrfs alle vorhandenen neu. Das dauert, die Benutzer können dabei arbeiten.
 \item \ui{OK}. Das Programm zeigt die Befehle, \ui{Ja}. Die Einstellung gilt sofort und steht in der \file{/etc/fstab}, übersteht also den Neustart.
-\item \textbf{Prüfen:} Noch einmal \ui{Komprimierung...} öffnen. Bei \ui{Zurzeit} steht \prog{compress-force=zstd:3}. \ui{Abbrechen}.
+\item \textbf{Prüfen:} Noch einmal \textbf{Rechtsklick} auf dieselbe Partition\then \ui{Komprimierung...} Bei \ui{Zurzeit} steht \prog{compress-force=zstd:3}. \ui{Abbrechen}.
 \end{enumerate}
 \begin{achtung}
 \textbf{Haken und Schattenkopien:} Vorhandene Schattenkopien behalten die alten, ungepackten Daten. Schreibt btrfs die Dateien neu, liegen sie vorübergehend doppelt auf der Platte, bis die alten Kopien gelöscht sind. Setzen Sie den Haken deshalb möglichst gleich nach dem Umzug oder nur, wenn mehr als die Hälfte der Platte frei ist.
@@ -1168,7 +1168,8 @@ Auch eine von Hand angelegte btrfs-Partition bekommt die Komprimierung: Im \ui{A
 \subsection*{3. Schattenkopien einschalten}
 Nur nötig, wenn Sie die Frage nach dem Umzug verneint haben oder die Daten schon auf btrfs liegen.
 \begin{enumerate}
-\item Im Fenster \ui{Schattenkopien} das Volume \file{/srv/daten} anklicken. Darunter müssen Ihre Freigaben stehen, etwa \prog{Vertrieb, Benutzer\$}.
+\item Auf dem Dateiserver \menuweg{Computerverwaltung} öffnen. Links \ui{Computerverwaltung (Lokal)\then System}, \textbf{Rechtsklick} auf \ui{Freigegebene Ordner}\then \ui{Schattenkopien konfigurieren...}
+\item Oben in der Liste das Volume \file{/srv/daten} anklicken. Darunter müssen Ihre Freigaben stehen, etwa \prog{Vertrieb, Benutzer\$}.
 \item \ui{Aktivieren}, \ui{Ja}. Die erste Kopie entsteht sofort und steht unten in der Liste.
 \shot[0.55]{cm-schattenan}{Eingeschaltet: nächste Ausführung und die erste Kopie}
 \item Vorgabe sind Kopien von Montag bis Freitag um 7 und um 12 Uhr. Unter \ui{Einstellungen...} ändern Sie Zeiten und Höchstzahl. \ui{Schließen}.
@@ -1179,7 +1180,7 @@ Fehlt \ui{Daten umziehen...}, ist Ihr Paket von vor dem 1.1.2027, 19:15~Uhr. Zei
 Eine Vorgängerversion gibt es nur, wenn sich die Datei \emph{nach} einer Kopie geändert hat.
 \begin{enumerate}
 \item Als Clara unter Windows in \emph{Dokumente} eine Textdatei mit dem Inhalt \emph{eins} speichern.
-\item Auf dem Server im Fenster \ui{Schattenkopien} auf \ui{Jetzt erstellen} klicken.
+\item Auf dem Dateiserver \menuweg{Computerverwaltung} öffnen. Links \ui{Computerverwaltung (Lokal)\then System}, \textbf{Rechtsklick} auf \ui{Freigegebene Ordner}\then \ui{Schattenkopien konfigurieren...} Oben in der Liste \file{/srv/daten} anklicken, unten rechts \ui{Jetzt erstellen}. In der unteren Liste erscheint die aktuelle Uhrzeit. \ui{Schließen}.
 \item Clara ändert den Inhalt in \emph{zwei} und speichert.
 \item Clara meldet sich ab und wieder an. Schon bestehende Verbindungen kennen die Schattenkopien noch nicht.
 \item Rechtsklick auf die Datei\then \emph{Eigenschaften}, Reiter \emph{Vorgängerversionen}. Dort steht ein Eintrag mit Datum und Uhrzeit. \emph{Öffnen} zeigt \emph{eins}, \emph{Wiederherstellen} ersetzt die heutige Fassung.
@@ -1199,7 +1200,8 @@ Schattenkopien entstehen nach Zeitplan. Ändert Erik eine Kalkulation um 9, um 1
 Beides arbeitet zusammen: Die Schattenkopie enthält alle Dateien zu einem Zeitpunkt, die Dateiversionen nur die geänderten, dafür jedes Mal. Erik findet beides an derselben Stelle, unter \emph{Vorgängerversionen} seiner Datei.
 \begin{enumerate}
 \item Schattenkopien müssen eingeschaltet sein (Schritt~3), das Volume btrfs.
-\item Im Fenster \ui{Schattenkopien} das Volume \file{/srv/daten} anklicken, \ui{Dateiversionen...}
+\item Auf dem Dateiserver \menuweg{Computerverwaltung} öffnen. Links \ui{Computerverwaltung (Lokal)\then System}, \textbf{Rechtsklick} auf \ui{Freigegebene Ordner}\then \ui{Schattenkopien konfigurieren...}
+\item Oben in der Liste \file{/srv/daten} anklicken, dann in der Mitte \ui{Dateiversionen...}
 \item Haken bei \ui{Jede gespeicherte Änderung auf /srv/daten archivieren}.
 \item Die Grenzen prüfen. Jede lässt sich mit ihrem Haken einzeln ein- und ausschalten:
 \begin{longtab}{L{52mm}L{24mm}L{66mm}}{\textbf{Grenze} & \textbf{Vorgabe} & \textbf{Bedeutung}}
@@ -1218,10 +1220,15 @@ Beides arbeitet zusammen: Die Schattenkopie enthält alle Dateien zu einem Zeitp
 
 \textbf{Testen:}
 \begin{enumerate}
-\item Erik speichert unter \prog{V:} eine neue Textdatei mit dem Wort \emph{eins}, ändert es in \emph{zwei}, speichert, ändert es in \emph{drei}, speichert. Dazwischen jeweils fünf Sekunden warten.
-\item Abmelden und wieder anmelden, falls er vor dem Einschalten schon angemeldet war.
+\item An einem Windows-Computer als Erik anmelden. War er beim Einschalten schon angemeldet, erst ab- und wieder anmelden.
+\item Im Explorer Laufwerk \prog{V:} öffnen. \textbf{Rechtsklick} in die leere Fläche\then \emph{Neu\then Textdokument}, Name \prog{test}.
+\item Die Datei öffnen, \emph{eins} eintippen, mit \key{Strg}+\key{S} speichern. Fünf Sekunden warten. In \emph{zwei} ändern, speichern, warten. In \emph{drei} ändern, speichern, Editor schließen.
 \item Rechtsklick auf die Datei\then \emph{Eigenschaften}, Reiter \emph{Vorgängerversionen}. Dort stehen \emph{eins} und \emph{zwei}. Die neueste Fassung ist die Datei selbst, Windows führt sie nicht noch einmal auf.
-\item Auf dem Server zeigt \ui{Dateiversionen...} unten unter \ui{Zurzeit}, wie viele es gibt.
+\item Jetzt die Gegenprobe auf dem Server: auf dem Dateiserver \menuweg{Computerverwaltung} öffnen. Links \ui{Computerverwaltung (Lokal)\then System}, \textbf{Rechtsklick} auf \ui{Freigegebene Ordner}\then \ui{Schattenkopien konfigurieren...}
+\item Oben in der Liste \file{/srv/daten} anklicken, dann \ui{Dateiversionen...}
+\item Ganz unten im Fenster, über \ui{OK} und \ui{Abbrechen}, steht eine Zeile, die mit \ui{Zurzeit} beginnt. Für die eine Testdatei lautet sie \ui{Zurzeit: 3 Versionen aus 1 Datei}. Haben inzwischen auch andere gespeichert, sind es mehr. Steht dort \ui{0 Versionen}, hilft die Tabelle unten weiter.
+\shot[0.6]{cm-versionen-zurzeit}{Die unterste Zeile zeigt, wie viele Versionen es gibt}
+\item \ui{Abbrechen}, Sie wollten nur nachsehen.
 \end{enumerate}
 
 \textbf{Was Sie wissen sollten:}
@@ -1230,12 +1237,12 @@ Beides arbeitet zusammen: Die Schattenkopie enthält alle Dateien zu einem Zeitp
 \item \textbf{Bei einem Ordner} zeigen die Vorgängerversionen auch die Zeitpunkte einzelner Änderungen. Öffnet man einen davon, enthält er nur die damals geänderten Dateien. Für einen ganzen Ordner nehmen Sie die Zeitpunkte aus dem Zeitplan, also 7 und 12~Uhr.
 \item \textbf{Umbenannt oder verschoben?} Die älteren Versionen liegen weiter unter dem alten Namen. Sie erreichen sie über die Vorgängerversionen des Ordners.
 \item \textbf{Gespeichert} ist eine Datei, wenn das Programm sie schließt oder zehn Sekunden nichts mehr schreibt. Mehrmaliges Speichern innerhalb von zwei Sekunden ergibt eine Version.
-\item \textbf{Nicht archiviert} werden Dateien über 500~MB, leere Dateien und die Zwischendateien von Word, Excel und LibreOffice. Beides steht unter \ui{Ausnahmen}. Mehrere Muster trennt ein Semikolon, \prog{*} steht für beliebige Zeichen. Haben Sie große Access-Datenbanken oder Outlook-Dateien auf dem Volume, ergänzen Sie \prog{;*.accdb;*.mdb;*.pst}.
+\item \textbf{Nicht archiviert} werden Dateien über 500~MB, leere Dateien und die Zwischendateien von Word, Excel und LibreOffice. Beides steht im Fenster \ui{Dateiversionen} unter \ui{Ausnahmen}. Mehrere Muster trennt ein Semikolon, \prog{*} steht für beliebige Zeichen. Haben Sie große Access-Datenbanken oder Outlook-Dateien auf dem Volume, ergänzen Sie \prog{;*.accdb;*.mdb;*.pst}.
 \item \textbf{Nur freigegebene Ordner} werden überwacht, neue Freigaben automatisch.
 \item \textbf{Rechte:} Jede Version hat die Rechte, die die Datei damals hatte.
 \item \textbf{Kein Ersatz für die Sicherung.} Alles liegt auf derselben Festplatte (Kapitel~\ref{ch:sicherung}).
 \end{itemize}
-Ausschalten: Haken entfernen, \ui{OK}. Das löscht nach einer Rückfrage alle Dateiversionen. Die Schattenkopien bleiben. Deaktivieren Sie dagegen die Schattenkopien, gehen die Dateiversionen mit verloren.
+\textbf{Ausschalten:} Dasselbe Fenster \ui{Dateiversionen...} öffnen wie beim Einschalten, den Haken bei \ui{Jede gespeicherte Änderung ... archivieren} entfernen, \ui{OK}. Das löscht nach einer Rückfrage alle Dateiversionen. Die Schattenkopien bleiben. Deaktivieren Sie dagegen die Schattenkopien, gehen die Dateiversionen mit verloren.
 
 \begin{longtab}{L{62mm}L{84mm}}{\textbf{Problem} & \textbf{Was tun?}}
 \ui{Dateiversionen...} ist grau & Erst \ui{Aktivieren} klicken. Auf LVM-Volumes gibt es die Funktion nicht, nur auf btrfs. \\\addlinespace
