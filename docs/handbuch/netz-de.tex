@@ -762,29 +762,32 @@ sudo setfacl -d -m u::rwx,g::---,o::--- /srv/daten/benutzer
 Fehlt das Kästchen, ist Ihr Paket von vor dem 1.1.2027, 14:35~Uhr. Besteht die Freigabe schon, setzen Sie den Haken nachträglich: Rechtsklick auf die Freigabe\then \ui{Eigenschaften}. Vorhandene Ordner bleiben, wie sie sind.
 
 \subsection*{H: verbinden: welcher Weg?}
-Der Server legt die Ordner jetzt an. Fehlt noch, dass Windows \prog{H:} verbindet. Dafür gibt es drei Wege. Nehmen Sie \emph{einen}:
+Der Server legt die Ordner jetzt an. Fehlt noch, dass Windows \prog{H:} verbindet. Dafür gibt es vier Wege. Nehmen Sie \emph{einen}:
 \begin{tab}{L{38mm}L{50mm}L{54mm}}{\textbf{Weg} & \textbf{Gilt für} & \textbf{Nehmen, wenn}}
-Weg A: Gruppenrichtlinie & jeden, der sich an den Computern der OU anmeldet & alle Clients Windows 10 oder 11 haben. Am wenigsten Arbeit, auch für künftige Benutzer. \\
+Weg A: Laufwerkzuordnung per Gruppenrichtlinie & alle Benutzer der OU, an jedem Computer & Sie nichts Besonderes brauchen. Am wenigsten Arbeit, auch für künftige Benutzer. \\
 Weg B: mehrere Benutzer markieren & die markierten Benutzer, an jedem Computer & nur bestimmte Personen \prog{H:} bekommen sollen oder Windows 7 dabei ist \\
 Weg C: einzelner Benutzer & eine Person & Sonderfälle \\
+Weg D: Richtlinie \ui{Basisordner für Benutzer festlegen} & jeden, der sich an den Computern der OU anmeldet & \prog{H:} von den Computern abhängen soll. Nicht zusammen mit der Ordnerumleitung nehmen. \\
 \end{tab}
 
 \subsection*{Weg A: für alle per Gruppenrichtlinie}
 \begin{enumerate}
-\item In \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Firma} aufklappen. \textbf{Rechtsklick} auf die OU \prog{Computer}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}. Es ist die OU mit den \emph{Computern}, nicht die mit den Benutzern.
-\item \ui{Neu}, Name \prog{Basisordner}, \ui{OK}. Die neue Zeile markieren, \ui{Bearbeiten}.
-\item Links \ui{Computerkonfiguration\then Administrative Vorlagen\then System\then Benutzerprofile} anklicken.
-\item Rechts \textbf{Doppelklick} auf \ui{Basisordner für Benutzer festlegen}. \ui{Aktiviert} wählen und ausfüllen:
-\begin{tab}{L{40mm}L{46mm}L{50mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
-\ui{Ort} & \ui{Im Netzwerk} & \\
-\ui{Pfad} & \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$} & nur die Freigabe. Den Anmeldenamen hängt Windows selbst an, \prog{\%USERNAME\%} ist hier verboten. \\
+\item In \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Firma} aufklappen. \textbf{Rechtsklick} auf den Ordner \prog{Benutzer}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}.
+\item \ui{Neu}, Name \prog{Laufwerke}, \ui{OK}. Die neue Zeile anklicken, \ui{Bearbeiten}.
+\item Links ganz nach unten blättern: \ui{Benutzerkonfiguration\then Einstellungen\then Windows-Einstellungen\then Laufwerkzuordnungen} anklicken.
+\item Rechts in die leere Liste \textbf{Rechtsklick}\then \ui{Neues zugeordnetes Laufwerk...} und ausfüllen:
+\begin{tab}{L{44mm}L{50mm}L{44mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
+\ui{Aktion} & \ui{Aktualisieren} & \\
+\ui{Ort} & \prog{\textbackslash \textbackslash srv2\textbackslash Benutzer\$\textbackslash \%LogonUser\%} & Windows setzt den Anmeldenamen ein \\
+\ui{Beschriftung} & \prog{Mein Ordner} & Name im Explorer, freiwillig \\
 \ui{Laufwerkbuchstabe} & \prog{H:} & \\
+\ui{Nur für die Gruppe} & nichts auswählen & gilt für alle \\
 \end{tab}
-\shot[0.5]{gp-basisordner}{Ein Eintrag für alle Benutzer dieser Computer}
-\item \ui{OK}. In der Liste steht jetzt \ui{Aktiviert}.
-\item \textbf{Testen:} Einen Client neu starten, denn es ist eine Einstellung für Computer. Dann als Clara anmelden.
+\item \ui{OK}.
 \end{enumerate}
-Die Richtlinie wirkt ab Windows 8 und Windows Server 2012. Sie gilt auch für Administratoren, die sich an diesen Computern anmelden. Computer, die noch im Behälter \prog{Computers} liegen, erreicht sie nicht: erst nach \prog{Firma/Computer} verschieben. Fehlt der Zweig \ui{Benutzerprofile}, ist Ihr Paket von vor dem 1.1.2027, 15:30~Uhr.
+\begin{achtung}
+\textbf{Hier \prog{\%LogonUser\%}, nicht \prog{\%USERNAME\%}.} Laufwerkzuordnungen verarbeitet Windows unter dem Systemkonto. \prog{\%USERNAME\%} wäre dort der Name des Computers. Bei der Ordnerumleitung (Abschnitt~\ref{sec:umleitung}) ist es umgekehrt: Dort heißt es \prog{\%USERNAME\%}.
+\end{achtung}
 
 \subsection*{Weg B: mehrere Benutzer auf einmal}
 Mehrere Benutzer zugleich markieren kann \prog{dsadmin} erst ab der Ausgabe 2003. Für diesen einen Start genügt es, im Terminal einzugeben:
@@ -807,6 +810,36 @@ ICE2K_TOOLS=srv03 dsadmin
 \end{enumerate}
 Legen Sie später einen Benutzer mit \ui{Kopieren...} an, übernimmt er den Eintrag, mit seinem eigenen Namen am Ende.
 
+\subsection*{Weg D: Richtlinie \ui{Basisordner für Benutzer festlegen}}
+\begin{achtung}
+\textbf{Der Ordner heißt dann oft \prog{cberg.FIRMA}.} Windows hängt bei dieser Richtlinie den Namen der Domäne an. Der Server legt zugleich \prog{cberg} an, und die Ordnerumleitung schreibt ebenfalls nach \prog{cberg}. \prog{H:} zeigt also auf einen anderen Ordner als \emph{Dokumente}. Stört Sie das, nehmen Sie Weg~A.
+\end{achtung}
+\begin{enumerate}
+\item In \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Firma} aufklappen. \textbf{Rechtsklick} auf die OU \prog{Computer}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}. Es ist die OU mit den \emph{Computern}, nicht die mit den Benutzern.
+\item \ui{Neu}, Name \prog{Basisordner}, \ui{OK}. Die neue Zeile markieren, \ui{Bearbeiten}.
+\item Links \ui{Computerkonfiguration\then Administrative Vorlagen\then System\then Benutzerprofile} anklicken.
+\item Rechts \textbf{Doppelklick} auf \ui{Basisordner für Benutzer festlegen}. \ui{Aktiviert} wählen und ausfüllen:
+\begin{tab}{L{40mm}L{46mm}L{50mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
+\ui{Ort} & \ui{Im Netzwerk} & \\
+\ui{Pfad} & \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$} & nur die Freigabe. Den Anmeldenamen hängt Windows selbst an, \prog{\%USERNAME\%} ist hier verboten. \\
+\ui{Laufwerkbuchstabe} & \prog{H:} & \\
+\end{tab}
+\shot[0.5]{gp-basisordner}{Ein Eintrag für alle Benutzer dieser Computer}
+\item \ui{OK}. In der Liste steht jetzt \ui{Aktiviert}.
+\item \textbf{Testen:} Einen Client neu starten, denn es ist eine Einstellung für Computer. Dann als Clara anmelden.
+\end{enumerate}
+Die Richtlinie wirkt ab Windows 8 und Windows Server 2012. Sie gilt auch für Administratoren, die sich an diesen Computern anmelden. Computer, die noch im Behälter \prog{Computers} liegen, erreicht sie nicht: erst nach \prog{Firma/Computer} verschieben. Fehlt der Zweig \ui{Benutzerprofile}, ist Ihr Paket von vor dem 1.1.2027, 15:30~Uhr.
+
+\textbf{Von Weg D zu Weg A wechseln:}
+\begin{enumerate}
+\item In der Richtlinie \prog{Basisordner} den Eintrag \ui{Basisordner für Benutzer festlegen} auf \ui{Nicht konfiguriert} stellen.
+\item \prog{H:} nach Weg~A einrichten. Clients neu starten.
+\item Auf dem Server die leeren Ordner entfernen. \prog{rmdir} löscht nur leere. Meldet es \emph{nicht leer}, liegen dort Dateien: erst nach \prog{cberg} verschieben.
+\begin{lstlisting}
+sudo sh -c 'rmdir /srv/daten/benutzer/*.FIRMA'
+\end{lstlisting}
+\end{enumerate}
+
 \subsection*{Testen}
 Clara meldet sich am Windows-Computer ab und wieder an. Im Explorer steht jetzt \prog{H:}, sie kann dort speichern. Meldet sich Erik an und öffnet \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}, sieht er \emph{Zugriff verweigert}.
 
@@ -817,7 +850,7 @@ Passend, wenn nur wenige bestimmte Personen einen Basisordner bekommen sollen od
 \begin{lstlisting}
 sudo install -d -o 'FIRMA\cberg' -m 700 /srv/daten/benutzer/cberg
 \end{lstlisting}
-\prog{H:} verbinden Sie danach mit Weg~B oder~C. Beides verträgt sich: Auch mit Haken dürfen Sie Ordner vorab von Hand anlegen.
+\prog{H:} verbinden Sie danach mit Weg~A, B oder~C. Beides verträgt sich: Auch mit Haken dürfen Sie Ordner vorab von Hand anlegen.
 
 \section{Laufwerke verbinden}\label{sec:laufwerke}
 Clara soll \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb} nicht eintippen müssen, sondern ein Laufwerk \prog{V:} vorfinden. Dafür gibt es zwei Wege:
@@ -951,6 +984,32 @@ Im selben Fenster \ui{Gruppenrichtlinie} Rechtsklick auf \ui{Desktop}\then \ui{E
 \prog{gpresult /r} nennt sie & Geht die Uhr richtig (Abschnitt~\ref{sec:uhrzeit})? Dann in der \emph{Ereignisanzeige} unter \emph{Windows-Protokolle\then Anwendung} nach der Quelle \emph{Folder Redirection} suchen. Dort stehen Pfad und Grund. \\\addlinespace
 Grund \emph{Zugriff verweigert} & Kommt Clara mit \prog{\textbackslash \textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg} im Explorer hinein? Wenn nicht, stimmen Freigabe oder Rechte aus Abschnitt~\ref{sec:basisordner} nicht. \\
 \end{tab}
+
+\subsection*{Bei neuen Benutzern klappt es, bei einem bisherigen nicht}
+David meldet sich zum ersten Mal an, alles liegt auf dem Server. Clara hat an dem Computer schon gearbeitet, und bei ihr bleibt alles auf \prog{C:}. Der Unterschied: Bei Clara muss Windows vorhandene Dateien auf den Server verschieben. Gelingt das nicht, lässt es den Ordner, wo er ist, und versucht es bei der nächsten Anmeldung neu. Verloren geht dabei nichts.
+\begin{enumerate}
+\item \textbf{Den Grund nachlesen.} Als Clara anmelden, \ui{Start}, \prog{powershell} eintippen und öffnen:
+\begin{lstlisting}
+Get-WinEvent -MaxEvents 6 -FilterHashtable @{LogName='Application';
+  ProviderName='Microsoft-Windows-Folder Redirection'} |
+  Format-List TimeCreated, Id, Message
+\end{lstlisting}
+Ereignis 501 heißt: umgeleitet. Ereignis 502 heißt: gescheitert. Der Grund steht dahinter.
+\item \textbf{Besitzer prüfen}, auf dem Dateiserver:
+\begin{lstlisting}
+sudo ls -la /srv/daten/benutzer/cberg /srv/daten/benutzer/cberg/*
+\end{lstlisting}
+Jeder Ordner und jede Datei muss \prog{FIRMA\textbackslash cberg} gehören. Steht dort \prog{root}, wurde etwas mit \prog{sudo} angelegt. Mit \ui{Dem Benutzer exklusive Zugriffsrechte ... erteilen} scheitert die Umleitung daran. Berichtigen:
+\begin{lstlisting}
+sudo chown -R 'FIRMA\cberg' /srv/daten/benutzer/cberg
+\end{lstlisting}
+\item Clara meldet sich ab und wieder an.
+\end{enumerate}
+\begin{tab}{L{62mm}L{88mm}}{\textbf{Grund in Ereignis 502} & \textbf{Was tun?}}
+Zugriff verweigert & Besitzer und Rechte wie in Schritt~2 \\\addlinespace
+Diese Sicherheitskennung kann nicht als Besitzer dieses Objekts zugeordnet werden & Der Ordner auf dem Server oder eine Datei im alten Ordner gehört jemand anderem. Besitzer wie in Schritt~2 berichtigen, am Client die Dateien in \prog{C:\textbackslash Users\textbackslash cberg} prüfen. \\
+\end{tab}
+Legen Sie in den Ordnern der Benutzer nichts mit \prog{sudo} an. Zum Ausprobieren speichern Sie als Clara unter Windows.
 
 \textbf{Notebooks:} Windows hält umgeleitete Ordner automatisch offline bereit. Erik arbeitet im Zug weiter, abgeglichen wird, sobald das Netz wieder da ist. Haben zwei Geräte dieselbe Datei geändert, fragt das Synchronisierungscenter, welche Fassung bleibt.
 
