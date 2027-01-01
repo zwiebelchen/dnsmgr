@@ -157,6 +157,30 @@ static std::string refuseInUse(const Segment& s) {
 	return "";
 }
 
+Plan planCleanDisk(const Disk& d) {
+	Plan p;
+	if (d.cdrom || d.unreadable) { p.error = "Dieser Datenträger kann nicht geleert werden."; return p; }
+	if (d.dynamic) {
+		p.error = "Die Festplatte ist eine dynamische Festplatte (LVM).\n\n"
+		          "Löschen Sie zuerst ihre Datenträger und konvertieren Sie sie in eine\nBasisfestplatte zurück.";
+		return p;
+	}
+	std::string list;
+	for (auto& s : d.segments) {
+		if (s.kind == SEG_UNALLOCATED || s.kind == SEG_FREE) continue;
+		p.error = refuseInUse(s);
+		if (!p.ok()) { p.error = s.device + ": " + p.error; return p; }
+		if (s.kind == SEG_EXTENDED || s.device.empty()) continue;
+		list += "\n    " + s.device + ", " + formatSize(s.size) + (s.fstype.empty() ? "" : ", " + s.fstype) + (s.label.empty() ? "" : ", \"" + s.label + "\"");
+		if (s.device != d.path) p.steps.push_back({ { "wipefs", "-a", s.device }, "Dateisystem auf " + s.device + " entfernen" });
+	}
+	p.warning = list.empty() ? "Die leere Partitionstabelle auf " + d.path + " (" + formatSize(d.size) + ") wird entfernt."
+	                         : "ALLE DATEN auf " + d.path + " (" + formatSize(d.size) + ") gehen verloren:\n" + list + "\n\nDas lässt sich nicht rückgängig machen.";
+	p.steps.push_back({ { "wipefs", "-a", d.path }, "Partitionstabelle entfernen" });
+	p.steps.push_back({ { "blockdev", "--rereadpt", d.path }, "Festplatte neu einlesen" });
+	return p;
+}
+
 Plan planCreateTable(const Disk& d, const std::string& table) {
 	Plan p;
 	if (d.cdrom || d.unreadable) { p.error = "Auf diesen Datenträger kann keine Signatur geschrieben werden."; return p; }

@@ -116,6 +116,20 @@ int main() {
 	disk::Segment part; part.kind = disk::SEG_PRIMARY; dk.segments = { part };
 	CHECK(!disk::planConvertToDynamic(dk, "daten", true).ok());
 
+	// ---- Festplatte leeren ----
+	{
+		disk::Disk c; c.path = "/dev/sdf"; c.size = 1ull << 30; c.table = "gpt"; c.segments = { un };
+		disk::Plan p = disk::planCleanDisk(c);
+		CHECK(p.ok() && p.steps.size() == 2 && p.steps[0].argv.back() == "/dev/sdf");
+		disk::Segment a; a.kind = disk::SEG_PRIMARY; a.device = "/dev/sdf1"; a.fstype = "ext4";
+		c.segments = { a };
+		p = disk::planCleanDisk(c);
+		CHECK(p.ok() && p.steps.size() == 3 && p.steps[0].argv.back() == "/dev/sdf1" && p.warning.find("/dev/sdf1") != std::string::npos);
+		for (const char* m : { "/", "/srv/daten", "[SWAP]" }) { c.segments[0].mountpoint = m; CHECK(!disk::planCleanDisk(c).ok()); }
+		c.segments[0].mountpoint = ""; c.segments[0].isPv = true; CHECK(!disk::planCleanDisk(c).ok());
+		c.segments = { un }; c.dynamic = true; CHECK(!disk::planCleanDisk(c).ok());
+	}
+
 	// ---- Spiegelungen ----
 	auto first = [](const disk::Plan& p) {
 		std::string s;

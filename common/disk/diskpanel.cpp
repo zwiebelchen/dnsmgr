@@ -825,6 +825,10 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 			new FXMenuCommand(&menu, "&In dynamische Festplatte umwandeln...", NULL, this, ID_CONVERT);
 			any = true;
 		}
+		if (!dk.cdrom && !dk.unreadable && !dk.dynamic && (!dk.table.empty() || !empty)) {
+			new FXMenuCommand(&menu, "Festplatte &leeren...", NULL, this, ID_CLEAN);
+			any = true;
+		}
 		if (dk.dynamic && empty) {
 			new FXMenuCommand(&menu, "In eine &Basisfestplatte zurückkonvertieren", NULL, this, ID_REVERT);
 			any = true;
@@ -1357,6 +1361,8 @@ long DiskPanel::onDynamicAction(FXObject*, FXSelector sel, void*) {
 			changed = runPlan(this, "In dynamische Festplatte umwandeln", disk::planConvertToDynamic(dk, target, newVg));
 	} else if (id == ID_REVERT) {
 		changed = runPlan(this, "In eine Basisfestplatte zurückkonvertieren", disk::planRevertToBasic(dk, snap));
+	} else if (id == ID_CLEAN) {
+		changed = runPlan(this, "Festplatte leeren", disk::planCleanDisk(dk));
 	} else if (id == ID_CREATE_VOL) {
 		if (vg.empty()) { ice2kui::error(this, MBOX_OK, "Datenträgerverwaltung", "Die Festplatte gehört zu keiner Volumegruppe."); return 1; }
 		VolumeWizard wiz(this, snap, vg, dk.path, fsChoices(), suggestVolumeName(snap, vg));

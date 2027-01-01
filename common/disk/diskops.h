@@ -53,6 +53,9 @@ std::vector<std::string> installedFilesystems(Runner run);
 std::string filesystemIdFor(const std::string& blkidType);
 
 // "Signatur schreiben": leere Platte mit Partitionstabelle versehen.
+// "Festplatte leeren" (im Original nur als diskpart clean): alle Partitionen und
+// die Partitionstabelle entfernen. Nicht, solange etwas davon benutzt wird.
+Plan planCleanDisk(const Disk& d);
 Plan planCreateTable(const Disk& d, const std::string& table /* msdos|gpt */);
 
 enum PartType { PART_PRIMARY, PART_EXTENDED, PART_LOGICAL };
