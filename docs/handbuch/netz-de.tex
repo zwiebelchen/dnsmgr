@@ -1009,6 +1009,24 @@ sudo chown -R 'FIRMA\cberg' /srv/daten/benutzer/cberg
 Zugriff verweigert & Besitzer und Rechte wie in Schritt~2 \\\addlinespace
 Diese Sicherheitskennung kann nicht als Besitzer dieses Objekts zugeordnet werden & Der Ordner auf dem Server oder eine Datei im alten Ordner gehört jemand anderem. Besitzer wie in Schritt~2 berichtigen, am Client die Dateien in \prog{C:\textbackslash Users\textbackslash cberg} prüfen. \\
 \end{tab}
+
+\subsubsection*{Ereignis 502 mit \emph{Die Kopierfunktionen können nicht verwendet werden}}
+Windows kommt auf den Server, scheitert aber am Kopieren der alten Dateien. Welche Datei schuld ist, verrät die Meldung nicht. Der Hinweis auf 256 Zeichen ist nur eine Vermutung von Windows. Nehmen Sie ihm das Kopieren ab:
+\begin{enumerate}
+\item \textbf{Selbst kopieren.} Als Clara am Windows-Computer alle Programme schließen, \prog{cmd} öffnen:
+\begin{lstlisting}
+robocopy C:\Users\cberg\Documents \\srv2\Benutzer$\cberg\Documents /E /XJ /XF desktop.ini /R:1 /W:1
+robocopy C:\Users\cberg\Desktop \\srv2\Benutzer$\cberg\Desktop /E /XJ /XF desktop.ini /R:1 /W:1
+\end{lstlisting}
+\prog{robocopy} kopiert nur, auf \prog{C:} bleibt alles liegen. In der Zusammenfassung muss in der Spalte \emph{FEHLER} überall 0 stehen. Sonst steht weiter oben, welche Datei nicht ging und warum. Eigene Dateien in \emph{Bilder}, \emph{Musik} und \emph{Videos} ebenso kopieren, von \prog{C:\textbackslash Users\textbackslash cberg\textbackslash Pictures} nach \prog{...\textbackslash Documents\textbackslash My Pictures} und so weiter.
+\item \textbf{Verschieben abschalten.} In \prog{dsadmin} die Richtlinie \prog{Eigene Dateien auf dem Server} öffnen, \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Ordnerumleitung}, Rechtsklick auf \ui{Eigene Dateien}\then \ui{Eigenschaften}, \textbf{Reiter} \ui{Einstellungen}: Haken bei \ui{Inhalt von Eigene Dateien an den neuen Ort verschieben} entfernen, \ui{OK}. Dasselbe bei \ui{Desktop}.
+\item Clara gibt \prog{gpupdate /force} ein, meldet sich ab und wieder an. Windows leitet jetzt um, ohne etwas zu kopieren.
+\item Wie in Schritt~4 (\emph{Testen}) den Pfad prüfen. Erst wenn alle Dateien auf dem Server zu sehen sind, die alten unter \prog{C:\textbackslash Users\textbackslash cberg} löschen.
+\end{enumerate}
+\begin{achtung}
+Ohne den Haken bleiben die alten Dateien \emph{jedes} Benutzers, der an dem Computer schon gearbeitet hat, auf \prog{C:}. Sie sind nicht weg, aber in \emph{Dokumente} nicht mehr zu sehen. Kopieren Sie sie vorher wie in Schritt~1. Für Benutzer, die sich zum ersten Mal anmelden, macht der Haken keinen Unterschied.
+\end{achtung}
+
 Legen Sie in den Ordnern der Benutzer nichts mit \prog{sudo} an. Zum Ausprobieren speichern Sie als Clara unter Windows.
 
 \textbf{Notebooks:} Windows hält umgeleitete Ordner automatisch offline bereit. Erik arbeitet im Zug weiter, abgeglichen wird, sobald das Netz wieder da ist. Haben zwei Geräte dieselbe Datei geändert, fragt das Synchronisierungscenter, welche Fassung bleibt.
