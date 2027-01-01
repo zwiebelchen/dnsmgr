@@ -118,19 +118,24 @@ Sie können mit \textbf{einem} Computer anfangen und jederzeit weitere anhängen
 
 \textbf{Teil 2: Einen weiteren Computer anhängen}
 \begin{enumerate}
-\item Im Hyper-V-Manager in der Liste auf \prog{datei2} klicken, rechts unter \ui{Aktionen} auf \ui{Gemeinsame Festplatte...} Der Assistent öffnet sich.
-\item Seite \ui{Vorbemerkungen}: lesen, \ui{Weiter}.
-\item Seite \ui{Virtuelle Computer}: \prog{datei2} ist schon angehakt. \ui{Weiter}.
-\shot[0.72]{hvsd-computer}{Nur der Computer, der die Platte zusätzlich bekommt}
-\item Seite \ui{Festplatte}: \ui{Vorhandene gemeinsame Festplatte, oder eine Festplatte der gewählten Computer} anklicken. In der Liste darunter steht die Platte von \prog{datei1} mit dem Zusatz \ui{(schon gemeinsam)}. Auswählen, \ui{Weiter}.
-\shot[0.72]{hvsd-vorhanden}{Die Platte aus Teil 1 steht zur Auswahl}
-\item Seite \ui{Zusammenfassung}: prüfen, \ui{Fertig stellen}, die Meldung mit \ui{OK} schließen.
-\shot[0.72]{hvsd-fertig}{Die Seriennummer ist bei allen gleich. Daran erkennt der Cluster-Assistent die Platte.}
-\item \prog{datei2} einschalten: in der Liste anklicken, rechts \ui{Starten}. Für einen dritten Computer wiederholen Sie Teil 2.
+\item Im Hyper-V-Manager in der Liste auf \prog{datei2} klicken, rechts unter \ui{Aktionen} auf \ui{Einstellungen...}
+\item Links \ui{Hardware hinzufügen} anklicken, rechts \ui{Gemeinsame Festplatte für mehrere Computer} markieren, \ui{Hinzufügen}.
+\item \ui{Vorhandene gemeinsame Festplatte mitbenutzen} ist schon gewählt. In der Liste die Platte von \prog{datei1} anklicken, \ui{Hinzufügen}, dann \ui{OK}.
+\shot[0.72]{hvm-mitbenutzen}{Die Platte aus Teil 1, mit dem Computer, an dem sie schon hängt}
+\item \prog{datei2} einschalten: rechts \ui{Starten}. Lief er, herunterfahren und wieder einschalten. Für einen dritten Computer wiederholen Sie Teil 2.
 \end{enumerate}
 \textbf{Testen:} \prog{datei2} in der Liste anklicken, rechts \ui{Einstellungen...} Links steht \ui{Gemeinsame Festplatte ...} Im Betriebssystem \emph{beider} Server zeigt \prog{lsblk -o NAME,SIZE,SERIAL} dieselbe Seriennummer, die mit \prog{shared-} beginnt.
 
-\textbf{Alles in einem Durchgang:} Markieren Sie beide Computer (den zweiten mit gedrückter \key{Strg}-Taste), und starten Sie \ui{Gemeinsame Festplatte...} Auf der Seite \ui{Festplatte} bleibt \ui{Neue Festplatte anlegen} gewählt. Die drei Möglichkeiten dort:
+\textbf{Mehrere Computer auf einmal} erledigt ein Assistent:
+\begin{enumerate}
+\item Beide Computer markieren, den zweiten mit gedrückter \key{Strg}-Taste. Rechts \ui{Gemeinsame Festplatte...}, Seite \ui{Vorbemerkungen}: \ui{Weiter}.
+\item Seite \ui{Virtuelle Computer}: Die markierten sind angehakt. \ui{Weiter}.
+\shot[0.72]{hvsd-computer}{Einer genügt, mehrere sind möglich}
+\item Seite \ui{Festplatte}: \ui{Neue Festplatte anlegen} lassen, \ui{Speicher} und \ui{Größe} wählen, \ui{Weiter}.
+\item Seite \ui{Zusammenfassung}: prüfen, \ui{Fertig stellen}, beide einschalten.
+\shot[0.72]{hvsd-fertig}{Die Seriennummer ist bei allen gleich. Daran erkennt der Cluster-Assistent die Platte.}
+\end{enumerate}
+Auf der Seite \ui{Festplatte} gibt es drei Möglichkeiten:
 \shot[0.72]{hvsd-platte}{Neu anlegen, eine vorhandene nehmen oder eine LUN des SAN}
 \begin{longtab}{L{58mm}L{90mm}}{\textbf{Auswahl} & \textbf{Wann?}}
 \ui{Neue Festplatte anlegen} & es gibt die Platte noch nicht \\\addlinespace
