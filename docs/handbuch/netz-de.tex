@@ -1488,41 +1488,116 @@ Rechte an SYSVOL beschädigt & \prog{sudo samba-tool ntacl sysvolreset} auf dem 
 David bekommt gepackte Rechnungen und kann sie nicht öffnen. Statt zwölfmal \emph{Weiter, Weiter, Fertig stellen} zu klicken, legen Sie ein Paket ab. Morgen früh ist das Programm überall.
 \end{firma}
 
-\section{Voraussetzungen}
-Verteilen lassen sich Pakete im Format \textbf{MSI}. Viele Hersteller bieten neben der \file{setup.exe} eins an, oft als \emph{Enterprise}- oder \emph{Offline}-Fassung.
+\section{So funktioniert es}
+Sie legen ein Installationspaket in eine Freigabe und tragen es in eine Gruppenrichtlinie ein. Jeder Computer, für den die Richtlinie gilt, holt es sich beim nächsten Start und installiert es, noch bevor sich jemand anmeldet. Niemand braucht dafür Administratorrechte an seinem Computer.
 
-Die Pakete liegen in einer Freigabe, die alle \emph{Computer} lesen dürfen, denn installiert wird vor der Anmeldung:
-\begin{lstlisting}
-sudo mkdir -p /srv/software
-sudo chmod 755 /srv/software
-\end{lstlisting}
-In \prog{compmgmt} als \prog{Software} freigeben, \ui{Schreibgeschützt} anhaken. Schreiben darf dort nur, wer den Server verwaltet: Wer ein Paket austauschen kann, bringt Schadsoftware auf alle Computer.
+Verteilen lassen sich so Pakete im Format \textbf{MSI} (\file{.msi}). Viele Hersteller bieten neben der \file{setup.exe} eins an, oft als \emph{Enterprise}- oder \emph{Offline}-Fassung. Für alles andere gibt es das Startskript am Ende des Kapitels.
 
-\section{Paket zuweisen}
-\shot{software}{Ein Paket wird den Computern zugewiesen}
+Beispiel in diesem Kapitel ist 7-Zip, Datei \file{7z2409-x64.msi}. Der Name ändert sich mit jeder Version, setzen Sie Ihren ein.
+
+\section{Schritt 1: die Freigabe für Pakete}\label{sec:swfreigabe}
+\begin{hinweis}
+Legen Sie diese Freigabe auf den Server, auf dem Sie \prog{dsadmin} benutzen, also auf \prog{srv1}. \prog{dsadmin} liest beim Eintragen Name und Version aus der Datei und braucht sie dafür auf demselben Server.
+\end{hinweis}
 \begin{enumerate}
-\item Datei nach \file{/srv/software} kopieren, etwa \file{7z2409-x64.msi}.
-\item An der OU \prog{Computer} die Richtlinie \prog{Software 7-Zip} anlegen und bearbeiten.
-\item \ui{Computerkonfiguration\then Softwareeinstellungen\then Softwareinstallation}.
-\item Rechtsklick in die Liste rechts\then \ui{Neu\then Paket...}.
-\item Lokalen Pfad auswählen. Der Netzwerkpfad muss so lauten, wie ihn die Clients erreichen: \prog{\textbackslash\textbackslash srv2\textbackslash Software\textbackslash 7z2409-x64.msi}. Ein Pfad wie \file{/srv/...} funktioniert dort nicht.
-\item \ui{Zugewiesen} wählen, \ui{OK}.
-\end{enumerate}
-Beim nächsten Start installieren die Computer das Paket, noch vor der Anmeldung. Manchmal ist ein zweiter Neustart nötig, weil Windows beim ersten nicht auf das Netz wartet.
-
-\begin{tab}{L{34mm}L{56mm}L{56mm}}{ & \textbf{Zugewiesen} & \textbf{Veröffentlicht}}
-Computerkonfiguration & Installation beim Start & nicht möglich \\
-Benutzerkonfiguration & Symbol im Startmenü, Installation beim ersten Öffnen & erscheint unter \ui{Programme und Features} zum Nachinstallieren \\
+\item Auf \prog{srv1} \menuweg{Computerverwaltung} öffnen (\prog{compmgmt}). Links \ui{Computerverwaltung (Lokal)\then System\then Freigegebene Ordner}, \textbf{Rechtsklick} auf \ui{Freigaben}\then \ui{Neue Dateifreigabe...}
+\item Ausfüllen:
+\begin{tab}{L{44mm}L{44mm}L{50mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
+\ui{Ordnerpfad} & \file{/srv/software} & wird angelegt \\
+\ui{Freigabename} & \prog{Software} & \\
+\ui{Beschreibung} & \prog{Pakete zum Verteilen} & freiwillig \\
+\ui{Hinzufügen...} & \prog{domain admins}, \ui{Ändern} & Nur Domänenadministratoren legen Pakete ab. \\
+\ui{Alle anderen angemeldeten Benutzer} & \ui{Lesen} & Dazu zählen auch die Computerkonten, und die installieren. Bei \ui{Kein Zugriff} installiert sich nichts. \\
+\ui{Schreibgeschützt} & leer lassen & sonst können auch Sie nichts ablegen \\
 \end{tab}
+\shot[0.5]{sw-freigabe}{Die Freigabe für Pakete}
+\item \ui{Erstellen}, \ui{OK}, \ui{Schließen}.
+\end{enumerate}
+\begin{achtung}
+Geben Sie hier niemandem sonst \ui{Ändern}. Wer ein Paket austauschen kann, bringt Schadsoftware auf alle Computer.
+\end{achtung}
+Alternative im Terminal, danach freigeben wie oben: \prog{sudo mkdir -p /srv/software; sudo chmod 755 /srv/software}. Pakete kopieren Sie dann mit \prog{sudo cp}.
+
+\section{Schritt 2: das Paket ablegen}
+\begin{enumerate}
+\item An einem Windows-Computer das MSI-Paket von der Seite des Herstellers herunterladen. Bei 64-Bit-Windows die Fassung mit \emph{x64} im Namen.
+\item \key{Windows}+\key{R}, \prog{\textbackslash \textbackslash srv1\textbackslash Software}. Sind Sie nicht als Domänenadministrator angemeldet, lässt sich dort nichts ablegen. Dann als \prog{FIRMA\textbackslash administrator} anmelden.
+\item Die Datei hineinkopieren.
+\item \textbf{Testen:} Als normaler Benutzer denselben Ordner öffnen. Die Datei ist zu sehen, Löschen scheitert.
+\end{enumerate}
+
+\section{Schritt 3: das Paket zuweisen}
+\begin{enumerate}
+\item Auf \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}). Links \ui{FIRMA.EXAMPLE\then Firma} aufklappen.
+\item \textbf{Rechtsklick} auf den Ordner \prog{Computer}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}. Es ist der Ordner mit den \emph{Computern}, nicht der mit den Benutzern.
+\item \ui{Neu}, Name \prog{Software 7-Zip}, \ui{OK}. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, ist \prog{administrator} der Domäne gemeint. Eine Richtlinie je Programm macht es später leicht, eins wieder zu entfernen.
+\item Die neue Zeile anklicken, \ui{Bearbeiten}.
+\item Links ganz oben: \ui{Computerkonfiguration\then Softwareeinstellungen\then Softwareinstallation} anklicken. Denselben Namen gibt es weiter unten bei \ui{Benutzerkonfiguration} noch einmal, der ist hier falsch.
+\item Rechts in die leere Liste \textbf{Rechtsklick}\then \ui{Neu\then Paket...}
+\shot[0.8]{sw-menue}{Rechtsklick in die leere Fläche der Liste}
+\item Im Fenster \ui{Öffnen} auf \ui{Durchsuchen...} klicken. Es öffnet sich gleich \file{/srv/software}. Das Paket anklicken, \ui{OK}.
+\shot[0.5]{sw-datei}{Das Paket auswählen}
+\item Beide Felder sind jetzt ausgefüllt. Im unteren, \ui{Netzwerkpfad, unter dem die Clients dieselbe Datei erreichen}, muss \prog{\textbackslash \textbackslash srv1\textbackslash Software\textbackslash 7z2409-x64.msi} stehen. Ein Pfad mit \file{/srv/} wäre falsch, den kennt Windows nicht. \ui{OK}.
+\shot[0.5]{sw-oeffnen}{Oben der Pfad auf dem Server, unten der für die Clients}
+\item Im Fenster \ui{Software bereitstellen} ist \ui{Zugewiesen} schon gewählt. \ui{OK}.
+\shot[0.5]{sw-bereitstellen}{Zugewiesen heißt: wird installiert}
+\item Das Paket steht in der Liste, mit Name und Version aus der Datei, \ui{Bereitstellungszustand} \ui{Zugewiesen} und dem Netzwerkpfad als \ui{Quelle}. Es ist gespeichert, das Fenster können Sie schließen.
+\shot[0.8]{sw-liste}{So sieht ein eingetragenes Paket aus}
+\end{enumerate}
+
+\section{Testen}
+\begin{enumerate}
+\item Einen Computer aus der OU \prog{Computer} neu starten, \emph{nicht} nur abmelden. Mit einem einzigen anfangen.
+\item Vor der Anmeldung meldet Windows kurz, dass verwaltete Software installiert wird.
+\item Anmelden. Im Startmenü steht 7-Zip.
+\item Noch nicht da? Ein zweites Mal neu starten. Windows wartet beim ersten Start oft nicht auf das Netz und merkt sich die Installation für den nächsten. Dauerhaft abstellen lässt sich das mit der Richtlinie \ui{Beim Neustart des Computers und bei der Anmeldung immer auf das Netzwerk warten}, zu finden unter \ui{Computerkonfiguration\then Administrative Vorlagen}.
+\end{enumerate}
+\begin{hinweis}
+Eintragen, Auflisten, Entfernen und der Zugriff eines Computerkontos auf das Paket sind geprüft. Die Installation auf einem echten Windows 10 steht noch aus. Testen Sie deshalb zuerst mit einem Computer.
+\end{hinweis}
+
+\section{Zugewiesen oder veröffentlicht?}
+\begin{tab}{L{34mm}L{56mm}L{56mm}}{\textbf{Eingetragen unter} & \textbf{Zugewiesen} & \textbf{Veröffentlicht}}
+\ui{Computerkonfiguration} & Installation beim Start, für alle Benutzer des Computers & nicht möglich, deshalb grau \\
+\ui{Benutzerkonfiguration} & Symbol im Startmenü, Installation beim ersten Öffnen & erscheint unter \emph{Programme und Features} zum Nachinstallieren \\
+\end{tab}
+Nehmen Sie im Zweifel \ui{Computerkonfiguration} und \ui{Zugewiesen}. Unter \ui{Benutzerkonfiguration} muss die Richtlinie an der OU mit den \emph{Benutzern} hängen.
+
+\ui{Erweiterte Methode} öffnet nach dem Eintragen gleich die Eigenschaften des Pakets. Dort steht auf dem Reiter \ui{Allgemein} unter \ui{Plattform}, ob es ein 64-Bit-Paket (\ui{x64}) oder ein 32-Bit-Paket (\ui{Intel}) ist. Auf dem Reiter \ui{Bereitstellung} sind Optionen zu sehen, die das Programm nur anzeigt und nicht ändert.
 
 \section{Nur für bestimmte Computer}
-Am einfachsten mit einer eigenen OU unter \prog{Computer}, etwa \prog{Grafikplätze}, an der die Richtlinie hängt. Die Computer dort erhalten auch alles, was an \prog{Computer} hängt.
+Fatma und zwei Kollegen brauchen ein Zeichenprogramm, die anderen nicht.
+\begin{enumerate}
+\item In \prog{dsadmin} links \textbf{Rechtsklick} auf die OU \prog{Computer}\then \ui{Neu\then Organisationseinheit}, Name \prog{Grafikplätze}, \ui{OK}.
+\item Die OU \prog{Computer} anklicken, rechts \textbf{Rechtsklick} auf Fatmas Computer\then \ui{Verschieben...}, als Ziel \prog{Firma}, \prog{Computer}, \prog{Grafikplätze} wählen, \ui{OK}. Ebenso die beiden anderen.
+\item An \prog{Grafikplätze} eine Richtlinie anlegen wie in Schritt~3 und dort das Zeichenprogramm zuweisen.
+\item Die drei Computer zweimal neu starten.
+\end{enumerate}
+Was an \prog{Computer} hängt, etwa 7-Zip, bekommen sie weiterhin, denn Richtlinien vererben sich nach unten.
 
-\section{Aktualisieren und entfernen}
+\section{Aktualisieren}
+\begin{enumerate}
+\item Die neue Fassung unter \emph{eigenem} Dateinamen nach \prog{\textbackslash \textbackslash srv1\textbackslash Software} kopieren. Die alte liegen lassen.
+\item In derselben Richtlinie das neue Paket hinzufügen wie in Schritt~3.
+\item An einem Computer testen. Die meisten Pakete ersetzen ihre ältere Fassung selbst.
+\item Sind beide Fassungen nebeneinander installiert, das alte Paket aus der Richtlinie entfernen und dabei deinstallieren lassen, siehe unten.
+\end{enumerate}
+\begin{achtung}
+Überschreiben Sie nie eine eingetragene MSI-Datei mit einer neueren. Die Computer vergleichen sie mit den Angaben in der Richtlinie, und die passen dann nicht mehr zusammen. Löschen Sie die Datei auch nicht, solange das Paket eingetragen ist: Windows braucht sie zum Reparieren und Deinstallieren.
+\end{achtung}
+
+\section{Entfernen}
+\begin{enumerate}
+\item Die Richtlinie bearbeiten, \ui{Computerkonfiguration\then Softwareeinstellungen\then Softwareinstallation}.
+\item \textbf{Rechtsklick} auf das Paket\then \ui{Entfernen...}
+\shot[0.42]{sw-entfernen}{Deinstallieren oder nur nicht mehr verteilen}
+\item Wählen und \ui{OK}:
 \begin{itemize}
-\item \textbf{Neue Version:} neues Paket unter eigenem Dateinamen hinzufügen. Die meisten Pakete ersetzen die ältere Version selbst. Sonst das alte Paket entfernen und dabei deinstallieren lassen. Tauschen Sie nie die Datei unter demselben Namen aus.
-\item \textbf{Entfernen:} Rechtsklick auf das Paket\then \ui{Entfernen...}. \ui{Software sofort von Benutzern und Computern deinstallieren} wirkt beim nächsten Start. Bei der zweiten Möglichkeit bleibt vorhandene Software stehen.
+\item \ui{Software sofort von Benutzern und Computern deinstallieren}: Beim nächsten Start verschwindet das Programm von allen Computern.
+\item \ui{Benutzer dürfen die Software weiterhin verwenden, aber Neuinstallationen sind nicht zugelassen}: Vorhandenes bleibt, neue Computer bekommen es nicht mehr.
 \end{itemize}
+\item \textbf{Die Richtlinie noch nicht löschen.} Die Computer lesen daraus, dass sie deinstallieren sollen. Erst wenn alle einmal neu gestartet wurden, auch das Notebook im Schrank, kann sie weg.
+\end{enumerate}
 
 \section{Beispiele für übliche Programme}
 \begin{longtab}{L{36mm}L{34mm}L{76mm}}{\textbf{Programm} & \textbf{Paket} & \textbf{Hinweis}}
@@ -1536,22 +1611,37 @@ Druckertreiber & INF & Startskript, Kapitel~\ref{ch:drucker} \\
 Verteilen Sie nur, was wirklich alle brauchen. Jedes Programm muss auch aktualisiert werden.
 
 \section{Programme ohne MSI}
-Ein Startskript führt das Setup ohne Rückfragen aus. Den passenden Schalter nennt der Hersteller, häufig \prog{/S}, \prog{/quiet} oder \prog{/VERYSILENT}:
+Gibt es nur eine \file{setup.exe}, führt ein Startskript sie ohne Rückfragen aus. Den passenden Schalter nennt der Hersteller, häufig \prog{/S}, \prog{/quiet} oder \prog{/VERYSILENT}.
+\begin{enumerate}
+\item Das Setup nach \prog{\textbackslash \textbackslash srv1\textbackslash Software\textbackslash beispiel} kopieren und an \emph{einem} Computer von Hand ausprobieren: \prog{cmd} als Administrator öffnen, \prog{\textbackslash \textbackslash srv1\textbackslash Software\textbackslash beispiel\textbackslash setup.exe /S}. Es darf kein Fenster stehen bleiben, das auf eine Antwort wartet. Beim Start sieht es niemand, und der Computer hängt.
+\item Nachsehen, wo das Programm gelandet ist, etwa \prog{C:\textbackslash Program Files\textbackslash Beispiel\textbackslash beispiel.exe}.
+\item Auf \prog{srv1} \ui{Start\then Programme\then Zubehör\then Editor} öffnen, eintippen und in Ihrem persönlichen Ordner als \file{beispiel.bat} speichern:
 \begin{lstlisting}
 @echo off
 if exist "C:\Program Files\Beispiel\beispiel.exe" exit /b
-\\srv2\Software\beispiel\setup.exe /S
+\\srv1\Software\beispiel\setup.exe /S
 \end{lstlisting}
-Eintragen unter \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (Start/Herunterfahren)\then Starten}. Die Zeile mit \prog{if exist} verhindert, dass bei jedem Start neu installiert wird.
+Die Zeile mit \prog{if exist} verhindert, dass bei jedem Start neu installiert wird.
+\item In \prog{dsadmin} an der OU \prog{Computer} eine Richtlinie \prog{Software Beispiel} anlegen und \ui{Bearbeiten}, wie in Schritt~3.
+\item Links \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (Start/Herunterfahren)} anklicken. Rechts \textbf{Doppelklick} auf \ui{Starten}.
+\item \ui{Hinzufügen...\then Durchsuchen...} Das Häuschen führt in Ihren persönlichen Ordner. \file{beispiel.bat} anklicken, \ui{OK}.
+\item Die Frage \emph{Soll sie dorthin kopiert werden?} mit \ui{Ja} beantworten. \ui{Skriptparameter} bleibt leer, \ui{OK}.
+\item Das Skript steht in der Liste. Noch einmal \ui{OK}, sonst ist nichts gespeichert.
+\shot[0.5]{sw-skript}{Das Startskript ist eingetragen}
+\item Einen Computer neu starten und nachsehen, ob das Programm da ist.
+\end{enumerate}
+Ein so installiertes Programm entfernt die Richtlinie nicht wieder. Dafür brauchen Sie ein zweites Skript mit dem Deinstallationsbefehl des Herstellers.
 
 \section{Wenn nichts installiert wird}
-\begin{enumerate}
-\item Zweimal neu starten.
-\item \prog{gpresult /r}: Steht die Richtlinie unter den \emph{Computer}einstellungen?
-\item Ereignisanzeige des Clients, Protokoll \ui{System} und \ui{Anwendung}, Quellen \prog{Application Management} und \prog{MsiInstaller}.
-\item Netzwerkpfad am Client in den Explorer eingeben. Öffnet sich das Paket?
-\item Installiert sich das Paket von Hand mit \prog{msiexec /i ... /qn}?
-\end{enumerate}
+Der Reihe nach prüfen, am betroffenen Computer:
+\begin{longtab}{L{62mm}L{84mm}}{\textbf{Prüfen} & \textbf{Wenn nicht}}
+Zweimal neu gestartet? & Nachholen. Abmelden genügt nicht. \\\addlinespace
+\prog{cmd} als Administrator, \prog{gpresult /r /scope computer}: Steht \prog{Software 7-Zip} unter den angewendeten Richtlinien? & Der Computer liegt nicht in der OU \prog{Computer}, oft noch in \prog{Computers}. Verschieben, neu starten. \\\addlinespace
+\prog{\textbackslash \textbackslash srv1\textbackslash Software} im Explorer: Ist das Paket zu sehen? & Freigabe und Netzwerkpfad vergleichen. \\\addlinespace
+Steht bei der Freigabe \ui{Alle anderen angemeldeten Benutzer} auf \ui{Lesen}? & Umstellen, mit Haken bei \ui{Auch für vorhandene Dateien und Unterordner übernehmen}. Sonst kommt das Computerkonto nicht an die Datei, obwohl Sie sie als Benutzer sehen. \\\addlinespace
+\prog{msiexec /i \textbackslash \textbackslash srv1\textbackslash Software\textbackslash 7z2409-x64.msi} von Hand & Scheitert auch das, liegt es am Paket: falsche Plattform, beschädigt oder schon installiert. \\\addlinespace
+\emph{Ereignisanzeige}, \emph{Windows-Protokolle}, \emph{System} und \emph{Anwendung}, Quellen \prog{Application Management Group Policy} und \prog{MsiInstaller} & Dort steht der Grund. Fehler 1612 oder \%\%1612 heißt: Die Quelldatei ist nicht erreichbar. \\
+\end{longtab}
 
 \input{dienste-de}
 % =====================================================================
