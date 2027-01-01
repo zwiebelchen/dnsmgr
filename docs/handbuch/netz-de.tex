@@ -1119,13 +1119,51 @@ Vorher sichern (Kapitel~\ref{ch:sicherung}). Alle Benutzer müssen abgemeldet se
 \shot[0.55]{cm-schatten1}{Die Systemplatte kann keine Schattenkopien}
 \item \ui{Ordner}: \file{/srv/daten}. Das Programm schlägt den Ordner mit den meisten Freigaben vor. Es zieht immer der ganze Ordner um, mit allem darin.
 \item Die Liste zeigt alle Festplatten des Servers. Die neue anklicken, bei ihr steht unter \ui{Zustand} \ui{leer, kann verwendet werden}. Andere nimmt das Programm nicht an und nennt dort den Grund, etwa \ui{enthält Partitionen} oder \ui{in Benutzung: /}. Fehlt die neue, \ui{Neu einlesen} klicken.
-\shot[0.5]{cm-umziehen}{Ordner und leere Festplatte wählen}
+\item \ui{Komprimierung} steht auf \ui{zstd, Stufe 3, für alle Dateien (empfohlen)}. So lassen, Erklärung unten.
+\shot[0.5]{cm-umziehen}{Ordner, leere Festplatte und Komprimierung wählen}
 \item \ui{OK}, Hinweis lesen, \ui{Ja}. Ein Balken zeigt den Fortschritt. Das Programm formatiert die Platte mit btrfs, hält Samba an, kopiert, vergleicht beide Seiten, hängt die neue Platte unter \file{/srv/daten} ein und startet Samba wieder.
 \item Steht dort \ui{Der Umzug ist fertig}, \ui{Schließen}. Die Frage, ob Sie die Schattenkopien gleich aktivieren möchten, mit \ui{Ja} beantworten und die folgende auch. Damit ist Schritt~3 erledigt.
 \end{enumerate}
 Scheitert etwas, nennt das Programm den Grund. Die Daten liegen dann unverändert am alten Platz, und Samba läuft weiter.
 
 Die alten Daten bleiben als \file{/srv/daten.alt} liegen. Wenn nach einigen Tagen nichts fehlt, im selben Fenster \file{/srv/daten} anklicken, \ui{Alte Daten löschen...}
+
+\subsection*{Komprimierung: was ist das?}
+btrfs kann Dateien beim Schreiben verkleinern und beim Lesen wieder entpacken. Benutzer und Programme merken davon nichts. Die Größe im Explorer bleibt gleich, nur auf der Festplatte wird weniger belegt. Textdateien, Tabellenexporte, Protokolle und Datenbanken schrumpfen oft auf die Hälfte oder weniger. Fotos, Filme, ZIP-Archive und die neueren Word- und Excel-Formate sind schon gepackt und werden kaum kleiner.
+\begin{longtab}{L{58mm}L{88mm}}{\textbf{Auswahl} & \textbf{Wann}}
+\ui{zstd, Stufe 3, für alle Dateien (empfohlen)} & Vorgabe. Auf heutigen Prozessoren kaum messbar langsamer, bei gut packbaren Dateien oft sogar schneller, weil weniger gelesen wird. \\\addlinespace
+\ui{zstd, Stufe 1, für alle Dateien (schneller)} & alter oder stark belasteter Server mit schneller Festplatte \\\addlinespace
+\ui{zstd, Stufe 9, für alle Dateien (kleiner, langsamer)} & Archive, auf die selten geschrieben wird. Das Lesen bleibt schnell. \\\addlinespace
+\ui{zstd, Stufe 3, btrfs wählt die Dateien aus} & btrfs prüft nur den Anfang einer Datei. Lässt er sich nicht verkleinern, schreibt es die ganze Datei ungepackt und versucht es bei ihr nicht wieder. Spart etwas Rechenzeit, verschenkt aber Platz. \\\addlinespace
+\ui{Keine Komprimierung} & wenn auf dem Volume fast nur Filme oder Abbilder virtueller Computer liegen \\
+\end{longtab}
+\glqq Für alle Dateien\grqq heißt: btrfs versucht es bei jedem Stück. Stücke, die nicht kleiner werden, speichert es unverändert. In der \file{/etc/fstab} heißt diese Einstellung \prog{compress-force=zstd:3}.
+
+\subsection*{Komprimierung später ändern oder nachrüsten}
+Haben Sie vor dem 1.1.2027, 19:55~Uhr umgezogen, ist die Komprimierung noch aus. So schalten Sie sie ein, im laufenden Betrieb:
+\begin{enumerate}
+\item In der Computerverwaltung links \ui{Datenspeicher\then Datenträgerverwaltung} anklicken.
+\item Unten im Bild die Partition mit \ui{daten (/srv/daten)} suchen. \textbf{Rechtsklick} auf den Balken\then \ui{Komprimierung...}
+\shot[0.75]{dm-komprmenue}{Rechtsklick auf die btrfs-Partition}
+\item Die Auswahl steht auf der Empfehlung. Darunter sehen Sie bei \ui{Zurzeit}, was bisher gilt.
+\shot[0.6]{dm-komprimierung}{Komprimierung für ein vorhandenes Volume}
+\item \ui{Vorhandene Dateien jetzt im Hintergrund komprimieren}: Ohne den Haken werden nur Dateien kleiner, die danach geschrieben werden. Mit Haken schreibt btrfs alle vorhandenen neu. Das dauert, die Benutzer können dabei arbeiten.
+\item \ui{OK}. Das Programm zeigt die Befehle, \ui{Ja}. Die Einstellung gilt sofort und steht in der \file{/etc/fstab}, übersteht also den Neustart.
+\item \textbf{Prüfen:} Noch einmal \ui{Komprimierung...} öffnen. Bei \ui{Zurzeit} steht \prog{compress-force=zstd:3}. \ui{Abbrechen}.
+\end{enumerate}
+\begin{achtung}
+\textbf{Haken und Schattenkopien:} Vorhandene Schattenkopien behalten die alten, ungepackten Daten. Schreibt btrfs die Dateien neu, liegen sie vorübergehend doppelt auf der Platte, bis die alten Kopien gelöscht sind. Setzen Sie den Haken deshalb möglichst gleich nach dem Umzug oder nur, wenn mehr als die Hälfte der Platte frei ist.
+\end{achtung}
+Im Terminal ist es dasselbe:
+\begin{lstlisting}
+sudo mount -o remount,compress-force=zstd:3 /srv/daten
+sudo nano /etc/fstab      # bei /srv/daten: defaults,compress-force=zstd:3
+sudo btrfs filesystem defragment -r -czstd /srv/daten     # nur bei Bedarf
+findmnt -no OPTIONS /srv/daten
+\end{lstlisting}
+
+Auch eine von Hand angelegte btrfs-Partition bekommt die Komprimierung: Im \ui{Assistent zum Erstellen von Partitionen} erscheint das Feld, sobald Sie als Dateisystem \ui{btrfs} wählen. Formatieren Sie mit \ui{Formatieren...}, fragt das Programm danach bei \ui{Laufwerkbuchstaben und -pfad ändern...}
+\shot[0.55]{dm-assistent-btrfs}{Der Assistent mit btrfs}
 
 \subsection*{3. Schattenkopien einschalten}
 Nur nötig, wenn Sie die Frage nach dem Umzug verneint haben oder die Daten schon auf btrfs liegen.
@@ -1173,7 +1211,7 @@ Auf einem eigenen Dateiserver \prog{srv2} stattdessen \prog{sudo systemctl stop 
 \item Kopieren, mit allen Rechten:
 \begin{lstlisting}
 sudo mkdir -p /mnt/neu
-sudo mount LABEL=daten /mnt/neu
+sudo mount -o compress-force=zstd:3 LABEL=daten /mnt/neu
 sudo cp -a /srv/daten/. /mnt/neu/
 sudo umount /mnt/neu
 \end{lstlisting}
@@ -1181,7 +1219,7 @@ sudo umount /mnt/neu
 \begin{lstlisting}
 sudo mv /srv/daten /srv/daten.alt
 sudo mkdir /srv/daten
-echo 'LABEL=daten /srv/daten btrfs defaults 0 0' | sudo tee -a /etc/fstab
+echo 'LABEL=daten /srv/daten btrfs defaults,compress-force=zstd:3 0 0' | sudo tee -a /etc/fstab
 sudo systemctl daemon-reload
 sudo mount /srv/daten
 \end{lstlisting}
