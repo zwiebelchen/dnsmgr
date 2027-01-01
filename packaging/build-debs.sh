@@ -126,7 +126,7 @@ smbmgr|Übergangspaket: SMB3 in der Computerverwaltung|ice2k-compmgmt
 drbdmgr|Übergangspaket: Speicherreplikat in der Datenträgerverwaltung|ice2k-diskmgmt
 certsrv|Zertifizierungsstelle (openssl-CA)|openssl
 compmgmt|Computerverwaltung|samba, acl, parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs
-dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, ntpsec, ice2k-sysvol, python3-samba
+dcpromo|Assistent zum Installieren von Active Directory (Samba-AD-DC)|samba, winbind, libpam-winbind, libnss-winbind, bind9, ldap-utils, smbclient, chrony, ice2k-sysvol, python3-samba
 dfs|Verteiltes Dateisystem (Samba msdfs, Active Directory, Replikation)|samba, python3-samba, syncthing
 dhcpmgr|DHCP-Verwaltung (Kea)|kea-dhcp4-server
 diskmgmt|Datenträgerverwaltung (Partitionen, LVM)|parted, fdisk, util-linux, lvm2, e2fsprogs, dosfstools, btrfs-progs

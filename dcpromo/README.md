@@ -251,16 +251,17 @@ Gruppenrichtlinien bleibt damit wirkungslos, und die Fehlersuche läuft
 in eine völlig falsche Richtung. Genau so ist es in der Praxis
 aufgetreten -- bei knapp zwei Stunden Versatz.
 
-Der Assistent installiert deshalb `ntpsec` mit und richtet die
-Signatur ein, die Windows verlangt (MS-SNTP): `ntpsigndsocket` auf
-`/var/lib/samba/ntp_signd`, das Flag `mssntp` in der
-`restrict default`-Zeile und Gruppenzugriff für den ntpsec-Benutzer auf
-das Socket-Verzeichnis. Ohne die Signatur verwirft Windows die Antwort
-und meldet "Der NTP-Server hat nicht reagiert".
+Der Assistent installiert deshalb `chrony` mit. `boot/zeitdienst`
+(installiert als `/usr/lib/ice2k/dcpromo/zeitdienst`) schreibt
+`/etc/chrony/conf.d/ice2k-ad.conf` mit `allow`, `ntpsigndsocket` und
+`local stratum 10` und gibt der Gruppe `_chrony` Zugriff auf
+`/var/lib/samba/ntp_signd`. Das Paket holt das auf bestehenden
+Domänencontrollern nach.
 
-Vorhandene Zeilen bleiben dabei erhalten: an eine bestehende
-`restrict default`-Zeile wird nur das fehlende `mssntp` angehängt, und
-ein zweiter Durchlauf ändert nichts mehr.
+Bis zum 1.1.2027 stand hier `ntpsec`. Das beantwortet mit `mssntp` gar
+keine Anfrage ("Der Computer wurde nicht synchronisiert, da keine
+Zeitdaten verfügbar waren"); `python3 boot/test_zeitdienst.py
+SERVER 'COMPUTER$'` fragt als Windows-Client und prüft die Signatur.
 
 ## Legacy-Ausnahmen für Windows 2000
 

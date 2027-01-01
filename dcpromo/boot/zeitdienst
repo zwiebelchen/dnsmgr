@@ -1,0 +1,46 @@
+#!/bin/sh
+# zeitdienst -- richtet chrony als Zeitgeber für Windows-Clients ein.
+#
+# Domänenmitglieder fragen ihren Domänencontroller mit signierten Anfragen
+# (MS-SNTP) nach der Zeit. chrony lässt die Antwort über den Socket
+# /var/lib/samba/ntp_signd von Samba signieren. ntpsec kann das nicht: Mit
+# "mssntp" bleibt jede Anfrage ohne Antwort, und Windows meldet "keine
+# Zeitdaten verfügbar".
+#
+# Aufruf als root, von dcpromo und vom Paket. Beliebig oft wiederholbar.
+# Rückgabe 0: chrony läuft. 1: nicht eingerichtet, Grund auf stderr.
+
+signd=/var/lib/samba/ntp_signd
+conf=/etc/chrony/chrony.conf
+own=/etc/chrony/conf.d/ice2k-ad.conf
+
+[ "$(id -u)" = 0 ] || { echo "zeitdienst: bitte mit sudo starten" >&2; exit 1; }
+if [ ! -x /usr/sbin/chronyd ] || [ ! -f "$conf" ]; then
+	echo "zeitdienst: Das Paket chrony fehlt: sudo apt install chrony" >&2; exit 1
+fi
+if ! getent group _chrony >/dev/null; then
+	echo "zeitdienst: Die Gruppe _chrony fehlt. Ist chrony fertig installiert?" >&2; exit 1
+fi
+
+mkdir -p /etc/chrony/conf.d "$signd" || exit 1
+cat > "$own" <<EOF || exit 1
+# Von ice2k angelegt: Zeit für die Computer der Domäne.
+# Jeder Computer darf fragen.
+allow
+# Antworten für Windows signiert Samba.
+ntpsigndsocket $signd
+# Ohne Internet gilt die Uhr dieses Servers weiter.
+local stratum 10
+EOF
+grep -Eq '^[[:space:]]*(confdir|include)[[:space:]]+/etc/chrony/conf\.d' "$conf" ||
+	printf '\n# Von ice2k ergänzt\nconfdir /etc/chrony/conf.d\n' >> "$conf" || exit 1
+
+# Samba verlangt root als Besitzer und genau die Rechte 750.
+chown root:_chrony "$signd" && chmod 750 "$signd" || exit 1
+
+[ -d /run/systemd/system ] || exit 0
+systemctl enable chrony >/dev/null 2>&1
+if ! systemctl restart chrony || ! systemctl is-active --quiet chrony; then
+	echo "zeitdienst: chrony startet nicht. Grund: journalctl -u chrony -b" >&2; exit 1
+fi
+exit 0

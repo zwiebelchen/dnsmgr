@@ -14,6 +14,13 @@ if [ "$1" = configure ]; then
 	if [ -d /run/systemd/system ]; then
 		systemctl daemon-reload >/dev/null 2>&1 || true
 	fi
+	# Bis 1.1.2027 richtete dcpromo ntpsec ein, das Windows-Clients keine
+	# Zeit liefert. Auf bestehenden Domänencontrollern nachholen.
+	if [ -e /var/lib/samba/private/sam.ldb ] && systemctl is-enabled --quiet samba-ad-dc 2>/dev/null &&
+	   [ ! -e /etc/chrony/conf.d/ice2k-ad.conf ]; then
+		/usr/lib/ice2k/dcpromo/zeitdienst ||
+			echo "Zeitdienst für Windows-Clients nachholen: sudo /usr/lib/ice2k/dcpromo/zeitdienst" >&2
+	fi
 fi
 
 exit 0

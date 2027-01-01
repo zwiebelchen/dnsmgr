@@ -186,7 +186,9 @@ static const PkgCheck REQUIRED_PACKAGES[] = {
 	// SEC_E_TIME_SKEW (0x80090324) -- der Client meldet dann nur
 	// "Die Abfrage der Liste der Gruppenrichtlinienobjekte ist
 	// fehlgeschlagen", was in eine voellig falsche Richtung weist.
-	{ "ntpsec", "/usr/sbin/ntpd" },
+	// chrony, nicht ntpsec: Nur chrony beantwortet die signierten Anfragen
+	// von Windows (siehe boot/zeitdienst).
+	{ "chrony", "/usr/sbin/chronyd" },
 };
 
 static std::vector<FXString> findMissingPackages() {
@@ -986,81 +988,20 @@ static bool provisionDomain(const FXString& dnsName, const FXString& netbios, co
 }
 
 // ---------------------------------------------------------------------
-// NTP mit Signatur fuer Windows-Clients.
-//
-// Windows uebernimmt die Zeit vom Domaenencontroller nur, wenn dieser
-// die Antworten signiert (MS-SNTP). ntpsec macht das ueber einen Socket,
-// den Samba bereitstellt: /var/lib/samba/ntp_signd. Noetig sind dafuer
-// drei Dinge -- "ntpsigndsocket", das Flag "mssntp" in der
-// restrict-Zeile und Lesezugriff des ntpsec-Benutzers auf das
-// Verzeichnis.
+// Zeit mit Signatur fuer Windows-Clients (MS-SNTP). Die Einrichtung von
+// chrony steckt in boot/zeitdienst, damit auch das Paket sie auf einem
+// schon bestehenden Domaenencontroller nachholen kann.
 // ---------------------------------------------------------------------
-static const char* NTP_CONF = "/etc/ntpsec/ntp.conf";
-static const char* NTP_SIGND_DIR = "/var/lib/samba/ntp_signd";
+static std::string helperPath(const char* name);
 
-std::string ntpConfWithSigning(const std::string& conf) {
+static bool configureNtpForWindows(std::string& log, FXString&) {
+	log += "Richte Zeitdienst für Windows-Clients ein (chrony, signierte Antworten)...\n";
 	std::string out;
-	bool haveSocket = conf.find("ntpsigndsocket") != std::string::npos;
-	bool patchedRestrict = false;
-
-	std::istringstream iss(conf);
-	std::string line;
-	while (std::getline(iss, line)) {
-		std::string trimmed = line;
-		size_t a = trimmed.find_first_not_of(" \t");
-		trimmed = (a == std::string::npos) ? "" : trimmed.substr(a);
-
-		// An eine vorhandene "restrict default"-Zeile nur das fehlende
-		// mssntp anhaengen, statt die Zeile des Nutzers zu ersetzen.
-		if (trimmed.compare(0, 16, "restrict default") == 0 && trimmed.find("mssntp") == std::string::npos) {
-			line += " mssntp";
-			patchedRestrict = true;
-		} else if (trimmed.compare(0, 16, "restrict default") == 0) {
-			patchedRestrict = true;
-		}
-		out += line + "\n";
-	}
-
-	if (!patchedRestrict)
-		out += "\n# Von ice2k ergaenzt: signierte Zeitantworten fuer Windows-Clients\n"
-		       "restrict default kod nomodify notrap nopeer mssntp\n";
-	if (!haveSocket)
-		out += "\n# Von ice2k ergaenzt: Signatur-Socket von Samba\n"
-		       "ntpsigndsocket " + std::string(NTP_SIGND_DIR) + "\n";
-	return out;
-}
-
-static bool configureNtpForWindows(std::string& log, FXString& errorMsg) {
-	log += "Richte Zeitdienst für Windows-Clients ein (signiertes NTP)...\n";
-
-	std::string conf = readFile(NTP_CONF);
-	if (conf.empty()) {
-		log += "Achtung: " + std::string(NTP_CONF) + " nicht gefunden -- Zeitdienst bitte von Hand einrichten.\n";
-		return true; // kein Abbruchgrund fuer die Heraufstufung
-	}
-
-	std::string patched = ntpConfWithSigning(conf);
-	if (patched != conf && !writeFileAsRoot(NTP_CONF, patched)) {
-		errorMsg = "Konnte " + FXString(NTP_CONF) + " nicht schreiben.";
-		return false;
-	}
-
-	// Ohne Gruppenzugriff kann ntpd den Socket nicht lesen und signiert
-	// stillschweigend nicht -- der Client meldet dann nur "Der NTP-Server
-	// hat nicht reagiert".
-	std::string out;
-	runAsRoot({ FXString("chgrp"), FXString("ntpsec"), FXString(NTP_SIGND_DIR) });
-	runAsRoot({ FXString("chmod"), FXString("750"), FXString(NTP_SIGND_DIR) });
-	runAsRootCaptured({ FXString("systemctl"), FXString("enable"), FXString("--now"), FXString("ntpsec") }, out);
-	log += out + "\n";
-	out.clear();
-	runAsRootCaptured({ FXString("systemctl"), FXString("restart"), FXString("ntpsec") }, out);
-
-	if (!isServiceActive("ntpsec"))
-		log += "Achtung: ntpsec läuft nicht. Ohne Zeitdienst scheitert die\n"
-		       "Computerrichtlinie auf Windows-Clients mit einem Zeitversatz-Fehler.\n";
+	if (runAsRootCaptured({ FXString(helperPath("zeitdienst").c_str()) }, out) != 0)
+		log += out + "\nAchtung: Der Zeitdienst ist nicht eingerichtet. Ohne ihn geht die Uhr der\n"
+		       "Windows-Clients irgendwann falsch, und Gruppenrichtlinien wirken nicht mehr.\n"; // kein Abbruchgrund
 	else
-		log += "Zeitdienst läuft und signiert Antworten für Windows-Clients.\n";
+		log += "Zeitdienst läuft und beantwortet Anfragen der Windows-Clients.\n";
 	return true;
 }
 
@@ -1496,8 +1437,9 @@ static std::string helperPath(const char* name) {
 	const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
 	if (n > 0) {
 		std::string p(exe, n);
-		p = p.substr(0, p.rfind('/') + 1) + "demotion/" + name;
-		if (access(p.c_str(), R_OK) == 0) return p;
+		p.resize(p.rfind('/') + 1);
+		for (const char* dir : { "demotion/", "boot/" })
+			if (access((p + dir + name).c_str(), R_OK) == 0) return p + dir + name;
 	}
 	return {};
 }
@@ -1882,7 +1824,7 @@ void DcPromoWizard::build03() {
 		new FXLabel(p, "", new FXPNGIcon(getApp(), resico_srv03_side, 0, IMAGE_OPAQUE), LAYOUT_FIX_X | LAYOUT_FIX_Y, 0,0,0,0, 0,0,0,0);
 		text(p, "Willkommen", 174, 14, WHITE, font(getApp(), 120, false));
 		text(p, "Mit diesem Assistenten werden die Active Directory-Dienste\nauf diesem Server installiert und der Server zu einem\nDomänencontroller heraufgestuft.", 174, 66, WHITE);
-		text(p, "Grundlage ist Samba; DNS übernimmt BIND, die Zeit ntpsec.\nFehlende Pakete werden auf Nachfrage installiert.", 174, 216, WHITE);
+		text(p, "Grundlage ist Samba; DNS übernimmt BIND, die Zeit chrony.\nFehlende Pakete werden auf Nachfrage installiert.", 174, 216, WHITE);
 		text(p, "Klicken Sie auf \"Weiter\", um den Vorgang fortzusetzen.", 174, 276, WHITE);
 	}
 	// 1: Kopfleiste und wechselnder Inhalt
