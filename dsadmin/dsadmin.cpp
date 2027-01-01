@@ -514,6 +514,11 @@ static std::vector<DirObject> listContainerObjects(const FXString& containerRelD
 	return out;
 }
 
+// Gemerkte Anmeldedaten des Domänenadministrators (ensureAdminCreds). Lehnt der
+// Server sie ab, werden sie vergessen und beim nächsten Mal neu erfragt.
+static FXString g_adminUser, g_adminPass;
+static bool g_haveAdminCreds = false;
+
 // ---------------------------------------------------------------------
 // CRUD-Hüllen um samba-tool.
 // ---------------------------------------------------------------------
@@ -533,6 +538,10 @@ static std::string condenseSambaToolError(const std::string& raw) {
 		"registered", "Attempting lmhosts lookup",
 		"GetPassWarning", "fallback_getpass", "Password input may be echoed", "New Password:", "Retype Password:"
 	};
+	if (raw.find("LDAP_INVALID_CREDENTIALS") != std::string::npos || raw.find("NT_STATUS_LOGON_FAILURE") != std::string::npos || raw.find("Invalid username or password") != std::string::npos) {
+		g_haveAdminCreds = false;
+		return "Der Server hat Benutzername oder Kennwort des Domänenadministrators abgelehnt.\nWiederholen Sie den Vorgang, Sie werden dann neu danach gefragt.";
+	}
 	// Abgelehnte Kennwörter: was die Richtlinie verlangt, auf Deutsch.
 	if (raw.find("check_password_restrictions") != std::string::npos || raw.find("0000052D") != std::string::npos) {
 		std::string why;
@@ -609,9 +618,6 @@ static bool deleteOU(const FXString& ouDN, FXString& errorMsg) {
 // getlink) funktioniert dagegen problemlos als root. Deshalb fragen wir
 // fuer die paar schreibenden GPO-Aktionen einmalig echte Administrator-
 // Anmeldedaten ab und cachen sie fuer die laufende Sitzung.
-static FXString g_adminUser, g_adminPass;
-static bool g_haveAdminCreds = false;
-
 class AdminCredsDialog : public FXDialogBox {
 	FXDECLARE(AdminCredsDialog)
 private:
@@ -619,34 +625,80 @@ private:
 protected:
 	AdminCredsDialog() {}
 public:
-	AdminCredsDialog(FXWindow* owner)
+	AdminCredsDialog(FXWindow* owner, const FXString& user, const FXString& problem)
 		: FXDialogBox(owner, "Administrator-Anmeldedaten", DECOR_TITLE | DECOR_BORDER, 0,0,360,0) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 		new FXLabel(main, "Für diese Änderung werden Domain-Admin-\nAnmeldedaten benötigt (z.B. bei geschützten\nGruppen wie \"Domain Admins\" oder GPOs):");
+		if (!problem.empty()) {
+			FXLabel* l = new FXLabel(main, problem, NULL, JUSTIFY_LEFT);
+			l->setTextColor(FXRGB(192, 0, 0));
+		}
 		new FXLabel(main, "Benutzername:");
-		userField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
-		userField->setText("administrator");
+		userField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X);
+		userField->setText(user);
 		new FXLabel(main, "Kennwort:");
-		pwField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
+		pwField = new FXTextField(main, 30, this, FXDialogBox::ID_ACCEPT, TEXTFIELD_ENTER_ONLY | FRAME_SUNKEN | LAYOUT_FILL_X | TEXTFIELD_PASSWD);
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,10,0);
 		new FXFrame(btnf, LAYOUT_FILL_X);
 		new FXButton(btnf, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 		new FXButton(btnf, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	}
-	FXString getUser() const { return userField->getText(); }
+	virtual void create() { FXDialogBox::create(); pwField->setFocus(); }
+	// FIRMA\\name und name@firma.example meinen beide name
+	FXString getUser() const {
+		FXString u = userField->getText(); u.trim();
+		return u.rafter('\\').before('@');
+	}
 	FXString getPassword() const { return pwField->getText(); }
 	virtual ~AdminCredsDialog() {}
 };
 FXIMPLEMENT(AdminCredsDialog, FXDialogBox, NULL, 0)
 
+// Prüft die Anmeldedaten am Server. problem leer und true: in Ordnung; false:
+// abgelehnt, problem nennt den Grund. checked sagt, ob sich das prüfen ließ.
+static bool verifyAdminCreds(const FXString& user, const FXString& pass, FXString& problem, bool& checked) {
+	checked = false;
+	if (user.empty() || pass.empty()) { problem = "Geben Sie Benutzername und Kennwort ein."; return false; }   // ohne Kennwort wäre es eine anonyme Anmeldung
+	if (access("/usr/bin/ldapwhoami", X_OK) != 0) return true;
+	FXString pwPath = privateTmp("admincheck.pw");
+	{ std::ofstream pw(pwPath.text()); pw << pass.text(); }
+	std::string out;
+	const int rc = runAsRootCaptured({ "env", "LDAPTLS_REQCERT=never", "ldapwhoami", "-H", "ldap://127.0.0.1", "-Z", "-x", "-o", "nettimeout=10",
+	                                   "-D", user + "@" + detectDomain().realm, "-y", pwPath }, out);
+	unlink(pwPath.text());
+	if (rc == 0) { checked = true; return true; }
+	if (rc != 49) return true;   // Server nicht erreichbar o. Ä.: das meldet der eigentliche Befehl
+	checked = true;
+	auto code = [&](const char* c) { return out.find(std::string("data ") + c) != std::string::npos; };
+	problem = code("775") ? "Das Konto ist nach zu vielen Fehlversuchen gesperrt.\nWarten Sie, bis die Sperre abläuft, oder heben Sie sie\nin den Eigenschaften des Kontos auf."
+	        : code("533") ? "Das Konto ist deaktiviert."
+	        : code("701") ? "Das Konto ist abgelaufen."
+	        : code("532") || code("773") ? "Das Kennwort ist abgelaufen und muss zuerst geändert werden."
+	        : "Benutzername oder Kennwort ist falsch. Gemeint ist das\nKennwort der Domäne, nicht das Ihres Linux-Benutzers.";
+	return false;
+}
+
 // Gibt bei Erfolg "-U user%pass" als einzelnes Argument zurueck, sonst leer.
+// Fragt so lange, bis der Server die Angaben annimmt oder abgebrochen wird.
 static FXString ensureAdminCreds(FXWindow* owner) {
-	if (g_haveAdminCreds) return FXString("-U") + g_adminUser + "%" + g_adminPass;
-	AdminCredsDialog dlg(owner);
-	if (!dlg.execute(PLACEMENT_OWNER)) return "";
-	g_adminUser = dlg.getUser();
-	g_adminPass = dlg.getPassword();
-	g_haveAdminCreds = true;
+	if (!g_haveAdminCreds) {
+		FXString user = "administrator", problem;
+		for (;;) {
+			AdminCredsDialog dlg(owner, user, problem);
+			if (!dlg.execute(PLACEMENT_OWNER)) return "";
+			user = dlg.getUser();
+			problem = "";
+			bool checked = false;
+			owner->getApp()->beginWaitCursor();
+			const bool ok = verifyAdminCreds(user, dlg.getPassword(), problem, checked);
+			owner->getApp()->endWaitCursor();
+			if (!ok) continue;
+			g_adminUser = user;
+			g_adminPass = dlg.getPassword();
+			g_haveAdminCreds = checked;   // Ungeprüftes nicht merken
+			break;
+		}
+	}
 	return FXString("-U") + g_adminUser + "%" + g_adminPass;
 }
 
@@ -751,6 +803,8 @@ static bool unlinkGpo(FXWindow* owner, const FXString& guid, const FXString& con
 // Dialog "Neuer Benutzer"
 // ---------------------------------------------------------------------
 static const char* ADM_DIR = "/usr/local/share/ice2k/adm";
+// Mitgelieferte eigene Vorlagen für alles, was nach Windows 2000 kam (adm/ice2k.adm).
+static const char* OWN_ADM_DIR = "/usr/share/ice2k/adm";
 
 static bool haveAdmFiles() {
 	FXString path = FXString(ADM_DIR) + "/system.adm";
@@ -947,6 +1001,7 @@ static bool runLdapChange(FXWindow* owner, const FXString& realm, const std::str
 	log += cmdOut + "\n";
 	unlink(pwPath.text());
 	unlink(ldifPath.text());
+	if (rc == 49) g_haveAdminCreds = false;   // inzwischen geändert: neu fragen
 	// "Already exists" ist fuer unsere idempotenten Create-Aufrufe kein
 	// Fehler -- der Aufrufer entscheidet selbst, ob das in Ordnung ist.
 	if (rc != 0 && cmdOut.find("Already exists") == std::string::npos) {
@@ -1850,7 +1905,7 @@ static void mergeCategoriesInto(std::vector<AdmCategory>& target, std::vector<Ad
 static std::vector<AdmCategory> loadMergedAdmCategories(const std::string& wantClass) {
 	std::vector<AdmCategory> result;
 	std::string out;
-	runAsRootCaptured({ FXString("bash"), FXString("-c"), FXString("ls ") + ADM_DIR + "/*.adm 2>/dev/null" }, out);
+	runAsRootCaptured({ FXString("bash"), FXString("-c"), FXString("ls ") + ADM_DIR + "/*.adm " + OWN_ADM_DIR + "/*.adm 2>/dev/null" }, out);
 	for (auto& fname : splitLines(out)) {
 		if (fname.empty()) continue;
 		AdmFile file = parseAdmFile(fname);
@@ -4493,7 +4548,7 @@ public:
 					pw.comboItems = part.items;
 					for (size_t j = 0; j < part.items.size(); j++) {
 						pw.combo->appendItem(part.items[j].label.c_str());
-						if (part.items[j].value == initVal) pw.combo->setCurrentItem((FXint)j);
+						if (part.items[j].value == (!initVal.empty() ? initVal : part.defaultValue)) pw.combo->setCurrentItem((FXint)j);
 					}
 					break;
 				default: break;
@@ -4516,7 +4571,9 @@ public:
 		new FXLabel(expl, FXString("Erklärung für:  ") + pol.label.c_str(), NULL, JUSTIFY_LEFT);
 		FXPacker* ef = new FXPacker(expl, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 0,0,0,0);
 		FXText* explainText = new FXText(ef, NULL, 0, TEXT_READONLY | TEXT_WORDWRAP | LAYOUT_FILL_X | LAYOUT_FILL_Y);
-		explainText->setText(pol.explainText.c_str());
+		std::string explain = pol.explainText;   // in ADM-Dateien steht \n für eine neue Zeile
+		for (size_t p = 0; (p = explain.find("\\n", p)) != std::string::npos; p++) explain.replace(p, 2, "\n");
+		explainText->setText(explain.c_str());
 		navButtons(expl);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(outer, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
@@ -8064,12 +8121,10 @@ public:
 		FXTreeItem* uPref = add(usr, "Einstellungen", resico_folder, GN_FOLDER, false);
 		FXTreeItem* uPrefWin = add(uPref, "Windows-Einstellungen", resico_folder, GN_FOLDER, false);
 		add(uPrefWin, "Laufwerkzuordnungen", resico_folder, GN_DRIVES, false);
-		if (haveAdmFiles()) {
-			getApp()->beginWaitCursor();
-			loadAdmBranch(admMachine, 0);
-			loadAdmBranch(admUser, 1);
-			getApp()->endWaitCursor();
-		}
+		getApp()->beginWaitCursor();
+		loadAdmBranch(admMachine, 0);
+		loadAdmBranch(admUser, 1);
+		getApp()->endWaitCursor();
 
 		// Aufgeklappt wie im Original beim Oeffnen: die Computerkonfiguration
 		// bis in die Sicherheitseinstellungen, die Benutzerkonfiguration eine

@@ -1,0 +1,62 @@
+; ice2k.adm -- Richtlinien, die es in den Vorlagen von Windows 2000 noch nicht
+; gibt. Eigene Beschreibungen; Registrierungswerte wie in den heutigen
+; Windows-Vorlagen (UserProfiles.admx, GroupPolicy.admx). UTF-8.
+CLASS MACHINE
+CATEGORY "System"
+  CATEGORY "Benutzerprofile"
+    KEYNAME "Software\Policies\Microsoft\Windows\System"
+    POLICY "Basisordner für Benutzer festlegen"
+      EXPLAIN "Ab Windows 8 und Windows Server 2012.\n\nVerbindet bei jedem, der sich an diesen Computern anmeldet, seinen Basisordner mit einem Laufwerk. Windows hängt den Anmeldenamen selbst an den Pfad an und legt den Ordner an, wenn er fehlt.\n\nGeben Sie als Pfad nur die Freigabe an, zum Beispiel \\srv2\Benutzer$. Platzhalter wie %USERNAME% sind nicht erlaubt.\n\nDie Richtlinie gehört an eine Organisationseinheit mit Computern. Sie gilt für alle, die sich dort anmelden, auch für Administratoren."
+      PART "Ort:" DROPDOWNLIST REQUIRED
+        VALUENAME "HomeDirLocation"
+        ITEMLIST
+          NAME "Im Netzwerk" VALUE NUMERIC 1 DEFAULT
+          NAME "Auf dem lokalen Computer" VALUE NUMERIC 0
+        END ITEMLIST
+      END PART
+      PART "Pfad:" EDITTEXT REQUIRED
+        VALUENAME "HomeDir"
+      END PART
+      PART "Laufwerkbuchstabe:" DROPDOWNLIST REQUIRED
+        VALUENAME "HomeDirDrive"
+        ITEMLIST
+          NAME "D:" VALUE "D:"
+          NAME "E:" VALUE "E:"
+          NAME "F:" VALUE "F:"
+          NAME "G:" VALUE "G:"
+          NAME "H:" VALUE "H:" DEFAULT
+          NAME "I:" VALUE "I:"
+          NAME "J:" VALUE "J:"
+          NAME "K:" VALUE "K:"
+          NAME "L:" VALUE "L:"
+          NAME "M:" VALUE "M:"
+          NAME "N:" VALUE "N:"
+          NAME "O:" VALUE "O:"
+          NAME "P:" VALUE "P:"
+          NAME "Q:" VALUE "Q:"
+          NAME "R:" VALUE "R:"
+          NAME "S:" VALUE "S:"
+          NAME "T:" VALUE "T:"
+          NAME "U:" VALUE "U:"
+          NAME "V:" VALUE "V:"
+          NAME "W:" VALUE "W:"
+          NAME "X:" VALUE "X:"
+          NAME "Y:" VALUE "Y:"
+          NAME "Z:" VALUE "Z:"
+        END ITEMLIST
+      END PART
+    END POLICY
+  END CATEGORY
+  CATEGORY "Gruppenrichtlinien"
+    KEYNAME "Software\Policies\Microsoft\Windows\System"
+    POLICY "Anmeldeskriptverzögerung konfigurieren"
+      EXPLAIN "Ab Windows 8.1.\n\nOhne diese Richtlinie startet Windows Anmeldeskripts aus Gruppenrichtlinien erst fünf Minuten nach der Anmeldung.\n\nDeaktiviert: Die Skripts starten sofort.\nAktiviert: Sie starten nach der angegebenen Zahl von Minuten.\n\nDie Richtlinie gehört an eine Organisationseinheit mit Computern."
+      VALUENAME "EnableLogonScriptDelay"
+      VALUEON NUMERIC 1 VALUEOFF NUMERIC 0
+      PART "Minuten:" NUMERIC REQUIRED
+        VALUENAME "AsyncScriptDelay"
+        MIN 0 MAX 1000 DEFAULT 5
+      END PART
+    END POLICY
+  END CATEGORY
+END CATEGORY

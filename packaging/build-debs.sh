@@ -396,6 +396,10 @@ echo "$PROGRAMS" | while IFS='|' read -r prog desc recommends; do
 			# legt Basisordner an, von Samba aufgerufen
 			install -D -m 755 "$ROOT/compmgmt/basisordner" "$stage/usr/lib/ice2k/basisordner"
 		fi
+		if [ "$prog" = dsadmin ]; then
+			# eigene administrative Vorlagen
+			install -D -m 644 "$ROOT/dsadmin/adm/ice2k.adm" "$stage/usr/share/ice2k/adm/ice2k.adm"
+		fi
 		if [ "$prog" = dhcpmgr ]; then
 			install -D -m 755 "$ROOT/dhcpmgr/keaops.py" "$stage/usr/lib/ice2k/dhcpmgr-keaops"
 		fi

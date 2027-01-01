@@ -163,6 +163,8 @@ public:
 					advance();
 					item.value = parseValueSpec(&item.isNumeric);
 				}
+				// "DEFAULT" hinter einem Eintrag: Vorauswahl der Liste
+				if (!atEnd() && peekWordUpper() == "DEFAULT") { advance(); part.defaultValue = item.value; part.hasDefault = true; }
 				part.items.push_back(item);
 			} else {
 				advance();
