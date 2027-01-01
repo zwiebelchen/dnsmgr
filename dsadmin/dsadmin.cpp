@@ -516,6 +516,10 @@ static std::string condenseSambaToolError(const std::string& raw) {
 		g_haveAdminCreds = false;
 		return "Der Server hat Benutzername oder Kennwort des Domänenadministrators abgelehnt.\nWiederholen Sie den Vorgang, Sie werden dann neu danach gefragt.";
 	}
+	if (raw.find("Could not find a DC") != std::string::npos || (raw.find("finddc") != std::string::npos && raw.find("uncaught exception") != std::string::npos))
+		return "Der Domänencontroller wurde über DNS nicht gefunden.\n\nPrüfen Sie im Terminal: cat /etc/resolv.conf\n"
+		       "Auf einem Domänencontroller muss dort als erster Eintrag \"nameserver 127.0.0.1\" oder seine eigene Adresse stehen.\n"
+		       "Prüfen Sie auch, ob Samba und der DNS-Server laufen.";
 	// Abgelehnte Kennwörter: was die Richtlinie verlangt, auf Deutsch.
 	if (raw.find("check_password_restrictions") != std::string::npos || raw.find("0000052D") != std::string::npos) {
 		std::string why;
@@ -526,12 +530,15 @@ static std::string condenseSambaToolError(const std::string& raw) {
 		return "Das Kennwort entspricht nicht der Kennwortrichtlinie der Domäne.\n" + why;
 	}
 	std::string result;
+	const bool trace = raw.find("ERROR(") != std::string::npos && raw.find("  File \"") != std::string::npos;
 	for (auto& line : splitLines(raw)) {
 		std::string l = trimStr(line);
 		if (l.empty()) continue;
 		bool skip = false;
 		for (auto* n : noise) if (l.find(n) != std::string::npos) { skip = true; break; }
 		if (skip) continue;
+		// Python-Rückverfolgung: nur die Zeile mit dem Fehler ist brauchbar
+		if (trace && l.compare(0, 5, "ERROR") != 0) continue;
 		result += l + "\n";
 	}
 	return result.empty() ? raw : result;
@@ -732,6 +739,11 @@ static bool deleteGpoCompletely(FXWindow* owner, const FXString& guid, FXString&
 	FXString cred = ensureAdminCreds(owner);
 	if (cred.empty()) { errorMsg = "Ohne Administrator-Anmeldedaten kann das Gruppenrichtlinienobjekt nicht gelöscht werden."; return false; }
 	std::string out;
+	// Vor dem ersten Eingriff: Ist der Server erreichbar, stimmt das Kennwort?
+	if (runAsRootCaptured({ FXString("samba-tool"), FXString("gpo"), FXString("show"), guid, cred }, out) != 0)
+		for (const char* t : { "finddc", "find a DC", "LOGON_FAILURE", "INVALID_CREDENTIALS", "Invalid username or password" })
+			if (out.find(t) != std::string::npos) { errorMsg = condenseSambaToolError(out).c_str(); return false; }
+	out.clear();
 	// samba-tool löscht CN=User und scheitert dann an CN=Machine, sobald darunter
 	// verteilte Software liegt (Class Store) -- zurück bliebe ein halbes GPO.
 	const std::string policy = "CN=" + std::string(guid.text()) + ",CN=Policies,CN=System," + std::string(detectDomain().baseDN.text());
@@ -10551,9 +10563,11 @@ public:
 		if (choice == 1) {
 			if (ice2kui::question(this, MBOX_YES_NO, "Gruppenrichtlinienobjekt löschen",
 			        "Soll %s unwiderruflich gelöscht werden?", name.text()) != MBOX_CLICKED_YES) return 1;
-			unlinkGpo(this, guid.c_str(), fullDN.c_str(), errorMsg);
+			// samba-tool entfernt die Verknüpfungen selbst; scheitert es, bleiben sie.
 			if (!deleteGpoCompletely(this, guid.c_str(), errorMsg))
 				ice2kui::error(this, MBOX_OK, "Löschen fehlgeschlagen", "%s", errorMsg.text());
+			else for (auto& l : parseGpLink(ldapiReadAttr(fullDN, "gPLink")))
+				if (lowerCopy(l.guid) == lowerCopy(guid)) { unlinkGpo(this, guid.c_str(), fullDN.c_str(), errorMsg); break; }
 		} else if (!unlinkGpo(this, guid.c_str(), fullDN.c_str(), errorMsg)) {
 			ice2kui::error(this, MBOX_OK, "Entfernen fehlgeschlagen", "%s", errorMsg.text());
 		}

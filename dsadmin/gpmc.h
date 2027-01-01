@@ -727,12 +727,15 @@ class Window : public FXMainWindow {
 		if (ice2kui::question(this, MBOX_YES_NO, TITLE, "Möchten Sie das Gruppenrichtlinienobjekt \"%s\" löschen?%s%s\n\nDas lässt sich nur mit einer Sicherung rückgängig machen.", gpoName(n.guid).c_str(),
 		        linked.empty() ? "" : "\n\nDiese Verknüpfungen werden ebenfalls gelöscht:", where.c_str()) != MBOX_CLICKED_YES) return;
 		FXString e;
-		for (auto& c : linked) {
-			std::vector<GpLinkEntry> v;
-			for (auto& l : c.links) if (lowerCopy(l.guid) != lowerCopy(n.guid)) v.push_back(l);
-			if (!writeLinks(c.dn, v)) return;
-		}
+		// Erst die Richtlinie: samba-tool nimmt die Verknüpfungen in derselben
+		// Transaktion mit. Scheitert es, bleibt alles, wie es war.
 		if (!deleteGpoCompletely(this, n.guid.c_str(), e)) fail(e);
+		else for (auto& c : linked) {
+			const std::vector<GpLinkEntry> now = parseGpLink(ldapiReadAttr(c.dn, "gPLink"));
+			std::vector<GpLinkEntry> v;
+			for (auto& l : now) if (lowerCopy(l.guid) != lowerCopy(n.guid)) v.push_back(l);
+			if (v.size() != now.size() && !writeLinks(c.dn, v)) break;
+		}
 		reload();
 	}
 	void edit() {
