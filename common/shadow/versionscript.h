@@ -8,8 +8,13 @@ static const char VERSION_SCRIPT[] = R"VERSIONEN(#!/usr/bin/python3
 # ice2k-dateiversionen -- jede gespeicherte Änderung freigegebener Dateien archivieren
 #
 #   enable VOLUME TAGE KOPIEN GB VERKNUEPFUNG MAXMB AUSNAHMEN   (Skript auf der Standardeingabe)
+#   update VOLUME       laufenden Dienst auf diese Fassung bringen (Skript auf der Standardeingabe)
 #   disable VOLUME      ausschalten und alle Versionen löschen
 #   status VOLUME       Einstellungen und Belegung
+#   files VOLUME [ORDNER]         archivierte Dateien mit Anzahl der Versionen
+#   versions VOLUME DATEI         Versionen einer Datei, auch aus Schattenkopien
+#   restore VOLUME ZEIT DATEI [trotzdem]   diesen Stand zurückholen
+#   delete VOLUME                 Versionen löschen (Zeit TAB Datei je Zeile, Standardeingabe)
 #   run KENNUNG         Dienst (systemd)
 #
 # Die Versionen liegen als @GMT-Ordner neben den Schattenkopien. Ein solcher
@@ -18,7 +23,7 @@ static const char VERSION_SCRIPT[] = R"VERSIONEN(#!/usr/bin/python3
 # das, was sich unterscheidet. TAGE, KOPIEN (je Datei), GB: 0 = keine Grenze.
 # VERKNUEPFUNG "oder": löschen, sobald eine Grenze überschritten ist; "und":
 # erst, wenn alle gesetzten überschritten sind.
-import calendar, ctypes, errno, fcntl, fnmatch, os, re, resource, select, shutil, signal, stat, struct, subprocess, sys, time
+import calendar, contextlib, ctypes, errno, fcntl, fnmatch, json, os, pwd, re, resource, select, shutil, signal, stat, struct, subprocess, sys, time
 
 CONF = "/etc/ice2k/shadowcopy"
 UNIT = "/etc/systemd/system/ice2k-dateiversionen@.service"
@@ -26,6 +31,7 @@ SELF = "/usr/local/lib/ice2k/ice2k-dateiversionen"
 LABEL = re.compile(r"^@GMT-\d{4}\.\d\d\.\d\d-\d\d\.\d\d\.\d\d$")
 FORMAT = "@GMT-%Y.%m.%d-%H.%M.%S"
 FICLONE = 0x40049409
+SAVER = "trusted.ice2k.von"     # Attribut einer Version: wer gespeichert hat. Nur root sieht es
 QUIET, QUIET_OPEN = 2, 10       # Sekunden Ruhe nach dem Schließen bzw. bei offener Datei
 MERGE = 300                     # so lange nimmt ein Ordner weitere Dateien auf
 
@@ -86,6 +92,41 @@ def prepare(d):
         if r.returncode: die("Die Schattenkopie " + name + " ließ sich nicht verschieben: " + r.stdout.strip())
     os.rmdir(old)
 
+def stamp(ident_): return "/run/ice2k-dateiversionen-" + ident_
+
+@contextlib.contextmanager
+def locked(ident_):
+    with open("/run/lock/ice2k-dateiversionen-" + ident_, "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+def account(uid):
+    try: return pwd.getpwuid(uid).pw_name
+    except KeyError: return str(uid)
+
+def smbstatus(what):
+    r = subprocess.run(["smbstatus", what, "--json"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try: return json.loads(r.stdout.decode("utf-8", "surrogateescape"))
+    except ValueError: return {}
+
+class Savers:
+    """Zu welchem Benutzer gehört der Prozess, der geschrieben hat?"""
+    def __init__(self): self.known = {}
+    def name(self, pid):
+        try:
+            with open("/proc/%d/comm" % pid) as f: program = f.read().strip()
+            uid = os.stat("/proc/%d" % pid).st_uid
+        except OSError: return self.known.get(pid, "")
+        # smbd arbeitet unter dem Konto des Benutzers, für den es gerade schreibt
+        if uid or not program.startswith("smbd"): who = account(uid)
+        else:
+            names = {x.get("username", "") for x in smbstatus("--processes").get("sessions", {}).values() if str(x.get("server_id", {}).get("pid")) == str(pid)}
+            names = {n for n in names if n and not n.endswith("$")}
+            who = names.pop() if len(names) == 1 else ""
+        if len(self.known) > 500: self.known.clear()
+        self.known[pid] = who
+        return who
+
 def labels(d):
     """Nur die Ordner mit Versionen; Schattenkopien sind Untervolumes."""
     try:
@@ -127,10 +168,15 @@ class Store:
             if not os.path.lexists(os.path.join(self.dir, name)): return name
             now += 1
 
-    def add(self, fd, rel):
+    def add(self, fd, rel, by=""):
         s = os.fstat(fd)
         have = self.files.get(rel)
-        if have and have[-1][1:] == (s.st_size, s.st_mtime_ns): return False
+        same = [e for e in have or [] if e[1:] == (s.st_size, s.st_mtime_ns)]
+        if same and same[-1] is have[-1]: return False
+        if same:
+            # Ein älterer Stand wurde zurückgeholt: Er rückt nach vorn, statt doppelt dazustehen
+            try: by = os.getxattr(os.path.join(self.dir, same[-1][0], rel), SAVER).decode("utf-8", "surrogateescape")
+            except OSError: by = ""
         label = self.label_for(rel)
         # Ordner mit denselben Rechten nachbauen, damit niemand mehr sieht als heute
         here, there = self.mount, os.path.join(self.dir, label)
@@ -158,8 +204,12 @@ class Store:
                     os.write(out, b)
         finally: os.close(out)
         clone_meta("/proc/self/fd/%d" % fd, tmp)
+        if by:
+            try: os.setxattr(tmp, SAVER, by.encode("utf-8", "surrogateescape"))
+            except OSError: pass
         os.rename(tmp, target)
         self.note(label, rel, os.lstat(target))
+        for e in same: self.drop(rel, e)
         return True
 
     def drop(self, rel, entry):
@@ -233,6 +283,12 @@ def shares(mount):
         if "%" not in p and (p + "/").startswith(mount.rstrip("/") + "/"): out.append(p.rstrip("/") + "/")
     return out
 
+def refresh(store, ident_):
+    """Hat die Verwaltung etwas gelöscht oder hinzugefügt, neu einlesen"""
+    if not os.path.exists(stamp(ident_)): return store
+    os.unlink(stamp(ident_))
+    return Store(store.mount)
+
 FAN_MODIFY, FAN_CLOSE_WRITE = 0x2, 0x8
 def watch(mount):
     libc = ctypes.CDLL(None, use_errno=True)
@@ -257,7 +313,7 @@ def service(ident_):
     prepare(snapdir(mount))
     hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
     resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
-    fan, store = watch(mount), Store(mount)
+    fan, store, savers = watch(mount), Store(mount), Savers()
     me, hidden, pending = os.getpid(), snapdir(mount) + "/", {}
     skip = [p.strip().lower() for p in c.get("SKIP", "").split(";") if p.strip()]
     biggest = number(c, "MAXMB") << 20
@@ -283,13 +339,14 @@ def service(ident_):
                 if pid == me or not stat.S_ISREG(s.st_mode): os.close(fd); continue
                 key = (s.st_dev, s.st_ino)
                 old = pending.get(key)
+                by = savers.name(pid) or (old[2] if old else "")
                 if old: os.close(fd); fd = old[0]
                 # Offen halten: Word und LibreOffice schreiben eine Zwischendatei und
                 # benennen sie danach um. Der Deskriptor kennt am Ende den richtigen Namen.
-                pending[key] = (fd, time.monotonic() + (QUIET if mask & FAN_CLOSE_WRITE else QUIET_OPEN))
+                pending[key] = (fd, time.monotonic() + (QUIET if mask & FAN_CLOSE_WRITE else QUIET_OPEN), by)
         now = time.monotonic()
         for key in [k for k, v in pending.items() if v[1] <= now or stop]:
-            fd = pending.pop(key)[0]
+            fd, _, by = pending.pop(key)
             try:
                 path = os.readlink("/proc/self/fd/%d" % fd)
                 name = os.path.basename(path).lower()
@@ -300,15 +357,144 @@ def service(ident_):
                 if s.st_nlink == 0 or s.st_size == 0 or path.startswith(hidden) or (biggest and s.st_size > biggest): continue
                 if not any(path.startswith(r) for r in roots) or any(fnmatch.fnmatchcase(name, p) for p in skip): continue
                 if not os.path.samestat(os.stat(path, follow_symlinks=False), s): continue
-                store.add(fd, os.path.relpath(path, mount))
+                with locked(ident_):
+                    store = refresh(store, ident_)
+                    store.add(fd, os.path.relpath(path, mount), by)
             except FileNotFoundError: pass
             except OSError as e: print("Nicht archiviert: %s" % e, flush=True)
             finally: os.close(fd)
         if now - last_prune > 60 or (limits[2] and not limits[3] and store.total > limits[2]):
             last_prune = now
-            n = store.prune(*limits, minfree())
+            with locked(ident_):
+                store = refresh(store, ident_)
+                n = store.prune(*limits, minfree())
             if n: print("%d alte Versionen gelöscht" % n, flush=True)
         if stop: return
+
+# ---- Verwaltung ----
+
+def emit(*fields):
+    """Eine Zeile mit Tabulatoren; Steuerzeichen und % in Namen als %XX"""
+    enc = lambda x: re.sub(rb"[\x00-\x1f\x7f%]", lambda m: b"%%%02X" % m.group(0)[0], os.fsencode(str(x)))
+    sys.stdout.buffer.write(b"\t".join(map(enc, fields)) + b"\n")
+
+def clean(rel):
+    rel = rel.strip("/")
+    if not rel or "\n" in rel or any(p in ("", ".", "..") for p in rel.split("/")) or rel.split("/")[0] == ".shadowcopy": die("Ungültiger Dateiname: " + rel)
+    return rel
+
+def source(mount, label, rel):
+    """Eine Version öffnen, ohne einer Verknüpfung zu folgen"""
+    if not LABEL.match(label): die("Ungültiger Zeitpunkt: " + label)
+    fd = os.open(os.path.join(snapdir(mount), label), os.O_RDONLY | os.O_DIRECTORY)
+    parts = rel.split("/")
+    for i, p in enumerate(parts):
+        try: n = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | (os.O_DIRECTORY if i + 1 < len(parts) else os.O_NONBLOCK), dir_fd=fd)
+        except OSError: die("Diese Version gibt es nicht mehr.")
+        os.close(fd); fd = n
+    if not stat.S_ISREG(os.fstat(fd).st_mode): die("Das ist keine Datei.")
+    return fd
+
+def copy_data(src, dst):
+    try: fcntl.ioctl(dst, FICLONE, src)
+    except OSError:
+        os.lseek(src, 0, os.SEEK_SET)
+        while True:
+            b = os.read(src, 1 << 20)
+            if not b: break
+            while b: b = b[os.write(dst, b):]
+
+def files(mount, folder):
+    st = Store(mount)
+    folder = folder.strip("/")
+    for rel in sorted(st.files, key=lambda x: x.lower()):
+        if folder and rel != folder and not rel.startswith(folder + "/"): continue
+        v = st.files[rel]
+        last = os.path.join(st.dir, v[-1][0], rel)
+        try: owner = account(os.lstat(last).st_uid)
+        except OSError: continue
+        by = set()
+        for e in v:
+            try: by.add(os.getxattr(os.path.join(st.dir, e[0], rel), SAVER).decode("utf-8", "surrogateescape"))
+            except OSError: pass
+        emit(rel, len(v), v[-1][2] // 10**9, owner, int(os.path.isfile(os.path.join(mount, rel))), sum(e[1] for e in v), "|".join(sorted(by)))
+
+def versions(mount, rel):
+    d = snapdir(mount)
+    try: s = os.lstat(os.path.join(mount, rel)); now = (s.st_size, s.st_mtime_ns)
+    except OSError: now = None
+    own, seen = set(labels(d)), set()
+    out = []
+    names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if LABEL.match(n))
+    # Zuerst die Dateiversionen: Derselbe Stand in einer Schattenkopie ist nichts Neues
+    for n in [x for x in names if x in own] + [x for x in names if x not in own]:
+        path = os.path.join(d, n, rel)
+        try: s = os.lstat(path)
+        except OSError: continue
+        state = (s.st_size, s.st_mtime_ns)
+        if not stat.S_ISREG(s.st_mode) or (n not in own and state in seen): continue
+        seen.add(state)
+        try: by = os.getxattr(path, SAVER).decode("utf-8", "surrogateescape")
+        except OSError: by = ""
+        out.append((s.st_mtime_ns, "V" if n in own else "S", n, s.st_size, s.st_mtime_ns // 10**9, account(s.st_uid), by, int(state == now)))
+    for x in sorted(out, reverse=True): emit(*x[1:])
+
+def restore(mount, label, rel, anyway):
+    src = source(mount, label, rel)
+    path = os.path.join(mount, rel)
+    if not anyway:
+        for name, x in smbstatus("--locks").get("open_files", {}).items():
+            if os.path.normpath(os.path.join(x.get("service_path", ""), x.get("filename", ""))) == path:
+                who = {account(int(o.get("uid", -1))) for o in x.get("opens", {}).values()}
+                print("OFFEN " + ", ".join(sorted(who)), file=sys.stderr)
+                sys.exit(3)
+    # Ordner für Ordner hinunter: Eine Verknüpfung darin darf nicht woanders hinführen
+    here, parts, seen = os.open(mount, os.O_RDONLY | os.O_DIRECTORY), rel.split("/"), ""
+    for p in parts[:-1]:
+        seen = os.path.join(seen, p)
+        try: n = os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=here)
+        except FileNotFoundError:
+            os.mkdir(p, 0o700, dir_fd=here)
+            n = os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=here)
+            clone_meta(os.path.join(snapdir(mount), label, seen), "/proc/self/fd/%d" % n)
+        except OSError: die("Der Ordner " + seen + " ist jetzt eine Verknüpfung oder Datei.")
+        os.close(here); here = n
+    name = parts[-1]
+    try: live = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=here)
+    except FileNotFoundError: live = -1
+    except OSError: die("Unter diesem Namen liegt jetzt eine Verknüpfung.")
+    if live >= 0 and not stat.S_ISREG(os.fstat(live).st_mode): die("Unter diesem Namen liegt jetzt ein Ordner.")
+    id_ = ident(mount)
+    if live >= 0 and read_conf(id_) and os.fstat(live).st_size:
+        # Der jetzige Stand darf nicht verloren gehen
+        with locked(id_):
+            if Store(mount).add(live, rel): open(stamp(id_), "w").close()
+    tmp = ".ice2k-%d" % os.getpid()
+    out = os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=here)
+    try:
+        copy_data(src, out)
+        to = "/proc/self/fd/%d" % out
+        clone_meta("/proc/self/fd/%d" % (live if live >= 0 else src), to)   # Rechte wie heute
+        try: os.removexattr(to, SAVER)
+        except OSError: pass
+        s = os.fstat(src)
+        os.utime(to, ns=(s.st_atime_ns, s.st_mtime_ns))
+        os.rename(tmp, name, src_dir_fd=here, dst_dir_fd=here)
+    except BaseException:
+        try: os.unlink(tmp, dir_fd=here)
+        except OSError: pass
+        raise
+
+def delete(mount, lines):
+    id_ = ident(mount)
+    with locked(id_):
+        st, gone = Store(mount), 0
+        for line in lines:
+            label, _, rel = line.rstrip("\n").partition("\t")
+            rel = clean(rel)
+            for e in [x for x in st.files.get(rel, []) if x[0] == label]: st.drop(rel, e); gone += 1
+        open(stamp(id_), "w").close()
+    print(gone)
 
 def main(a):
     if len(a) < 2: die("Aufruf: ice2k-dateiversionen enable|disable|status|run ...")
@@ -322,6 +508,22 @@ def main(a):
         for k in ("DAYS", "COPIES", "GB", "MODE", "MAXMB", "SKIP"):
             if k in c: print(k + "\t" + c[k])
         print("ON\t%d\nACTIVE\t%d\nFILES\t%d\nVERSIONS\t%d\nBYTES\t%d" % (bool(c), up, len(st.files), sum(map(len, st.files.values())), st.total))
+    elif cmd == "update":
+        # Nach einer neuen Fassung des Pakets läuft sonst der alte Dienst weiter
+        text = sys.stdin.read()
+        try:
+            with open(SELF) as f: old = f.read()
+        except OSError: old = ""
+        if read_conf(id_) and len(text) > 1000 and text != old:
+            with open(SELF + ".neu", "w") as f: f.write(text)
+            os.chmod(SELF + ".neu", 0o755); os.rename(SELF + ".neu", SELF)
+            systemd("restart", "ice2k-dateiversionen@*.service")
+    elif cmd in ("files", "versions", "restore", "delete"):
+        if not is_btrfs(mount): die(mount + " ist kein btrfs-Volume.")
+        if cmd == "files": files(mount, a[2] if len(a) > 2 else "")
+        elif cmd == "versions": versions(mount, clean(a[2]))
+        elif cmd == "restore": restore(mount, a[2], clean(a[3]), a[4:] == ["trotzdem"])
+        else: delete(mount, sys.stdin.buffer.read().decode("utf-8", "surrogateescape").splitlines())
     elif cmd == "enable":
         if len(a) != 8: die("Es fehlen Angaben.")
         if not is_btrfs(mount): die("Dateiversionen gibt es nur auf einem eigenen btrfs-Volume.")

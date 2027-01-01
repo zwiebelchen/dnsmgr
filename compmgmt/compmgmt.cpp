@@ -1084,7 +1084,7 @@ public:
 	enum { ID_TREE = FXMainWindow::ID_LAST, ID_LIST, ID_REFRESH, ID_ABOUT,
 	       ID_NEWUSER, ID_NEWGROUP, ID_USERPROPS, ID_SETPASSWORD, ID_DELETEUSER,
 	       ID_GROUPPROPS, ID_DELETEGROUP, ID_NEWSHARE, ID_SHAREPROPS, ID_DELETESHARE, ID_OPENSNAPIN,
-	       ID_RENAMEUSER, ID_RENAMEGROUP, ID_CLOSESESSION, ID_CLOSEALLSESSIONS, ID_CLOSEFILE, ID_CLOSEALLFILES, ID_EVTCHANGED, ID_SHADOW,
+	       ID_RENAMEUSER, ID_RENAMEGROUP, ID_CLOSESESSION, ID_CLOSEALLSESSIONS, ID_CLOSEFILE, ID_CLOSEALLFILES, ID_EVTCHANGED, ID_SHADOW, ID_VERSIONS, ID_SHAREVERSIONS,
 	       ID_NEWNFS, ID_NFSPROPS, ID_DELETENFS, ID_SMBSETTINGS, ID_SMBSHARE };
 
 	long onTreeChanged(FXObject*, FXSelector, void*);
@@ -1099,6 +1099,11 @@ public:
 	long onRefresh(FXObject*, FXSelector, void*);
 	long onAbout(FXObject*, FXSelector, void*);
 	long onShadow(FXObject*, FXSelector, void*) { shadow::configureDialog(this); return 1; }
+	long onVersions(FXObject*, FXSelector, void*) { shadow::versionsBrowser(this); return 1; }
+	long onShareVersions(FXObject*, FXSelector, void*) {
+		for (auto& s : shares) if (s.name == contextShareName) { shadow::versionsBrowser(this, s.path.text()); break; }
+		return 1;
+	}
 	long onSmbSettings(FXObject*, FXSelector sel, void*) {
 		if (!haops::open(getApp(), haops::Dialog::SMB, FXSELID(sel)==ID_SMBSHARE ? contextShareName.text() : ""))
             ice2kui::warning(this, MBOX_OK, "SMB-Einstellungen", "Das Paket ice2k-cli ist auf diesem Computer nicht installiert.");
@@ -1138,6 +1143,8 @@ FXDEFMAP(CompMgmt) CompMgmtMap[] = {
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_REFRESH, CompMgmt::onRefresh),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_ABOUT, CompMgmt::onAbout),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_SHADOW, CompMgmt::onShadow),
+	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_VERSIONS, CompMgmt::onVersions),
+	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_SHAREVERSIONS, CompMgmt::onShareVersions),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_SMBSETTINGS, CompMgmt::onSmbSettings),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_SMBSHARE, CompMgmt::onSmbSettings),
 	FXMAPFUNC(SEL_COMMAND, CompMgmt::ID_NEWUSER, CompMgmt::onNewUser),
@@ -1555,6 +1562,7 @@ void CompMgmt::treeMenu(FXMenuPane* menu) {
 		// Gibt es im Original erst ab 2003. Hier in jeder Oberfläche: Ohne diesen Weg
 		// bleibt der Reiter "Vorgängerversionen" auf den Clients leer.
 		new FXMenuCommand(menu, "&Schattenkopien konfigurieren...", NULL, this, ID_SHADOW);
+		new FXMenuCommand(menu, "Datei&versionen verwalten...", NULL, this, ID_VERSIONS);
 	}
 	else if (item == sessionsItem) new FXMenuCommand(menu, "A&lle Sitzungen trennen", NULL, this, ID_CLOSEALLSESSIONS);
 	else if (item == openFilesItem) new FXMenuCommand(menu, "&Alle geöffneten Dateien trennen", NULL, this, ID_CLOSEALLFILES);
@@ -1610,6 +1618,8 @@ void CompMgmt::listMenu(FXMenuPane* menu) {
 	} else if (currentNodeKind == NK_SHARES && idx < (int)shares.size()) {
 		contextShareName = shares[idx].name;
 		new FXMenuCommand(menu, "Freiga&be aufheben", NULL, this, ID_DELETESHARE);
+		new FXMenuCommand(menu, "Datei&versionen verwalten...", NULL, this, ID_SHAREVERSIONS);
+		new FXMenuSeparator(menu);
 		new FXMenuCommand(menu, "&Eigenschaften", NULL, this, ID_SHAREPROPS);
 		if (ice2kedition::tools() >= ice2kedition::Srv12 && haops::available(haops::Dialog::SMB))
 			new FXMenuCommand(menu, "S&MB-Einstellungen...", NULL, this, ID_SMBSHARE);
@@ -2160,6 +2170,18 @@ int main(int argc, char* argv[]) {
 	// bei dnsmgr/dhcpmgr: i2ksudo zeigt die GUI-Passwortabfrage im
 	// Win2k-Stil.
 	g_haveRoot = (runAsRoot({ FXString("true") }) == 0);
+
+	// "compmgmt --versions [Ordner oder Datei]": nur die Dateiversionen, z. B.
+	// aus dem Explorer heraus
+	if (argc > 1 && std::string(argv[1]) == "--versions") {
+		FXMainWindow* hidden = new FXMainWindow(&application, "Dateiversionen", NULL, NULL, DECOR_NONE, 0, 0, 1, 1);
+		application.create();
+		if (!g_haveRoot) { ice2kui::error(hidden, MBOX_OK, "Keine Root-Rechte", "Dateiversionen verwalten dürfen nur Administratoren."); return 1; }
+		char full[PATH_MAX];
+		const std::string p = argc > 2 ? (realpath(argv[2], full) ? full : argv[2]) : "";
+		shadow::versionsBrowser(hidden, p);
+		return 0;
+	}
 
 	CompMgmt* win = new CompMgmt(&application);
 	application.create();

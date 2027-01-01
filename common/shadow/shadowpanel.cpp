@@ -256,6 +256,7 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	moveBtn = btn(r, "Daten &umziehen...", [this] { moveData(); });
 	dropBtn = btn(r, "Alte Daten lös&chen...", [this] { dropOld(); });
 	verBtn = btn(r, "Datei&versionen...", [this] { versions(); });
+	browseBtn = btn(r, "Versionen ver&walten...", [this] { if (Volume* v = current()) { versionsBrowser(this, v->mount); reload(); } });
 	note = text(this, " \n ");
 	FXVerticalFrame* g = group(this, "Schattenkopien des ausgewählten Volumes", LAYOUT_FILL_X | LAYOUT_FILL_Y);
 	r = row(g, LAYOUT_FILL_X | LAYOUT_FILL_Y);
@@ -266,7 +267,7 @@ Panel::Panel(FXComposite* p, const std::string& mount, FXuint opts) : FXVertical
 	r = row(this);
 	btn(r, "&Remote-VSS (FSRVP)...", [this] { remoteVss(); });
 	label(r, "nur für Windows-Sicherungsprogramme im Netz");
-	for (FXButton* b : { onBtn, offBtn, setBtn, newBtn, delBtn, moveBtn, dropBtn, verBtn }) b->disable();
+	for (FXButton* b : { onBtn, offBtn, setBtn, newBtn, delBtn, moveBtn, dropBtn, verBtn, browseBtn }) b->disable();
 }
 
 Volume* Panel::current() {
@@ -316,6 +317,7 @@ void Panel::showCopies() {
 	en(setBtn, v && v->possible());
 	en(newBtn, v && v->enabled);
 	en(verBtn, v && v->enabled && v->kind == "btrfs");
+	en(browseBtn, v && v->kind == "btrfs" && !v->copies.empty());
 	en(moveBtn, v && !v->possible() && (v->why == "fs" || v->why == "thick") && !v->shares.empty());
 	en(dropBtn, v && old.count(v->mount));
 	if (v && !v->copies.empty()) copies->selectRow(0);
@@ -459,6 +461,10 @@ void Panel::delete1() {
 	if (question(this, MBOX_YES_NO, "Schattenkopie löschen", "Möchten Sie die Schattenkopie vom %s wirklich löschen?", when(copyTime(v.copies[i]), true).c_str()) != MBOX_CLICKED_YES) return;
 	action("Schattenkopie löschen", [&](std::string& e) { return shadow::remove(root, v, v.copies[i], e); });
 }
+
+} // namespace shadow
+#include "versionsdlg.h"
+namespace shadow {
 
 // ---------------------------------------------------------------------
 class ConfigureDialog : public Dlg {

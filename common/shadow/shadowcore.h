@@ -76,7 +76,33 @@ bool disable(const Runner& run, const Volume& v, std::string& error);
 bool create(const Runner& run, const Volume& v, std::string& error);
 bool remove(const Runner& run, const Volume& v, const std::string& copy, std::string& error);
 bool loadVersions(const Runner& run, const Volume& v, Versions& out, std::string& error);
+bool updateVersions(const Runner& run, const std::string& mount, std::string& error);   // Dienst einer älteren Fassung ersetzen
 bool setVersions(const Runner& run, const Volume& v, const Versions& s, std::string& error);   // s.on = false löscht alle
+// Archivierte Dateien und ihre Stände
+struct VersionedFile {
+	std::string path;                                   // ab dem Volume: "vertrieb/angebot.docx"
+	int count = 0;
+	time_t last = 0;
+	std::string owner;
+	bool exists = false;                                // sonst inzwischen gelöscht oder umbenannt
+	long long bytes = 0;
+	std::vector<std::string> savers;                    // wer gespeichert hat, soweit bekannt
+};
+struct FileVersion {
+	bool snapshot = false;                              // steckt in einer Schattenkopie, einzeln nicht löschbar
+	std::string label;                                  // "@GMT-..."
+	long long bytes = 0;
+	time_t saved = 0;
+	std::string owner, saver;
+	bool current = false;                               // gleicht der jetzigen Datei
+};
+std::vector<VersionedFile> parseFiles(const std::string& out);
+std::vector<FileVersion> parseFileVersions(const std::string& out);
+bool listFiles(const Runner& run, const std::string& mount, const std::string& folder, std::vector<VersionedFile>& out, std::string& error);
+bool listVersions(const Runner& run, const std::string& mount, const std::string& file, std::vector<FileVersion>& out, std::string& error);
+// openBy: Wer die Datei offen hat; dann ist nichts geschehen, außer mit force
+bool restoreVersion(const Runner& run, const std::string& mount, const std::string& label, const std::string& file, bool force, std::string& openBy, std::string& error);
+bool deleteVersions(const Runner& run, const std::string& mount, const std::vector<std::pair<std::string, std::string> >& labelAndFile, std::string& error);
 // smb.conf an die eingeschalteten Volumes anpassen; except gilt als ausgeschaltet
 bool syncShares(const Runner& run, std::string& error, const std::string& except = "");
 

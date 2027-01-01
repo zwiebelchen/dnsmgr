@@ -323,10 +323,76 @@ bool loadVersions(const Runner& run, const Volume& v, Versions& out, std::string
 	return true;
 }
 
+bool updateVersions(const Runner& run, const std::string& mount, std::string& error) { std::string out; return versionScript(run, { "update", mount }, out, error, true); }
+
 bool setVersions(const Runner& run, const Volume& v, const Versions& s, std::string& error) {
 	std::string out;
 	if (!s.on) return versionScript(run, { "disable", v.mount }, out, error);
 	return versionScript(run, { "enable", v.mount, std::to_string(s.days), std::to_string(s.copies), std::to_string(s.gb), s.all ? "und" : "oder", std::to_string(s.maxMb), s.skip }, out, error, true);
+}
+
+// Zeile mit Tabulatoren; %XX wie in emit() des Skripts
+static std::vector<std::string> decoded(const std::string& line) {
+	std::vector<std::string> f(1);
+	for (size_t i = 0; i < line.size(); i++) {
+		if (line[i] == '\t') f.emplace_back();
+		else if (line[i] == '%' && i + 2 < line.size()) { f.back() += (char)strtol(line.substr(i + 1, 2).c_str(), nullptr, 16); i += 2; }
+		else f.back() += line[i];
+	}
+	return f;
+}
+std::vector<VersionedFile> parseFiles(const std::string& out) {
+	std::vector<VersionedFile> v;
+	for (auto& l : lines(out)) {
+		const auto f = decoded(l);
+		if (f.size() != 7) continue;
+		VersionedFile x;
+		x.path = f[0]; x.count = atoi(f[1].c_str()); x.last = (time_t)atoll(f[2].c_str()); x.owner = f[3]; x.exists = f[4] == "1"; x.bytes = atoll(f[5].c_str());
+		std::istringstream in(f[6]);
+		for (std::string n; std::getline(in, n, '|');) if (!n.empty()) x.savers.push_back(n);
+		v.push_back(x);
+	}
+	return v;
+}
+std::vector<FileVersion> parseFileVersions(const std::string& out) {
+	std::vector<FileVersion> v;
+	for (auto& l : lines(out)) {
+		const auto f = decoded(l);
+		if (f.size() != 7) continue;
+		FileVersion x;
+		x.snapshot = f[0] == "S"; x.label = f[1]; x.bytes = atoll(f[2].c_str()); x.saved = (time_t)atoll(f[3].c_str()); x.owner = f[4]; x.saver = f[5]; x.current = f[6] == "1";
+		v.push_back(x);
+	}
+	return v;
+}
+bool listFiles(const Runner& run, const std::string& mount, const std::string& folder, std::vector<VersionedFile>& out, std::string& error) {
+	std::string s;
+	if (!versionScript(run, { "files", mount, folder }, s, error)) return false;
+	out = parseFiles(s);
+	return true;
+}
+bool listVersions(const Runner& run, const std::string& mount, const std::string& file, std::vector<FileVersion>& out, std::string& error) {
+	std::string s;
+	if (!versionScript(run, { "versions", mount, file }, s, error)) return false;
+	out = parseFileVersions(s);
+	return true;
+}
+bool restoreVersion(const Runner& run, const std::string& mount, const std::string& label, const std::string& file, bool force, std::string& openBy, std::string& error) {
+	std::string out;
+	Args a = { "restore", mount, label, file };
+	if (force) a.push_back("trotzdem");
+	openBy.clear();
+	if (versionScript(run, a, out, error)) return true;
+	if (error.compare(0, 6, "OFFEN ") == 0) { openBy = error.substr(6); error.clear(); }
+	return false;
+}
+bool deleteVersions(const Runner& run, const std::string& mount, const std::vector<std::pair<std::string, std::string> >& what, std::string& error) {
+	std::string in, out, err;
+	for (auto& w : what) in += w.first + "\t" + w.second + "\n";
+	const int rc = run({ "python3", "-c", VERSION_SCRIPT, "delete", mount }, in, out, err);
+	if (rc == 0) return true;
+	error = trim(err).empty() ? "Die Versionen ließen sich nicht löschen." : trim(err);
+	return false;
 }
 
 bool load(const Runner& run, std::vector<Volume>& v, std::string& error) {

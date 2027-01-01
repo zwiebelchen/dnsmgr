@@ -14,7 +14,7 @@ class Panel : public FXVerticalFrame {
 	std::vector<std::unique_ptr<ice2kui::Act> > acts;
 	std::vector<Volume> vols;
 	mmc::List *volumes, *copies;
-	FXButton *onBtn, *offBtn, *setBtn, *newBtn, *delBtn, *moveBtn, *dropBtn, *verBtn;
+	FXButton *onBtn, *offBtn, *setBtn, *newBtn, *delBtn, *moveBtn, *dropBtn, *verBtn, *browseBtn;
 	std::map<std::string, std::string> old;   // Volume -> Größe der alten Daten nach einem Umzug
 	FXLabel* note;
 	std::string wanted;
@@ -40,6 +40,10 @@ public:
 };
 
 void configureDialog(FXWindow* owner);
+
+// Archivierte Stände einzelner Dateien ansehen, zurückholen, löschen. path:
+// Ordner oder Datei auf dem Server, die gleich gezeigt wird; leer: alles.
+void versionsBrowser(FXWindow* owner, const std::string& path = "");
 
 // Nach dem Anlegen oder Ändern einer Freigabe: auf einem Volume mit
 // Schattenkopien bekommt sie "Vorherige Versionen" gleich mit.
