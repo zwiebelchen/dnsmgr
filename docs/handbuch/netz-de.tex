@@ -676,7 +676,7 @@ Alle Befehle und Programme dieses Kapitels laufen auf dem Dateiserver, angemelde
 
 \section{Ordner und Rechte}\label{sec:freigabe}
 \begin{hinweis}
-\textbf{Sollen Benutzer überschriebene Dateien selbst zurückholen können?} Das geht nur auf einer eigenen Platte mit dem Dateisystem btrfs. Hat der Server eine zweite Platte, erledigen Sie jetzt gleich Abschnitt~\ref{sec:vorversionen}, Schritt~1 und~2. Solange noch nichts darauf liegt, ist es in zwei Minuten getan. Nachträglich geht es auch.
+\textbf{Sollen Benutzer überschriebene Dateien selbst zurückholen können?} Das geht nur auf einer eigenen Platte mit dem Dateisystem btrfs. Das erledigen Sie, nachdem die ersten Freigaben stehen, in Abschnitt~\ref{sec:vorversionen}. Je weniger Daten es dann sind, desto schneller geht es. Planen Sie die zweite Festplatte jetzt schon ein.
 \end{hinweis}
 
 Ein gemeinsamer Ordner entsteht in drei Schritten: Ordner anlegen, Rechte vergeben, freigeben. Die ersten beiden erledigen Sie im Terminal, den dritten in der Computerverwaltung.
@@ -1046,21 +1046,63 @@ Legen Sie in den Ordnern der Benutzer nichts mit \prog{sudo} an. Zum Ausprobiere
 \section{Vorgängerversionen einschalten}\label{sec:vorversionen}
 Erik überschreibt eine Kalkulation. Mit Vorgängerversionen holt er den Stand von heute Morgen selbst zurück, ohne Sie anzurufen. Der Server hält dafür den Inhalt der Freigaben zu festen Zeiten fest, in \emph{Schattenkopien}. \textbf{Von allein geschieht das nicht.} Solange dieser Abschnitt nicht erledigt ist, zeigt Windows im Reiter \emph{Vorgängerversionen} immer \emph{Es sind keine vorherigen Versionen vorhanden.}
 
-\subsection*{1. Passt das Dateisystem?}
-Im Terminal auf dem Dateiserver:
-\begin{lstlisting}
-findmnt -no FSTYPE,TARGET -T /srv/daten
-\end{lstlisting}
-\begin{tab}{L{36mm}L{114mm}}{\textbf{Ausgabe} & \textbf{Bedeutung}}
-\prog{btrfs  /srv/daten} & passt, weiter mit Schritt~3 \\\addlinespace
-\prog{ext4  /} oder \prog{xfs  /} & Die Daten liegen auf der Systemplatte, und deren Dateisystem kann keine Schattenkopien. So installiert Debian es normalerweise. Weiter mit Schritt~2. \\
-\end{tab}
+Sie brauchen dafür eine \textbf{zweite, leere Festplatte} im Dateiserver. Debian legt die Daten normalerweise auf die Systemplatte mit dem Dateisystem ext4, und das kennt keine Schattenkopien. Das Programm zieht die Daten auf die neue Platte um und formatiert sie dabei mit btrfs.
 
-\subsection*{2. Die Daten auf eine btrfs-Platte umziehen}
-Sie brauchen eine \textbf{zweite, leere Festplatte}. Bei einem virtuellen Server fügen Sie eine hinzu, in Proxmox: virtuellen Computer wählen, \emph{Hardware\then Add\then Hard Disk}.
+\subsection*{1. Zweite Festplatte bereitstellen}
+Sie muss größer sein als Ihre Daten, mit Platz für Jahre. Doppelt so groß ist ein guter Anfang.
+\begin{itemize}
+\item \textbf{Virtueller Server in Proxmox:} links den virtuellen Computer anklicken, \emph{Hardware\then Add\then Hard Disk}, bei \emph{Disk size} die Größe in GB, \emph{Add}. Der Server kann dabei laufen.
+\item \textbf{Echter Server:} herunterfahren, Platte einbauen, einschalten.
+\end{itemize}
+Formatieren oder einhängen müssen Sie nichts. Sie muss leer sein.
+
+\subsection*{2. Daten umziehen}
 \begin{achtung}
-Vorher sichern (Kapitel~\ref{ch:sicherung}). Die Benutzer müssen abgemeldet sein. Der Umzug dauert so lange wie das Kopieren der Daten.
+Vorher sichern (Kapitel~\ref{ch:sicherung}). Alle Benutzer müssen abgemeldet sein: Während des Umzugs sind die Freigaben nicht erreichbar. Ist der Dateiserver zugleich Domänencontroller, kann sich in dieser Zeit auch niemand anmelden. Es dauert so lange wie das Kopieren der Daten.
 \end{achtung}
+\begin{enumerate}
+\item Auf dem Dateiserver \menuweg{Computerverwaltung} öffnen (\prog{compmgmt}).
+\item Links \ui{Computerverwaltung (Lokal)\then System}, \textbf{Rechtsklick} auf \ui{Freigegebene Ordner}\then \ui{Schattenkopien konfigurieren...}
+\shot[0.55]{cm-schattenmenue}{Rechtsklick auf Freigegebene Ordner}
+\item Oben steht das Volume \file{/} mit \ui{Nicht möglich}. Das ist die Systemplatte. Anklicken, dann \ui{Daten umziehen...}
+\shot[0.55]{cm-schatten1}{Die Systemplatte kann keine Schattenkopien}
+\item \ui{Ordner}: \file{/srv/daten}. Das Programm schlägt den Ordner mit den meisten Freigaben vor. Es zieht immer der ganze Ordner um, mit allem darin.
+\item In der Liste die neue Festplatte anklicken. Angezeigt werden nur \emph{leere}. Eine Platte mit Daten kann Ihnen hier nicht versehentlich verloren gehen. Ist die Liste leer, \ui{Neu einlesen} klicken.
+\shot[0.5]{cm-umziehen}{Ordner und leere Festplatte wählen}
+\item \ui{OK}, Hinweis lesen, \ui{Ja}. Ein Balken zeigt den Fortschritt. Das Programm formatiert die Platte mit btrfs, hält Samba an, kopiert, vergleicht beide Seiten, hängt die neue Platte unter \file{/srv/daten} ein und startet Samba wieder.
+\item Steht dort \ui{Der Umzug ist fertig}, \ui{Schließen}. Die Frage, ob Sie die Schattenkopien gleich aktivieren möchten, mit \ui{Ja} beantworten und die folgende auch. Damit ist Schritt~3 erledigt.
+\end{enumerate}
+Scheitert etwas, nennt das Programm den Grund. Die Daten liegen dann unverändert am alten Platz, und Samba läuft weiter.
+
+Die alten Daten bleiben als \file{/srv/daten.alt} liegen. Wenn nach einigen Tagen nichts fehlt, im selben Fenster \file{/srv/daten} anklicken, \ui{Alte Daten löschen...}
+
+\subsection*{3. Schattenkopien einschalten}
+Nur nötig, wenn Sie die Frage nach dem Umzug verneint haben oder die Daten schon auf btrfs liegen.
+\begin{enumerate}
+\item Im Fenster \ui{Schattenkopien} das Volume \file{/srv/daten} anklicken. Darunter müssen Ihre Freigaben stehen, etwa \prog{Vertrieb, Benutzer\$}.
+\item \ui{Aktivieren}, \ui{Ja}. Die erste Kopie entsteht sofort und steht unten in der Liste.
+\shot[0.55]{cm-schattenan}{Eingeschaltet: nächste Ausführung und die erste Kopie}
+\item Vorgabe sind Kopien von Montag bis Freitag um 7 und um 12 Uhr. Unter \ui{Einstellungen...} ändern Sie Zeiten und Höchstzahl. \ui{Schließen}.
+\end{enumerate}
+Fehlt \ui{Daten umziehen...}, ist Ihr Paket von vor dem 1.1.2027, 19:15~Uhr.
+
+\subsection*{4. Testen}
+Eine Vorgängerversion gibt es nur, wenn sich die Datei \emph{nach} einer Kopie geändert hat.
+\begin{enumerate}
+\item Als Clara unter Windows in \emph{Dokumente} eine Textdatei mit dem Inhalt \emph{eins} speichern.
+\item Auf dem Server im Fenster \ui{Schattenkopien} auf \ui{Jetzt erstellen} klicken.
+\item Clara ändert den Inhalt in \emph{zwei} und speichert.
+\item Clara meldet sich ab und wieder an. Schon bestehende Verbindungen kennen die Schattenkopien noch nicht.
+\item Rechtsklick auf die Datei\then \emph{Eigenschaften}, Reiter \emph{Vorgängerversionen}. Dort steht ein Eintrag mit Datum und Uhrzeit. \emph{Öffnen} zeigt \emph{eins}, \emph{Wiederherstellen} ersetzt die heutige Fassung.
+\item Eine \textbf{gelöschte} Datei hat kein Symbol mehr. Dann Rechtsklick auf den \emph{Ordner}, in dem sie lag\then \emph{Eigenschaften\then Vorgängerversionen}, einen Zeitpunkt \emph{öffnen} und die Datei herauskopieren.
+\end{enumerate}
+Jeder sieht in den Kopien nur, was er auch heute sehen darf.
+\begin{achtung}
+Schattenkopien ersetzen keine Sicherung. Sie liegen auf derselben Platte und gehen mit ihr verloren (Kapitel~\ref{ch:sicherung}).
+\end{achtung}
+
+\subsection*{Alternative: der Umzug im Terminal}
+Dasselbe wie \ui{Daten umziehen...}, von Hand. Für Fälle, die das Programm ablehnt.
 \begin{enumerate}
 \item Welche Platte ist die neue?
 \begin{lstlisting}
@@ -1092,40 +1134,10 @@ echo 'LABEL=daten /srv/daten btrfs defaults 0 0' | sudo tee -a /etc/fstab
 sudo systemctl daemon-reload
 sudo mount /srv/daten
 \end{lstlisting}
-\item Prüfen: Der Befehl aus Schritt~1 muss jetzt \prog{btrfs  /srv/daten} zeigen, \prog{ls /srv/daten} die gewohnten Ordner.
+\item Prüfen: \prog{findmnt -no FSTYPE,TARGET -T /srv/daten} muss jetzt \prog{btrfs  /srv/daten} zeigen, \prog{ls /srv/daten} die gewohnten Ordner.
 \item Samba wieder starten: \prog{sudo systemctl start samba-ad-dc}, auf \prog{srv2} \prog{smbd}.
 \item Den Server einmal neu starten und als Clara prüfen, ob \prog{H:}, \prog{V:} und \emph{Dokumente} da sind. Wenn nach einigen Tagen nichts fehlt: \prog{sudo rm -r /srv/daten.alt}.
 \end{enumerate}
-
-\subsection*{3. Schattenkopien einschalten}
-Die Funktion gibt es seit Server 2003. In der Oberfläche von Windows 2000 fehlt der Menüpunkt deshalb. Für diesen einen Start genügt es, im Terminal einzugeben:
-\begin{lstlisting}
-ICE2K_TOOLS=srv03 compmgmt
-\end{lstlisting}
-\begin{enumerate}
-\item Links \ui{Computerverwaltung (Lokal)\then System}, \textbf{Rechtsklick} auf \ui{Freigegebene Ordner}\then \ui{Schattenkopien konfigurieren...}
-\shot[0.55]{cm-schattenmenue}{Rechtsklick auf Freigegebene Ordner}
-\item In der Liste das Volume \file{/srv/daten} anklicken. Darunter müssen Ihre Freigaben stehen, etwa \prog{Vertrieb, Benutzer\$}.
-\item \ui{Aktivieren}, die Frage mit \ui{Ja} beantworten. Die erste Kopie entsteht sofort und steht unten in der Liste.
-\shot[0.6]{cm-schattenan}{Eingeschaltet: nächste Ausführung und die erste Kopie}
-\item Vorgabe sind Kopien von Montag bis Freitag um 7 und um 12 Uhr. Unter \ui{Einstellungen...} ändern Sie Zeiten und Höchstzahl. \ui{Schließen}.
-\end{enumerate}
-Steht beim Volume \ui{Nicht möglich}, liegt es nicht auf btrfs: zurück zu Schritt~2.
-
-\subsection*{4. Testen}
-Eine Vorgängerversion gibt es nur, wenn sich die Datei \emph{nach} einer Kopie geändert hat.
-\begin{enumerate}
-\item Als Clara unter Windows in \emph{Dokumente} eine Textdatei mit dem Inhalt \emph{eins} speichern.
-\item Auf dem Server im Fenster \ui{Schattenkopien} auf \ui{Jetzt erstellen} klicken.
-\item Clara ändert den Inhalt in \emph{zwei} und speichert.
-\item Clara meldet sich ab und wieder an. Schon bestehende Verbindungen kennen die Schattenkopien noch nicht.
-\item Rechtsklick auf die Datei\then \emph{Eigenschaften}, Reiter \emph{Vorgängerversionen}. Dort steht ein Eintrag mit Datum und Uhrzeit. \emph{Öffnen} zeigt \emph{eins}, \emph{Wiederherstellen} ersetzt die heutige Fassung.
-\item Eine \textbf{gelöschte} Datei hat kein Symbol mehr. Dann Rechtsklick auf den \emph{Ordner}, in dem sie lag\then \emph{Eigenschaften\then Vorgängerversionen}, einen Zeitpunkt \emph{öffnen} und die Datei herauskopieren.
-\end{enumerate}
-Jeder sieht in den Kopien nur, was er auch heute sehen darf.
-\begin{achtung}
-Schattenkopien ersetzen keine Sicherung. Sie liegen auf derselben Platte und gehen mit ihr verloren (Kapitel~\ref{ch:sicherung}).
-\end{achtung}
 
 \section{Das sollten die Benutzer wissen}
 Hängen Sie diese fünf Sätze neben den Drucker. Sie ersparen Ihnen die Hälfte der Anrufe.
