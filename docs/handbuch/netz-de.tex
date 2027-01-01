@@ -611,7 +611,7 @@ Alle Befehle und Programme dieses Kapitels laufen auf dem Dateiserver, angemelde
 \begin{enumerate}
 \item Debian und die ice2k-Pakete installieren, Name \prog{srv2}, feste Adresse \prog{192.168.1.11}, DNS-Server \prog{192.168.1.10}.
 \item Der Domäne beitreten wie in Abschnitt~\ref{sec:linuxclient}, dazu \prog{sudo apt install samba acl}.
-\item Computerkonto in \prog{dsadmin} nach \prog{Firma/Server} verschieben.
+\item Auf \prog{srv1} in \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Computers} anklicken, rechts \textbf{Rechtsklick} auf \prog{SRV2}\then \ui{Verschieben...}, als Ziel \prog{Firma}, darunter \prog{Server} wählen, \ui{OK}.
 \item \textbf{Testen:} \prog{getent group 'FIRMA\textbackslash Vertrieb'} muss die Gruppe zeigen. Erst dann lassen sich Rechte vergeben.
 \end{enumerate}
 
@@ -716,26 +716,53 @@ sudo install -d -o 'FIRMA\cberg' -m 700 /srv/daten/benutzer/cberg
 Fehlt \prog{H:}, stimmt meist der Servername im Feld \ui{mit} nicht oder der Ordner aus dem ersten Schritt fehlt.
 
 \section{Laufwerke verbinden}\label{sec:laufwerke}
-Ein Anmeldeskript verbindet die Ordner der Abteilung. Speichern Sie es als \file{laufwerke.bat}:
+Clara soll \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb} nicht eintippen müssen. Ein kleines Skript verbindet den Ordner bei jeder Anmeldung als Laufwerk \prog{V:}. Verteilt wird es über eine Gruppenrichtlinie, die nur für die OU \prog{Vertrieb} gilt.
+
+\subsection*{Das Skript schreiben}
+Auf \prog{srv1} im Terminal, in Ihrem persönlichen Ordner:
+\begin{lstlisting}
+nano ~/laufwerke.bat
+\end{lstlisting}
+Inhalt, dann mit \key{Strg}+\key{O}, \key{Eingabe} speichern und mit \key{Strg}+\key{X} beenden:
 \begin{lstlisting}
 @echo off
 net use V: \\srv2\Vertrieb /persistent:no
 \end{lstlisting}
+
+\subsection*{Die Richtlinie anlegen}
 \begin{enumerate}
-\item Eigenschaften der OU \prog{Vertrieb}, \ui{Gruppenrichtlinie\then Neu}: \prog{Laufwerke Vertrieb}, \ui{Bearbeiten}.
-\item \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Skripts (Anmelden/Abmelden)}, Doppelklick auf \ui{Anmelden}.
-\item \ui{Hinzufügen...\then Durchsuchen...}: \file{laufwerke.bat} auswählen. Das Programm kopiert die Datei in die Richtlinie.
+\item In \prog{dsadmin} links \ui{FIRMA.EXAMPLE\then Firma\then Benutzer} aufklappen. \textbf{Rechtsklick} auf die OU \prog{Vertrieb}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}.
+\item \ui{Neu}. Als Name \prog{Laufwerke Vertrieb} eintragen, \ui{OK}. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, ist \prog{administrator} der Domäne gemeint.
+\item Die neue Zeile \prog{Laufwerke Vertrieb} markieren, \ui{Bearbeiten}. Das Fenster \ui{Gruppenrichtlinie} öffnet sich.
+\item Links nach unten blättern zu \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Skripts (Anmelden/Abmelden)} und anklicken. Nicht verwechseln mit \ui{Skripts (Start/Herunterfahren)} weiter oben: Die laufen für den Computer, bevor sich jemand anmeldet.
+\shot[0.74]{gp-skriptbaum}{Der richtige Zweig liegt unter Benutzerkonfiguration}
+\item Rechts \textbf{Doppelklick} auf \ui{Anmelden}, dann \ui{Hinzufügen...\then Durchsuchen...}
+\item Das Häuschen in der Werkzeugleiste führt in Ihren persönlichen Ordner. \file{laufwerke.bat} auswählen, \ui{OK}.
+\item Die Frage \emph{Soll sie dorthin kopiert werden?} mit \ui{Ja} beantworten. Erst dadurch kommen die Clients an die Datei.
+\item Im Feld \ui{Skriptname} steht jetzt \prog{laufwerke.bat}, \ui{Skriptparameter} bleibt leer. \ui{OK}.
+\item Die Datei steht in der Liste. Noch einmal \ui{OK}, sonst ist nichts gespeichert.
+\shot[0.46]{gp-skriptliste}{Hier muss die Datei stehen}
 \end{enumerate}
+\textbf{Testen:} Clara meldet sich am Windows-Computer zweimal ab und wieder an. Im Explorer erscheint \prog{V:}. Fehlt das Laufwerk, zeigt \prog{gpresult /r} in Claras Eingabeaufforderung, ob \prog{Laufwerke Vertrieb} angewendet wird. Steht die Richtlinie dort nicht, liegt Claras Konto nicht in der OU \prog{Vertrieb}.
+
+Haben Sie das Skript später geändert, müssen Sie die neue Fassung noch einmal über \ui{Hinzufügen...\then Durchsuchen...} hineinkopieren. Die Datei in Ihrem persönlichen Ordner liest kein Client.
 
 \section{Eigene Dateien auf dem Server}
 Mit der \ui{Ordnerumleitung} liegen \ui{Eigene Dateien} und \ui{Desktop} auf dem Server statt auf dem Computer. Fällt ein Gerät aus, ist nichts verloren.
+Voraussetzung sind die Basisordner aus Abschnitt~\ref{sec:basisordner}. Nehmen Sie zuerst einen Testbenutzer.
 \begin{enumerate}
-\item In der Richtlinie: \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Ordnerumleitung}.
-\item Rechtsklick auf \ui{Eigene Dateien}\then \ui{Eigenschaften}, Einstellung \ui{Standard}.
-\item Zielordner: \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Eigene Dateien}
+\item In \prog{dsadmin} \textbf{Rechtsklick} auf die OU, deren Benutzer umgeleitet werden sollen, etwa \prog{Vertrieb}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}. Mit \ui{Neu} eine eigene Richtlinie \prog{Eigene Dateien auf dem Server} anlegen, markieren, \ui{Bearbeiten}.
+\item Links \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Ordnerumleitung} anklicken.
+\item Rechts \textbf{Doppelklick} auf \ui{Eigene Dateien}. Ein Rechtsklick zeigt hier kein Menü.
+\item Bei \ui{Einstellung} \ui{Standard - Leitet alle Ordner auf den gleichen Pfad um.} wählen. Erst dann erscheint das Feld \ui{Zielordner}.
+\item \ui{Zielordner}: \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Eigene Dateien}. \prog{\%USERNAME\%} genau so eintippen. Windows setzt für jeden Benutzer seinen Namen ein.
+\shot[0.55]{gp-umleitung}{Eigene Dateien umleiten}
+\item Im Reiter \ui{Einstellungen} alles lassen, wie es ist. \ui{OK}.
 \end{enumerate}
-Probieren Sie das mit einem Testbenutzer aus. Beim ersten Anmelden kopiert Windows alle Dateien, das kann dauern.
-\bild[0.5]{ge-ziel}{Ordnerumleitung: Standard leitet alle Benutzer auf denselben Pfad}
+In der Liste steht hinter \ui{Eigene Dateien} jetzt \ui{Standard:} und der Pfad. Den \ui{Desktop} leiten Sie genauso um, mit \prog{Desktop} statt \prog{Eigene Dateien} am Ende.
+
+\textbf{Testen:} Der Testbenutzer meldet sich zweimal ab und wieder an. Beim ersten Mal nach der Änderung kopiert Windows seine Dateien, das kann dauern. Danach Rechtsklick auf \emph{Dokumente}\then \emph{Eigenschaften}: Als Ort steht der Pfad auf \prog{srv2}.
+
 \textbf{Notebooks:} Windows hält umgeleitete Ordner automatisch offline bereit. Erik arbeitet im Zug weiter, abgeglichen wird, sobald das Netz wieder da ist. Haben zwei Geräte dieselbe Datei geändert, fragt das Synchronisierungscenter, welche Fassung bleibt.
 
 \section{Das sollten die Benutzer wissen}
