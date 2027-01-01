@@ -200,15 +200,7 @@ inline void effective(FXWindow* owner,const FXString& realm,const std::string& b
     if (account.empty()) return;
     pso::Record r;
     if (!target(base,account,r) || !user(r)) { fail(owner,"Das Benutzerkonto ließ sich nicht lesen."); return; }
-    // Ask Samba itself: direct-user precedence, inherited groups, AD tie-breaking.
-    if (!run(owner,{"samba-tool","domain","passwordsettings","pso","show-user",account},raw)) return;
-    if (raw.find("Password information for PSO '")!=std::string::npos) {
-        report(owner,"Resultierende Kennworteinstellungen: "+account,raw);
-    } else if (raw.find("The default domain settings apply.")!=std::string::npos) {
-        std::string defaults;
-        if (run(owner,{"samba-tool","domain","passwordsettings","show"},defaults))
-            report(owner,"Resultierende Kennworteinstellungen: "+account,raw+"\n"+defaults);
-    } else fail(owner,"Die resultierende Richtlinie ließ sich nicht feststellen.");
+    pwrules::show(owner,account,pso::first(r,"dn"));
 }
 // Eine Änderung ausführen und zurücklesen
 inline bool perform(FXWindow* owner,const DomainInfo& domain,const std::vector<pso::Record>& rows,int action,int index,const std::string& member) {

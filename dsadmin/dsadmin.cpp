@@ -2094,10 +2094,7 @@ static FXString trimmed(const std::string& s) {
 	return f;
 }
 
-static PasswordPolicy getPasswordPolicy() {
-	PasswordPolicy p;
-	std::string out;
-	runAsRootCaptured({ FXString("samba-tool"), FXString("domain"), FXString("passwordsettings"), FXString("show") }, out);
+static PasswordPolicy parsePasswordPolicy(const std::string& out, PasswordPolicy p = PasswordPolicy()) {
 	for (auto& line : splitLines(out)) {
 		size_t colon = line.find(':');
 		if (colon == std::string::npos) continue;
@@ -2115,6 +2112,12 @@ static PasswordPolicy getPasswordPolicy() {
 		} catch (...) {}
 	}
 	return p;
+}
+
+static PasswordPolicy getPasswordPolicy() {
+	std::string out;
+	runAsRootCaptured({ FXString("samba-tool"), FXString("domain"), FXString("passwordsettings"), FXString("show") }, out);
+	return parsePasswordPolicy(out);
 }
 
 static bool setPasswordPolicy(const PasswordPolicy& p, FXString& errorMsg) {
@@ -8188,6 +8191,24 @@ public:
 				// Lokale Sicherheitsrichtlinie: zwei Spalten wie im Original.
 				if (opts.localMode) setHeaders({ { "Richtlinie", 300 }, { "Lokale Einstellung", 150 }, { "Effektive Einstellung", 150 } });
 				else setHeaders({ { "Richtlinie", 330 }, { "Computereinstellung", 200 } });
+				// Nicht definiert heißt nicht, dass nichts gilt: Samba hat eigene
+				// Vorgaben. Deshalb daneben, was die Domäne wirklich verlangt.
+				std::map<std::string, std::string> live;
+				if (!opts.localMode && (node.defs == &SEC_PASSWORD_POLICIES || node.defs == &SEC_LOCKOUT_POLICIES) && gpoLinkedToDomainRoot(domain, guid)) {
+					setHeaders({ { "Richtlinie", 330 }, { "Computereinstellung", 120 }, { "Gilt in der Domäne", 120 } });
+					std::string out;
+					getApp()->beginWaitCursor();
+					if (runAsRootCaptured({ "samba-tool", "domain", "passwordsettings", "show" }, out) == 0) {
+						const PasswordPolicy p = parsePasswordPolicy(out);
+						live = { { "PasswordComplexity", p.complexity ? "1" : "0" }, { "PasswordHistorySize", std::to_string(p.historyLength) },
+						         { "MinimumPasswordLength", std::to_string(p.minPwdLength) }, { "MinimumPasswordAge", std::to_string(p.minPwdAgeDays) },
+						         { "MaximumPasswordAge", std::to_string(p.maxPwdAgeDays) }, { "LockoutDuration", std::to_string(p.lockoutDurationMins) },
+						         { "LockoutBadCount", std::to_string(p.lockoutThreshold) }, { "ResetLockoutCount", std::to_string(p.lockoutWindowMins) },
+						         { "ClearTextPassword", out.find("plaintext passwords: on") != std::string::npos ? "1" : "0" } };
+						status->setText(" Nicht definierte Werte gibt Samba vor. Was wirklich gilt, steht in der letzten Spalte.");
+					}
+					getApp()->endWaitCursor();
+				}
 				inf = loadTemplate();
 				// Haeufiger Stolperstein: Kennwort- und Sperrrichtlinien in einem
 				// GPO an einer Organisationseinheit gelten nur fuer lokale Konten
@@ -8214,6 +8235,8 @@ public:
 						bool eDefined = readSecValue(effective(), def, ev);
 						text += "\t" + secValueText(def, eDefined, ev);
 					}
+					auto lv = live.find(def.key);
+					if (lv != live.end()) text += "\t" + secValueText(def, true, lv->second);
 					list->appendItem(text, ic, ic);
 				}
 				break;
@@ -10926,6 +10949,7 @@ static std::string rdnEscape(const std::string& v) {
 #include "adops.h"
 #include "w2003.h"
 
+#include "pwrules.h"
 #include "psopanel.h"
 #include "msapanel.h"
 #include "computerprops.h"
@@ -10982,7 +11006,7 @@ public:
 		ID_FIND,
 		ID_ADD_TO_GROUP, ID_ADD_MEMBERS, ID_NEW_CONTACT, ID_NEW_DYNGROUP, ID_CONTACT_PROPS, ID_NEW_SHARED_FOLDER, ID_SEL_OBJECT, ID_DIRCHECK,
 		ID_ENABLE_ACCOUNT, ID_DISABLE_ACCOUNT, ID_RESET_COMPUTER, ID_COPY_USER, ID_OPSMASTER, ID_FILTER,
-		ID_NEW_QUERY, ID_NEW_QFOLDER, ID_EDIT_QUERY, ID_EXPORT_QUERY, ID_IMPORT_QUERY, ID_DELETE_QUERY, ID_RENAME_QUERY, ID_MULTI_PROPS, ID_PSO, ID_MSA, ID_COMPUTER_PROPS
+		ID_NEW_QUERY, ID_NEW_QFOLDER, ID_EDIT_QUERY, ID_EXPORT_QUERY, ID_IMPORT_QUERY, ID_DELETE_QUERY, ID_RENAME_QUERY, ID_MULTI_PROPS, ID_PSO, ID_MSA, ID_COMPUTER_PROPS, ID_PWRULES, ID_PWRULES_DOMAIN
 	};
 	long onTreeChanged(FXObject*, FXSelector, void*);
 	long onTreeRightClick(FXObject*, FXSelector, void*);
@@ -11009,6 +11033,7 @@ public:
 	long onCopyUser(FXObject*, FXSelector, void*);
 	long onOpsMaster(FXObject*, FXSelector, void*);
 	long onPso(FXObject*, FXSelector, void*);
+	long onPwRules(FXObject*, FXSelector, void*);
 	long onMsa(FXObject*, FXSelector, void*);
 	long onComputerProperties(FXObject*, FXSelector, void*);
 	long onFilter(FXObject*, FXSelector, void*);
@@ -11043,6 +11068,7 @@ public:
 
 FXDEFMAP(DsAdminWindow) DsAdminWindowMap[] = {
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_PSO, DsAdminWindow::onPso),
+	FXMAPFUNCS(SEL_COMMAND, DsAdminWindow::ID_PWRULES, DsAdminWindow::ID_PWRULES_DOMAIN, DsAdminWindow::onPwRules),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_MSA, DsAdminWindow::onMsa),
 	FXMAPFUNC(SEL_COMMAND, DsAdminWindow::ID_COMPUTER_PROPS, DsAdminWindow::onComputerProperties),
 	FXMAPFUNC(SEL_CHANGED, DsAdminWindow::ID_TREE, DsAdminWindow::onTreeChanged),
@@ -11418,6 +11444,7 @@ void DsAdminWindow::treeMenu(FXMenuPane* menu) {
 	new FXMenuSeparator(menu);
 	fillNewMenu(console->submenu(menu, "&Neu"));
 	if (relDN.empty()) new FXMenuCommand(menu, "Betriebs&master...", NULL, this, ID_OPSMASTER);
+	if (domain.isDC && relDN.empty()) new FXMenuCommand(menu, "Kennwort&regeln anzeigen...", NULL, this, ID_PWRULES_DOMAIN);
 	if (domain.isDC && relDN.empty() && ice2kedition::tools() >= ice2kedition::Srv08)
 		new FXMenuCommand(menu, "&Kennworteinstellungen...", NULL, this, ID_PSO);
 	if (domain.isDC && ice2kedition::tools() >= ice2kedition::Srv08R2 &&
@@ -11480,6 +11507,7 @@ void DsAdminWindow::listMenu(FXMenuPane* menu) {
 	if (obj.type == OBJ_USER || obj.type == OBJ_COMPUTER)
 		new FXMenuCommand(menu, obj.disabled ? "K&onto aktivieren" : "K&onto deaktivieren", NULL, this, obj.disabled ? ID_ENABLE_ACCOUNT : ID_DISABLE_ACCOUNT);
 	if (obj.type == OBJ_USER) new FXMenuCommand(menu, "Kenn&wort zurücksetzen...", NULL, this, ID_RESET_PASSWORD);
+	if (obj.type == OBJ_USER && domain.isDC) new FXMenuCommand(menu, "Kennwort&regeln anzeigen...", NULL, this, ID_PWRULES);
 	if (obj.type == OBJ_COMPUTER) new FXMenuCommand(menu, "&Konto zurücksetzen", NULL, this, ID_RESET_COMPUTER);
 	if (!known) return;
 	new FXMenuCommand(menu, "V&erschieben...", NULL, this, ID_MOVE_OBJECT);
@@ -11610,6 +11638,16 @@ long DsAdminWindow::onMsa(FXObject*, FXSelector, void*) {
 		msapanel::manage(this, domain);
 		onRefresh(NULL, 0, NULL);
 	}
+	return 1;
+}
+
+long DsAdminWindow::onPwRules(FXObject*, FXSelector sel, void*) {
+	if (FXSELID(sel) == ID_PWRULES_DOMAIN) { pwrules::show(this, "", ""); return 1; }
+	const int idx = selectedListIndex();
+	if (idx < 0 || currentObjects[idx].type != OBJ_USER) return 1;
+	const std::string dn = relDNToFullDN(currentObjects[idx].dn, domain).text();
+	const std::string sam = ldapiReadAttr(dn, "sAMAccountName");
+	if (!sam.empty()) pwrules::show(this, sam, dn);
 	return 1;
 }
 
