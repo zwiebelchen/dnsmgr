@@ -668,6 +668,7 @@ public:
 		new FXButton(btnf, "&Schließen", NULL, this, FXDialogBox::ID_CANCEL,
 		             BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 14,14,3,3);
 	}
+	virtual void create() { FXDialogBox::create(); pathField->setFocus(); }
 	void resetFields() { pathField->setText(""); nameField->setText(""); commentField->setText(""); readOnlyCheck->setCheck(false); pathField->setFocus(); }
 	virtual ~NewShareDialog() {}
 };
@@ -1898,6 +1899,7 @@ long NewShareDialog::onCreate(FXObject*, FXSelector, void*) {
 	if (createShare(name, path, comment, readOnlyCheck->getCheck(), errorMsg)) {
 		std::string e;
 		if (!shadow::sharesChanged(e)) ice2kui::warning(this, MBOX_OK, "Schattenkopien", "Die Freigabe ist angelegt, bekommt aber noch keine Schattenkopien.\n\n%s", e.c_str());
+		mgr->handle(this, FXSEL(SEL_COMMAND, CompMgmt::ID_REFRESH), NULL);   // sofort in der Liste zeigen
 		ice2kui::information(this, MBOX_OK, "Neue Freigabe",
 			"Die Freigabe \"%s\" wurde erfolgreich erstellt.", name.text());
 		resetFields();
