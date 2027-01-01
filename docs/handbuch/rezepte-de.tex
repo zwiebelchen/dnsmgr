@@ -479,7 +479,7 @@ Gehen Sie von unten nach oben. Die erste Zeile, die nicht klappt, ist die Ursach
 1 & Hat das Gerät eine Adresse? & \prog{ipconfig}; \prog{169.254...} heißt: kein DHCP \\
 2 & Erreicht es den Server? & \prog{ping 192.168.1.10} \\
 3 & Findet es ihn über den Namen? & \prog{ping srv1.firma.example} \\
-4 & Stimmt die Uhrzeit? & \prog{w32tm /query /status}, höchstens fünf Minuten Abweichung \\
+4 & Stimmt die Uhrzeit? & \prog{w32tm /query /source} nennt den Server; höchstens fünf Minuten Abweichung (Abschnitt~\ref{sec:uhrzeit}) \\
 5 & Läuft der Dienst? & \prog{services} \\
 6 & Kommt man an den Port? & \prog{Test-NetConnection srv2 -Port 445} \\
 7 & Stimmt die Anmeldung? & mit einem anderen Konto probieren \\

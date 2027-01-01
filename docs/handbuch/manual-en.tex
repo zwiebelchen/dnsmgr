@@ -1415,7 +1415,7 @@ If the server is a virtual machine, backing up the whole machine is the simplest
 \begin{longtab}{L{55mm}L{93mm}}{\textbf{Problem} & \textbf{Check}}
 Nothing can be changed, \ui{Keine Root-Rechte} \en{no root privileges} & Is your account allowed to use \prog{sudo}? Restart the program and enter your password. \\\addlinespace
 A client cannot join the domain & Does the client use the domain controller as its DNS server? Can it resolve \prog{\_ldap.\_tcp.company.example}? \\\addlinespace
-Logon works, Group Policy does not & Compare the clocks. Kerberos allows a difference of five minutes at most. Time service: \prog{systemctl status ntpsec} \\\addlinespace
+Logon works, Group Policy does not & Compare the clocks. Kerberos allows a difference of five minutes at most. Time service: \prog{systemctl status chrony}. If Windows clients report \emph{no time data was available}, run \prog{sudo apt install chrony}, then \prog{sudo /usr/lib/ice2k/dcpromo/zeitdienst}. \\\addlinespace
 \emph{No logon servers} after a restart & Does the server already have its IP address when it starts? A static address is best. \\\addlinespace
 Internal names behind a forwarder do not resolve & Create the forwarder with \prog{dnsmgr}, not by hand: the program also exempts the domain from DNSSEC validation. \\\addlinespace
 DHCP assigns no addresses & Is \prog{kea-dhcp4-server} running? Is the scope active? Is there a second DHCP server? \\\addlinespace

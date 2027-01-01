@@ -221,6 +221,8 @@ host debian.org 127.0.0.1                        # klappt die Weiterleitung?
 kinit Administrator && klist                     # stellt Kerberos Tickets aus?
 sudo samba-tool dbcheck                          # ist die Datenbank in Ordnung?
 systemctl --failed                               # läuft alles?
+timedatectl                                      # stimmen Uhrzeit und Zeitzone?
+chronyc tracking                                 # gleicht der Server seine Uhr ab?
 \end{lstlisting}
 
 So sieht es aus, wenn alles stimmt, und das ist zu tun, wenn nicht:
@@ -229,7 +231,9 @@ SRV-Eintrag & \prog{... has SRV record 0 100 389 srv1.firma.example.} & DNS läu
 Weiterleitung & eine Adresse von \prog{debian.org} & In \prog{dnsmgr} unter \ui{Weiterleitungen} den DNS-Server des Routers eintragen \\\addlinespace
 \prog{klist} & \prog{krbtgt/FIRMA.EXAMPLE@...} & Kennwort oder Uhrzeit falsch: \prog{timedatectl} \\\addlinespace
 \prog{dbcheck} & \prog{0 errors} & \prog{sudo samba-tool dbcheck -{}-fix} \\\addlinespace
-\prog{systemctl -{}-failed} & \prog{0 loaded units listed.} & \prog{journalctl -u NAME} für den genannten Dienst \\
+\prog{systemctl -{}-failed} & \prog{0 loaded units listed.} & \prog{journalctl -u NAME} für den genannten Dienst \\\addlinespace
+\prog{timedatectl} & \prog{Local time} stimmt mit Ihrer Armbanduhr überein, \prog{Time zone: Europe/Berlin} & \prog{sudo timedatectl set-timezone Europe/Berlin} \\\addlinespace
+\prog{chronyc tracking} & \prog{Leap status: Normal} & \emph{command not found}: \prog{sudo apt install chrony}, dann \prog{sudo /usr/lib/ice2k/dcpromo/zeitdienst}. \prog{Reference ID} \prog{7F7F0101}: Der Server erreicht keinen Zeitserver im Internet und verwendet seine eigene Uhr. \\
 \end{longtab}
 
 \section{DNS vervollständigen}
@@ -522,6 +526,58 @@ echo %logonserver%        zeigt \\SRV1
 gpresult /r               zeigt die OU und die Richtlinien
 \end{lstlisting}
 
+\section{Die Uhrzeit muss stimmen}\label{sec:uhrzeit}
+Geht die Uhr eines Computers mehr als fünf Minuten falsch, lehnt der Server seine Tickets ab. Die Anmeldung klappt oft noch, aber Gruppenrichtlinien, Laufwerke und Freigaben fehlen ganz oder teilweise. Deshalb holt sich jeder Windows-Computer der Domäne die Zeit vom Domänencontroller. Einzurichten ist dafür am Client nichts.
+
+\textbf{Prüfen}, am Client in der Eingabeaufforderung (\emph{Als Administrator ausführen}):
+\begin{lstlisting}
+w32tm /query /source
+\end{lstlisting}
+\begin{longtab}{L{56mm}L{94mm}}{\textbf{Antwort} & \textbf{Bedeutung}}
+\prog{srv1.firma.example} & Richtig. Der Client gleicht sich mit dem Server ab. \\\addlinespace
+\prog{Local CMOS Clock} oder \prog{Free-running System Clock} & Der Client bekommt keine Zeit und läuft nach seiner eigenen Uhr. Weiter mit den Schritten unten. \\\addlinespace
+\prog{time.windows.com} & Der Client ist nicht in der Domäne oder wurde von Hand umgestellt. Zurück: \prog{w32tm /config /syncfromflags:domhier /update} \\
+\end{longtab}
+
+\subsection*{Die Uhr geht falsch}
+\begin{enumerate}
+\item \textbf{Zuerst der Server.} Auf \prog{srv1}: \prog{timedatectl}. Geht schon diese Uhr falsch, bekommen alle Clients die falsche Zeit.
+\item \textbf{Zeitzone des Clients:} Rechtsklick auf die Uhr\then \emph{Datum/Uhrzeit anpassen}. Dort muss \emph{(UTC+01:00) Amsterdam, Berlin, \ldots} stehen. Genau eine Stunde Abweichung kommt oft daher.
+\item \textbf{Neu abgleichen}, am Client in der Eingabeaufforderung als Administrator:
+\begin{lstlisting}
+w32tm /resync /rediscover
+\end{lstlisting}
+Richtig ist \emph{Der Befehl wurde erfolgreich ausgeführt.}
+\item Danach \prog{gpupdate /force}, abmelden und wieder anmelden.
+\end{enumerate}
+
+\subsection*{\emph{Der Computer wurde nicht synchronisiert, da keine Zeitdaten verfügbar waren}}
+Der Client hat gefragt, aber keine brauchbare Antwort bekommen. Die Ursache liegt fast immer am Server.
+\begin{enumerate}
+\item Auf \prog{srv1} nachsehen, welcher Zeitdienst läuft:
+\begin{lstlisting}
+systemctl status chrony
+\end{lstlisting}
+Richtig ist \prog{active (running)}.
+\item Fehlt \prog{chrony}, nachholen:
+\begin{lstlisting}
+sudo apt install chrony
+sudo /usr/lib/ice2k/dcpromo/zeitdienst
+\end{lstlisting}
+\prog{apt} entfernt dabei andere Zeitdienste wie \prog{ntpsec}. Das ist richtig so. Der zweite Befehl meldet nichts, wenn alles geklappt hat. Wurden die Programme mit \prog{make install} installiert, liegt er unter \file{/usr/local/lib/ice2k/dcpromo}.
+\item Erreicht der Client den Zeitdienst? Am Client:
+\begin{lstlisting}
+w32tm /stripchart /computer:srv1.firma.example /samples:3 /dataonly
+\end{lstlisting}
+Drei Zeilen mit einer Abweichung in Sekunden: Die Verbindung steht. Eine Fehlernummer wie \prog{0x800705B4}: Eine Firewall sperrt Port 123 (UDP) auf dem Server.
+\item Am Client noch einmal \prog{w32tm /resync /rediscover}.
+\end{enumerate}
+\begin{achtung}
+\textbf{Server vor dem 1.1.2027 eingerichtet?} \prog{dcpromo} hat bis dahin \prog{ntpsec} eingerichtet. Dieser Dienst antwortet Windows-Clients nicht. Sie erhalten dann genau diese Meldung. Abhilfe ist Schritt~2.
+\end{achtung}
+
+\textbf{Virtuelle Computer:} Geht die Uhr nach jedem Einschalten wieder genau eine Stunde falsch, im Sommer zwei, stellt der Host sie falsch. Windows erwartet in der Hardware-Uhr die Ortszeit, Linux die Weltzeit. In Proxmox beim virtuellen Computer unter \emph{Options} den \emph{OS Type} auf \emph{Microsoft Windows} stellen und \emph{Use local time for RTC} auf \emph{Default}. Danach ganz ausschalten und neu einschalten.
+
 \section{Linux}\label{sec:linuxclient}
 Auch Linux-Rechner können der Domäne beitreten. Benutzer melden sich dann mit ihrem Domänenkonto an, am Bildschirm oder über SSH. Gruppenrichtlinien wirken dort nicht. Dieser Weg gilt für Debian 13 und benutzt winbind, wie der Anmeldebildschirm \prog{ice2k-logon}.
 \begin{enumerate}
@@ -593,6 +649,7 @@ Es konnte keine Verbindung mit einem Active Directory-Domänencontroller hergest
 Der Netzwerkpfad wurde nicht gefunden & Firewall auf dem Server: Ports siehe Anhang. \\\addlinespace
 Zugriff verweigert & Konto hat keine Rechte, oder das Computerkonto gibt es schon. Vorhandenes Konto in \prog{dsadmin} mit \ui{Konto zurücksetzen} freigeben. \\\addlinespace
 Die Vertrauensstellung zwischen dieser Arbeitsstation und der primären Domäne konnte nicht hergestellt werden & Das Computerkennwort passt nicht mehr, oft nach dem Zurücksetzen eines virtuellen Computers. In der PowerShell mit einem lokalen Administrator: \prog{Test-ComputerSecureChannel -Repair -Credential FIRMA\textbackslash Administrator} \\\addlinespace
+Zwischen Client und Server besteht ein Zeitunterschied & Abschnitt~\ref{sec:uhrzeit} \\\addlinespace
 \prog{net ads join}: \emph{No logon servers} & Uhrzeit und DNS prüfen: \prog{host -t SRV \_ldap.\_tcp.firma.example} \\
 \end{longtab}
 
@@ -891,7 +948,7 @@ Im selben Fenster \ui{Gruppenrichtlinie} Rechtsklick auf \ui{Desktop}\then \ui{E
 \end{enumerate}
 \begin{tab}{L{56mm}L{94mm}}{\textbf{Der Pfad zeigt noch auf C:} & \textbf{Was tun?}}
 \prog{gpresult /r} nennt die Richtlinie nicht & Claras Konto liegt nicht im Ordner \prog{Vertrieb}, oder die Richtlinie hängt am falschen Ordner. \\\addlinespace
-\prog{gpresult /r} nennt sie & In der \emph{Ereignisanzeige} unter \emph{Windows-Protokolle\then Anwendung} nach der Quelle \emph{Folder Redirection} suchen. Dort stehen Pfad und Grund. \\\addlinespace
+\prog{gpresult /r} nennt sie & Geht die Uhr richtig (Abschnitt~\ref{sec:uhrzeit})? Dann in der \emph{Ereignisanzeige} unter \emph{Windows-Protokolle\then Anwendung} nach der Quelle \emph{Folder Redirection} suchen. Dort stehen Pfad und Grund. \\\addlinespace
 Grund \emph{Zugriff verweigert} & Kommt Clara mit \prog{\textbackslash \textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg} im Explorer hinein? Wenn nicht, stimmen Freigabe oder Rechte aus Abschnitt~\ref{sec:basisordner} nicht. \\
 \end{tab}
 
@@ -1017,9 +1074,10 @@ gpresult /h bericht.html  ausführlicher Bericht
 \end{lstlisting}
 \begin{longtab}{L{58mm}L{92mm}}{\textbf{Befund} & \textbf{Nächster Schritt}}
 Richtlinie fehlt in der Liste & Liegt Computer oder Benutzer wirklich in dieser OU? Ist die Verknüpfung deaktiviert? \\\addlinespace
-Keine Richtlinie wirkt & Uhrzeit und DNS prüfen. Lässt sich \prog{\textbackslash\textbackslash firma.example\textbackslash sysvol} öffnen? \\\addlinespace
+Keine Richtlinie wirkt, oder nur ein Teil & Uhrzeit prüfen (Abschnitt~\ref{sec:uhrzeit}), dann DNS. Lässt sich \prog{\textbackslash\textbackslash firma.example\textbackslash sysvol} öffnen? \\\addlinespace
 Richtlinie steht da, Einstellung fehlt & falsche Hälfte bearbeitet, oder eine nähere Richtlinie widerspricht \\\addlinespace
 Nur Software oder Ordnerumleitung fehlt & Beides wirkt erst nach Neustart bzw. neuer Anmeldung. \\\addlinespace
+\prog{gpupdate} warnt: \emph{Die clientseitige Erweiterung "Folder Redirection" \ldots{} konnte mindestens eine Einstellung nicht anwenden, da die Änderungen vor dem Systemstart oder der Benutzeranmeldung verarbeitet werden müssen} & Kein Fehler. Die Ordnerumleitung ist beim Client angekommen und wartet auf die nächste Anmeldung. Abmelden und wieder anmelden. \\\addlinespace
 Rechte an SYSVOL beschädigt & \prog{sudo samba-tool ntacl sysvolreset} auf dem Server \\
 \end{longtab}
 

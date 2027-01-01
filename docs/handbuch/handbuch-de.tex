@@ -672,7 +672,7 @@ Beginnen Sie mit der Liste \emph{Etwas geht nicht, und ich weiß nicht, was} im 
 \begin{longtab}{L{55mm}L{93mm}}{\textbf{Problem} & \textbf{Prüfen}}
 Keine Änderungen möglich, \ui{Keine Root-Rechte} & Darf Ihr Konto \prog{sudo} verwenden? Programm neu starten und Kennwort eingeben. \\\addlinespace
 Client tritt der Domäne nicht bei & Zeigt der DNS-Server des Clients auf den Domänencontroller? Löst er \prog{\_ldap.\_tcp.firma.example} auf? \\\addlinespace
-Anmeldung klappt, Gruppenrichtlinien wirken nicht & Uhrzeit vergleichen. Kerberos erlaubt höchstens fünf Minuten Abweichung. Zeitdienst: \prog{systemctl status ntpsec} \\\addlinespace
+Anmeldung klappt, Gruppenrichtlinien wirken nicht & Uhrzeit vergleichen. Kerberos erlaubt höchstens fünf Minuten Abweichung. Schritt für Schritt in Abschnitt~\ref{sec:uhrzeit}. \\\addlinespace
 \emph{No logon servers} nach einem Neustart & Hat der Server beim Start schon seine IP-Adresse? Am besten eine feste vergeben. \\\addlinespace
 Interne Namen hinter einer Weiterleitung lösen nicht auf & Weiterleitung mit \prog{dnsmgr} anlegen, nicht von Hand: Das Programm nimmt die Domäne zugleich von der DNSSEC-Prüfung aus. \\\addlinespace
 DHCP vergibt nichts & Läuft \prog{kea-dhcp4-server}? Ist der Bereich aktiviert? Gibt es einen zweiten DHCP-Server? \\\addlinespace
