@@ -440,16 +440,17 @@ Gruppen dürfen andere Gruppen enthalten, wie bei \prog{WLAN-Benutzer}. Kommt Ne
 \section{Kennwortregeln}\label{sec:kennwort}
 Diese Regeln gelten für alle Konten der Domäne. Sie stehen an zwei Stellen: die Kennwörter in \ui{Kennwortrichtlinien}, die Sperre nach Fehlversuchen in \ui{Kontosperrungsrichtlinien}.
 \begin{enumerate}
-\item In \prog{dsadmin} links Rechtsklick auf die Domäne \prog{FIRMA.EXAMPLE}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}.
+\item Auf \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}). Links im Baum \textbf{Rechtsklick} auf die Domäne \ui{FIRMA.EXAMPLE}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}.
 \item \ui{Default Domain Policy} markieren, Knopf \ui{Bearbeiten}. Das Fenster \ui{Gruppenrichtlinie} öffnet sich.
 \shot[0.46]{ad-gpreiter}{Default Domain Policy markieren, dann Bearbeiten}
 \item Links unter \ui{Computerkonfiguration} der Reihe nach aufklappen: \ui{Windows-Einstellungen}, \ui{Sicherheitseinstellungen}, \ui{Kontorichtlinien}. Dort den Unterpunkt \ui{Kennwortrichtlinien} anklicken. Erst jetzt erscheinen rechts die Einstellungen.
-\shot[0.84]{gp-kennwort}{Kennwortrichtlinien}
+\shot[0.84]{gp-kennwort}{Die Spalte Gilt in der Domäne zeigt, was wirklich verlangt wird}
 \item Rechts Doppelklick auf eine Einstellung. Haken bei \ui{Diese Richtlinieneinstellung in der Vorlage definieren} setzen, Wert eintragen, \ui{OK}.
 \shot[0.46]{gp-laenge}{Ohne den Haken lässt sich kein Wert eintragen}
 \begin{tab}{L{62mm}L{28mm}L{50mm}}{\textbf{In Kennwortrichtlinien} & \textbf{Vorschlag} & \textbf{Grund}}
 \ui{Minimale Kennwortlänge} & 12 Zeichen & Länge schützt besser als Sonderzeichen \\
 \ui{Maximales Kennwortalter} & 0 Tage & \emph{Kennwort läuft nie ab}. Erzwungener Wechsel führt zu Mustern wie \emph{Sommer1}, \emph{Sommer2}. \\
+\ui{Minimales Kennwortalter} & 1 Tag & So lange lässt sich ein neues Kennwort nicht selbst wieder ändern. Zum Einrichten und Testen 0. \\
 \end{tab}
 \item Links \ui{Kontosperrungsrichtlinien} anklicken und dort alle drei Werte genauso setzen:
 \shot[0.84]{gp-sperre}{Kontosperrungsrichtlinien}
@@ -460,15 +461,41 @@ Diese Regeln gelten für alle Konten der Domäne. Sie stehen an zwei Stellen: di
 \end{tab}
 \item Das Fenster schließen. Jeder Wert ist schon mit seinem \ui{OK} gespeichert und gilt sofort.
 \end{enumerate}
-Alles andere bleibt auf \ui{Nicht definiert}. Dafür gilt weiter, was Samba vorgibt, etwa dass Kennwörter aus verschiedenen Zeichenarten bestehen müssen. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, ist wieder \prog{administrator} der Domäne gemeint.
+Alles andere kann auf \ui{Nicht definiert} bleiben.
 
-\textbf{Testen:}
+\begin{achtung}
+\textbf{Nicht definiert heißt nicht, dass nichts gilt.} Es heißt nur, dass diese Richtlinie dazu nichts sagt. Dann gilt der Wert, der schon in der Domäne steht. Von Haus aus ist das bei Samba: 7 Zeichen, Komplexität an, Chronik 24, Mindestalter 1 Tag, Höchstalter 42 Tage, keine Kontosperre. Was im Moment gilt, steht in der Spalte \ui{Gilt in der Domäne}.
+
+Nehmen Sie den Haken bei \ui{Diese Richtlinieneinstellung in der Vorlage definieren} wieder weg, bleibt der letzte Wert bestehen. Tragen Sie stattdessen den gewünschten Wert ein.
+\end{achtung}
+ Fragt das Programm nach \ui{Administrator-Anmeldedaten}, ist wieder \prog{administrator} der Domäne gemeint.
+
+\textbf{Testen:} In \prog{dsadmin} links \textbf{Rechtsklick} auf \ui{FIRMA.EXAMPLE}\then \ui{Kennwortregeln anzeigen...} Dort steht jeder Wert, der gerade gilt. Dasselbe im Terminal:
 \begin{lstlisting}
 sudo samba-tool domain passwordsettings show
 \end{lstlisting}
 Dort müssen \prog{Minimum password length: 12}, \prog{Maximum password age (days): 0}, \prog{Account lockout threshold (attempts): 10} und zweimal \prog{15} bei der Sperre stehen. Vorhandene Kennwörter bleiben gültig, auch kürzere. Die neue Länge gilt, sobald jemand sein Kennwort ändert.
 
 Das sind Vorschläge. Verlangen Verträge oder Ihre Branche andere Werte, gelten diese.
+
+\subsection*{Windows lehnt ein neues Kennwort ab}\label{sec:kwabgelehnt}
+Clara drückt \key{Strg+Alt+Entf}, wählt \emph{Kennwort ändern} und liest: \emph{Das Kennwort kann nicht aktualisiert werden.} Windows zeigt diese Meldung bei jedem Verstoß und nennt den Grund nicht. So finden Sie ihn:
+\begin{enumerate}
+\item Auf \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}).
+\item Links im Baum \ui{FIRMA.EXAMPLE\then Firma\then Benutzer} aufklappen und die Abteilung anklicken, hier \ui{Vertrieb}.
+\item Rechts \textbf{Rechtsklick} auf \ui{Clara Berg}\then \ui{Kennwortregeln anzeigen...}
+\shot[0.8]{ad-kwmenue}{Rechtsklick auf die Person}
+\item Zuerst unter \ui{Dieses Konto} die Zeile \ui{Selbst ändern möglich} lesen.
+\shot[0.62]{ad-kwregeln}{Clara hat ihr Kennwort eben erst bekommen und kann es bis morgen nicht selbst ändern}
+\end{enumerate}
+\begin{longtab}{L{50mm}L{98mm}}{\textbf{Das Fenster zeigt} & \textbf{Das hilft}}
+\ui{Erst ab ...}, wegen des minimalen Kennwortalters & Der häufigste Grund beim Einrichten: Das Kennwort wurde gerade erst vergeben. Bis morgen warten oder: \textbf{Rechtsklick} auf die Person\then \ui{Kennwort zurücksetzen...} Dort gilt das Mindestalter nicht. Setzen Sie dabei \ui{Benutzer muss das Kennwort bei der nächsten Anmeldung ändern}, darf die Person sofort selbst ein neues wählen. \\\addlinespace
+\ui{Nie} & In den \ui{Eigenschaften} der Person, Reiter \ui{Konto}, den Haken bei \ui{Benutzer kann das Kennwort nicht ändern} entfernen. \\\addlinespace
+\ui{Jetzt} & Dann liegt es am Kennwort selbst: zu kurz, zu wenige Zeichenarten oder eines der letzten 24. Die Liste im Fenster nennt die Werte. \\
+\end{longtab}
+Steht ganz oben \ui{Kennworteinstellung (PSO)}, gelten für diese Person eigene Regeln statt der allgemeinen.
+
+Zum Ausprobieren schalten Sie das Mindestalter für alle ab: die Schritte am Anfang dieses Abschnitts, dann rechts \textbf{Doppelklick} auf \ui{Minimales Kennwortalter}, Haken setzen, \prog{0}, \ui{OK}. Es wirkt sofort. Danach wieder \prog{1} eintragen.
 
 \section{Administratoren}
 \begin{itemize}
