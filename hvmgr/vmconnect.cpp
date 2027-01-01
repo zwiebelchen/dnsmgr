@@ -51,6 +51,7 @@ class VmWindow : public FXMainWindow {
 	hv::Proxmox* pve = NULL;
 	hv::Vm vm;
 	bool found = false;
+	bool broken = false;                      // SSH-Verbindung abgebrochen
 	bool asked = false;                       // der Server hat schon geantwortet
 	std::shared_ptr<hv::Backend> watcher;     // fragt im Hintergrund
 	std::unique_ptr<Background> poll;
@@ -354,7 +355,7 @@ public:
 			const bool on = vm.phase == hv::RUNNING || vm.phase == hv::PAUSED;
 			if (!on && (linked() || early >= 0)) { stop(); canvas->update(); }
 			if (early >= 0 && time(NULL) > earlyUntil) { stop(); problem = "Der Bildschirm des virtuellen Computers antwortet nicht."; retry = time(NULL) + 5; canvas->update(); }
-			if (on && !linked() && early < 0 && time(NULL) >= retry) { if (!start()) retry = time(NULL) + 5; canvas->update(); }
+			if (on && !broken && !linked() && early < 0 && time(NULL) >= retry) { if (!start()) retry = time(NULL) + 5; canvas->update(); }
 			status();
 			// Die Antwort kommt über onPoll; bis dahin laufen Bild und Tasten weiter
 			if (!poll->busy()) {
@@ -365,6 +366,14 @@ public:
 				poll->start([=] { *ok = b->list(*all, *e); }, [=] {
 					if (g_busy) return;
 					const bool first = !asked;
+					if (!*ok && remote::lost(*e)) {
+						stop();
+						problem = std::string(remote::lostText()) + "\nKlicken Sie im Hyper-V-Manager auf \"Aktualisieren\" und melden Sie sich neu an.\nDanach geht es hier von selbst weiter.";
+						broken = true;
+						canvas->update();
+						return;
+					}
+					if (*ok && broken) { broken = false; problem.clear(); retry = 0; canvas->update(); }
 					if (*ok) take(*all);
 					else if (first) { problem = "Der Server antwortet nicht.\n" + *e; canvas->update(); }
 					if (first && asked) { getApp()->removeTimeout(this, ID_TICK); onTick(NULL, 0, NULL); }

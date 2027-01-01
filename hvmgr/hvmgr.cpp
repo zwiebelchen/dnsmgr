@@ -581,7 +581,7 @@ public:
 		popup->popup(NULL, e->root_x, e->root_y);
 		return 1;
 	}
-	long onRefresh(FXObject*, FXSelector, void*) { if (Server* s = server()) if (!s->backend) s->tried = false; load(); select(selected); return 1; }
+	long onRefresh(FXObject*, FXSelector, void*) { if (Server* s = server()) { if (!s->backend) s->tried = false; else { bool gone; { Use u(*s); gone = !remote::connected(); } if (gone) { reconnect(*s); return 1; } } } load(); select(selected); return 1; }
 	long onTick(FXObject*, FXSelector, void*) {
 		// Nicht, während ein Dialog offen ist oder ein Befehl läuft
 		if (quiet() && !poll->busy()) if (Server* s = server()) if (s->watcher) {
@@ -600,9 +600,21 @@ public:
 		ice2kui::information(this, MBOX_OK, "Info", "%s\n\nNachbau des Snap-Ins aus Windows Server 2008 für ice2k.\nVirtuelle Computer laufen mit QEMU/KVM (libvirt) oder auf Proxmox VE.", TITLE);
 		return 1;
 	}
+	// Die SSH-Verbindung ist weg (Server neu gestartet, Netz unterbrochen): neu
+	// aufbauen, wie beim ersten Anklicken; dabei fragt ssh das Kennwort ab.
+	void reconnect(Server& s) {
+		const std::string keep = selected;
+		status->setText(fx(std::string(remote::lostText()) + " Es wird neu verbunden..."));
+		getApp()->flush(TRUE);
+		s.state.host.clear();
+		s.tried = false;
+		load();
+		select(keep);
+	}
 	void fresh(Server& s, bool ok, std::vector<hv::Vm>& n, const std::string& e) {
 		const std::string problem = ok ? "" : "Die virtuellen Computer konnten nicht gelesen werden: " + e.substr(0, e.find('\n'));
 		// Eine Abfrage kann einmal scheitern; die Liste bleibt dann stehen
+		if (!ok && remote::lost(e)) { reconnect(s); return; }
 		if (!ok) { if (problem != s.problem) { s.problem = problem; status->setText(fx(problem)); } return; }
 		if (problem == s.problem && n == s.vms) return;
 		const hv::Vm was = vm() ? *vm() : hv::Vm();

@@ -176,7 +176,7 @@ inline int execvp(const char* file, char* const argv[]) {
 // Befehle und Dateien
 // ---------------------------------------------------------------------
 // Ausgabe und Fehlerausgabe getrennt; für alles, was dieser Baustein braucht.
-inline int run(const Args& args, std::string& out, std::string* err = NULL, bool direct = false, const std::string* input = NULL) {
+inline int runOnce(const Args& args, std::string& out, std::string* err, bool direct, const std::string* input) {
 	int o[2], e[2], in[2] = { -1, -1 };
 	if (pipe(o) != 0) return -1;
 	if (pipe(e) != 0) { close(o[0]); close(o[1]); return -1; }
@@ -223,6 +223,38 @@ inline int run(const Args& args, std::string& out, std::string* err = NULL, bool
 	int st = 0;
 	waitpid(pid, &st, 0);
 	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+// Steht die gemeinsame SSH-Verbindung noch?
+inline bool connected() {
+	Target t;
+	std::string e, o;
+	if (!active()) return true;
+	if (!parse(state().target, t, e)) return false;
+	Args a = sshArgs(t);
+	a.insert(a.end(), { "-O", "check", "--", t.host });
+	return runOnce(a, o, NULL, true, NULL) == 0;
+}
+
+// Nimmt die gemeinsame Verbindung nichts mehr an, öffnet ssh ohne Rückfrage
+// eine eigene, und die scheitert mangels Kennwort ("Permission denied"). Der
+// Befehl lief dann noch nicht und darf wiederholt werden. Meist sind nur gerade
+// alle Sitzungen belegt: sshd erlaubt 10 je Verbindung (MaxSessions).
+// lost(): die Verbindung ist wirklich weg.
+inline const char* lostText() { return "Die Verbindung mit dem Server ist abgebrochen."; }
+inline bool lost(const std::string& error) { return error.find(lostText()) != std::string::npos; }
+inline int run(const Args& args, std::string& out, std::string* err = NULL, bool direct = false, const std::string* input = NULL) {
+	if (direct || !active()) return runOnce(args, out, err, direct, input);
+	for (int i = 0; ; i++) {
+		std::string o, e;
+		const int rc = runOnce(args, o, &e, false, input);
+		auto has = [&](const char* s) { return e.find(s) != std::string::npos; };
+		const bool never = rc == 255 && o.empty() && (has("Permission denied (") || has("ession open refused") || has("mux_client_") || has("Host key verification failed") || has("Connection refused") || has("Connection timed out") || has("No route to host") || has("Could not resolve") || has("Connection closed by") || has("Connection reset by"));
+		if (never && i < 12 && connected()) { usleep(250000 + 100000 * i); continue; }
+		out += o;
+		if (err) *err += never && !connected() ? std::string(lostText()) : e;
+		return rc;
+	}
 }
 
 inline bool readFile(const std::string& path, std::string& out) {
