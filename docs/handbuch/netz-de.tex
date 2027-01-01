@@ -601,9 +601,13 @@ Die Vertrauensstellung zwischen dieser Arbeitsstation und der primären Domäne 
 \begin{firma}{Claras Angebote}
 Clara schreibt ein Angebot, Erik ändert es im Zug, David sucht die richtige Fassung in vierzehn E-Mails. Ab heute gibt es eine Datei an einem Ort.
 \end{firma}
-Der Ort ist \prog{srv2}. Mit nur einem Server nehmen Sie \prog{srv1} und überspringen den ersten Abschnitt.
+Der Ort ist \prog{srv2}.
+\begin{hinweis}
+\textbf{Nur ein Server?} Dann überspringen Sie Abschnitt~\ref{sec:dateiserver} und lesen in diesem Kapitel überall \prog{srv1} statt \prog{srv2}, auch in Pfaden wie \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb}. Alles andere bleibt gleich.
+\end{hinweis}
+Alle Befehle und Programme dieses Kapitels laufen auf dem Dateiserver, angemeldet mit Ihrem Debian-Benutzer. Nur \prog{dsadmin} läuft auf \prog{srv1}.
 
-\section{Den Dateiserver vorbereiten}
+\section{Den Dateiserver vorbereiten}\label{sec:dateiserver}
 \begin{enumerate}
 \item Debian und die ice2k-Pakete installieren, Name \prog{srv2}, feste Adresse \prog{192.168.1.11}, DNS-Server \prog{192.168.1.10}.
 \item Der Domäne beitreten wie in Abschnitt~\ref{sec:linuxclient}, dazu \prog{sudo apt install samba acl}.
@@ -611,26 +615,56 @@ Der Ort ist \prog{srv2}. Mit nur einem Server nehmen Sie \prog{srv1} und übersp
 \item \textbf{Testen:} \prog{getent group 'FIRMA\textbackslash Vertrieb'} muss die Gruppe zeigen. Erst dann lassen sich Rechte vergeben.
 \end{enumerate}
 
-\section{Ordner und Rechte}
-Unter Windows gibt es Freigabe- und Dateirechte. Hier entscheiden die Dateirechte des Ordners unter Linux. Die Freigabe selbst kennt nur \ui{Schreibgeschützt}. Domänengruppen lassen sich wie lokale verwenden.
+\section{Ordner und Rechte}\label{sec:freigabe}
+Ein gemeinsamer Ordner entsteht in drei Schritten: Ordner anlegen, Rechte vergeben, freigeben. Die ersten beiden erledigen Sie im Terminal, den dritten in der Computerverwaltung.
 
-Ein Ordner für die Abteilung Vertrieb:
+Unter Windows gibt es Freigabe- und Dateirechte. Hier entscheiden die Dateirechte des Ordners unter Linux. Die Freigabe selbst kennt nur \ui{Schreibgeschützt}.
+
+\subsection*{Schritt 1 und 2: Ordner und Rechte}
+Terminal öffnen (\ui{Start\then Ausführen...}, \prog{cmd}) und für die Abteilung Vertrieb eingeben. Das Paket \prog{acl} bringt \prog{setfacl} mit.
 \begin{lstlisting}
+sudo apt install acl
 sudo mkdir -p /srv/daten/vertrieb
 sudo chmod 770 /srv/daten/vertrieb
 sudo setfacl -m  'g:FIRMA\Vertrieb:rwx' \
              -m  'd:g:FIRMA\Vertrieb:rwx,d:o::---' /srv/daten/vertrieb
 \end{lstlisting}
-Der erste Eintrag gilt für den Ordner, die mit \prog{d:} beginnenden vererben sich auf alles, was darin entsteht. Wer nicht zur Gruppe gehört, kommt nicht hinein. Das Paket heißt \prog{acl}.
+\prog{FIRMA\textbackslash Vertrieb} ist die \emph{Gruppe} aus Abschnitt 7.3, nicht die OU. Der erste Eintrag gilt für den Ordner, die mit \prog{d:} beginnenden vererben sich auf alles, was darin entsteht. Wer nicht zur Gruppe gehört, kommt nicht hinein.
 
-Danach freigeben: \menuweg{Computerverwaltung} (\prog{compmgmt}), \ui{Freigegebene Ordner\then Freigaben}, \ui{Neue Dateifreigabe...}: Ordner \file{/srv/daten/vertrieb}, Name \prog{Vertrieb}. Benutzer erreichen ihn als \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb}.
-\bild[0.5]{cm-neu}{Neue Freigabe}
+\textbf{Testen:} \prog{sudo getfacl /srv/daten/vertrieb} muss eine Zeile mit \prog{vertrieb:rwx} zeigen. Meldet \prog{setfacl} \emph{Invalid argument}, kennt der Server die Gruppe nicht: Schreibweise prüfen, dann \prog{getent group 'FIRMA\textbackslash Vertrieb'}.
+
+\subsection*{Schritt 3: Freigeben}
+\begin{enumerate}
+\item \menuweg{Computerverwaltung} öffnen (\prog{compmgmt}).
+\item Links den Baum aufklappen: \ui{Computerverwaltung (Lokal)\then System\then Freigegebene Ordner\then Freigaben}.
+\item \textbf{Rechtsklick} auf \ui{Freigaben}\then \ui{Neue Dateifreigabe...}
+\shot[0.66]{cm-freimenue}{Rechtsklick auf Freigaben}
+\item Im Fenster \ui{Neue Freigabe} ausfüllen:
+\begin{tab}{L{40mm}L{48mm}L{50mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
+\ui{Ordnerpfad} & \file{/srv/daten/vertrieb} & der Ordner von oben. Eintippen, denn \ui{Durchsuchen...} zeigt nur Ordner, die Ihr Debian-Benutzer sehen darf. \\
+\ui{Freigabename} & \prog{Vertrieb} & unter diesem Namen sehen ihn die Benutzer \\
+\ui{Beschreibung} & \prog{Angebote und Preislisten} & freiwillig \\
+\ui{Schreibgeschützt} & leer lassen & sonst kann niemand speichern \\
+\end{tab}
+\shot[0.5]{cm-neu-vertrieb}{So sieht das ausgefüllte Fenster aus}
+\item \ui{Erstellen}. Es erscheint \emph{Die Freigabe \glqq Vertrieb\grqq{} wurde erfolgreich erstellt.} \ui{OK}.
+\item Das Fenster bleibt für die nächste Freigabe offen. Sind Sie fertig, \ui{Schließen}.
+\end{enumerate}
+Die Freigabe steht jetzt rechts in der Liste. Bei Paketen vor dem 1.1.2027, 14:20~Uhr fehlt sie dort zunächst: Rechtsklick auf \ui{Freigaben}\then \ui{Aktualisieren}.
 \bild[0.8]{cm-freigaben}{Die Freigaben von Berg \& Kurz}
+
+\subsection*{Testen}
+An einem Windows-Computer der Domäne als Clara anmelden, \key{Windows}+\key{R} drücken, \prog{\textbackslash\textbackslash srv2\textbackslash Vertrieb} eingeben. \textbf{Prüfen Sie immer beide Seiten:} Clara muss eine Datei anlegen können. Georg, der nicht zum Vertrieb gehört, muss \emph{Zugriff verweigert} sehen.
+
+Noch kein Windows-Computer in der Domäne? Dann geht es auf dem Server, auch mit \prog{gholt} statt \prog{cberg}:
+\begin{lstlisting}
+sudo apt install smbclient
+smbclient //srv2/Vertrieb -U 'FIRMA\cberg' -c 'mkdir Test; ls'
+\end{lstlisting}
+Gefragt wird nach dem Kennwort des Domänenbenutzers. Bei Clara erscheint der Ordner \prog{Test}, bei Georg \prog{NT\_STATUS\_ACCESS\_DENIED}. Kommt \prog{NT\_STATUS\_PASSWORD\_MUST\_CHANGE}, muss sich der Benutzer erst einmal an Windows anmelden und sein Startkennwort ändern.
 \begin{hinweis}
 Eine neue Gruppenmitgliedschaft wirkt erst nach dem nächsten Anmelden am Client.
 \end{hinweis}
-\textbf{Testen Sie immer beide Seiten:} Clara muss eine Datei anlegen können. Georg, der nicht zum Vertrieb gehört, muss \emph{Zugriff verweigert} sehen.
-
 \subsection*{Übliche Fälle zum Abschreiben}
 \begin{longtab}{L{46mm}L{100mm}}{\textbf{Ziel} & \textbf{Rechte (statt Vertrieb Ihre Gruppe)}}
 Gruppe schreibt, sonst niemand & \prog{setfacl -m 'g:FIRMA\textbackslash Vertrieb:rwx,d:g:FIRMA\textbackslash Vertrieb:rwx'} \\\addlinespace
@@ -645,22 +679,41 @@ Was gerade gilt, zeigt \prog{getfacl /srv/daten/vertrieb}. Für vorhandene Datei
 Wenige. Bewährt hat sich eine je Abteilung, eine für alle und eine für die Software. Unterordner mit abweichenden Rechten verwirren: Lieber eine zweite Freigabe als eine Ausnahme in der dritten Ebene.
 
 \section{Basisordner}\label{sec:basisordner}
-Ein eigener Ordner je Benutzer auf dem Server, der gesichert wird:
+Jeder Benutzer bekommt einen eigenen Ordner auf dem Server, den nur er sieht und der gesichert wird. Unter Windows erscheint er als Laufwerk \prog{H:}.
+
+\subsection*{Einmalig: der Oberordner}
 \begin{enumerate}
-\item Oberordner einmal anlegen. Jeder darf darin einen Ordner erstellen, hineinsehen kann nur der Besitzer:
+\item Im Terminal anlegen:
 \begin{lstlisting}
 sudo mkdir -p /srv/daten/benutzer
 sudo chgrp 'FIRMA\Domain Users' /srv/daten/benutzer
 sudo chmod 1770 /srv/daten/benutzer
 sudo setfacl -d -m u::rwx,g::---,o::--- /srv/daten/benutzer
 \end{lstlisting}
-\item Als \prog{Benutzer\$} freigeben. Das Dollarzeichen blendet die Freigabe in der Netzwerkumgebung aus.
-\item Für jeden Benutzer den Ordner anlegen:
+\item In der Computerverwaltung (\prog{compmgmt}) freigeben, derselbe Weg wie in Abschnitt~\ref{sec:freigabe}: \ui{Computerverwaltung (Lokal)\then System\then Freigegebene Ordner}, \textbf{Rechtsklick} auf \ui{Freigaben}\then \ui{Neue Dateifreigabe...}
+\begin{tab}{L{40mm}L{48mm}L{50mm}}{\textbf{Feld} & \textbf{Eingabe} & \textbf{Bedeutung}}
+\ui{Ordnerpfad} & \file{/srv/daten/benutzer} & der Oberordner, nicht der eines Benutzers \\
+\ui{Freigabename} & \prog{Benutzer\$} & mit Dollarzeichen am Ende: So taucht die Freigabe in der Netzwerkumgebung nicht auf. \\
+\ui{Schreibgeschützt} & leer lassen & \\
+\end{tab}
+\shot[0.5]{cm-neu-benutzer}{Freigabe für die Basisordner}
+\ui{Erstellen}, \ui{OK}, \ui{Schließen}.
+\end{enumerate}
+
+\subsection*{Für jeden Benutzer}
+\begin{enumerate}
+\item Seinen Ordner im Terminal anlegen, hier für Clara:
 \begin{lstlisting}
 sudo install -d -o 'FIRMA\cberg' -m 700 /srv/daten/benutzer/cberg
 \end{lstlisting}
-\item In \prog{dsadmin}, \ui{Eigenschaften\then Profil}, unter \ui{Basisordner} \ui{Verbinden von} wählen: Laufwerk \prog{H:}, \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}.
+\item Auf \prog{srv1} \menuweg{Active Directory-Benutzer und -Computer} öffnen (\prog{dsadmin}). Links \ui{FIRMA.EXAMPLE\then Firma\then Benutzer\then Vertrieb} anklicken, rechts Doppelklick auf \prog{Clara Berg}.
+\item Reiter \ui{Profil}. Unten im Rahmen \ui{Basisordner} den Punkt \ui{Verbinden von} wählen, daneben \prog{H:}.
+\item In das Feld \ui{mit} eintragen: \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}. \ui{OK}.
+\shot[0.55]{ad-profil-basis}{Reiter Profil: Laufwerk H: für Clara}
 \end{enumerate}
+\textbf{Testen:} Clara meldet sich am Windows-Computer ab und wieder an. Im Explorer steht jetzt \prog{H:}, sie kann dort speichern. Meldet sich Erik an und öffnet \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash cberg}, sieht er \emph{Zugriff verweigert}.
+
+Fehlt \prog{H:}, stimmt meist der Servername im Feld \ui{mit} nicht oder der Ordner aus dem ersten Schritt fehlt.
 
 \section{Laufwerke verbinden}\label{sec:laufwerke}
 Ein Anmeldeskript verbindet die Ordner der Abteilung. Speichern Sie es als \file{laufwerke.bat}:
