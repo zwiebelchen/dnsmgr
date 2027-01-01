@@ -10,6 +10,20 @@ Windows Server bringt den Hyper-V-Manager seit 2008 mit; hier gibt es ihn in jed
 
 Links stehen mehrere Server nebeneinander. Klicken Sie \ui{Hyper-V-Manager} an und wählen Sie rechts \ui{Verbindung mit dem Server herstellen...}. Fehlt die Virtualisierung auf einem Server, bietet das Programm die Installation an.
 
+\subsection*{Das Fenster}
+\shot[0.95]{hvm-haupt}{Links die Server, in der Mitte die virtuellen Computer, rechts die Befehle}
+\begin{longtab}{L{44mm}L{104mm}}{\textbf{Bereich} & \textbf{Was Sie dort tun}}
+links: Server & Anklicken zeigt die virtuellen Computer dieses Servers. \\\addlinespace
+\ui{Virtuelle Computer} & Anklicken wählt einen aus; mit gedrückter \key{Strg}-Taste mehrere. \textbf{Doppelklick} auf die Zeile öffnet seinen Bildschirm, wie \ui{Verbinden...} Die Liste erneuert sich alle drei Sekunden. \\\addlinespace
+\ui{Snapshots} & die Snapshots des gewählten Computers als Baum \\\addlinespace
+unten: Name des Computers & Vorschau seines Bildschirms, Phase, Knoten und Notizen. Das Bild erneuert sich alle zwölf Sekunden; \textbf{Doppelklick} auf das Bild verbindet ebenfalls. \\\addlinespace
+\ui{Aktionen} & oben Befehle für den Server, darunter für den gewählten Computer. Dieselben stehen im Menü \ui{Aktion} und im Menü der rechten Maustaste. \\
+\end{longtab}
+Steht neben dem Bild \ui{Vorschau: nur bei laufendem Computer}, ist er aus. \ui{Vorschau: nicht möglich} nennt dahinter den Grund; meist hat der Computer eine serielle Konsole statt einer Grafikkarte (\ui{Einstellungen...}, links \ui{Anzeige}).
+
+Im Verbindungsfenster zeigt jeder Knopf der Symbolleiste seinen Namen, wenn der Mauszeiger kurz darauf stehen bleibt.
+\shot[0.72]{hvm-tipp}{Kurzhinweis in der Symbolleiste des Verbindungsfensters}
+
 \subsection*{Virtuellen Computer anlegen}
 \begin{enumerate}
 \item Rechts \ui{Neu\then Virtueller Computer...}.
@@ -81,37 +95,50 @@ Ein Cluster braucht eine Festplatte, die mehrere Server zugleich sehen. Der ausf
 \begin{achtung}
 Auf eine gemeinsame Festplatte gehört ein \emph{Clusterdateisystem}, hier OCFS2. NTFS, ext4, XFS oder btrfs gehen kaputt, sobald zwei Computer sie einhängen, auch wenn nur einer schreibt. Formatieren Sie die Platte deshalb nicht von Hand.
 \end{achtung}
-\textbf{Vorher:}
+Sie können mit \textbf{einem} Computer anfangen und jederzeit weitere anhängen. Das Beispiel legt die Platte bei \prog{datei1} an und hängt sie danach an \prog{datei2}.
+
+\textbf{Wo laufen die Computer?}
 \begin{itemize}
-\item Die virtuellen Computer gibt es schon, und sie sind \textbf{ausgeschaltet}. Für den Dateiservercluster sind es eigene Server, nie der Domänencontroller.
-\item Bei mehreren Proxmox-Knoten liegen sie auf \emph{verschiedenen} Knoten. Dann brauchen Sie Speicher, den alle Knoten sehen, etwa LVM auf dem SAN. In Proxmox muss dort unter \emph{Datacenter\then Storage} der Haken \emph{Shared} gesetzt sein.
-\item Mit nur einem Knoten geht es auch, zum Ausprobieren. Fällt er aus, sind beide weg.
+\item \textbf{Ein Proxmox-Server:} Jeder Speicher ist geeignet, auch \prog{local}. Fällt der Server aus, sind alle Computer weg; zum Ausprobieren genügt es.
+\item \textbf{Mehrere Proxmox-Knoten:} Legen Sie die Computer auf \emph{verschiedene} Knoten. Dann brauchen Sie Speicher, den alle Knoten sehen, etwa LVM auf dem SAN. In Proxmox muss dort unter \emph{Datacenter\then Storage} der Haken \emph{Shared} gesetzt sein.
+\item Nehmen Sie für den Dateiservercluster eigene Server, nie den Domänencontroller.
 \end{itemize}
-\textbf{Schritt für Schritt:}
+
+\textbf{Teil 1: Die Platte beim ersten Computer anlegen}
 \begin{enumerate}
 \item Auf \prog{srv1} \menuweg{Hyper-V-Manager} öffnen (\prog{hvmgr}). Links den Server anklicken, auf dem die virtuellen Computer laufen, etwa \ui{PROXMOX}. Steht er nicht da: links \ui{Hyper-V-Manager} anklicken, rechts \ui{Verbindung mit dem Server herstellen...}
-\item In der Liste \ui{Virtuelle Computer} den ersten anklicken, hier \prog{datei1}. Mit gedrückter \key{Strg}-Taste den zweiten anklicken, \prog{datei2}. Beide sind jetzt blau. Läuft einer noch: rechts \ui{Herunterfahren...} und warten, bis unter \ui{Phase} \ui{Aus} steht.
-\item Rechts unter \ui{Aktionen} auf \ui{Gemeinsame Festplatte...} klicken.
-\shot[0.88]{hvsd-liste}{Zwei Computer markiert, rechts unten Gemeinsame Festplatte}
+\item In der Liste \ui{Virtuelle Computer} auf \prog{datei1} klicken, rechts unter \ui{Aktionen} auf \ui{Einstellungen...}
+\item Links \ui{Hardware hinzufügen} anklicken, rechts \ui{Festplatte} markieren, \ui{Hinzufügen}. Links erscheint die neue Platte, etwa \ui{Festplatte scsi2 (neu, 32G)}.
+\item Rechts bei \ui{Speicher} den Speicher wählen, bei \ui{Größe} zum Beispiel \prog{100} eintragen.
+\item Den Haken \ui{Von mehreren virtuellen Computern benutzen (gemeinsame Festplatte)} setzen. \ui{Anschluss} und \ui{Format} stellen sich auf SCSI und raw und werden grau, denn nur so geht es. Darunter steht, ob der Speicher allen Knoten gehört oder nur diesem.
+\shot[0.72]{hvm-geteilt}{Neue Festplatte, die später weitere Computer mitbenutzen}
+\item \ui{OK}. Links steht jetzt \ui{Gemeinsame Festplatte scsi2 (100G)}.
+\item Läuft \prog{datei1} gerade: rechts \ui{Herunterfahren...}, warten, bis unter \ui{Phase} \ui{Aus} steht, dann \ui{Starten}. Ein Neustart \emph{im} Gast genügt nicht, denn die Erlaubnis zum Teilen liest QEMU nur beim Einschalten.
+\end{enumerate}
+
+\textbf{Teil 2: Einen weiteren Computer anhängen}
+\begin{enumerate}
+\item Im Hyper-V-Manager in der Liste auf \prog{datei2} klicken, rechts unter \ui{Aktionen} auf \ui{Gemeinsame Festplatte...} Der Assistent öffnet sich.
 \item Seite \ui{Vorbemerkungen}: lesen, \ui{Weiter}.
-\item Seite \ui{Virtuelle Computer}: Die markierten sind schon angehakt. Hier können Sie weitere dazunehmen. \ui{Weiter}. Liegen zwei auf demselben Knoten, fragt der Assistent nach.
-\shot[0.72]{hvsd-computer}{Wer bekommt die Festplatte?}
-\item Seite \ui{Festplatte}: \ui{Neue Festplatte anlegen} lassen, bei \ui{Speicher} den gemeinsamen Speicher wählen, hier \prog{san}, bei \ui{Größe} \prog{100}. \ui{Weiter}.
-\shot[0.72]{hvsd-platte}{Angeboten wird nur Speicher, den alle beteiligten Knoten sehen}
-\begin{longtab}{L{52mm}L{96mm}}{\textbf{Auswahl} & \textbf{Wann?}}
-\ui{Neue Festplatte anlegen} & der Normalfall \\\addlinespace
-\ui{Vorhandene Festplatte eines dieser virtuellen Computer} & ein dritter Server soll an eine Platte, die schon gemeinsam ist. Die Platten mit dem Betriebssystem stehen absichtlich nicht in der Liste. \\\addlinespace
+\item Seite \ui{Virtuelle Computer}: \prog{datei2} ist schon angehakt. \ui{Weiter}.
+\shot[0.72]{hvsd-computer}{Nur der Computer, der die Platte zusätzlich bekommt}
+\item Seite \ui{Festplatte}: \ui{Vorhandene gemeinsame Festplatte, oder eine Festplatte der gewählten Computer} anklicken. In der Liste darunter steht die Platte von \prog{datei1} mit dem Zusatz \ui{(schon gemeinsam)}. Auswählen, \ui{Weiter}.
+\shot[0.72]{hvsd-vorhanden}{Die Platte aus Teil 1 steht zur Auswahl}
+\item Seite \ui{Zusammenfassung}: prüfen, \ui{Fertig stellen}, die Meldung mit \ui{OK} schließen.
+\shot[0.72]{hvsd-fertig}{Die Seriennummer ist bei allen gleich. Daran erkennt der Cluster-Assistent die Platte.}
+\item \prog{datei2} einschalten: in der Liste anklicken, rechts \ui{Starten}. Für einen dritten Computer wiederholen Sie Teil 2.
+\end{enumerate}
+\textbf{Testen:} \prog{datei2} in der Liste anklicken, rechts \ui{Einstellungen...} Links steht \ui{Gemeinsame Festplatte ...} Im Betriebssystem \emph{beider} Server zeigt \prog{lsblk -o NAME,SIZE,SERIAL} dieselbe Seriennummer, die mit \prog{shared-} beginnt.
+
+\textbf{Alles in einem Durchgang:} Markieren Sie beide Computer (den zweiten mit gedrückter \key{Strg}-Taste), und starten Sie \ui{Gemeinsame Festplatte...} Auf der Seite \ui{Festplatte} bleibt \ui{Neue Festplatte anlegen} gewählt. Die drei Möglichkeiten dort:
+\shot[0.72]{hvsd-platte}{Neu anlegen, eine vorhandene nehmen oder eine LUN des SAN}
+\begin{longtab}{L{58mm}L{90mm}}{\textbf{Auswahl} & \textbf{Wann?}}
+\ui{Neue Festplatte anlegen} & es gibt die Platte noch nicht \\\addlinespace
+\ui{Vorhandene gemeinsame Festplatte, oder eine Festplatte der gewählten Computer} & ein weiterer Computer soll an eine Platte, die schon gemeinsam ist. Außerdem stehen hier die Platten der angehakten Computer im Format raw; die mit dem Betriebssystem fehlen absichtlich. \\\addlinespace
 \ui{LUN oder Festplatte des Servers direkt verwenden} & das SAN stellt eine eigene LUN nur für den Cluster bereit. Aufgeführt sind nur ganze, leere LUNs und solche mit OCFS2, die alle Knoten sehen. \\
 \end{longtab}
-\item Seite \ui{Zusammenfassung}: prüfen, \ui{Fertig stellen}.
-\shot[0.72]{hvsd-fertig}{Die Seriennummer ist bei allen gleich. Daran erkennt der Cluster-Assistent die Platte.}
-\item Die Meldung nennt das Volume, etwa \prog{san:vm-101-disk-1}. \ui{OK}. Dann beide Computer starten: markieren, rechts \ui{Starten}.
-\end{enumerate}
-\textbf{Testen:} \prog{datei1} in der Liste anklicken, rechts \ui{Einstellungen...} Links steht jetzt \ui{Gemeinsame Festplatte scsi1 (100G)}. Im Betriebssystem \emph{beider} Server zeigt \prog{lsblk -o NAME,SIZE,SERIAL} dieselbe Seriennummer, die mit \prog{shared-} beginnt.
-\shot[0.72]{hvsd-einst}{Dieselbe Platte in den Einstellungen}
 
-\textbf{Anderer Weg zum Assistenten:} In den \ui{Einstellungen...} eines virtuellen Computers links \ui{Hardware hinzufügen}, rechts \ui{Gemeinsame Festplatte für mehrere Computer}, \ui{Hinzufügen}.
-\shot[0.72]{hvsd-hardware}{Gemeinsame Festplatte unter Hardware hinzufügen}
+\textbf{Eine Platte, die es schon gibt, zur gemeinsamen machen:} \ui{Einstellungen...}, links die Platte anklicken, rechts den Haken \ui{Von mehreren virtuellen Computern benutzen} setzen, \ui{OK}. Ist der Haken grau, steht der Grund dahinter. Bei \ui{erst im Format raw} klicken Sie zuerst auf \ui{In raw umwandeln...} (Seite~\pageref{sec:plattenformat}).
 
 \begin{longtab}{L{62mm}L{86mm}}{\textbf{Gut zu wissen} & }
 Sichern & Die Sicherung von Proxmox lässt diese Platte aus. Sichern Sie die Dateien darauf aus einem der Server heraus (Kapitel~\ref{ch:sicherung}). \\\addlinespace
@@ -121,9 +148,9 @@ Platte wieder abhängen & Computer ausschalten, \ui{Einstellungen...}, links \ui
 QEMU/KVM statt Proxmox & derselbe Assistent. Statt \ui{Speicher} geben Sie eine \ui{Datei} an, etwa \file{/var/lib/libvirt/images/gemeinsam.raw}. \\
 \end{longtab}
 \begin{longtab}{L{62mm}L{86mm}}{\textbf{Meldung} & \textbf{Lösung}}
-\ui{Schalten Sie diese virtuellen Computer zuerst aus} & rechts \ui{Herunterfahren...}, warten, \ui{Weiter} \\\addlinespace
+\ui{Diese Festplatte liegt auf einem Speicher, den nicht alle beteiligten Knoten haben} & Die Platte liegt auf lokalem Speicher, und der neue Computer läuft auf einem anderen Knoten. Die Platte mit \ui{Im Cluster verschieben...} auf gemeinsamen Speicher legen oder den Computer auf denselben Knoten holen. \\\addlinespace
 \ui{Kein Speicher ist auf allen Knoten verfügbar} & lokaler Speicher (\prog{local-lvm}) heißt auf jedem Knoten gleich und ist doch überall ein anderer. Gemeinsamen Speicher einrichten oder beide Computer auf einen Knoten legen. \\\addlinespace
-Beim Starten: \emph{Failed to get "write" lock} & Die Platte wurde von Hand angehängt. Auf demselben Knoten fehlt dann die Erlaubnis zum Teilen. Den Assistenten mit \ui{Vorhandene Festplatte ...} noch einmal durchlaufen. \\
+Beim Starten: \emph{Failed to get "write" lock} & Ein Computer läuft noch ohne die Erlaubnis zum Teilen. Alle, die die Platte haben, herunterfahren und wieder einschalten. Hilft das nicht, in den \ui{Einstellungen...} prüfen, ob bei allen der Haken \ui{Von mehreren virtuellen Computern benutzen} gesetzt ist. \\
 \end{longtab}
 \textbf{Dasselbe im Terminal} des Proxmox-Knotens, für die Computer 101 und 102:
 \begin{lstlisting}
@@ -134,8 +161,82 @@ qm set 101 --args "-global scsi-hd.share-rw=on"
 qm set 102 --args "-global scsi-hd.share-rw=on"
 \end{lstlisting}
 
-\subsection*{Festplatten, Export}
-\ui{Datenträger bearbeiten...} komprimiert, vergrößert und wandelt um, auch von und nach VHDX und VMDK. \ui{Exportieren...} kopiert einen ausgeschalteten Computer in einen Ordner, \ui{Virtuellen Computer importieren...} holt ihn zurück oder auf einen anderen Server.
+\subsection*{Festplatte hinzufügen (Proxmox)}
+\begin{enumerate}
+\item \menuweg{Hyper-V-Manager}, links den Server, in der Mitte den virtuellen Computer anklicken, rechts \ui{Einstellungen...}
+\item Links \ui{Hardware hinzufügen}, rechts \ui{Festplatte} markieren, \ui{Hinzufügen}.
+\item Rechts die Felder ausfüllen, \ui{OK}. Das geht auch im Betrieb.
+\shot[0.72]{hvm-neueplatte}{Eine neue Festplatte mit allen Angaben}
+\end{enumerate}
+\begin{longtab}{L{26mm}L{122mm}}{\textbf{Feld} & \textbf{Was eintragen?}}
+\ui{Speicher} & wo die Platte liegt. In Klammern stehen Art und freier Platz. \\\addlinespace
+\ui{Größe} & in GB \\\addlinespace
+\ui{Anschluss} & \ui{SCSI} für Linux und für Windows mit den Treibern der CD \emph{virtio-win}. \ui{SATA} für Windows ohne diese Treiber, \ui{IDE} für Windows 2000 und XP. \\\addlinespace
+\ui{Format} & \ui{qcow2} wächst mit dem Inhalt und kann Snapshots: der Normalfall. \ui{raw} ist etwas schneller, kann auf einem Verzeichnis aber keine Snapshots und ist Pflicht für gemeinsame Festplatten. Wählen können Sie nur bei Speicher, der aus Dateien besteht (\prog{dir}, \prog{nfs}, \prog{cifs}). LVM, ZFS und Ceph speichern immer raw. \\\addlinespace
+\ui{Von mehreren virtuellen Computern benutzen} & nur für Cluster, siehe Seite~\pageref{sec:sharedisk} \\
+\end{longtab}
+\textbf{Testen:} Der Gast zeigt eine neue, leere Platte: unter Windows in der \ui{Datenträgerverwaltung}, unter Linux mit \prog{lsblk}.
+
+\subsection*{Format ändern: qcow2 und raw}\label{sec:plattenformat}
+\begin{enumerate}
+\item In der Liste den virtuellen Computer anklicken, rechts \ui{Einstellungen...}, links die Festplatte anklicken, etwa \ui{Festplatte scsi1 (32G)}.
+\item Rechts steht das jetzige Format. \ui{In raw umwandeln...} anklicken, die Frage mit \ui{Ja} beantworten.
+\shot[0.72]{hvm-format}{Der Knopf zum Umwandeln steht neben dem Format}
+\item Warten, bis das Fenster mit dem Balken verschwindet. Bei 100~GB dauert das einige Minuten.
+\end{enumerate}
+\textbf{Testen:} Der Name der Platte endet jetzt auf \prog{.raw}. Der Inhalt ist derselbe. Solange kopiert wird, braucht der Speicher Platz für beide Fassungen; hat der Computer Snapshots, löschen Sie diese vorher. Bei QEMU/KVM wandelt \ui{Datenträger bearbeiten...}, \ui{Konvertieren} um.
+
+\subsection*{Festplatte vergrößern}
+\begin{enumerate}
+\item \ui{Einstellungen...}, links die Festplatte anklicken, bei \ui{Größe} die neue Größe eintragen, \ui{OK}. Das geht bei Proxmox auch im Betrieb.
+\item Im Gast die Partition nachziehen: Windows in der \ui{Datenträgerverwaltung}, Rechtsklick auf das Volume, \ui{Volume erweitern...}; ice2k in der \ui{Datenträgerverwaltung}, Rechtsklick auf die Partition, \ui{Partition erweitern...}
+\end{enumerate}
+\textbf{Testen:} Der Gast meldet den zusätzlichen freien Platz. Bei QEMU/KVM schalten Sie den Computer aus und nehmen \ui{Datenträger bearbeiten...}, \ui{Erweitern}.
+
+\subsection*{Festplatte verkleinern}\label{sec:plattekleiner}
+Die Oberfläche von Proxmox kann das nicht, der Hyper-V-Manager schon. Beispiel: Eine Platte mit 10~GB soll auf 7~GB.
+\begin{achtung}
+Abgeschnitten wird das \emph{Ende} der Platte. Verkleinern Sie deshalb immer zuerst im Gast die Partition, und machen Sie vorher eine Sicherung. Rückgängig machen lässt sich das Verkleinern nicht.
+\end{achtung}
+\textbf{Teil 1: Platz am Ende schaffen, im Gast}
+\begin{enumerate}
+\item Windows: \ui{Start\then Ausführen}, \prog{diskmgmt.msc}. Rechtsklick auf das letzte Volume der Platte, \ui{Volume verkleinern...}, den Betrag in MB eintragen, hier \prog{4096}, \ui{Verkleinern}.
+\item ice2k: \menuweg{Computerverwaltung}, links \ui{Datenträgerverwaltung}, Rechtsklick auf die letzte Partition, \ui{Partition verkleinern...} Das Startlaufwerk und XFS gehen so nicht; starten Sie den Computer dafür von einer GParted-CD.
+\item Ganz rechts in der Zeile der Platte steht jetzt nicht zugeordneter Platz. Liegt dahinter noch eine Partition, etwa Auslagerung oder Wiederherstellung, muss auch sie weiter nach vorn oder weg.
+\item Den Gast herunterfahren.
+\end{enumerate}
+\textbf{Teil 2: Die Platte abschneiden, im Hyper-V-Manager}
+\begin{enumerate}
+\item In der Liste den Computer anklicken. Unter \ui{Phase} muss \ui{Aus} stehen. Rechts \ui{Einstellungen...}
+\item Links die Festplatte anklicken, bei \ui{Größe} \prog{7} eintragen.
+\shot[0.72]{hvm-groesse}{Die Größe lässt sich in beide Richtungen ändern}
+\item \ui{Übernehmen}. Das Programm liest die Partitionen und sagt, wo die letzte endet. Passt sie, antworten Sie mit \ui{Ja}.
+\shot[0.50]{hvm-klein-ja}{Es geht nur freier Platz verloren}
+\item Passt sie nicht, bricht es ab, und nichts hat sich geändert. Dann zurück zu Teil 1.
+\shot[0.56]{hvm-klein-nein}{Die Partition ist noch zu groß}
+\end{enumerate}
+\textbf{Testen:} Links steht die neue Größe. Computer starten, im Gast eine Datei auf der Platte öffnen.
+
+Bei GPT liegt am Ende der Platte eine Kopie der Partitionstabelle. Das Programm setzt sie an das neue Ende, von Hand ist dafür nichts zu tun. Warnt es vor \ui{keine lesbare Partitionstabelle}, liegt ein Dateisystem oder LVM direkt auf der Platte; dann kann es nicht prüfen, was verloren ginge.
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Geht nicht bei} & \textbf{Warum und was tun}}
+Computern mit Snapshots & sie brauchen die alte Größe. Erst die Snapshots löschen. \\\addlinespace
+gemeinsamen Festplatten & OCFS2 kann nur wachsen \\\addlinespace
+Ceph, iSCSI und VMDK & erst mit \ui{Im Cluster verschieben...} auf Verzeichnis, LVM oder ZFS legen \\
+\end{longtab}
+QEMU/KVM: Computer ausschalten, im Hyper-V-Manager rechts \ui{Datenträger bearbeiten...}, Datei wählen, \ui{Verkleinern}, neue Größe eintragen. Die Prüfung ist dieselbe.
+\begin{hinweis}
+Verkleinert wurde bisher an Testabbildern in qcow2 und raw, mit GPT und MBR. Auf LVM und ZFS und an einem echten Proxmox ist es noch nicht geprüft.
+\end{hinweis}
+\textbf{Dasselbe im Terminal} des Proxmox-Knotens, für eine raw-Datei des ausgeschalteten Computers 116:
+\begin{lstlisting}
+sfdisk -l /var/lib/vz/images/116/vm-116-disk-2.raw     # Ende der letzten Partition
+qemu-img resize --shrink -f raw /var/lib/vz/images/116/vm-116-disk-2.raw 7G
+sgdisk -e /var/lib/vz/images/116/vm-116-disk-2.raw     # nur bei GPT
+qm disk rescan --vmid 116
+\end{lstlisting}
+
+\subsection*{Export}
+\ui{Exportieren...} kopiert einen ausgeschalteten Computer in einen Ordner, \ui{Virtuellen Computer importieren...} holt ihn zurück oder auf einen anderen Server.
 
 \subsection*{Proxmox}
 Verbinden Sie sich mit einem Proxmox-Knoten, zeigt die Liste alle virtuellen Computer des Clusters. Fast alles geht von hier aus: neue Computer, Einstellungen, Bildschirm, Starten, Snapshots, Verschieben und Löschen. Beim \ui{Löschen...} entfernt Proxmox auch die Festplatten. Durchgereichte Geräte und Hochverfügbarkeit richten Sie in der Oberfläche von Proxmox ein.
