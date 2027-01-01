@@ -219,9 +219,14 @@ private:
 			l->appendItem("DVD-Laufwerk", NULL, ic(resico_hv_dvd));
 			l->appendItem("Netzwerkkarte", NULL, ic(resico_hv_nic));
 			l->appendItem("COM-Anschluss (serielle Konsole)", NULL, ic(resico_hv_ctrl));
+			l->appendItem("Gemeinsame Festplatte für mehrere Computer", NULL, ic(resico_hv_disk));
 			l->selectRow(0);
 			button(right, "&Hinzufügen", [=] {
 				const int k = l->currentRow();
+				if (k == 4) {
+					if (ice2kui::question(this, MBOX_OK_CANCEL, TITLE, "Eine gemeinsame Festplatte hängt an mehreren virtuellen Computern zugleich. Dafür gibt es einen\nAssistenten.\n\nDieses Fenster wird geschlossen und der Assistent geöffnet. Änderungen, die Sie hier noch nicht\nübernommen haben, gehen verloren.") == MBOX_CLICKED_OK) { g_sharedWanted = true; finish(false); }
+					return;
+				}
 				const std::string n = k == 0 ? hv::freeKey(now, "scsi") : k == 1 ? (hv::freeKey(now, "ide").empty() ? hv::freeKey(now, "sata") : hv::freeKey(now, "ide")) : hv::freeKey(now, k == 2 ? "net" : "serial");
 				if (n.empty()) { fail("Dafür ist kein Platz mehr frei."); return; }
 				if (k == 0) { if (stores.empty()) { fail("Auf diesem Knoten gibt es keinen Speicher für virtuelle Festplatten."); return; } now[n] = newDisk(stores[0], 32); later(DISK, n); }

@@ -766,7 +766,13 @@ long HvWindow::onCommand(FXObject*, FXSelector sel, void*) {
 	if (!vm()) return 1;
 	const hv::Vm v = *vm();
 	if (c == C_CONNECT) { openConnection(); return 1; }
-	if (c == C_SETTINGS) { if (vmSettings(this, h, v)) { load(true); select(selected); } return 1; }
+	if (c == C_SETTINGS) {
+		g_sharedWanted = false;
+		bool changed = vmSettings(this, h, v);
+		if (g_sharedWanted) changed = sharedDiskWizard(this, h, s->vms, { v }) || changed;
+		if (changed) { load(true); select(selected); }
+		return 1;
+	}
 	if (c == C_DELETE && !h.virt) {
 		hv::Proxmox* p = dynamic_cast<hv::Proxmox*>(s->backend.get());
 		// Mit dem Computer verschwinden seine Festplatten, auch wenn andere sie mitbenutzen

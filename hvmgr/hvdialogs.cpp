@@ -634,9 +634,15 @@ private:
 				l->appendItem("Ältere Netzwerkkarte", NULL, ic(resico_hv_nic));
 				l->appendItem("Diskettenlaufwerk", NULL, ic(resico_hv_floppy));
 			}
+			l->appendItem("Gemeinsame Festplatte für mehrere Computer", NULL, ic(resico_hv_disk));
+			const int share = l->getNumItems() - 1;
 			l->selectRow(1);
 			button(right, "&Hinzufügen", [=] {
 				const int k = l->currentRow();
+				if (k == share) {
+					if (ice2kui::question(this, MBOX_OK_CANCEL, TITLE, "Eine gemeinsame Festplatte hängt an mehreren virtuellen Computern zugleich. Dafür gibt es einen\nAssistenten.\n\nDieses Fenster wird geschlossen und der Assistent geöffnet. Änderungen, die Sie hier noch nicht\nübernommen haben, gehen verloren.") == MBOX_CLICKED_OK) { g_sharedWanted = true; finish(false); }
+					return;
+				}
 				if (k == 0) { scsiWanted = true; later(SCSI, 0); }
 				else if (k == 1 || k == 2) { hv::Nic n; n.model = k == 1 ? "virtio" : "e1000"; now.nics.push_back(n); later(NIC, (int)now.nics.size() - 1); }
 				else if (k == 3) addDisk("fdc", 0, hv::Disk::FLOPPY);

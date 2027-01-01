@@ -9,6 +9,8 @@
 
 #include <set>
 
+bool g_sharedWanted = false;
+
 static std::string number(const hv::Vm& v) { return v.id.substr(v.id.find('/') + 1); }
 
 bool sharedDiskWizard(FXWindow* owner, Host& h, const std::vector<hv::Vm>& all, const std::vector<hv::Vm>& pre) {
