@@ -86,7 +86,7 @@ Geprüft an einer Testdomäne mit Samba 4.19.
 
 \rezept{Jeder soll ein sicheres Kennwort haben, Administratoren ein längeres}
 \begin{enumerate}
-\item Für alle: \prog{secpol -{}-domain}, \ui{Kontorichtlinien}: 12 Zeichen, Sperre nach 10 Versuchen (Abschnitt~\ref{sec:kennwort}).
+\item Für alle: \prog{secpol -{}-domain}, \ui{Kontorichtlinien}: in \ui{Kennwortrichtlinien} 12 Zeichen, in \ui{Kontosperrungsrichtlinien} Sperre nach 10 Versuchen (Abschnitt~\ref{sec:kennwort}).
 \item Für Administratoren (\prog{tools=srv08}): \prog{dsadmin}, Domäne, \ui{Kennworteinstellungen...\then Neu...}: 16 Zeichen, Rangfolge 10, gilt für die Gruppe \prog{Domain Admins}.
 \item \textbf{Test:} \ui{Resultierende...} für beide Kontoarten ansehen.
 \end{enumerate}

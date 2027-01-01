@@ -432,14 +432,37 @@ Vergeben Sie Rechte nie direkt an Personen. Wechselt jemand die Abteilung, ände
 Gruppen dürfen andere Gruppen enthalten, wie bei \prog{WLAN-Benutzer}. Kommt Nele in den Vertrieb, hat sie mit \emph{einem} Eintrag auch WLAN und das Zeichenprogramm. Fragen Sie sich bei jeder Berechtigung: Würde der Nachfolger dieser Person sie auch brauchen? Dann gehört sie an eine Gruppe.
 
 \section{Kennwortregeln}\label{sec:kennwort}
-Rechtsklick auf die Domäne\then \ui{Eigenschaften\then Gruppenrichtlinie}, \ui{Default Domain Policy} bearbeiten:\\ \ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen\then Kontorichtlinien}.
-\begin{tab}{L{62mm}L{30mm}L{55mm}}{\textbf{Einstellung} & \textbf{Vorschlag} & \textbf{Grund}}
-Minimale Kennwortlänge & 12 Zeichen & Länge schützt besser als Sonderzeichen \\
-Maximales Kennwortalter & 0 (läuft nie ab) & erzwungener Wechsel führt zu Mustern wie \emph{Sommer1}, \emph{Sommer2} \\
-Kontensperrungsschwelle & 10 Versuche & bremst das Durchprobieren \\
-Kontosperrdauer & 15 Minuten & Betroffene warten statt anzurufen \\
+Diese Regeln gelten für alle Konten der Domäne. Sie stehen an zwei Stellen: die Kennwörter in \ui{Kennwortrichtlinien}, die Sperre nach Fehlversuchen in \ui{Kontosperrungsrichtlinien}.
+\begin{enumerate}
+\item In \prog{dsadmin} links Rechtsklick auf die Domäne \prog{FIRMA.EXAMPLE}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}.
+\item \ui{Default Domain Policy} markieren, Knopf \ui{Bearbeiten}. Das Fenster \ui{Gruppenrichtlinie} öffnet sich.
+\shot[0.46]{ad-gpreiter}{Default Domain Policy markieren, dann Bearbeiten}
+\item Links unter \ui{Computerkonfiguration} der Reihe nach aufklappen: \ui{Windows-Einstellungen}, \ui{Sicherheitseinstellungen}, \ui{Kontorichtlinien}. Dort den Unterpunkt \ui{Kennwortrichtlinien} anklicken. Erst jetzt erscheinen rechts die Einstellungen.
+\shot[0.84]{gp-kennwort}{Kennwortrichtlinien}
+\item Rechts Doppelklick auf eine Einstellung. Haken bei \ui{Diese Richtlinieneinstellung in der Vorlage definieren} setzen, Wert eintragen, \ui{OK}.
+\shot[0.46]{gp-laenge}{Ohne den Haken lässt sich kein Wert eintragen}
+\begin{tab}{L{62mm}L{28mm}L{50mm}}{\textbf{In Kennwortrichtlinien} & \textbf{Vorschlag} & \textbf{Grund}}
+\ui{Minimale Kennwortlänge} & 12 Zeichen & Länge schützt besser als Sonderzeichen \\
+\ui{Maximales Kennwortalter} & 0 Tage & \emph{Kennwort läuft nie ab}. Erzwungener Wechsel führt zu Mustern wie \emph{Sommer1}, \emph{Sommer2}. \\
 \end{tab}
-Das sind Vorschläge. Verlangen Verträge oder Ihre Branche andere Werte, gelten diese. Die wirksamen Werte zeigt \prog{sudo samba-tool domain passwordsettings show}.
+\item Links \ui{Kontosperrungsrichtlinien} anklicken und dort alle drei Werte genauso setzen:
+\shot[0.84]{gp-sperre}{Kontosperrungsrichtlinien}
+\begin{tab}{L{62mm}L{28mm}L{50mm}}{\textbf{In Kontosperrungsrichtlinien} & \textbf{Vorschlag} & \textbf{Grund}}
+\ui{Kontensperrungsschwelle} & 10 Versuche & bremst das Durchprobieren \\
+\ui{Kontosperrdauer} & 15 Minuten & Betroffene warten statt anzurufen \\
+\ui{Kontosperrungszähler zurücksetzen nach} & 15 Minuten & darf nicht größer sein als die Sperrdauer. Das Programm warnt davor nicht. \\
+\end{tab}
+\item Das Fenster schließen. Jeder Wert ist schon mit seinem \ui{OK} gespeichert und gilt sofort.
+\end{enumerate}
+Alles andere bleibt auf \ui{Nicht definiert}. Dafür gilt weiter, was Samba vorgibt, etwa dass Kennwörter aus verschiedenen Zeichenarten bestehen müssen. Fragt das Programm nach \ui{Administrator-Anmeldedaten}, ist wieder \prog{administrator} der Domäne gemeint.
+
+\textbf{Testen:}
+\begin{lstlisting}
+sudo samba-tool domain passwordsettings show
+\end{lstlisting}
+Dort müssen \prog{Minimum password length: 12}, \prog{Maximum password age (days): 0}, \prog{Account lockout threshold (attempts): 10} und zweimal \prog{15} bei der Sperre stehen. Vorhandene Kennwörter bleiben gültig, auch kürzere. Die neue Länge gilt, sobald jemand sein Kennwort ändert.
+
+Das sind Vorschläge. Verlangen Verträge oder Ihre Branche andere Werte, gelten diese.
 
 \section{Administratoren}
 \begin{itemize}

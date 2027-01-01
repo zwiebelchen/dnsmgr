@@ -173,11 +173,13 @@ Never grant permissions directly to people. When someone changes departments, yo
 
 \section{Password rules}\label{sec:kennwort}
 Right-click the domain\then \ui{Eigenschaften\then Gruppenrichtlinie} \en{Properties, Group Policy}, edit \ui{Default Domain Policy}:\\ \ui{Computerkonfiguration\then Windows-Einstellungen\then Sicherheitseinstellungen\then Kontorichtlinien} \en{Computer Configuration, Windows Settings, Security Settings, Account Policies}.
+Click \ui{Kennwortrichtlinien} \en{password policy} for the first two values below and \ui{Kontosperrungsrichtlinien} \en{account lockout policy} for the others.
 \begin{tab}{L{62mm}L{30mm}L{55mm}}{\textbf{Setting} & \textbf{Suggestion} & \textbf{Reason}}
 \ui{Minimale Kennwortlänge} \en{minimum password length} & 12 characters & length protects better than special characters \\
 \ui{Maximales Kennwortalter} \en{maximum password age} & 0 (never expires) & forced changes lead to patterns such as \emph{Summer1}, \emph{Summer2} \\
 \ui{Kontensperrungsschwelle} \en{lockout threshold} & 10 attempts & slows down guessing \\
 \ui{Kontosperrdauer} \en{lockout duration} & 15 minutes & users wait instead of calling \\
+\ui{Kontosperrungszähler zurücksetzen nach} \en{reset lockout counter after} & 15 minutes & must not exceed the lockout duration \\
 \end{tab}
 These are suggestions. If contracts or your industry require other values, those apply. \prog{sudo samba-tool domain passwordsettings show} displays the values in effect.
 
