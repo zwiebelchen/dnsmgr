@@ -1186,6 +1186,9 @@ Eine Vorgängerversion gibt es nur, wenn sich die Datei \emph{nach} einer Kopie 
 \item Eine \textbf{gelöschte} Datei hat kein Symbol mehr. Dann Rechtsklick auf den \emph{Ordner}, in dem sie lag\then \emph{Eigenschaften\then Vorgängerversionen}, einen Zeitpunkt \emph{öffnen} und die Datei herauskopieren.
 \end{enumerate}
 Jeder sieht in den Kopien nur, was er auch heute sehen darf.
+\begin{hinweis}
+\textbf{Den ganzen Desktop wiederherstellen} endet unter Windows 10 mit \emph{Fehler 0x80004005}, wenn er auf den Server umgeleitet ist. Die Ursache ist noch nicht geklärt. Es geht trotzdem: statt \emph{Wiederherstellen} auf \emph{Öffnen} klicken, die gesuchten Dateien kopieren und auf dem Desktop einfügen.
+\end{hinweis}
 \begin{achtung}
 Schattenkopien ersetzen keine Sicherung. Sie liegen auf derselben Platte und gehen mit ihr verloren (Kapitel~\ref{ch:sicherung}).
 \end{achtung}
@@ -1550,7 +1553,7 @@ Alternative im Terminal, danach freigeben wie oben: \prog{sudo mkdir -p /srv/sof
 \item Einen Computer aus der OU \prog{Computer} neu starten, \emph{nicht} nur abmelden. Mit einem einzigen anfangen.
 \item Vor der Anmeldung meldet Windows kurz, dass verwaltete Software installiert wird.
 \item Anmelden. Im Startmenü steht 7-Zip.
-\item Noch nicht da? Ein zweites Mal neu starten. Windows wartet beim ersten Start oft nicht auf das Netz und merkt sich die Installation für den nächsten. Dauerhaft abstellen lässt sich das mit der Richtlinie \ui{Beim Neustart des Computers und bei der Anmeldung immer auf das Netzwerk warten}, zu finden unter \ui{Computerkonfiguration\then Administrative Vorlagen}.
+\item Noch nicht da? Ein zweites Mal neu starten. Windows wartet beim ersten Start oft nicht auf das Netz und merkt sich die Installation für den nächsten. Dauerhaft abstellen lässt sich das mit der Richtlinie \ui{Beim Start und bei der Anmeldung auf das Netzwerk warten}, zu finden unter \ui{Computerkonfiguration\then Administrative Vorlagen\then System\then Anmelden}. Doppelklick, \ui{Aktiviert}, \ui{OK}.
 \end{enumerate}
 \begin{hinweis}
 Eintragen, Auflisten, Entfernen und der Zugriff eines Computerkontos auf das Paket sind geprüft. Die Installation auf einem echten Windows 10 steht noch aus. Testen Sie deshalb zuerst mit einem Computer.
