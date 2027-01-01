@@ -400,11 +400,22 @@ Eine OU ist der \emph{Ort}, an dem ein Konto liegt. Eine Gruppe ist eine \emph{L
 \begin{enumerate}
 \item Links Rechtsklick auf die OU \prog{Gruppen}\then \ui{Neu\then Gruppe}.
 \item \ui{Gruppenname}: \prog{Vertrieb}. \ui{Global} und \ui{Sicherheit} sind schon gewählt, die E-Mail-Adresse bleibt leer. \ui{OK}.
-\item Rechts Doppelklick auf die neue Gruppe, Reiter \ui{Mitglieder}, \ui{Hinzufügen...}
-\item Unten den Anmeldenamen eintippen, mehrere mit Semikolon: \prog{cberg}. \ui{OK}, und das Eigenschaftenfenster ebenfalls mit \ui{OK} schließen. Erst dann ist gespeichert.
+\item Rechts Rechtsklick auf die neue Gruppe\then \ui{Mitglieder hinzufügen...}
+\item Unten die Anmeldenamen eintippen, mehrere mit Semikolon: \prog{cberg;elang}. \ui{Namen überprüfen} macht daraus \emph{Clara Berg; Erik Lang}. \ui{OK}.
+\item Beim ersten Mal erscheint \ui{Administrator-Anmeldedaten}. Gemeint ist der Domänenadministrator: \prog{administrator} und das Kennwort aus dem Assistenten (Abschnitt~\ref{sec:welcheskonto}), nicht Ihr Debian-Kennwort. Bis Sie das Programm schließen, fragt es nicht noch einmal.
 \item Für jede weitere Gruppe wiederholen.
 \end{enumerate}
+\shot[0.66]{ad-grmenue}{Rechtsklick auf eine Gruppe}
+\textbf{Testen:} Doppelklick auf die Gruppe, Reiter \ui{Mitglieder}. Dort stehen alle Namen. Mit \ui{Hinzufügen...} und \ui{Entfernen} ändern Sie die Liste auch hier; gespeichert wird erst mit \ui{OK}.
 \shot[0.42]{ad-grmitglieder}{Reiter Mitglieder der Gruppe Vertrieb}
+\begin{achtung}
+\textbf{Die Richtung zählt.} Es gibt zwei ähnliche Befehle:
+\begin{itemize}
+\item \ui{Mitglieder hinzufügen...} an einer \emph{Gruppe}: Sie suchen Personen aus, die hineinkommen.
+\item \ui{Mitglieder einer Gruppe hinzufügen...} an einem \emph{Benutzer}: Sie suchen die Gruppe aus, in die er kommt. So nehmen Sie eine Person in mehrere Gruppen auf. An einer Gruppe heißt der Befehl \ui{Einer anderen Gruppe hinzufügen...} und steckt die ganze Gruppe in eine andere.
+\end{itemize}
+In Paketen vor dem 1.1.2027 hieß auch der Befehl an der Gruppe \ui{Mitglieder einer Gruppe hinzufügen...}, und \ui{Mitglieder hinzufügen...} fehlte. Nehmen Sie dort den Reiter \ui{Mitglieder}.
+\end{achtung}
 Vergeben Sie Rechte nie direkt an Personen. Wechselt jemand die Abteilung, ändern Sie dann nur die Gruppen.
 
 \bild[0.5]{ad-neugruppe}{Neue Gruppe: Global und Sicherheit sind schon gewählt}
