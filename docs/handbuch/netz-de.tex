@@ -807,10 +807,13 @@ Haben Sie das Skript später geändert, müssen Sie die neue Fassung noch einmal
 \section{Eigene Dateien auf dem Server}
 Mit der \ui{Ordnerumleitung} liegen \ui{Eigene Dateien} und \ui{Desktop} auf dem Server statt auf dem Computer. Fällt ein Gerät aus, ist nichts verloren.
 Voraussetzung sind die Basisordner aus Abschnitt~\ref{sec:basisordner}. Nehmen Sie zuerst einen Testbenutzer.
+\begin{achtung}
+\textbf{Nicht in der \ui{Default Domain Policy} einstellen.} Sie gilt für jedes Konto der Domäne, auch für \prog{Administrator} und Dienstkonten, die keinen Basisordner haben. Oben links im Fenster \ui{Gruppenrichtlinie} steht, welche Richtlinie Sie gerade bearbeiten. Dort muss der Name Ihrer eigenen stehen.
+\end{achtung}
 \begin{enumerate}
 \item In \prog{dsadmin} \textbf{Rechtsklick} auf die OU, deren Benutzer umgeleitet werden sollen, etwa \prog{Vertrieb}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}. Mit \ui{Neu} eine eigene Richtlinie \prog{Eigene Dateien auf dem Server} anlegen, markieren, \ui{Bearbeiten}.
 \item Links \ui{Benutzerkonfiguration\then Windows-Einstellungen\then Ordnerumleitung} anklicken.
-\item Rechts \textbf{Doppelklick} auf \ui{Eigene Dateien}. Ein Rechtsklick zeigt hier kein Menü.
+\item Rechts \textbf{Rechtsklick} auf \ui{Eigene Dateien}\then \ui{Eigenschaften}. Ein Doppelklick führt zum selben Fenster; bei Paketen vor dem 1.1.2027, 15~Uhr geht nur der.
 \item Bei \ui{Einstellung} \ui{Standard - Leitet alle Ordner auf den gleichen Pfad um.} wählen. Erst dann erscheint das Feld \ui{Zielordner}.
 \item \ui{Zielordner}: \prog{\textbackslash\textbackslash srv2\textbackslash Benutzer\$\textbackslash \%USERNAME\%\textbackslash Eigene Dateien}. \prog{\%USERNAME\%} genau so eintippen. Windows setzt für jeden Benutzer seinen Namen ein.
 \shot[0.55]{gp-umleitung}{Eigene Dateien umleiten}
