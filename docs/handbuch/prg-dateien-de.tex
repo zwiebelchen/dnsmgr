@@ -257,7 +257,10 @@ Eine MBR-Platte fasst nur vier Partitionen. Für mehr macht man eine davon zur e
 \shot[0.90]{dk-log}{Ein logisches Laufwerk mit btrfs im grünen Rahmen}
 \item \ui{Erweiterte Partition löschen...} erscheint beim Rechtsklick auf \ui{Freier Speicherplatz}, sobald kein logisches Laufwerk mehr darin liegt.
 \end{enumerate}
-\ui{Partition als aktiv markieren} sagt einem alten BIOS, von welcher primären Partition es starten soll. Falsch gesetzt, startet der Server nicht mehr. Ändern Sie es nur, wenn eine Anleitung es verlangt.
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf eine primäre Partition\then \ui{Partition als aktiv markieren}, \ui{Ja}.
+\end{enumerate}
+Das sagt einem alten BIOS, von welcher primären Partition es starten soll. Falsch gesetzt, startet der Server nicht mehr. Ändern Sie es nur, wenn eine Anleitung es verlangt.
 
 \subsection*{Teil 2 -- Dynamische Festplatten: über mehrere Platten, gespiegelt}
 Dynamische Festplatten gehören zusammen in eine \emph{Volumegruppe} von LVM. Ein Datenträger darf dann über mehrere Platten gehen oder doppelt vorhanden sein.
@@ -285,7 +288,7 @@ Für Dateien im Büro nehmen Sie \ui{Gespiegelter Datenträger}. In einem virtue
 \item Rechtsklick auf \ui{Nicht zugeordnet} einer der beiden, \ui{Datenträger erstellen...}, \ui{Weiter}.
 \item \ui{Gespiegelter Datenträger}, \ui{Weiter}.
 \shot[0.60]{dk-vol2}{Darunter steht, was die gewählte Art bedeutet}
-\item Links die zweite Platte anklicken, \ui{Hinzufügen >>}. Die Größe gilt je Platte, hier \prog{4096}~MB. Beim Spiegel ist das auch die nutzbare Größe. Als Namen etwa \prog{projekte}. \ui{Weiter}.
+\item Links die zweite Platte anklicken, \ui{Hinzufügen >{}>}. Die Größe gilt je Platte, hier \prog{4096}~MB. Beim Spiegel ist das auch die nutzbare Größe. Als Namen etwa \prog{projekte}. \ui{Weiter}.
 \shot[0.60]{dk-vol3}{Beide Platten stehen rechts}
 \item Ordner prüfen, \ui{Weiter}, Dateisystem wählen, \ui{Weiter}, \ui{Fertig stellen}, \ui{Ja}.
 \end{enumerate}
@@ -294,7 +297,7 @@ Für Dateien im Büro nehmen Sie \ui{Gespiegelter Datenträger}. In einem virtue
 \subsection*{Datenträger erweitern...}
 \begin{enumerate}
 \item Rechtsklick auf einen einfachen oder übergreifenden Datenträger, \ui{Datenträger erweitern...}
-\item Links die Platte anklicken, die Platz hergibt, \ui{Hinzufügen >>}. Darunter eintragen, wie viel MB dazukommen. \ui{OK}, \ui{Ja}. Das Dateisystem wächst mit, im Betrieb.
+\item Links die Platte anklicken, die Platz hergibt, \ui{Hinzufügen >{}>}. Darunter eintragen, wie viel MB dazukommen. \ui{OK}, \ui{Ja}. Das Dateisystem wächst mit, im Betrieb.
 \shot[0.58]{dk-verw}{Die Platte darf auch eine andere sein als bisher}
 \end{enumerate}
 Ist kein Platz mehr da: eine neue Platte einbauen, in dieselbe Volumegruppe umwandeln, dann erweitern. Gespiegelte, Stripeset- und RAID-5-Datenträger erweitert das Programm nicht.
@@ -318,7 +321,12 @@ Ist kein Platz mehr da: eine neue Platte einbauen, in dieselbe Volumegruppe umwa
 \end{enumerate}
 \textbf{Testen:} Nach dem Abgleich steht wieder \ui{Fehlerfrei}. Meldet das Programm \ui{Es ist keine geeignete Festplatte vorhanden}, fehlt Schritt~3, oder die neue Platte ist zu klein.
 
-\ui{Spiegelung erneut synchronisieren...} gleicht beide Kopien neu ab, wenn beide Platten noch da sind, etwa nach einem Stromausfall. Bei RAID-5 heißt derselbe Befehl \ui{Parität erneut erzeugen}.
+\subsection*{Spiegelung erneut synchronisieren..., Parität erneut erzeugen}
+Wenn beide Platten noch da sind, die Kopien aber auseinandergelaufen sein können, etwa nach einem Stromausfall:
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf den gespiegelten Datenträger\then \ui{Spiegelung erneut synchronisieren...}, \ui{Ja}. Bei einem RAID-5-Datenträger heißt der Befehl \ui{Parität erneut erzeugen}.
+\end{enumerate}
+Solange der Abgleich läuft, ist die Platte langsamer.
 
 \subsection*{Datenträger löschen..., In eine Basisfestplatte zurückkonvertieren}
 \begin{enumerate}
@@ -370,7 +378,10 @@ Partitionieren und formatieren können Sie SAN-Datenträger hier absichtlich nic
 Die Verbindung hält nur bis zum nächsten Neustart und kennt weder Anmeldung noch Verschlüsselung. Benutzen Sie dafür ein eigenes Netz.
 
 \subsection*{Speicherreplikat... (ab srv16)}
-Spiegelt ein Volume laufend auf einen zweiten Server, siehe Abschnitt~\ref{sec:replikat}.
+Spiegelt ein Volume laufend auf einen zweiten Server.
+\begin{enumerate}
+\item \ui{Vorgang\then Speicherreplikat...} Die Einrichtung auf beiden Servern steht Schritt für Schritt in Abschnitt~\ref{sec:replikat}.
+\end{enumerate}
 \begin{achtung}
 Mit echten iSCSI-, Fibre-Channel- und NVMe-Speichern ist dieser Teil noch nicht getestet. Verbinden Sie nur, was für diesen Server freigegeben ist.
 \end{achtung}
@@ -475,62 +486,111 @@ Am Client ist nichts einzurichten. \prog{\textbackslash\textbackslash firma.exam
 \begin{firma}{ein Drucker, fünf Computer}
 Der Drucker im Flur kann selbst ins Netz. Trotzdem druckt er über den Server: Dann sehen Sie alle Aufträge an einer Stelle, bestimmen, wer drucken darf, und richten ihn auf allen Computern auf einmal ein.
 \end{firma}
-\shot{printmgr}{Druckverwaltung mit zwei Druckern (Fassung ab Server 2003 R2)}
-Die Einrichtung Schritt für Schritt samt Verteilung an alle Computer steht in Kapitel~\ref{ch:drucker}.
+Einen Drucker zum ersten Mal einrichten, freigeben, auf eine Gruppe beschränken und an alle Computer verteilen: Kapitel~\ref{ch:drucker}, Klick für Klick. Hier steht, was das Programm danach kann.
 
-\subsection*{Drucker einrichten}
+\subsection*{Öffnen und zurechtfinden}
 \begin{enumerate}
-\item \ui{Neuer Drucker} doppelt anklicken.
-\item Anschluss wählen: ein gefundenes Gerät oder einen neuen TCP/IP-Anschluss.
-\begin{tab}{L{30mm}L{108mm}}{\textbf{Protokoll} & \textbf{Wann}}
-IPP, IPPS & neuere Geräte; meldet auch Papier und Toner zurück \\
-RAW (9100) & fast alle Netzwerkdrucker, einfach und schnell \\
-LPR & ältere Geräte und Druckserver \\
-\end{tab}
-\item Hersteller und Modell wählen. Neuere Netzwerkdrucker brauchen keinen eigenen Treiber: Protokoll IPP, dann \ui{Generic} und \ui{IPP Everywhere}.
-\item Namen vergeben. Er darf keine Leerzeichen enthalten, der Freigabename schon.
-\item Auf Wunsch freigeben und eine Testseite drucken.
+\item \menuweg{Drucker} (\prog{printmgr}).
+\item Mit \prog{tools=2k} und \prog{tools=srv03} öffnet sich der Ordner \ui{Drucker} mit einem Symbol je Drucker. Ein Haken am Symbol: Standarddrucker. Eine Hand: freigegeben.
+\item Ab \prog{tools=srv03r2} öffnet sich die \ui{Druckverwaltung} mit einem Baum. Die Drucker stehen unter \ui{Druckserver\then srv1 (lokal)\then Drucker}.
+\shot{printmgr}{Druckverwaltung ab Server 2003 R2}
+\item \textbf{Rechtsklick} auf einen Drucker zeigt alle Befehle. Sie heißen in beiden Ansichten gleich.
+\shot[0.62]{pr-menue}{Rechtsklick auf einen Drucker}
 \end{enumerate}
 
-\subsection*{Alle Befehle}
-\begin{longtab}{L{60mm}L{88mm}}{\textbf{Befehl} & \textbf{Wirkung}}
-\multicolumn{2}{@{}l}{\textbf{Am Drucker}} \\
-\ui{Öffnen} & Warteschlange zeigen \\
-\ui{Als Standarddrucker definieren} & Vorgabe auf diesem Server \\
-\ui{Druckeinstellungen...} & Papier, Duplex, Farbe, Fach als Vorgabe \\
-\ui{Drucker anhalten}, \ui{Druckvorgang fortsetzen} & Aufträge sammeln sich, etwa beim Papierwechsel \\
-\ui{Keine neuen Aufträge annehmen} & vor dem Austausch eines Geräts \\
-\ui{Alle Druckaufträge abbrechen} & leert die Warteschlange \\
-\ui{Testseite drucken} & prüft den Weg vom Server zum Gerät \\
-\ui{Freigabe...} & Name im Netz, zusätzlich über IPP \\
-\ui{Umbenennen}, \ui{Löschen} & nur bei leerer Warteschlange \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Eigenschaften, Register}} \\
-\ui{Allgemein}, \ui{Freigabe}, \ui{Anschlüsse} & Standort, Name im Netz, Verbindung zum Gerät \\
-\ui{Erweitert} & Treiber, Trennseiten, Verhalten bei Fehlern \\
-\ui{Sicherheitseinstellungen} & wer drucken darf \\
-\ui{Geräteeinstellungen} & zusätzliche Papierfächer, Duplexeinheit \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{An einem Auftrag}} \\
-\ui{Anhalten}, \ui{Fortsetzen}, \ui{Neu starten}, \ui{Abbrechen} & einzelnen Auftrag steuern \\
-\ui{Als Standard definieren} & Drucker, den Programme auf \emph{diesem Server} vorschlagen. Für die Clients ändert das nichts. \\
-\ui{Eigenschaften...} & Besitzer, Größe, \textbf{Priorität}: eiligen Auftrag vorziehen \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Am Server}} \\
-\ui{Servereigenschaften} & Formulare, Anschlüsse, Treiber, Optionen von CUPS \\
-\end{longtab}
-Die \ui{Druckverwaltung} ab 2003 R2 zeigt zusätzlich Filter: alle Drucker, nicht bereite, solche mit Aufträgen.
+\subsection*{In die Warteschlange sehen: Öffnen}
+\begin{enumerate}
+\item \textbf{Doppelklick} auf den Drucker. Jede Zeile ist ein Auftrag. Unten steht, wenn das Gerät etwas meldet: \ui{Papierstau}, \ui{Toner leer}, \ui{Drucker antwortet nicht}.
+\item \textbf{Rechtsklick} auf einen Auftrag:
+\begin{tab}{L{34mm}L{104mm}}{\textbf{Befehl} & \textbf{Wirkung}}
+\ui{Anhalten} & Dieser eine Auftrag wartet, die anderen laufen weiter. \\
+\ui{Fortsetzen} & Er stellt sich wieder an. \\
+\ui{Neu starten} & Er beginnt noch einmal bei Seite~1, etwa nach einem Papierstau. \\
+\ui{Abbrechen} & Er wird gelöscht. Was das Gerät schon empfangen hat, druckt es oft noch. \\
+\end{tab}
+\item \textbf{Einen eiligen Auftrag vorziehen:} \textbf{Rechtsklick}\then \ui{Eigenschaften...}, \ui{Priorität (1 bis 100)} von 50 auf \prog{90} stellen, \ui{OK}. Er rückt in der Liste nach oben.
+\shot[0.34]{pr-auftrag}{Je höher die Zahl, desto früher}
+\end{enumerate}
 
-\subsection*{Freigaben und Rechte}
-Windows-Clients verbinden sich mit \prog{\textbackslash\textbackslash srv2\textbackslash Freigabename} und verwenden ihren eigenen Druckertreiber. Gibt Samba bisher über \prog{[printers]} alle Drucker frei, schaltet das Programm das nach Rückfrage ab. Danach geben Sie jeden Drucker einzeln frei.
+\subsection*{Der Drucker braucht eine Pause}
+\begin{enumerate}
+\item \textbf{Papier oder Toner wechseln:} \textbf{Rechtsklick} auf den Drucker\then \ui{Drucker anhalten}. Alle können weiter drucken, die Aufträge sammeln sich.
+\item Danach \textbf{Rechtsklick}\then \ui{Druckvorgang fortsetzen}. Jetzt kommt alles auf einmal.
+\item \textbf{Das Gerät wird abgebaut:} \textbf{Rechtsklick}\then \ui{Keine neuen Aufträge annehmen}. Was schon wartet, wird noch gedruckt, Neues lehnt der Server ab. Zurück mit \ui{Wieder Aufträge annehmen}.
+\item \textbf{Die Warteschlange ist verstopft:} \textbf{Rechtsklick}\then \ui{Alle Druckaufträge abbrechen}, \ui{Ja}. Das löscht auch die Aufträge der anderen; fragen Sie vorher.
+\end{enumerate}
+Dieselben Befehle stehen im Fenster der Warteschlange im Menü \ui{Drucker}. Dort zeigt ein Haken vor \ui{Drucker anhalten}, dass er gerade steht.
+\shot[0.72]{pr-warte}{Der Drucker ist angehalten, zwei Aufträge warten}
 
-Zusätzlich lässt sich ein Drucker über IPP freigeben, etwa für Linux und macOS. Dafür öffnet sich der TCP-Anschluss 631.
+\subsection*{Testseite drucken}
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf den Drucker\then \ui{Testseite drucken}, \ui{OK}. Kommt ein Blatt, ist zwischen Server und Gerät alles in Ordnung.
+\end{enumerate}
 
-Unter \ui{Sicherheitseinstellungen} legen Sie fest, wer drucken darf. Gruppen beginnen mit \prog{@}, Domänenkonten stehen ohne Domäne. Über IPP nennt der Client seinen Benutzernamen selbst; dort ist die Beschränkung kein verlässlicher Schutz.
+\subsection*{Als Standarddrucker definieren}
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf den Drucker\then \ui{Als Standarddrucker definieren}. Im Menü \ui{Drucker} der Warteschlange heißt derselbe Befehl \ui{Als Standard definieren}.
+\end{enumerate}
+Das ist der Drucker, den Programme auf \emph{diesem Server} vorschlagen. An den Computern der anderen ändert es nichts.
 
-\subsection*{Client und Test}
-\begin{longtab}{L{30mm}L{118mm}}{\textbf{Gerät} & \textbf{So geht es}}
-Windows & Treiber des Herstellers installieren, dann \prog{\textbackslash\textbackslash srv2} im Explorer öffnen und den Drucker doppelt anklicken \\
-Linux & findet den Drucker selbst, wenn er über IPP freigegeben ist: \prog{lpstat -e}. Sonst \prog{lpadmin -p Drucker1 -E -v ipp://srv2/printers/Drucker1 -m everywhere}. \\
-Mac & \ui{Systemeinstellungen\then Drucker\then Hinzufügen}, Protokoll IPP, Adresse \prog{srv2}, Warteliste \prog{printers/Drucker1} \\
-\end{longtab}
-Testen Sie immer von innen nach außen: erst die Testseite am Server, dann einen Auftrag vom Client. Bleibt er stehen, nennt die Statusleiste der Warteschlange oft den Grund.
+\subsection*{Druckeinstellungen...}
+\begin{enumerate}
+\item \textbf{Rechtsklick}\then \ui{Druckeinstellungen...} Papierformat, Papierquelle, Farbe und beidseitigen Druck als Vorgabe wählen, \ui{OK}. Bild und Beispiel in Kapitel~\ref{ch:drucker}.
+\end{enumerate}
 
-\input{felder/print-de}
+\subsection*{Freigabe...}
+\begin{enumerate}
+\item \textbf{Rechtsklick}\then \ui{Freigabe...}
+\item \ui{Freigegeben als} und ein Name: Windows-Computer erreichen den Drucker als \prog{\textbackslash \textbackslash srv1\textbackslash Name}.
+\item \ui{Drucker nicht freigeben} beendet das. Auf den Computern bleibt der Drucker stehen, druckt aber nicht mehr.
+\item \ui{Zusatz: auch über IPP freigeben}: für Linux, Mac und Handys. \ui{OK}.
+\end{enumerate}
+
+\subsection*{Umbenennen und Löschen}
+\begin{enumerate}
+\item \textbf{Rechtsklick}\then \ui{Umbenennen}, neuer Name ohne Leerzeichen, \ui{OK}. Die Warteschlange muss leer sein. Der \emph{Freigabename} bleibt, deshalb drucken die Computer weiter wie bisher.
+\item \textbf{Rechtsklick}\then \ui{Löschen}, \ui{Ja}. Drucker, Freigabe und wartende Aufträge sind weg.
+\end{enumerate}
+
+\subsection*{Eigenschaften}
+\textbf{Rechtsklick} auf den Drucker\then \ui{Eigenschaften}. Alle Änderungen gelten erst mit \ui{OK}.
+\begin{enumerate}
+\item \textbf{Reiter Allgemein:} \ui{Standort} und \ui{Kommentar} ändern, Testseite drucken.
+\shot[0.56]{pr-allgemein}{Reiter Allgemein}
+\item \textbf{Reiter Anschlüsse,} wenn das Gerät eine neue Adresse hat oder ausgetauscht wurde: \ui{Hinzufügen...}, neue Adresse und Protokoll eintragen, \ui{OK}. Die markierte Zeile gilt. \ui{Konfigurieren...} ändert den markierten Anschluss, \ui{Geräte suchen} ergänzt, was das Programm im Netz und an USB findet.
+\shot[0.56]{pr-ports}{Gedruckt wird auf dem markierten Anschluss}
+\shot[0.46]{pr-port}{Ein neuer Anschluss}
+\item \textbf{Reiter Erweitert, Treiber wechseln:} \ui{Neuer Treiber...}, Hersteller und Modell anklicken, \ui{OK}.
+\item \textbf{Reiter Erweitert, Trennseite:} Bei \ui{Trennseite davor} \ui{standard} wählen. Vor jedem Auftrag kommt dann ein Blatt mit dem Namen des Absenders. Das hilft, wenn viele Leute an einem Gerät drucken.
+\item \textbf{Reiter Erweitert, Bei einem Druckfehler:}
+\begin{tab}{L{74mm}L{64mm}}{\textbf{Auswahl} & \textbf{Folge}}
+\ui{Auftrag später erneut versuchen} & Vorgabe. Der nächste ist an der Reihe, dieser kommt wieder. \\
+\ui{Auftrag sofort erneut versuchen} & Reihenfolge bleibt. Alle warten, bis er durch ist. \\
+\ui{Auftrag verwerfen, mit dem nächsten fortfahren} & Der Ausdruck ist weg. \\
+\ui{Drucker anhalten} & Nichts geht mehr, bis Sie \ui{Druckvorgang fortsetzen} wählen. \\
+\end{tab}
+\shot[0.56]{pr-erweitert}{Treiber, Trennseiten, Verhalten bei Fehlern}
+\item \textbf{Reiter Sicherheitseinstellungen:} wer drucken darf, siehe Abschnitt~\ref{sec:druckrechte}.
+\item \textbf{Reiter Geräteeinstellungen:} Hat das Gerät ein zusätzliches Papierfach oder eine Duplexeinheit, schalten Sie es hier ein. Erst dann steht es unter \ui{Druckeinstellungen...} zur Wahl. Bei \ui{IPP Everywhere} ist der Reiter leer, weil das Gerät seine Ausstattung selbst meldet.
+\end{enumerate}
+
+\subsection*{Servereigenschaften}
+\begin{enumerate}
+\item Im Ordner \ui{Drucker} \textbf{Rechtsklick} auf eine \emph{freie Stelle}\then \ui{Servereigenschaften}. In der \ui{Druckverwaltung} \textbf{Rechtsklick} auf \ui{srv1 (lokal)}\then \ui{Eigenschaften}.
+\item Reiter \ui{Formulare}, \ui{Anschlüsse} und \ui{Treiber} sind Übersichten: welche Papiergrößen es gibt, welcher Drucker woran hängt und welchen Treiber er benutzt.
+\item Reiter \ui{Erweiterte Optionen}:
+\begin{tab}{L{70mm}L{68mm}}{\textbf{Option} & \textbf{Anhaken, wenn}}
+\ui{Drucker mit IPP-Freigabe ... anbieten} & Linux, Mac oder Handys drucken sollen \\
+\ui{Verwaltung über das Netzwerk zulassen} & Sie die Webseite \prog{https://srv1:631} von einem anderen Computer aus brauchen. Sonst aus lassen. \\
+\ui{Benutzer dürfen auch fremde Aufträge abbrechen} & in einem kleinen Büro jeder einen Papierstau lösen darf \\
+\ui{Ausführliches Protokoll} & Sie einen Fehler suchen. Danach wieder aus, die Datei wird groß. \\
+\end{tab}
+\shot[0.48]{pr-server}{Optionen für den ganzen Druckserver}
+\item \ui{OK}. Der Druckdienst startet kurz neu, wartende Aufträge bleiben erhalten.
+\end{enumerate}
+
+\subsection*{Druckerfilter (ab srv03r2)}
+\begin{enumerate}
+\item Links \ui{Benutzerdefinierte Druckerfilter} aufklappen.
+\item \ui{Nicht bereite Drucker} zeigt nur die mit einem Problem, \ui{Drucker mit Druckaufträgen} nur die, bei denen etwas wartet. Ist die erste Liste leer, ist alles in Ordnung.
+\end{enumerate}

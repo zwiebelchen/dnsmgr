@@ -6,52 +6,134 @@ Der Drucker hängt per USB an Davids Notebook. Ist David beim Steuerberater, dru
 \end{firma}
 Ziel: Jeder Computer der Domäne kennt den Drucker im Flur, ohne dass jemand etwas einrichtet.
 
-\section{Drucker am Server einrichten}
-\begin{enumerate}
-\item Dem Gerät eine feste Adresse geben, etwa \prog{192.168.1.30}, und in \prog{dnsmgr} den Namen \prog{drucker1} anlegen.
-\item Auf \prog{srv2}: \menuweg{Drucker} (\prog{printmgr}), \ui{Neuer Drucker}. Adresse \prog{drucker1.firma.example}, Protokoll \ui{IPP}, dann \ui{Generic} und \ui{IPP Everywhere}. Ältere Geräte: Protokoll \ui{RAW} und das passende Modell.
-\item Name \prog{Drucker1}, Freigabename ebenfalls \prog{Drucker1}. Testseite drucken.
-\end{enumerate}
-\textbf{Welches Protokoll?} \ui{IPP} kann fast jedes Gerät seit etwa 2012. Der Server fragt es dann selbst nach Papierformaten und Farbe, einen Treiber braucht er nicht. \ui{RAW} (Port 9100) können alle Netzwerkdrucker, dafür brauchen Sie das richtige Modell.
+Die Beispiele richten den Drucker auf \prog{srv1} ein. Haben Sie einen eigenen Dateiserver \prog{srv2}, geht es dort genauso; dann steht in den Netzwerkpfaden \prog{srv2}.
 
-\section{Wer darf drucken?}
-Ohne Einstellung dürfen alle. Um den Drucker auf eine Abteilung zu beschränken:
+\section{Schritt 1: dem Drucker einen Namen im Netz geben}
 \begin{enumerate}
-\item In \prog{dsadmin} eine Sicherheitsgruppe anlegen, etwa \prog{Drucker-Vertrieb}, und Benutzer oder Abteilungsgruppen aufnehmen.
-\item \prog{printmgr}, Eigenschaften des Druckers, \ui{Sicherheitseinstellungen}: \prog{@Drucker-Vertrieb} eintragen.
+\item Am Gerät selbst eine feste IP-Adresse einstellen, hier \prog{192.168.1.30}. Das geht am Bedienfeld unter \emph{Netzwerk} oder \emph{TCP/IP}, oder Sie reservieren sie im \prog{dhcpmgr}.
+\item Auf \prog{srv1} \menuweg{DNS} öffnen (\prog{dnsmgr}). Links \ui{DNS\then SRV1\then Forward-Lookupzonen}, \textbf{Rechtsklick} auf \ui{firma.example}\then \ui{Neuer Host...}
+\item \ui{Name}: \prog{drucker1}. \ui{IP-Adresse}: \prog{192}\,.\,\prog{168}\,.\,\prog{1}\,.\,\prog{30}. \ui{Host hinzufügen}, dann \ui{Fertig stellen}.
 \end{enumerate}
+\textbf{Testen:} Im Terminal \prog{ping drucker1.firma.example}. Kommt keine Antwort, stimmt die Adresse nicht, oder das Gerät schläft. Erst weitermachen, wenn es antwortet.
 
-\section{Auf den Computern verbinden}
-Der Server verteilt keine Druckertreiber. Jeder Computer braucht den Treiber des Herstellers selbst. Ein Startskript installiert ihn und legt den Drucker für alle Benutzer des Computers an.
+Ein USB-Drucker, der direkt am Server steckt, braucht diesen Schritt nicht.
+
+\section{Schritt 2: den Drucker am Server einrichten}\label{sec:druckereinrichten}
 \begin{enumerate}
-\item Treiber des Herstellers entpacken und nach \file{/srv/software/drucker1} kopieren. Darin muss eine \file{.inf}-Datei liegen.
-\item Den genauen Treibernamen in der \file{.inf}-Datei nachsehen, zum Beispiel \prog{Beispiel Universal PCL6}.
-\item Skript \file{drucker1.bat} anlegen, eine Zeile je Befehl:
+\item Auf \prog{srv1} \menuweg{Drucker} öffnen (\prog{printmgr}).
+\item \textbf{Doppelklick} auf \ui{Neuer Drucker}. Ab \prog{tools=srv03r2} heißt das Programm \ui{Druckverwaltung}: dort links \ui{Druckserver\then srv1 (lokal)}, \textbf{Rechtsklick} auf \ui{Drucker}\then \ui{Drucker hinzufügen...}
+\item Im Assistenten \ui{Weiter}. Das Programm sucht jetzt einige Sekunden nach Geräten.
+\item \ui{Druckeranschluss auswählen}: Ein USB-Drucker oder ein gefundener Netzwerkdrucker steht oben in der Liste, den brauchen Sie nur anzuklicken. Sicherer, weil unabhängig von der Suche, ist der Name aus Schritt~1: \ui{Einen neuen Standard-TCP/IP-Anschluss erstellen} wählen, \ui{Druckername oder -IP-Adresse} \prog{drucker1.firma.example}, \ui{Protokoll} \ui{IPP}. Die beiden anderen Felder bleiben leer. \ui{Weiter}.
+\shot[0.60]{pr-anschluss}{Der Drucker wird über seinen Namen angesprochen}
+\begin{tab}{L{34mm}L{18mm}L{84mm}}{\textbf{Protokoll} & \textbf{Port} & \textbf{Wann?}}
+\ui{IPP} & 631 & Geräte ab etwa 2012. Kein Treiber nötig, meldet auch Papierstau und leeren Toner. \\
+\ui{IPP, verschlüsselt} & 631 & wie IPP, wenn das Gerät nur verschlüsselt annimmt \\
+\ui{RAW (Anschluss 9100)} & 9100 & ältere Netzwerkdrucker. Sie müssen das Modell wählen. \\
+\ui{LPR} & 515 & sehr alte Geräte. Bei \ui{Warteschlange bzw. Pfad} den Namen aus dem Handbuch des Druckers eintragen, oft \prog{lp}. \\
+\end{tab}
+\item \ui{Druckertreiber installieren}: Bei IPP ist schon \ui{Generic} und \ui{IPP Everywhere} markiert, \ui{Weiter}. Bei RAW und LPR links den Hersteller, rechts das Modell anklicken. Ist Ihr Modell nicht dabei, brechen Sie ab und lesen den Kasten unten.
+\shot[0.60]{pr-treiber}{IPP Everywhere passt auf fast jedes Gerät ab 2012}
+\item \ui{Druckername}: \prog{Drucker1}, ohne Leerzeichen. \ui{Standarddrucker}: \ui{Ja} betrifft nur Programme auf diesem Server. \ui{Weiter}.
+\shot[0.60]{pr-name}{Ein kurzer Name ohne Leerzeichen}
+\item \ui{Druckerfreigabe}: \ui{Freigeben als}, \prog{Drucker1}. \ui{Weiter}.
+\shot[0.60]{pr-freigeben}{Unter diesem Namen finden ihn die Computer}
+\item \ui{Standort}: \prog{Flur, EG}. Der Kommentar ist freiwillig. \ui{Weiter}.
+\item \ui{Möchten Sie eine Testseite drucken?} \ui{Ja}, \ui{Weiter}. Erst jetzt wird der Drucker angelegt.
+\item Fragt das Programm, ob \ui{[printers]} abgeschaltet werden soll: \ui{Ja}. Sonst gibt Samba weiterhin jeden Drucker ungefragt frei.
+\item \ui{Fertig stellen}.
+\shot[0.60]{pr-fertig}{Der Drucker ist eingerichtet und freigegeben}
+\end{enumerate}
+\textbf{Testen:} Die Testseite liegt im Ausgabefach, und im Fenster \ui{Drucker} steht ein neues Symbol mit einer Hand darunter. Die Hand bedeutet: freigegeben. Ist nichts gekommen, \textbf{Doppelklick} auf den Drucker. Unten in der Statuszeile steht der Grund.
+\shot[0.72]{pr-stumm}{Hier ist der Drucker ausgeschaltet}
+\begin{hinweis}
+\textbf{Mein Modell fehlt in der Liste.} Versuchen Sie zuerst IPP, auch bei älteren Geräten. Sonst installieren Sie Treiber nach und starten den Assistenten neu: \prog{sudo apt install printer-driver-all hplip}. Für viele Laserdrucker genügt auch \ui{Generic}, \ui{PCL Laser Printer} oder \ui{PostScript Printer}.
+\end{hinweis}
+
+\section{Schritt 3: Papierformat und beidseitiger Druck}
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf \ui{Drucker1}\then \ui{Druckeinstellungen...}
+\item \ui{Papierformat}: \ui{A4}. \ui{Beidseitiger Druck}: \ui{Lange Seite (Hochformat)} spart die Hälfte des Papiers. \ui{OK}.
+\shot[0.55]{pr-vorgabe}{Was hier steht, hängt vom Gerät ab}
+\end{enumerate}
+Das gilt für Aufträge, die selbst nichts festlegen. Windows legt mit seinem Treiber fast immer alles selbst fest; dort stellt man es am Computer ein.
+
+\section{Schritt 4: Wer darf drucken?}\label{sec:druckrechte}
+Ohne Einstellung dürfen alle. Beispiel: Nur der Vertrieb soll auf den teuren Farbdrucker.
+\begin{enumerate}
+\item Die Gruppe \prog{Vertrieb} gibt es schon (Abschnitt~\ref{sec:gruppen}).
+\item In \prog{printmgr} \textbf{Rechtsklick} auf den Drucker\then \ui{Eigenschaften}, Reiter \ui{Sicherheitseinstellungen}.
+\item \ui{Nur diese Benutzer und Gruppen} wählen, \ui{Hinzufügen...}
+\item \prog{@Vertrieb} eintragen. Das \prog{@} sagt, dass es eine Gruppe ist; die Domäne lassen Sie weg. \ui{OK}.
+\shot[0.60]{pr-sicher}{Nur der Vertrieb darf drucken}
+\item Für sich selbst dasselbe mit Ihrem Anmeldenamen ohne \prog{@}. Sonst scheitert auch Ihre Testseite. \ui{OK}.
+\end{enumerate}
+\textbf{Testen:} Als Clara (Vertrieb) drucken: Es kommt ein Blatt. Als Gerd (Werkstatt) drucken: Es kommt nichts. \textbf{Windows zeigt Gerd dabei keinen Fehler}, der Auftrag verschwindet einfach. Denken Sie daran, wenn jemand meldet, sein Ausdruck sei weg.
+
+Neue Mitglieder der Gruppe müssen sich einmal ab- und wieder anmelden.
+
+\section{Schritt 5a: einen Computer von Hand verbinden}
+Für die ersten ein, zwei Computer, und um zu sehen, dass alles geht.
+\begin{enumerate}
+\item Am Windows-Computer als Administrator den Treiber des Herstellers installieren. Der Server verteilt keine Treiber.
+\item \key{Windows}+\key{R}, \prog{\textbackslash \textbackslash srv1}, \key{Enter}. Unter den Freigaben steht \prog{Drucker1}.
+\item \textbf{Doppelklick} auf \prog{Drucker1}. Fragt Windows nach einem Treiber, den eben installierten auswählen.
+\end{enumerate}
+\textbf{Testen:} Im Editor etwas tippen, \ui{Datei\then Drucken}, \prog{Drucker1}. Auf \prog{srv1} erscheint der Auftrag kurz in der Warteschlange.
+
+\section{Schritt 5b: alle Computer auf einmal}
+Ein Startskript installiert den Treiber und legt den Drucker für alle Benutzer des Computers an.
+\begin{enumerate}
+\item Die Freigabe \prog{Software} muss es geben (Abschnitt~\ref{sec:swfreigabe}).
+\item Den Treiber beim Hersteller herunterladen, entpacken und nach \prog{\textbackslash \textbackslash srv1\textbackslash Software\textbackslash drucker1} kopieren. In dem Ordner muss eine Datei mit der Endung \file{.inf} liegen. Manche Hersteller packen alles in eine \file{.exe}; suchen Sie dort nach dem \emph{Universal Print Driver} als ZIP-Datei.
+\item Die \file{.inf}-Datei mit dem Editor öffnen und nach dem genauen \textbf{Treibernamen} suchen. Er steht in Anführungszeichen vor einem Gleichheitszeichen, etwa \prog{"Beispiel Universal PCL6" = ...}
+\item Auf \prog{srv1} \ui{Start\then Programme\then Zubehör\then Editor} öffnen, eintippen und in Ihrem persönlichen Ordner als \file{drucker1.bat} speichern. In der zweiten Zeile steht Ihr Treibername:
 \begin{lstlisting}
 @echo off
 set D=Beispiel Universal PCL6
 set P=powershell -NoProfile -ExecutionPolicy Bypass -Command
 %P% "if (Get-Printer Drucker1 -ErrorAction SilentlyContinue) {exit 1}"
 if errorlevel 1 exit /b 0
-pnputil /add-driver \\srv2\Software\drucker1\*.inf /install
+pnputil /add-driver \\srv1\Software\drucker1\*.inf /install
 %P% "Add-PrinterDriver -Name '%D%'"
-%P% "Add-PrinterPort -Name '\\srv2\Drucker1'"
-%P% "Add-Printer -Name Drucker1 -DriverName '%D%' -PortName '\\srv2\Drucker1'"
+%P% "Add-PrinterPort -Name '\\srv1\Drucker1'"
+%P% "Add-Printer -Name Drucker1 -DriverName '%D%' -PortName '\\srv1\Drucker1'"
 \end{lstlisting}
-\item An der OU \prog{Computer} eine Richtlinie \prog{Drucker Flur} anlegen und das Skript unter \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (Start/Herunterfahren)\then Starten} eintragen (Kapitel~\ref{ch:gpo}).
-\item Einen Testcomputer neu starten und eine Testseite drucken.
+\item \menuweg{Active Directory-Benutzer und -Computer} (\prog{dsadmin}). Links \ui{FIRMA.EXAMPLE\then Firma}, \textbf{Rechtsklick} auf \ui{Computer}\then \ui{Eigenschaften}, Reiter \ui{Gruppenrichtlinie}, \ui{Neu}, Name \prog{Drucker Flur}, \ui{OK}, \ui{Bearbeiten}.
+\item Links \ui{Computerkonfiguration\then Windows-Einstellungen\then Skripts (Start/Herunterfahren)} anklicken. Rechts \textbf{Doppelklick} auf \ui{Starten}.
+\item \ui{Hinzufügen...\then Durchsuchen...}, \file{drucker1.bat} anklicken, \ui{OK}. Die Frage nach dem Kopieren mit \ui{Ja} beantworten. \ui{OK}, und in der Liste noch einmal \ui{OK}.
+\item Einen Testcomputer \textbf{neu starten}.
 \end{enumerate}
-Das Skript gilt für Windows 10 und 11, ältere Versionen: Kapitel~\ref{ch:versionen}. Bei wenigen Computern geht es schneller von Hand: Treiber installieren, dann im Explorer \prog{\textbackslash\textbackslash srv2} öffnen und den Drucker doppelt anklicken.
+\textbf{Testen:} \ui{Einstellungen\then Bluetooth und Geräte\then Drucker und Scanner} (Windows~10: \ui{Geräte}) zeigt \prog{Drucker1}. Fehlt er, das Skript an diesem Computer in einer \prog{cmd} als Administrator starten: Dann sehen Sie, welche Zeile scheitert. Meistens stimmt der Treibername nicht auf das Zeichen genau.
 
-Linux-Rechner finden den Drucker selbst, wenn Sie ihn zusätzlich über IPP freigeben.
+Das Skript gilt für Windows~10 und~11, ältere Versionen: Kapitel~\ref{ch:versionen}. Soll der Drucker wieder weg, reicht es nicht, die Richtlinie zu löschen. Dafür braucht es ein zweites Skript mit \prog{Remove-Printer -Name Drucker1}.
+
+\section{Linux, Mac und Handys}
+Diese Geräte drucken über IPP und brauchen meist keinen Treiber.
+\begin{enumerate}
+\item In \prog{printmgr} \textbf{Rechtsklick} auf den Drucker\then \ui{Freigabe...} \ui{Zusatz: auch über IPP freigeben} anhaken, \ui{OK}.
+\shot[0.60]{pr-freigabe}{Oben die Freigabe für Windows, darunter der Zusatz für alle anderen}
+\item Beim ersten Mal fragt das Programm, ob sich der Druckdienst für das lokale Netzwerk öffnen soll: \ui{Ja}.
+\item \textbf{Linux:} Der Drucker erscheint nach etwa einer Minute von selbst. Prüfen mit \prog{lpstat -e}.
+\item \textbf{Mac:} \ui{Systemeinstellungen\then Drucker \& Scanner\then Drucker hinzufügen}. Steht er nicht in der Liste: Reiter \ui{IP}, Protokoll IPP, Adresse \prog{srv1}, Warteliste \prog{printers/Drucker1}.
+\item \textbf{iPhone, Android:} in der App \ui{Drucken} wählen. Das Handy muss im selben Netz sein wie der Server.
+\end{enumerate}
+Findet sich der Drucker nicht von selbst, fehlt auf dem Server oft \prog{avahi-daemon}: \prog{sudo apt install avahi-daemon}. In einem anderen Netz, etwa im WLAN für Gäste, klappt die Suche nie.
+
+Über IPP nennt das Gerät seinen Benutzernamen selbst. Die Beschränkung aus Schritt~4 lässt sich damit umgehen. Geben Sie einen Drucker, der nur für eine Abteilung ist, deshalb nicht über IPP frei.
 
 \section{Wenn nichts herauskommt}
+Immer von innen nach außen prüfen: erst die Testseite am Server, dann ein Computer, dann die anderen.
 \begin{longtab}{L{56mm}L{92mm}}{\textbf{Beobachtung} & \textbf{Prüfen}}
-Testseite vom Server fehlt & Gerät eingeschaltet, \prog{ping drucker1}? Falsches Protokoll oder Modell? \\\addlinespace
-Server druckt, Windows nicht & Steht der Auftrag in der Warteschlange des Servers? Wenn nein: Freigabename und Portname im Skript vergleichen. \\\addlinespace
-Zugriff verweigert & Gruppe unter \ui{Sicherheitseinstellungen}. Neue Mitglieder müssen sich einmal ab- und anmelden. \\\addlinespace
-Seiten voller Zeichensalat & Falscher Treiber auf dem Computer. \\
+Statuszeile \ui{Drucker antwortet nicht} & Gerät eingeschaltet? \prog{ping drucker1.firma.example}? Druckt es danach nicht von selbst los, das falsche Protokoll: Eigenschaften, Reiter \ui{Anschlüsse}. \\\addlinespace
+Statuszeile \ui{Druckername oder Adresse nicht gefunden} & Der DNS-Eintrag aus Schritt~1 fehlt. \\\addlinespace
+Überschrift \ui{Drucker1 - Angehalten} & \textbf{Rechtsklick} auf den Drucker\then \ui{Druckvorgang fortsetzen} \\\addlinespace
+Testseite kommt, vom Windows-Computer nichts & Erscheint der Auftrag auf dem Server? Wenn nein: Freigabename im Skript vergleichen, und darf der Benutzer drucken (Schritt~4)? \\\addlinespace
+Seiten voller Zeichensalat & falscher Treiber auf dem Computer. Erst dort \ui{Abbrechen}, dann den Treiber wechseln. \\\addlinespace
+Falsches Papierformat, Gerät verlangt \emph{Letter} & \ui{Druckeinstellungen...}, \ui{A4} \\
 \end{longtab}
+\begin{achtung}
+Geprüft sind die Einrichtung auf dem Server, der Druck über Samba und die Beschränkung auf eine Gruppe, mit einem nachgebildeten IPP-Drucker. Mit echten Druckern, dem Startskript unter Windows und mit Handys habe ich es nicht getestet.
+\end{achtung}
 
 % =====================================================================
 \chapter{WLAN mit eigenem Konto}\label{ch:wlan}
