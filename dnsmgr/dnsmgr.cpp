@@ -132,6 +132,15 @@ static std::string hostName() {
 	return hn[0] ? hn : "win2k-server";
 }
 
+// Als Namenserver einer Zone zählt nur der volle Name; "srv1." allein findet
+// kein anderer Server.
+static std::string fullHostName() {
+	std::string out;
+	if (remote::run({ "hostname", "-f" }, out) != 0) return hostName();
+	while (!out.empty() && isspace((unsigned char)out.back())) out.pop_back();
+	return out.find('.') == std::string::npos ? hostName() : out;
+}
+
 static FXString zoneTypeText(const dns::Zone& z) {
 	if (z.adIntegrated) return "Active Directory-integriert";
 	switch (z.type) {
@@ -168,7 +177,50 @@ static bool seedDemoZoneOnDisk() {
 // Eigenschaften-Dialog fuer einen Host (A)-Eintrag, wie im Original-Screenshot
 // ---------------------------------------------------------------------
 
-class HostPropertiesDialog : public FXDialogBox {
+// Dialogfenster mit dem gewohnten Verhalten: Beim Öffnen steht die
+// Einfügemarke im ersten Feld, die Eingabetaste drückt die
+// Standardschaltfläche, und in IP-Adressen geht es nach drei Ziffern oder
+// einem Punkt im nächsten Feld weiter.
+class Box : public FXDialogBox {
+	template <class T, class F> static T* find(FXWindow* w, F ok) {
+		for (FXWindow* c = w->getFirst(); c; c = c->getNext()) {
+			if (!c->shown()) continue;
+			T* t = dynamic_cast<T*>(c);
+			if (t && ok(t)) return t;
+			if ((t = find<T>(c, ok))) return t;
+		}
+		return NULL;
+	}
+	static void enter(FXTextField* t) { t->setFocus(); t->selectAll(); }
+protected:
+	Box() {}
+public:
+	Box(FXWindow* owner, const FXString& title, FXuint opts, FXint x = 0, FXint y = 0, FXint w = 0, FXint h = 0, FXint pl = 10, FXint pr = 10, FXint pt = 10, FXint pb = 10, FXint hs = 4, FXint vs = 4) : FXDialogBox(owner, title, opts, x, y, w, h, pl, pr, pt, pb, hs, vs) {}
+	virtual void create() {
+		FXDialogBox::create();
+		if (FXTextField* t = find<FXTextField>(this, [](FXTextField* f) { return f->isEditable() && f->isEnabled(); })) enter(t);
+	}
+	virtual long handle(FXObject* s, FXSelector sel, void* p) {
+		if (sel != FXSEL(SEL_KEYPRESS, 0)) return FXDialogBox::handle(s, sel, p);
+		const FXint key = ((const FXEvent*)p)->code;
+		FXTextField* now = dynamic_cast<FXTextField*>(getApp()->getFocusWindow());
+		FXWindow* w = getApp()->getFocusWindow();
+		if ((now ? !now->getTarget() : dynamic_cast<FXCheckButton*>(w) || dynamic_cast<FXRadioButton*>(w)) && (key == KEY_Return || key == KEY_KP_Enter))
+			if (FXButton* b = find<FXButton>(this, [](FXButton* x) { return (x->getButtonStyle() & BUTTON_DEFAULT) && x->isEnabled() && x->getTarget(); }))
+				return b->getTarget()->handle(b, FXSEL(SEL_COMMAND, b->getSelector()), NULL);
+		// Feld einer IP-Adresse: drei Zeichen breit, dahinter ein Punkt und das nächste
+		FXTextField* next = now && now->getNumColumns() == 3 && now->getNext() ? dynamic_cast<FXTextField*>(now->getNext()->getNext()) : NULL;
+		if (next && (key == KEY_period || key == KEY_KP_Decimal || key == KEY_KP_Separator)) {
+			if (!now->isPosSelected(0)) enter(next);   // sonst eben erst hier angekommen
+			return 1;
+		}
+		const long r = FXDialogBox::handle(s, sel, p);
+		if (next && ((key >= KEY_0 && key <= KEY_9) || (key >= KEY_KP_0 && key <= KEY_KP_9)) && now->getText().length() == 3) enter(next);
+		return r;
+	}
+};
+
+class HostPropertiesDialog : public Box {
 	FXDECLARE(HostPropertiesDialog)
 private:
 	FXTextField *domainField, *hostField;
@@ -180,7 +232,7 @@ protected:
 public:
 	HostPropertiesDialog(FXWindow* owner, const FXString& zone,
 	                      const FXString& host, const FXString& ip)
-		: FXDialogBox(owner, "Eigenschaften von " + host, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE,
+		: Box(owner, "Eigenschaften von " + host, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE,
 		              0, 0, 400, 0, 0, 0, 0, 0),
 		  hostName(host), oldIp(ip) {
 
@@ -191,12 +243,12 @@ public:
 		FXVerticalFrame* tabframe = new FXVerticalFrame(tabs, FRAME_THICK | FRAME_RAISED, 0,0,0,0, 10,10,10,10);
 
 		new FXLabel(tabframe, "Übergeordnete Domäne:");
-		domainField = new FXTextField(tabframe, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		domainField = new FXTextField(tabframe, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 		domainField->setText(zone);
 		domainField->disable();
 
 		new FXLabel(tabframe, "Host (bei Nichtangabe wird übergeordneter Domänenname verwendet):");
-		hostField = new FXTextField(tabframe, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		hostField = new FXTextField(tabframe, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 		hostField->setText(host);
 		hostField->disable();   // Umbenennen geht nur über Löschen und Neuanlegen
 
@@ -214,13 +266,13 @@ public:
 			o3 = ipcopy.mid(dot2+1, dot3-dot2-1);
 			o4 = ipcopy.mid(dot3+1, ipcopy.length()-dot3-1);
 		}
-		ip1 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X); ip1->setText(o1);
+		ip1 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X); ip1->setText(o1);
 		new FXLabel(ipf, ".");
-		ip2 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X); ip2->setText(o2);
+		ip2 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X); ip2->setText(o2);
 		new FXLabel(ipf, ".");
-		ip3 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X); ip3->setText(o3);
+		ip3 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X); ip3->setText(o3);
 		new FXLabel(ipf, ".");
-		ip4 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X); ip4->setText(o4);
+		ip4 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X); ip4->setText(o4);
 
 		ptrCheck = new FXCheckButton(tabframe, "Entsprechenden PTR-Eintrag aktualisieren");
 
@@ -241,7 +293,7 @@ public:
 
 	virtual ~HostPropertiesDialog() {}
 };
-FXIMPLEMENT(HostPropertiesDialog, FXDialogBox, NULL, 0)
+FXIMPLEMENT(HostPropertiesDialog, Box, NULL, 0)
 
 // ---------------------------------------------------------------------
 // Liste von IP-Adressen mit Hinzufügen/Entfernen/Nach oben/Nach unten --
@@ -349,7 +401,7 @@ static void okCancel(FXComposite* main, FXDialogBox* dlg, const char* ok = "OK")
 //   ab 2003:       Primär / Sekundär / Stub, "In Active Directory
 //                  speichern" als Häkchen, dazu der Replikationsbereich
 // ---------------------------------------------------------------------
-class NewZoneWizardDialog : public FXDialogBox {
+class NewZoneWizardDialog : public Box {
 	FXDECLARE(NewZoneWizardDialog)
 private:
 	bool v2003 = false, dc = false;
@@ -392,7 +444,7 @@ public:
 	}
 
 	NewZoneWizardDialog(FXWindow* owner, bool reverse, bool isDc, const std::string& realm)
-		: FXDialogBox(owner, "Assistent für neue Zone", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,460,0, 0,0,0,0),
+		: Box(owner, "Assistent für neue Zone", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,460,0, 0,0,0,0),
 		  v2003(TOOLS >= ice2kedition::Srv03), dc(isDc) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 
@@ -463,7 +515,7 @@ FXDEFMAP(NewZoneWizardDialog) NewZoneWizardDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, NewZoneWizardDialog::ID_TYPE, NewZoneWizardDialog::onType),
 	FXMAPFUNC(SEL_COMMAND, NewZoneWizardDialog::ID_STORE, NewZoneWizardDialog::onStore),
 };
-FXIMPLEMENT(NewZoneWizardDialog, FXDialogBox, NewZoneWizardDialogMap, ARRAYNUMBER(NewZoneWizardDialogMap))
+FXIMPLEMENT(NewZoneWizardDialog, Box, NewZoneWizardDialogMap, ARRAYNUMBER(NewZoneWizardDialogMap))
 
 // ---------------------------------------------------------------------
 // "Eigenschaften von SERVER", Registerkarte "Weiterleitungen".
@@ -471,7 +523,7 @@ FXIMPLEMENT(NewZoneWizardDialog, FXDialogBox, NewZoneWizardDialogMap, ARRAYNUMBE
 //   ab 2003:       je DNS-Domäne eine eigene Liste (bedingte
 //                  Weiterleitung), "Alle anderen DNS-Domänen" zuerst
 // ---------------------------------------------------------------------
-class ServerPropertiesDialog : public FXDialogBox {
+class ServerPropertiesDialog : public Box {
 	FXDECLARE(ServerPropertiesDialog)
 private:
 	bool v2003 = false;
@@ -497,7 +549,7 @@ public:
 	enum { ID_DOMAIN = FXDialogBox::ID_LAST, ID_NEWDOMAIN, ID_DELDOMAIN, ID_ENABLE };
 
 	ServerPropertiesDialog(FXWindow* owner, const FXString& server, const dns::Forwarders& f, const std::vector<dns::Zone>& cond)
-		: FXDialogBox(owner, "Eigenschaften von " + server, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,430,0, 0,0,0,0),
+		: Box(owner, "Eigenschaften von " + server, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,430,0, 0,0,0,0),
 		  v2003(TOOLS >= ice2kedition::Srv03) {
 		dns::Zone all;
 		all.masters = f.servers;
@@ -604,7 +656,7 @@ FXDEFMAP(ServerPropertiesDialog) ServerPropertiesDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, ServerPropertiesDialog::ID_DELDOMAIN, ServerPropertiesDialog::onDelDomain),
 	FXMAPFUNC(SEL_COMMAND, ServerPropertiesDialog::ID_ENABLE, ServerPropertiesDialog::onEnable),
 };
-FXIMPLEMENT(ServerPropertiesDialog, FXDialogBox, ServerPropertiesDialogMap, ARRAYNUMBER(ServerPropertiesDialogMap))
+FXIMPLEMENT(ServerPropertiesDialog, Box, ServerPropertiesDialogMap, ARRAYNUMBER(ServerPropertiesDialogMap))
 
 // ---------------------------------------------------------------------
 // Dialog "Neuer Host" -- Kontextmenue auf einer Zone.
@@ -614,7 +666,7 @@ FXIMPLEMENT(ServerPropertiesDialog, FXDialogBox, ServerPropertiesDialogMap, ARRA
 
 class DnsManager; // vorwaertsdeklariert, echte Definition folgt weiter unten
 
-class NewHostDialog : public FXDialogBox {
+class NewHostDialog : public Box {
 	FXDECLARE(NewHostDialog)
 private:
 	FXTextField *hostField;
@@ -630,7 +682,7 @@ public:
 	long onAddHost(FXObject*, FXSelector, void*); // Implementierung folgt nach DnsManager
 
 	NewHostDialog(FXWindow* owner, DnsManager* m, int zIdx, const FXString& zone)
-		: FXDialogBox(owner, "Neuer Host", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 380, 0, 0,0,0,0),
+		: Box(owner, "Neuer Host", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 380, 0, 0,0,0,0),
 		  mgr(m), zoneIdx(zIdx) {
 
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
@@ -638,17 +690,17 @@ public:
 		new FXLabel(main, "Neuer Host in Zone: " + zone);
 
 		new FXLabel(main, "Name (bei Nichtangabe wird der übergeordnete Domänenname verwendet):");
-		hostField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		hostField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 
 		new FXLabel(main, "IP-Adresse:");
 		FXHorizontalFrame* ipf = new FXHorizontalFrame(main, 0,0,0,0,0, 0,0,0,0, 1,1);
-		ip1 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X); ip1->setText("0");
+		ip1 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X); ip1->setText("0");
 		new FXLabel(ipf, ".");
-		ip2 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X); ip2->setText("0");
+		ip2 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X); ip2->setText("0");
 		new FXLabel(ipf, ".");
-		ip3 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X); ip3->setText("0");
+		ip3 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X); ip3->setText("0");
 		new FXLabel(ipf, ".");
-		ip4 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X); ip4->setText("0");
+		ip4 = new FXTextField(ipf, 3, NULL, 0, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X); ip4->setText("0");
 
 		ptrCheck = new FXCheckButton(main, "Entsprechenden PTR-Eintrag erstellen (falls Reverse-Zone vorhanden)");
 		ptrCheck->setCheck(TRUE);
@@ -672,13 +724,13 @@ public:
 FXDEFMAP(NewHostDialog) NewHostDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, NewHostDialog::ID_ADDHOST, NewHostDialog::onAddHost),
 };
-FXIMPLEMENT(NewHostDialog, FXDialogBox, NewHostDialogMap, ARRAYNUMBER(NewHostDialogMap))
+FXIMPLEMENT(NewHostDialog, Box, NewHostDialogMap, ARRAYNUMBER(NewHostDialogMap))
 
 // ---------------------------------------------------------------------
 // Dialog "Neuer Alias (CNAME)" -- gleiches Add/Fertig-Muster wie beim Host
 // ---------------------------------------------------------------------
 
-class NewAliasDialog : public FXDialogBox {
+class NewAliasDialog : public Box {
 	FXDECLARE(NewAliasDialog)
 private:
 	FXTextField *aliasField, *targetField;
@@ -691,17 +743,17 @@ public:
 	long onAddAlias(FXObject*, FXSelector, void*);
 
 	NewAliasDialog(FXWindow* owner, DnsManager* m, int zIdx, const FXString& zone)
-		: FXDialogBox(owner, "Neuer Alias", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 400, 0, 0,0,0,0),
+		: Box(owner, "Neuer Alias", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 400, 0, 0,0,0,0),
 		  mgr(m), zoneIdx(zIdx) {
 
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 		new FXLabel(main, "Neuer Alias in Zone: " + zone);
 
 		new FXLabel(main, "Aliasname (bei Nichtangabe wird der übergeordnete Domänenname verwendet):");
-		aliasField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		aliasField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 
 		new FXLabel(main, "Voll qualifizierter Domänenname (FQDN) für Zielhost:");
-		targetField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		targetField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,8,0);
 		new FXFrame(btnf, LAYOUT_FILL_X);
@@ -717,13 +769,13 @@ public:
 FXDEFMAP(NewAliasDialog) NewAliasDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, NewAliasDialog::ID_ADDALIAS, NewAliasDialog::onAddAlias),
 };
-FXIMPLEMENT(NewAliasDialog, FXDialogBox, NewAliasDialogMap, ARRAYNUMBER(NewAliasDialogMap))
+FXIMPLEMENT(NewAliasDialog, Box, NewAliasDialogMap, ARRAYNUMBER(NewAliasDialogMap))
 
 // ---------------------------------------------------------------------
 // Dialog "Neuer Mailserver (MX)" -- gleiches Add/Fertig-Muster
 // ---------------------------------------------------------------------
 
-class NewMxDialog : public FXDialogBox {
+class NewMxDialog : public Box {
 	FXDECLARE(NewMxDialog)
 private:
 	FXTextField *nameField, *targetField, *prioField;
@@ -736,20 +788,20 @@ public:
 	long onAddMx(FXObject*, FXSelector, void*);
 
 	NewMxDialog(FXWindow* owner, DnsManager* m, int zIdx, const FXString& zone)
-		: FXDialogBox(owner, "Neuer Mailserver", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 420, 0, 0,0,0,0),
+		: Box(owner, "Neuer Mailserver", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 420, 0, 0,0,0,0),
 		  mgr(m), zoneIdx(zIdx) {
 
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 		new FXLabel(main, "Neuer Mailserver in Zone: " + zone);
 
-		new FXLabel(main, "Host- oder untergeordneter Domänenname (bei Nichtangabe wird die übergeordnete Domäne verwendet):");
-		nameField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		new FXLabel(main, "Host- oder untergeordneter Domänenname\n(bei Nichtangabe wird die übergeordnete Domäne verwendet):", NULL, JUSTIFY_LEFT);
+		nameField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 
 		new FXLabel(main, "Voll qualifizierter Domänenname (FQDN) des Mailservers:");
-		targetField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		targetField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 
 		new FXLabel(main, "Mailserverpriorität:");
-		prioField = new FXTextField(main, 5, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X);
+		prioField = new FXTextField(main, 5, NULL, 0, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X);
 		prioField->setText("10");
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,8,0);
@@ -766,7 +818,7 @@ public:
 FXDEFMAP(NewMxDialog) NewMxDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, NewMxDialog::ID_ADDMX, NewMxDialog::onAddMx),
 };
-FXIMPLEMENT(NewMxDialog, FXDialogBox, NewMxDialogMap, ARRAYNUMBER(NewMxDialogMap))
+FXIMPLEMENT(NewMxDialog, Box, NewMxDialogMap, ARRAYNUMBER(NewMxDialogMap))
 
 // ---------------------------------------------------------------------
 // Dialog "Neuer Zeiger (PTR)" -- Kontextmenue auf einer Reverse-Lookupzone.
@@ -775,7 +827,7 @@ FXIMPLEMENT(NewMxDialog, FXDialogBox, NewMxDialogMap, ARRAYNUMBER(NewMxDialogMap
 // "Hostname" ist der voll qualifizierte Name, auf den gezeigt wird.
 // ---------------------------------------------------------------------
 
-class NewPtrDialog : public FXDialogBox {
+class NewPtrDialog : public Box {
 	FXDECLARE(NewPtrDialog)
 private:
 	FXLabel *ipPrefixLabel;
@@ -789,7 +841,7 @@ public:
 	long onAddPtr(FXObject*, FXSelector, void*);
 
 	NewPtrDialog(FXWindow* owner, DnsManager* m, int zIdx, const FXString& zone, const FXString& networkPrefix)
-		: FXDialogBox(owner, "Neuer Zeiger", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 400, 0, 0,0,0,0),
+		: Box(owner, "Neuer Zeiger", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 400, 0, 0,0,0,0),
 		  mgr(m), zoneIdx(zIdx) {
 
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
@@ -798,10 +850,10 @@ public:
 		new FXLabel(main, "Host-IP-Nummer:");
 		FXHorizontalFrame* ipf = new FXHorizontalFrame(main, 0,0,0,0,0, 0,0,0,0, 1,1);
 		ipPrefixLabel = new FXLabel(ipf, networkPrefix + ".");
-		lastOctetField = new FXTextField(ipf, 4, NULL, 0, FRAME_SUNKEN | JUSTIFY_CENTER_X);
+		lastOctetField = new FXTextField(ipf, 4, NULL, 0, FRAME_SUNKEN | FRAME_THICK | JUSTIFY_CENTER_X);
 
 		new FXLabel(main, "Hostname (voll qualifizierter Domänenname, FQDN):");
-		hostField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+		hostField = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 
 		FXHorizontalFrame* btnf = new FXHorizontalFrame(main, LAYOUT_FILL_X, 0,0,0,0, 0,0,8,0);
 		new FXFrame(btnf, LAYOUT_FILL_X);
@@ -817,7 +869,7 @@ public:
 FXDEFMAP(NewPtrDialog) NewPtrDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, NewPtrDialog::ID_ADDPTR, NewPtrDialog::onAddPtr),
 };
-FXIMPLEMENT(NewPtrDialog, FXDialogBox, NewPtrDialogMap, ARRAYNUMBER(NewPtrDialogMap))
+FXIMPLEMENT(NewPtrDialog, Box, NewPtrDialogMap, ARRAYNUMBER(NewPtrDialogMap))
 
 // ---------------------------------------------------------------------
 // Dialog "Eigenschaften" einer Zone -- angelehnt an den "Allgemein"-Tab
@@ -825,7 +877,7 @@ FXIMPLEMENT(NewPtrDialog, FXDialogBox, NewPtrDialogMap, ARRAYNUMBER(NewPtrDialog
 // lassen sich die Masterserver ändern, der Rest ist Anzeige.
 // ---------------------------------------------------------------------
 
-class ZonePropertiesDialog : public FXDialogBox {
+class ZonePropertiesDialog : public Box {
 	FXDECLARE(ZonePropertiesDialog)
 private:
 	AddressList* masters = NULL;
@@ -836,15 +888,15 @@ public:
 	enum { ID_AGING = FXDialogBox::ID_LAST };
 	long onAging(FXObject* s, FXSelector, void* p) {
 		agingWanted = true;
-		return FXDialogBox::handle(s, FXSEL(SEL_COMMAND, ID_CANCEL), p);
+		return Box::handle(s, FXSEL(SEL_COMMAND, ID_CANCEL), p);
 	}
 	ZonePropertiesDialog(FXWindow* owner, const dns::Zone& z, const dns::Soa* soa, const FXString& networkId)
-		: FXDialogBox(owner, "Eigenschaften von " + F(z.name), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,440,0, 0,0,0,0) {
+		: Box(owner, "Eigenschaften von " + F(z.name), DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,440,0, 0,0,0,0) {
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 		FXMatrix* grid = new FXMatrix(main, 2, MATRIX_BY_COLUMNS | LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 4,2);
 		auto addRow = [&](const char* label, const FXString& value) {
 			new FXLabel(grid, label);
-			FXTextField* tf = new FXTextField(grid, 34, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X | LAYOUT_FILL_COLUMN);
+			FXTextField* tf = new FXTextField(grid, 34, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X | LAYOUT_FILL_COLUMN);
 			tf->setText(value);
 			tf->disable();
 		};
@@ -888,7 +940,7 @@ public:
 FXDEFMAP(ZonePropertiesDialog) ZonePropertiesDialogMap[] = {
 	FXMAPFUNC(SEL_COMMAND, ZonePropertiesDialog::ID_AGING, ZonePropertiesDialog::onAging),
 };
-FXIMPLEMENT(ZonePropertiesDialog, FXDialogBox, ZonePropertiesDialogMap, ARRAYNUMBER(ZonePropertiesDialogMap))
+FXIMPLEMENT(ZonePropertiesDialog, Box, ZonePropertiesDialogMap, ARRAYNUMBER(ZonePropertiesDialogMap))
 
 // ---------------------------------------------------------------------
 // Generischer Dialog mit 1-4 Textfeldern -- fuer die Eigenschaften
@@ -899,7 +951,7 @@ FXIMPLEMENT(ZonePropertiesDialog, FXDialogBox, ZonePropertiesDialogMap, ARRAYNUM
 // alle anderen "New Resource Record"-Dialoge sind klassisches OK/Abbrechen.
 // ---------------------------------------------------------------------
 
-class GenericPropsDialog : public FXDialogBox {
+class GenericPropsDialog : public Box {
 	FXDECLARE(GenericPropsDialog)
 private:
 	std::vector<FXTextField*> fields;
@@ -912,19 +964,19 @@ public:
 			t->setSelector(ID_ACCEPT);
 			t->setTextStyle(t->getTextStyle() | TEXTFIELD_ENTER_ONLY);
 		}
-		FXDialogBox::create();
+		Box::create();
 		if (!fields.empty()) { fields[0]->setFocus(); fields[0]->selectAll(); }
 	}
 	GenericPropsDialog(FXWindow* owner, const FXString& title, const FXString& infoLine,
 	                    const std::vector<FXString>& labels, const std::vector<FXString>& initial)
-		: FXDialogBox(owner, title, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 420, 0, 0,0,0,0) {
+		: Box(owner, title, DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0, 0, 420, 0, 0,0,0,0) {
 
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 		if (!infoLine.empty()) new FXLabel(main, infoLine);
 
 		for (size_t i = 0; i < labels.size(); ++i) {
 			new FXLabel(main, labels[i]);
-			FXTextField* tf = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | LAYOUT_FILL_X);
+			FXTextField* tf = new FXTextField(main, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X);
 			if (i < initial.size()) tf->setText(initial[i]);
 			fields.push_back(tf);
 		}
@@ -940,7 +992,7 @@ public:
 	FXString getValue(size_t i) const { return (i < fields.size()) ? fields[i]->getText() : FXString(""); }
 	virtual ~GenericPropsDialog() {}
 };
-FXIMPLEMENT(GenericPropsDialog, FXDialogBox, NULL, 0)
+FXIMPLEMENT(GenericPropsDialog, Box, NULL, 0)
 
 // ---------------------------------------------------------------------
 // Dialog "Ressourcendatensatztyp auswählen" -- entspricht dem Original
@@ -948,7 +1000,7 @@ FXIMPLEMENT(GenericPropsDialog, FXDialogBox, NULL, 0)
 // sinnvollen Typen beschraenkt: NS, TXT, SRV, AAAA.
 // ---------------------------------------------------------------------
 
-class OtherRecordTypeDialog : public FXDialogBox {
+class OtherRecordTypeDialog : public Box {
 	FXDECLARE(OtherRecordTypeDialog)
 private:
 	FXListBox* typeList;
@@ -956,7 +1008,7 @@ protected:
 	OtherRecordTypeDialog() {}
 public:
 	OtherRecordTypeDialog(FXWindow* owner)
-		: FXDialogBox(owner, "Ressourcendatensatztyp auswählen", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,360,0, 0,0,0,0) {
+		: Box(owner, "Ressourcendatensatztyp auswählen", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,360,0, 0,0,0,0) {
 
 		FXVerticalFrame* main = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 10,10,10,10);
 		new FXLabel(main, "Wählen Sie einen Ressourcendatensatztyp:");
@@ -980,7 +1032,7 @@ public:
 	FXint getSelected() const { return typeList->getCurrentItem(); }
 	virtual ~OtherRecordTypeDialog() {}
 };
-FXIMPLEMENT(OtherRecordTypeDialog, FXDialogBox, NULL, 0)
+FXIMPLEMENT(OtherRecordTypeDialog, Box, NULL, 0)
 
 // ---------------------------------------------------------------------
 // Hauptfenster
@@ -1001,12 +1053,12 @@ static void applyFilter(std::vector<dns::Record>& v) {
 	}), v.end());
 }
 
-class NameFilterDialog : public FXDialogBox {
+class NameFilterDialog : public Box {
 	FXint mode;
 	FXDataTarget target;
 	FXTextField *starts, *contains;
 public:
-	NameFilterDialog(FXWindow* owner) : FXDialogBox(owner, "Namensfilterung", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE), mode(g_filter.mode), target(mode) {
+	NameFilterDialog(FXWindow* owner) : Box(owner, "Namensfilterung", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE), mode(g_filter.mode), target(mode) {
 		FXVerticalFrame* m = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,12, 0,6);
 		new FXLabel(m, "Die ausgewählten Einstellungen gelten für das gesamte DNS-Snap-In.", NULL, JUSTIFY_LEFT);
 		new FXLabel(m, "Folgendes anzeigen:", NULL, JUSTIFY_LEFT);
@@ -1020,6 +1072,11 @@ public:
 		contains->setText(g_filter.contains);
 		okCancel(m, this);
 	}
+	// Wer etwas eintippt, meint auch die Option davor
+	virtual long handle(FXObject* s, FXSelector sel, void* p) {
+		if (sel == FXSEL(SEL_CHANGED, ID_ACCEPT)) { mode = s == starts ? 1 : 2; return 1; }
+		return Box::handle(s, sel, p);
+	}
 	NameFilter result() const {
 		NameFilter f;
 		f.starts = FXString(starts->getText()).trim();
@@ -1030,7 +1087,7 @@ public:
 };
 
 // Neue Delegierung: der Assistent (Name, dann Namenserver) auf einer Seite.
-class DelegationDialog : public FXDialogBox {
+class DelegationDialog : public Box {
 	FXTextField *name, *server, *address;
 	FXIconList* list;
 	FXString parent;
@@ -1038,7 +1095,7 @@ class DelegationDialog : public FXDialogBox {
 	enum { ID_NAME = FXDialogBox::ID_LAST, ID_ADD, ID_REMOVE };
 public:
 	DelegationDialog(FXWindow* owner, const FXString& parentDomain)
-		: FXDialogBox(owner, "Neue Delegierung", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,470,0), parent(parentDomain) {
+		: Box(owner, "Neue Delegierung", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,470,0), parent(parentDomain) {
 		FXVerticalFrame* m = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,12, 0,5);
 		new FXLabel(m, "Geben Sie den Namen der DNS-Domäne an, die Sie erstellen möchten.\nDie Autorität für sie geht an die folgenden Namenserver über.", NULL, JUSTIFY_LEFT);
 		new FXLabel(m, "&Delegierte Domäne:", NULL, JUSTIFY_LEFT);
@@ -1059,7 +1116,7 @@ public:
 		new FXButton(b, "&Entfernen", NULL, this, ID_REMOVE, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 10,10,3,3);
 		okCancel(m, this);
 	}
-	virtual void create() { FXDialogBox::create(); name->setFocus(); }
+	virtual void create() { Box::create(); name->setFocus(); }
 	bool addServer() {
 		const FXString s = FXString(server->getText()).trim(), a = FXString(address->getText()).trim();
 		if (s.empty()) return true;
@@ -1085,7 +1142,7 @@ public:
 		if (sel == FXSEL(SEL_COMMAND, ID_REMOVE)) { if (list->getCurrentItem() >= 0) list->removeItem(list->getCurrentItem()); return 1; }
 		// Einen noch nicht übernommenen Server nicht verlieren.
 		if (sel == FXSEL(SEL_COMMAND, ID_ACCEPT) && !addServer()) return 1;
-		return FXDialogBox::handle(s, sel, p);
+		return Box::handle(s, sel, p);
 	}
 	std::string domain() const { return S(FXString(name->getText()).trim()); }
 	std::vector<dns::NameServer> servers() const {
@@ -1097,7 +1154,7 @@ public:
 };
 
 // Alterung einer Zone (Dialog 121) bzw. aller Zonen (Dialog 124).
-class AgingDialog : public FXDialogBox {
+class AgingDialog : public Box {
 	FXCheckButton* on;
 	FXTextField *value[2];
 	FXListBox* unit[2];
@@ -1108,7 +1165,7 @@ class AgingDialog : public FXDialogBox {
 	}
 public:
 	AgingDialog(FXWindow* owner, bool all, const dns::Aging& a)
-		: FXDialogBox(owner, all ? "Serveralterung/Eigenschaften für Aufräumvorgang" : "Zonenalterung/Eigenschaften für Aufräumvorgang", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE) {
+		: Box(owner, all ? "Serveralterung/Eigenschaften für Aufräumvorgang" : "Zonenalterung/Eigenschaften für Aufräumvorgang", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE) {
 		FXVerticalFrame* m = new FXVerticalFrame(this, LAYOUT_FILL_X | LAYOUT_FILL_Y, 0,0,0,0, 12,12,12,12, 0,8);
 		on = new FXCheckButton(m, "Veraltete &Ressourceneinträge aufräumen");
 		on->setCheck(a.on);
@@ -1200,7 +1257,7 @@ private:
 	bool setPtr(const std::string& oldIp, const std::string& newIp, const std::string& fqdn, std::string& err);
 	void showZoneList(bool reverse);
 
-	FXIcon *icoRoot, *icoServer, *icoFolder;
+	FXIcon *icoRoot, *icoServer, *icoFolder, *icoRecord;
 
 	// Fuer die Kontextmenues "Neue Zone" / "Neuer Host" gemerkt:
 	// welche Zone war unter dem Rechtsklick, der das Menue geoeffnet hat.
@@ -1357,13 +1414,14 @@ DnsManager::DnsManager(FXApp* a)
 	console->attach(tree, treeframe, list);
 	console->part("Standardsym&bolleiste", toolbar);
 	console->part("&Statusleiste", statusbarcont);
-	list->appendHeader("Name", NULL, 260);
-	list->appendHeader("Typ", NULL, 170);
+	list->appendHeader("Name", NULL, 200);
+	list->appendHeader("Typ", NULL, 110);
 	list->appendHeader("Daten", NULL, 260);
 
 	icoRoot = new FXPNGIcon(getApp(), resico_network, IMAGE_NEAREST); icoRoot->create();
 	icoServer = new FXPNGIcon(getApp(), resico_server, IMAGE_NEAREST); icoServer->create();
 	icoFolder = new FXPNGIcon(getApp(), resico_folder, IMAGE_NEAREST); icoFolder->create();
+	icoRecord = new FXPNGIcon(getApp(), resico_record, IMAGE_NEAREST); icoRecord->create();
 
 	rootItem = tree->appendItem(0, "DNS", icoRoot, icoRoot);
 	serverItem = tree->appendItem(rootItem, F(hostName()), icoServer, icoServer);
@@ -1468,7 +1526,8 @@ void DnsManager::showZoneRecords(int idx) {
 	if (idx < 0 || idx >= (int)zoneRecords.size()) return;
 	for (auto& r : zoneRecords[idx]) {
 		FXString txt = F(r.name) + "\t" + F(r.type) + "\t" + F(r.data);
-		list->appendItem(txt, icoFolder, icoFolder);
+		FXIcon* i = r.isFolder ? icoFolder : icoRecord;
+		list->appendItem(txt, i, i);
 	}
 }
 
@@ -1609,7 +1668,7 @@ long DnsManager::onNewZone(FXObject*, FXSelector, void*) {
 	bool ok = dlg.isAd()        ? server().createAd(name, dlg.scope(), err)
 	        : dlg.isSecondary() ? server().createSecondary(name, dlg.getMasters(), err)
 	        : dlg.isStub()      ? server().createStub(name, dlg.getMasters(), err)
-	                            : server().createPrimary(name, hostName(), err);
+	                            : server().createPrimary(name, fullHostName(), err);
 	getApp()->endWaitCursor();
 	if (!ok) {
 		ice2kui::error(this, MBOX_OK, "Neue Zone", "Die Zone konnte nicht angelegt werden:\n\n%s", err.c_str());
@@ -1912,7 +1971,7 @@ bool DnsManager::setPtr(const std::string& oldIp, const std::string& newIp, cons
 		for (auto& z : all)
 			if (z.name == rev && z.editable())
 				for (auto& r : server().records(z))
-					if (r.rawType == "PTR" && r.rawName == last && comparecase(F(r.rawData), F(target)) == 0 && !server().deleteRecord(z, r, err)) return false;
+					if (r.rawType == "PTR" && r.rawName == last && comparecase(F(r.rawData + (!r.rawData.empty() && r.rawData.back() == '.' ? "" : ".")), F(target)) == 0 && !server().deleteRecord(z, r, err)) return false;
 	}
 	const std::string rev = dns::reverseZoneFor(newIp, last);
 	for (auto& z : all)
