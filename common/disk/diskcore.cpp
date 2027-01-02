@@ -246,6 +246,12 @@ std::vector<PvSegment> parsePvSegments(const std::string& json) {
 				size_t u = inner.rfind("_r");
 				s.lv = u == std::string::npos ? inner : inner.substr(0, u);
 			}
+			// Verwaltungsdaten eines Spiegels (rmeta, 4 MB) liegen direkt vor den
+			// Daten; beides zusammen ist ein Abschnitt.
+			if (!out.empty() && !s.lv.empty()) {
+				PvSegment& l = out.back();
+				if (l.pv == s.pv && l.vg == s.vg && l.lv == s.lv && l.start + l.size == s.start) { l.size += s.size; continue; }
+			}
 			out.push_back(s);
 		}
 	return out;

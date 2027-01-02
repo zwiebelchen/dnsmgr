@@ -546,6 +546,7 @@ public:
 		((FXWindow*)at)->translateCoordinatesTo(x, y, getRoot(), 0, ((FXWindow*)at)->getHeight());
 		menu.create();
 		menu.popup(NULL, x, y);
+		menu.grabKeyboard();   // sonst wirkt Escape nicht
 		getApp()->runModalWhileShown(&menu);
 		for (FXWindow* w = menu.getFirst(); w; w = w->getNext()) targets.erase(w);
 	}

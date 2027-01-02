@@ -500,6 +500,7 @@ public:
 		FXint rx, ry;
 		compList->translateCoordinatesTo(rx, ry, getRoot(), x, y);
 		menu.popup(NULL, rx, ry);
+		menu.grabKeyboard();   // sonst wirkt Escape nicht
 		getApp()->runModalWhileShown(&menu);
 		return 1;
 	}

@@ -167,6 +167,7 @@ long QueueWindow::onRight(FXObject*, FXSelector, void* ptr) {
 	documentMenu(m.get());
 	m->create();
 	m->popup(NULL, e->root_x, e->root_y);
+	m->grabKeyboard();   // sonst wirkt Escape nicht
 	getApp()->runModalWhileShown(m.get());
 	return 1;
 }

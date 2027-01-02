@@ -445,6 +445,7 @@ long SvcPanel::onListRightClick(FXObject*, FXSelector, void* ptr) {
 	new FXMenuCommand(&menu, "&Aktualisieren", NULL, this, ID_REFRESH);
 	menu.create();
 	menu.popup(NULL, ev->root_x, ev->root_y);
+	menu.grabKeyboard();   // sonst wirkt Escape nicht
 	getApp()->runModalWhileShown(&menu);
 	return 1;
 }

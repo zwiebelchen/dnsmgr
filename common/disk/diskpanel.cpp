@@ -248,6 +248,7 @@ public:
 	// Rechtsklick: wählt den Abschnitt (oder mit seg = -1 den Plattenblock)
 	// und meldet ihn als SEL_RIGHTBUTTONRELEASE an das Panel.
 	long onRightBtnRelease(FXObject*, FXSelector, void* ptr) {
+		if (grabbed()) ungrab();                 // sonst schließt ein Klick daneben das Menü nicht
 		FXEvent* ev = (FXEvent*)ptr;
 		bool hit = false;
 		for (auto& h : hits)
@@ -979,6 +980,7 @@ long DiskPanel::onMapRightClick(FXObject*, FXSelector, void* ptr) {
 	}
 	menu.create();
 	menu.popup(NULL, ev->root_x, ev->root_y);
+	menu.grabKeyboard();   // sonst wirkt Escape nicht
 	getApp()->runModalWhileShown(&menu);
 	return 1;
 }
@@ -1152,6 +1154,7 @@ private:
 	FXint typeChoice = 0, mountChoice = 0, formatChoice = 1;
 	FXDataTarget typeTarget, mountTarget, formatTarget;
 	FXLabel *typeDesc = nullptr, *totalLabel = nullptr, *maxLabel = nullptr;
+	FXString proposed;                 // zuletzt vorgeschlagener Ordner
 	FXSpinner* sizeSpin = nullptr;
 	FXTextField *nameField = nullptr, *pathField = nullptr, *labelField = nullptr;
 	FXListBox *fsBox = nullptr, *compBox = nullptr;
@@ -1237,6 +1240,7 @@ public:
 		new FXRadioButton(p4, "&Diesen Datenträger in einem leeren Ordner bereitstellen, der Laufwerkpfade unterstützt:", &mountTarget, FXDataTarget::ID_OPTION + 0);
 		pathField = new FXTextField(p4, 30, NULL, 0, FRAME_SUNKEN | FRAME_THICK | LAYOUT_FILL_X, 0,0,0,0, 16,2,2,2);
 		pathField->setText(("/srv/" + suggestedName).c_str());
+		proposed = pathField->getText();
 		new FXRadioButton(p4, "&Keinen Laufwerkbuchstaben oder -pfad zuordnen", &mountTarget, FXDataTarget::ID_OPTION + 1);
 
 		// 5: Formatieren (382)
@@ -1283,6 +1287,7 @@ public:
 	}
 	// Größte Größe je Festplatte: das Minimum des freien Platzes der
 	// gewählten Festplatten, bei RAID etwas weniger für die Metadaten.
+	void updateTotal() { totalLabel->setText(FXString("Gesamtgröße des Datenträgers: ") + disk::formatSize(disk::volumeCapacity(result())).c_str()); }
 	void updateSize() {
 		std::vector<std::string> sel = picker.selected();
 		uint64_t minFree = 0;
@@ -1296,7 +1301,7 @@ public:
 		sizeSpin->setRange(8, std::max<FXint>(8, maxMb));
 		sizeSpin->setValue(cur <= 8 || cur > maxMb ? std::max<FXint>(8, maxMb) : cur);
 		maxLabel->setText(FXString("  Max: ") + FXString(std::to_string(maxMb).c_str()) + " MB");
-		totalLabel->setText(FXString("Gesamtgröße des Datenträgers: ") + disk::formatSize(disk::volumeCapacity(result())).c_str());
+		updateTotal();
 	}
 	void showPage() {
 		pages->setCurrent(page);
@@ -1346,13 +1351,18 @@ public:
 		updateSize();
 		return 1;
 	}
-	long onSize(FXObject*, FXSelector, void*) { updateSize(); return 1; }
+	// Nur die Summe: Bereich und Wert neu zu setzen überschriebe jede getippte Ziffer
+	long onSize(FXObject*, FXSelector, void*) { updateTotal(); return 1; }
 	long onBack(FXObject*, FXSelector, void*) { if (page > 0) page--; if (page == 3 && formatChoice == 0) {} showPage(); return 1; }
 	long onNext(FXObject*, FXSelector, void*) {
 		if (page == PAGES - 1) return handle(this, FXSEL(SEL_COMMAND, ID_ACCEPT), NULL);
 		if (page == 2) {
 			disk::Plan test = disk::planCreateVolume(result());
 			if (!test.ok()) { ice2kui::error(this, MBOX_OK, "Assistent zum Erstellen von Datenträgern", "%s", test.error.c_str()); return 1; }
+			// Ordner wie der Name, solange ihn niemand selbst geändert hat
+			const FXString path = FXString("/srv/") + nameField->getText();
+			if (pathField->getText() == proposed) pathField->setText(path);
+			proposed = path;
 		}
 		if (page == 3 && mountChoice == 0) {
 			std::string p = pathField->getText().text();
@@ -1403,24 +1413,25 @@ protected:
 public:
 	enum { ID_ADD = FXDialogBox::ID_LAST, ID_REM, ID_REMALL };
 	ExtendDialog(FXWindow* owner, const disk::Snapshot& s, const std::string& vg, const std::string& lvName)
-		: FXDialogBox(owner, "Assistent zum Erweitern von Datenträgern", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,560,340, 14,14,12,12, 0,6), snap(&s) {
+		: FXDialogBox(owner, "Assistent zum Erweitern von Datenträgern", DECOR_TITLE | DECOR_BORDER | DECOR_CLOSE, 0,0,560,440, 14,14,12,12, 0,6), snap(&s) {
 		new FXLabel(this, FXString("Datenträger: ") + vg.c_str() + "/" + lvName.c_str() + "\n"
 		                  "Mit diesem Assistenten können Sie die Größe von einfachen und übergreifenden\n"
 		                  "Datenträgern auf dynamischen Festplatten erhöhen. Das Dateisystem wird mit vergrößert.", NULL, JUSTIFY_LEFT);
-		picker.build(this, this, ID_ADD, ID_REM, ID_REMALL);
-		for (auto& p : s.pvs)
-			if (p.vg == vg && p.free >= (8ull << 20))
-				picker.avail->appendItem(FXString(p.name.c_str()) + " (" + disk::formatSize(p.free).c_str() + " frei)");
-		FXGroupBox* g = new FXGroupBox(this, "Größe des Datenträgers", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_FILL_X, 0,0,0,0, 10,10,4,6);
+		// Knöpfe und Größe zuerst, unten verankert: Die Listen nehmen den Rest
+		FXHorizontalFrame* btns = new FXHorizontalFrame(this, LAYOUT_SIDE_BOTTOM | LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,6,0, 6,0);
+		new FXButton(btns, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
+		new FXButton(btns, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
+		FXGroupBox* g = new FXGroupBox(this, "Größe des Datenträgers", GROUPBOX_TITLE_LEFT | FRAME_GROOVE | LAYOUT_SIDE_BOTTOM | LAYOUT_FILL_X, 0,0,0,0, 10,10,4,6);
 		FXHorizontalFrame* r = new FXHorizontalFrame(g, LAYOUT_FILL_X, 0,0,0,0, 0,0,0,0, 6,0);
 		new FXLabel(r, "&Für alle ausgewählten Festplatten:", NULL, LAYOUT_CENTER_Y);
 		sizeSpin = new FXSpinner(r, 7, NULL, 0, FRAME_SUNKEN | FRAME_THICK | SPIN_NORMAL);
 		sizeSpin->setRange(8, 1 << 30);
 		sizeSpin->setValue(100);
 		new FXLabel(r, "MB", NULL, LAYOUT_CENTER_Y);
-		FXHorizontalFrame* btns = new FXHorizontalFrame(this, LAYOUT_RIGHT | PACK_UNIFORM_WIDTH, 0,0,0,0, 0,0,6,0, 6,0);
-		new FXButton(btns, "OK", NULL, this, FXDialogBox::ID_ACCEPT, BUTTON_NORMAL | BUTTON_DEFAULT | BUTTON_INITIAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
-		new FXButton(btns, "Abbrechen", NULL, this, FXDialogBox::ID_CANCEL, BUTTON_NORMAL | FRAME_RAISED | FRAME_THICK, 0,0,0,0, 16,16,3,3);
+		picker.build(this, this, ID_ADD, ID_REM, ID_REMALL);
+		for (auto& p : s.pvs)
+			if (p.vg == vg && p.free >= (8ull << 20))
+				picker.avail->appendItem(FXString(p.name.c_str()) + " (" + disk::formatSize(p.free).c_str() + " frei)");
 	}
 	long onPick(FXObject*, FXSelector sel, void*) {
 		if (FXSELID(sel) == ID_ADD) picker.add(); else if (FXSELID(sel) == ID_REM) picker.remove(); else picker.removeAll();
