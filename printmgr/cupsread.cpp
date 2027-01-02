@@ -59,7 +59,8 @@ bool printers(std::vector<Printer>& out, std::string& error) {
 	const bool ok = a && (ippGetStatusCode(a) <= IPP_STATUS_OK_CONFLICTING || ippGetStatusCode(a) == IPP_STATUS_ERROR_NOT_FOUND);
 	if (!ok) error = cupsLastErrorString();
 	Printer p;
-	auto flush = [&] { if (!p.name.empty()) { p.standard = p.name == def; out.push_back(p); } p = Printer(); };
+	std::string message;
+	auto flush = [&] { if (!p.name.empty()) { if (p.state != 3 && reasonText(p.reasons).empty()) p.reasons = reasonOf(message); message.clear(); p.standard = p.name == def; out.push_back(p); } p = Printer(); };
 	if (ok) for (ipp_attribute_t* t = ippFirstAttribute(a); t; t = ippNextAttribute(a)) {
 		const char* n = ippGetName(t);
 		if (!n) { flush(); continue; }        // Trenner zwischen zwei Druckern
@@ -73,6 +74,7 @@ bool printers(std::vector<Printer>& out, std::string& error) {
 		else if (!strcmp(n, "printer-is-accepting-jobs")) p.accepting = ippGetBoolean(t, 0);
 		else if (!strcmp(n, "printer-is-shared")) p.ipp = ippGetBoolean(t, 0);
 		else if (!strcmp(n, "queued-job-count")) p.jobs = ippGetInteger(t, 0);
+		else if (!strcmp(n, "printer-state-message")) message = s();
 		else if (!strcmp(n, "printer-state-reasons")) for (int i = 0; i < ippGetCount(t); i++) p.reasons += std::string(i ? "," : "") + ippGetString(t, i, NULL);
 	}
 	flush();

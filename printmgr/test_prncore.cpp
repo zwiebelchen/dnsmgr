@@ -16,6 +16,8 @@ int main() {
 	CHECK(checkShare("HP Laser").empty() && !checkShare("global").empty() && !checkShare("a]b").empty() && !checkShare("print$").empty());
 	CHECK(suggestName("HP LaserJet 4, hpcups 3.2") == "HP_LaserJet_4");
 	CHECK(portName("socket://192.168.1.5:9100") == "IP_192.168.1.5" && portName("ipp://[fd00::5]/x") == "IP_fd00::5" && portName("smb://srv/Laser%204") == "\\\\srv\\Laser 4");
+	CHECK(portName("ipps://Drucker%20im%20Flur._ipps._tcp.local/") == "Drucker im Flur");
+	CHECK(parseDevices("Device: uri = serial:/dev/ttyS0\nDevice: uri = usb://HP/L\n")[0].uri == "usb://HP/L");
 	auto d = parseDevices("Device: uri = socket\n        class = network\nDevice: uri = usb://HP/L?serial=1\n        class = direct\n        info = HP L\n        make-and-model = HP L\n        device-id = MFG:HP;MDL:L;\n");
 	CHECK(d.size() == 1 && d[0].uri == "usb://HP/L?serial=1" && d[0].id == "MFG:HP;MDL:L;");
 	auto m = parseDrivers("a.ppd Fuji Xerox DP 1\nraw Raw Queue\nb.ppd HEWLETT-PACKARD X\nc.ppd HP B\n");
@@ -33,6 +35,7 @@ int main() {
 	const std::string s4 = setShare(s3, "HP_4", "", "");
 	CHECK(shares(s4).size() == 1 && hasSection(s4, "Daten") && s4.find("# Daten") != std::string::npos);
 	Printer p; CHECK(statusText(p) == "Bereit"); p.reasons = "media-empty-error"; CHECK(statusText(p) == "Kein Papier"); p.state = 5; CHECK(statusText(p) == "Angehalten - Kein Papier");
+	CHECK(reasonText(reasonOf("Unable to get printer status.")) == "Drucker antwortet nicht" && reasonOf("Printing.").empty());
 	CHECK(sizeText(12) == "12 KB" && sizeText(1536) == "1,5 MB");
 	printf("prncore: %d Prüfungen, %d Fehler\n", n, bad);
 	return bad;

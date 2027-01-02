@@ -33,12 +33,22 @@ std::string reasonText(const std::string& reasons) {
 		{ "media-empty", "Kein Papier" }, { "media-needed", "Papier einlegen" }, { "media-jam", "Papierstau" }, { "media-low", "Wenig Papier" },
 		{ "toner-empty", "Toner leer" }, { "toner-low", "Wenig Toner" }, { "marker-supply-empty", "Tinte/Toner leer" }, { "marker-supply-low", "Wenig Tinte/Toner" },
 		{ "door-open", "Klappe offen" }, { "cover-open", "Abdeckung offen" }, { "offline", "Offline" }, { "connecting-to-device", "Verbindung wird hergestellt" },
-		{ "timed-out", "Drucker antwortet nicht" }, { "cups-missing-filter", "Treiberprogramm fehlt" }, { "cups-insecure-filter", "Treiberprogramm wird abgelehnt" }, { "other", "Fehler" },
+		{ "timed-out", "Drucker antwortet nicht" }, { "host-unknown", "Druckername oder Adresse nicht gefunden" }, { "filter-failed", "Treiberprogramm ist gescheitert" }, { "cups-missing-filter", "Treiberprogramm fehlt" }, { "cups-insecure-filter", "Treiberprogramm wird abgelehnt" }, { "other", "Fehler" },
 	};
 	std::istringstream in(reasons);
 	std::string r;
 	for (std::string w; std::getline(in, w, ','); ) for (auto& t : T) if (starts(w, t.first)) { r += (r.empty() ? "" : ", ") + std::string(t.second); break; }
 	return r;
+}
+
+// Ist das Gerät aus oder abgezogen, sagt CUPS das nur als englischen Satz
+std::string reasonOf(const std::string& message) {
+	static const std::pair<const char*, const char*> T[] = {
+		{ "Unable to locate printer", "host-unknown" }, { "not responding", "timed-out" }, { "unreachable", "timed-out" }, { "Unable to get printer status", "timed-out" },
+		{ "Unable to connect", "timed-out" }, { "Unable to contact", "timed-out" }, { "may not exist", "timed-out" }, { "Filter failed", "filter-failed" },
+	};
+	for (auto& t : T) if (message.find(t.first) != std::string::npos) return t.second;
+	return "";
 }
 
 std::string statusText(const Printer& p) {
@@ -79,7 +89,11 @@ static std::string hostOf(const std::string& uri) {
 }
 
 std::string portName(const std::string& uri) {
-	if (starts(uri, "socket:") || starts(uri, "lpd:") || starts(uri, "ipp:") || starts(uri, "ipps:") || starts(uri, "http:") || starts(uri, "https:")) return "IP_" + hostOf(uri);
+	if (starts(uri, "socket:") || starts(uri, "lpd:") || starts(uri, "ipp:") || starts(uri, "ipps:") || starts(uri, "http:") || starts(uri, "https:")) {
+		const std::string h = decode(hostOf(uri));   // gefundene Geräte heißen "Drucker%20im%20Flur._ipp._tcp.local"
+		const size_t p = h.find("._");
+		return p == std::string::npos ? "IP_" + h : h.substr(0, p);
+	}
 	if (starts(uri, "dnssd:")) { const std::string h = decode(hostOf(uri)); return h.substr(0, h.find("._")); }
 	if (starts(uri, "usb:")) return "USB";
 	if (starts(uri, "parallel:")) return "LPT1:";
@@ -180,6 +194,8 @@ std::vector<Device> parseDevices(const std::string& t) {
 	}
 	// Bloße Schemata wie "socket" sind Angebote, keine Geräte
 	r.erase(std::remove_if(r.begin(), r.end(), [](const Device& d) { return d.uri.find(':') == std::string::npos; }), r.end());
+	// Die serielle Schnittstelle meldet CUPS immer, ein Drucker hängt dort fast nie
+	std::stable_partition(r.begin(), r.end(), [](const Device& d) { return !starts(d.uri, "serial:"); });
 	return r;
 }
 

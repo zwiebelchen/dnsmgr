@@ -54,6 +54,7 @@ bool extra(const std::string& printer, Extra& x);
 // --- Texte ---
 std::string statusText(const Printer& p);
 std::string reasonText(const std::string& reasons);
+std::string reasonOf(const std::string& message);      // Kennwort aus dem Satz von CUPS, sonst leer
 std::string jobStatus(const Job& j, const Printer* p = nullptr);
 std::string portName(const std::string& uri);          // "IP_192.168.1.5", "USB: ..."
 std::string portType(const std::string& uri);

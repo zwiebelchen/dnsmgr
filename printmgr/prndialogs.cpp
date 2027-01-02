@@ -83,6 +83,7 @@ void testPage(FXWindow* w, const std::string& printer) {
 	std::string out;
 	const int rc = sysrun::run({ "sh", "-c", "for f in default-testpage.pdf testprint; do [ -f /usr/share/cups/data/$f ] && exec lp -d \"$1\" -t Testseite /usr/share/cups/data/$f; done; echo 'Es ist keine Testseite installiert (Paket cups-filters).'; exit 1", "sh", printer }, out, false);
 	if (rc == 0) ice2kui::information(w, MBOX_OK, TITLE.text(), "Eine Testseite wurde an den Drucker \"%s\" gesendet.\n\nWird sie nicht gedruckt, zeigt die Warteschlange den Grund.", printer.c_str());
+	else if (out.find("Not allowed to print") != std::string::npos) ice2kui::error(w, MBOX_OK, TITLE.text(), "Die Testseite konnte nicht gedruckt werden.\n\nIhr Konto darf auf diesem Drucker nicht drucken. Wer das darf, steht in den\nEigenschaften des Druckers im Register \"Sicherheitseinstellungen\".");
 	else ice2kui::error(w, MBOX_OK, TITLE.text(), "Die Testseite konnte nicht gedruckt werden.\n\n%s", svcprompt::tail(out).c_str());
 }
 
@@ -380,7 +381,7 @@ public:
 		FXMatrix* m = NULL;
 		for (size_t i = 0; i < v.size(); i++) {
 			if (v[i].installable != installable || v[i].choices.size() < 2) continue;
-			if (!m || v[i].group != group) { group = v[i].group; if (!installable) label(in, fx(group == "General" ? "Allgemein" : group)); m = new FXMatrix(in, 2, MATRIX_BY_COLUMNS, 0,0,0,0, 12,0,0,6, 6,4); }
+			if (!m || v[i].group != group) { group = v[i].group; if (!installable) text(in, fx(group == "General" ? "Allgemein" : group)); m = new FXMatrix(in, 2, MATRIX_BY_COLUMNS, 0,0,0,0, 12,0,0,6, 6,4); }
 			label(m, fx(v[i].text) + ":", 170);
 			FXComboBox* b = new FXComboBox(m, 30, NULL, 0, FIELD | COMBOBOX_STATIC);
 			for (auto& c : v[i].choices) b->appendItem(fx(c.text));
