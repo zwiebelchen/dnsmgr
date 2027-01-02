@@ -24,61 +24,205 @@ Stubzone & merkt sich nur, welche Server für eine Zone zuständig sind (ab 2003
 Weiterleitung & Server, an den alle Fragen gehen, die dieser nicht beantworten kann \\
 \end{longtab}
 
-\shot{dns}{Die Zone firma.example mit Servern, Drucker und Mailserver}
-
-\subsection*{Eintrag anlegen}
-\shot[0.82]{dn-kontext}{Kontextmenü einer Zone}
-\shot[0.40]{dn-host}{Neuer Host für den Scanner}
-\shot[0.42]{dn-alias}{Zweiter Name für srv3}
-
+\subsection*{Öffnen und zurechtfinden}
 \begin{enumerate}
-\item Links \ui{Forward-Lookupzonen} öffnen und die Zone wählen, etwa \prog{firma.example}.
-\item \ui{Vorgang\then Neuer Host...}: Name \prog{drucker1}, Adresse \prog{192.168.1.30}. \ui{Entsprechenden PTR-Eintrag erstellen} legt die Rückrichtung gleich mit an, wenn es die Reverse-Lookupzone gibt.
-\item \ui{Host hinzufügen}. Der Dialog bleibt offen für den nächsten Eintrag, \ui{Fertig stellen} schließt ihn.
+\item Auf \prog{srv1} \menuweg{DNS} (\prog{dnsmgr}).
+\item Links auf die Pluszeichen klicken: \ui{DNS\then srv1\then Forward-Lookupzonen}. Darunter steht \ui{firma.example}, ein Klick darauf zeigt rechts alle Einträge.
+\shot[0.82]{dns}{Die Zone firma.example mit Servern, Drucker und Mailserver}
+\end{enumerate}
+Ordner enthalten weitere Einträge, Blätter sind einzelne Einträge. \ui{(identisch mit übergeordnetem Ordner)} meint die Domäne selbst. Die Ordner \prog{\_sites}, \prog{\_tcp}, \prog{\_udp}, \prog{DomainDnsZones}, \prog{ForestDnsZones} und die Zone \prog{\_msdcs} gehören zu Active Directory. \textbf{Dort nichts ändern.}
+
+Die Befehle hängen davon ab, \emph{worauf} Sie rechts klicken: auf den Server \ui{srv1}, auf eine Zone, auf einen Ordner darin oder rechts auf einen Eintrag.
+
+\subsection*{Teil 1 -- Einträge}
+\subsection*{Neuer Host...: ein Gerät bekommt einen Namen}
+Beispiel: Der Scanner mit der Adresse \prog{192.168.1.40} soll \prog{scanner} heißen.
+\begin{enumerate}
+\item Links unter \ui{Forward-Lookupzonen} \textbf{Rechtsklick} auf \ui{firma.example}\then \ui{Neuer Host...}
+\shot[0.82]{dn-kontext}{Rechtsklick auf die Zone}
+\item \ui{Name}: nur \prog{scanner}, ohne \prog{firma.example}.
+\item \ui{IP-Adresse}: \prog{192.168.1.40} einfach durchtippen. Mit dem Punkt geht es ins nächste Feld.
+\item \ui{Entsprechenden PTR-Eintrag erstellen} angehakt lassen. Das legt die Rückrichtung mit an, sofern es die Reverse-Lookupzone gibt (Seite~\pageref{sec:dnszone}).
+\shot[0.46]{dn-host}{Nur der kurze Name, nicht die Domäne}
+\item \ui{Host hinzufügen}, \ui{OK}. Das Fenster bleibt für das nächste Gerät offen. \ui{Fertig stellen} schließt es, ohne noch etwas anzulegen.
+\end{enumerate}
+\textbf{Testen:} \prog{nslookup scanner.firma.example} zeigt die Adresse, \prog{nslookup 192.168.1.40} den Namen.
+
+\subsection*{Neuer Alias...: ein zweiter Name}
+Beispiel: Die Intranet-Seite läuft auf \prog{srv3}. Alle sollen \prog{intranet} eintippen. Zieht die Seite später um, ändern Sie nur den Alias.
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf \ui{firma.example}\then \ui{Neuer Alias...}
+\item \ui{Aliasname}: \prog{intranet}.
+\item \ui{Voll qualifizierter Domänenname (FQDN) für Zielhost}: \prog{srv3.firma.example}, hier mit Domäne. Den Namen muss es schon geben.
+\shot[0.46]{dn-alias}{Hier bekommt der Scanner den Kurznamen scan}
+\item \ui{Alias hinzufügen}, \ui{OK}, \ui{Fertig stellen}.
 \end{enumerate}
 
-\begin{longtab}{L{44mm}L{20mm}L{84mm}}{\textbf{Befehl an der Zone} & \textbf{Typ} & \textbf{Wann}}
-\ui{Neuer Host...} & A & ein Gerät mit seiner IPv4-Adresse \\\addlinespace
-\ui{Neuer Alias...} & CNAME & zweiter Name für ein Gerät: \prog{intranet} zeigt auf \prog{srv3}. Zieht das Intranet um, ändern Sie nur den Alias. \\\addlinespace
-\ui{Neuer Mail-Exchanger...} & MX & nennt den Server, der E-Mail für die Domäne annimmt. Kleinere Priorität wird zuerst versucht. \\\addlinespace
-\ui{Neuer Zeiger...} & PTR & nur in Reverse-Lookupzonen: Adresse zu Name \\\addlinespace
-\ui{Neue Domäne...} & -- & Unterordner in der Zone, etwa \prog{kiel.firma.example} \\\addlinespace
-\ui{Neue Delegierung...} & NS & gibt einen Unterbereich an andere DNS-Server ab \\\addlinespace
-\ui{Andere neue Einträge...} & AAAA & IPv6-Adresse eines Geräts \\
- & NS & weiterer zuständiger Server \\
- & SRV & sagt, welcher Server einen Dienst anbietet, etwa \prog{\_sip.\_tcp} \\
- & TXT & freier Text, zum Beispiel für SPF bei E-Mail \\
-\end{longtab}
-
-\subsection*{Zone anlegen}
-\shot[0.49]{dn-neuezone}{Assistent für eine neue Zone}
-
+\subsection*{Neuer Mail-Exchanger...: wer nimmt die E-Mail an?}
 \begin{enumerate}
-\item \ui{Forward-Lookupzonen} oder \ui{Reverse-Lookupzonen} wählen, \ui{Vorgang\then Neue Zone...}.
-\item Art wählen: Active Directory-integriert (nur auf einem Domänencontroller), primär oder sekundär, ab 2003 auch Stubzone.
-\item Name eingeben. Bei Reverse-Lookupzonen genügt die Netzwerkkennung \prog{192.168.1}, den Rest berechnet der Assistent.
+\item Zuerst muss der Mailserver selbst einen Host-Eintrag haben, etwa \prog{mail}.
+\item \textbf{Rechtsklick} auf \ui{firma.example}\then \ui{Neuer Mail-Exchanger...}
+\item Das erste Feld \textbf{leer lassen}: Es geht um Adressen wie \prog{clara@firma.example}.
+\item \ui{Voll qualifizierter Domänenname (FQDN) des Mailservers}: \prog{mail.firma.example}. Nie eine IP-Adresse, nie ein Alias.
+\item \ui{Mailserverpriorität}: \prog{10}. Gibt es mehrere Server, kommt der mit der kleinsten Zahl zuerst dran.
+\shot[0.48]{dn-mx}{Das erste Feld bleibt leer}
+\item \ui{Mailserver hinzufügen}, \ui{OK}, \ui{Fertig stellen}.
+\end{enumerate}
+Das gilt nur für Ihr eigenes Netz. Damit E-Mail aus dem Internet ankommt, braucht es denselben Eintrag beim Anbieter Ihrer Domäne (Abschnitt~\ref{sec:maildns}).
+
+\subsection*{Neuer Zeiger...: aus der Adresse den Namen}
+Nötig, wenn beim Anlegen des Hosts die Reverse-Lookupzone noch fehlte.
+\begin{enumerate}
+\item Links \ui{Reverse-Lookupzonen} aufklappen, \textbf{Rechtsklick} auf \ui{1.168.192.in-addr.arpa}\then \ui{Neuer Zeiger...}
+\item \ui{Host-IP-Nummer}: nur die letzte Zahl, \prog{40}.
+\item \ui{Hostname}: vollständig, \prog{scanner.firma.example}. \ui{Zeiger hinzufügen}, \ui{OK}, \ui{Fertig stellen}.
+\shot[0.46]{dn-ptr}{Vorne steht das Netz schon da}
+\end{enumerate}
+
+\subsection*{Neue Domäne...: ein Ordner in der Zone}
+Beispiel: Die Zweigstelle Kiel bekommt eigene Namen, die auf \prog{kiel.firma.example} enden.
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf \ui{firma.example}\then \ui{Neue Domäne...}, \prog{kiel}, \ui{OK}.
+\item Gleich den ersten Eintrag anlegen, sonst verschwindet der leere Ordner beim Schließen: \textbf{Rechtsklick} auf \ui{kiel}\then \ui{Neuer Host...}, \prog{drucker-kiel}, \prog{192.168.2.30}.
+\shot[0.82]{dn-kiel}{Das Gerät heißt vollständig drucker-kiel.kiel.firma.example}
+\end{enumerate}
+Mit einer Active-Directory-Domäne hat das nichts zu tun. Es ordnet nur Namen.
+
+\subsection*{Neue Delegierung...: ein anderer Server ist zuständig}
+Beispiel: Das Testlabor verwaltet seine Namen selbst, auf dem Server \prog{srv5} mit der Adresse \prog{192.168.1.60}.
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf \ui{firma.example}\then \ui{Neue Delegierung...}
+\item \ui{Delegierte Domäne}: \prog{labor}.
+\item \ui{Servername (vollqualifiziert)}: \prog{srv5.labor.firma.example}, \ui{IP-Adresse}: \prog{192.168.1.60}, \ui{Hinzufügen}. Der Server muss oben in der Liste stehen.
+\shot[0.52]{dn-deleg}{Ab hier ist srv5 zuständig}
+\item \ui{OK}.
+\end{enumerate}
+Auf \prog{srv5} muss es die Zone \prog{labor.firma.example} geben. Sonst bekommen alle dafür nur noch Fehler.
+
+\subsection*{Andere neue Einträge...: NS, TXT, SRV, AAAA}
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf \ui{firma.example}\then \ui{Andere neue Einträge...}
+\item Die Art wählen, \ui{Erstellen...}
+\shot[0.42]{dn-typen}{Vier weitere Arten}
+\begin{tab}{L{42mm}L{96mm}}{\textbf{Art} & \textbf{Wofür, Beispiel}}
+\ui{Text (TXT)} & freier Text. Meist verlangt ihn ein Anbieter und nennt Ihnen \ui{Name} und \ui{Text}; übernehmen Sie beides genau. \\
+\ui{IPv6-Host (AAAA)} & wie \ui{Neuer Host...}, aber mit IPv6-Adresse: \prog{srv3}, \prog{fd00::12} \\
+\ui{Dienst (SRV)} & sagt Programmen, welcher Server einen Dienst anbietet, siehe unten \\
+\ui{Namenserver (NS)} & ein weiterer zuständiger DNS-Server. Für Unterbereiche nehmen Sie besser \ui{Neue Delegierung...} \\
+\end{tab}
+\item Beispiel \ui{Dienst (SRV)}, damit Telefone die Telefonanlage finden: \ui{Dienst} \prog{\_sip.\_tcp}, \ui{Priorität} \prog{10}, \ui{Gewichtung} \prog{10}, \ui{Port} \prog{5060}, \ui{Zielhost} \prog{srv3.firma.example}. \ui{OK}.
+\shot[0.46]{dn-srv}{Die Telefonanlage läuft auf srv3}
+\end{enumerate}
+
+\subsection*{Einen Eintrag ändern oder löschen}
+\begin{enumerate}
+\item \textbf{Ändern:} Rechts \textbf{Doppelklick} auf den Eintrag. Die neue Adresse eintragen und \ui{Entsprechenden PTR-Eintrag aktualisieren} anhaken, damit die Rückrichtung mitkommt. \ui{OK}.
+\shot[0.46]{dn-hosteig}{Den Haken unten nicht vergessen}
+\item \textbf{Löschen:} Rechts \textbf{Rechtsklick} auf den Eintrag\then \ui{Löschen}, \ui{Ja}. Die Rückrichtung bleibt stehen; löschen Sie den Zeiger in der Reverse-Lookupzone ebenso.
+\item \textbf{Anderer Name:} geht nicht. Löschen und neu anlegen.
+\end{enumerate}
+Kennt ein Computer danach noch die alte Adresse: dort \prog{ipconfig /flushdns}.
+
+\subsection*{Filter...: in einer langen Liste suchen}
+\begin{enumerate}
+\item Oben im Menü \ui{Ansicht\then Filter...}
+\item Bei \ui{Namen, die anfangen mit} oder \ui{Namen, die enthalten} etwas eintippen, \ui{OK}. Unten steht \emph{Filter aktiviert}.
+\shot[0.44]{dn-filter}{Nur Namen, die mit s beginnen}
+\item \textbf{Wieder alles zeigen:} noch einmal \ui{Filter...}, \ui{Alle Namen}, \ui{OK}. Fehlen scheinbar Einträge, ist oft noch ein Filter an.
+\end{enumerate}
+
+\subsection*{Teil 2 -- Zonen}
+\subsection*{Neue Zone...}\label{sec:dnszone}
+Die Zone Ihrer Domäne hat \prog{dcpromo} angelegt. Eine weitere brauchen Sie für die Rückrichtung und für Namen, die \emph{nicht} auf \prog{firma.example} enden.
+\begin{enumerate}
+\item \textbf{Rückrichtung:} \textbf{Rechtsklick} auf \ui{Reverse-Lookupzonen}\then \ui{Neue Zone...} \ui{Active Directory-integriert} und \ui{Reverse-Lookupzone} lassen, bei \ui{Netzwerk-ID} \prog{192.168.1}, \ui{Fertig stellen}. Für jedes Netz eine eigene Zone.
+\item \textbf{Andere Namen:} \textbf{Rechtsklick} auf \ui{Forward-Lookupzonen}\then \ui{Neue Zone...}, den \ui{Zonentyp} wählen, den \ui{Zonennamen} eintippen, etwa \prog{testlabor.example}, \ui{Fertig stellen}.
+\begin{tab}{L{54mm}L{84mm}}{\textbf{Zonentyp} & \textbf{Wann?}}
+\ui{Active Directory-integriert} & Normalfall. Alle Domänencontroller haben die Zone von selbst. \\
+\ui{Primär (Standard)} & Die Zone liegt in einer Datei nur auf diesem Server, etwa weil er kein Domänencontroller ist. \\
+\ui{Sekundär (Standard)} & Kopie von einem anderen DNS-Server \\
+\ui{Stubzone} (ab \prog{tools=srv03}) & merkt sich nur, \emph{wer} zuständig ist, und fragt dort \\
+\end{tab}
+\shot[0.50]{dn-neuezone}{Eine Zone in einer Datei}
 \end{enumerate}
 \begin{achtung}
-Ein Host-Eintrag braucht immer eine Zone. Für Namen unter Ihrer Domäne, etwa \prog{apps.firma.example}, gibt es sie schon: Legen Sie den Host in der Active Directory-integrierten Zone \prog{firma.example} an. Im Windows-2000-kompatiblen Modus wäre eine zweite, primäre Zone mit demselben Namen wirkungslos, weil Samba sie nie fragt. \prog{dnsmgr} legt so eine Zone nicht an und bietet an, eine vorhandene zu löschen.
+Für \prog{apps.firma.example} brauchen Sie \textbf{keine} neue Zone, sondern einen Host \prog{apps} in \ui{firma.example}. Und legen Sie nie eine Zone mit dem Namen einer fremden Domäne an, etwa von Google: Ihr Server hält sich dann für zuständig, und die echte Seite ist für alle weg.
 \end{achtung}
 
-\subsection*{Alle übrigen Befehle}
-\begin{longtab}{L{54mm}L{94mm}}{\textbf{Befehl} & \textbf{Wirkung}}
-\multicolumn{2}{@{}l}{\textbf{Am Server}} \\
-\ui{Eigenschaften\then Weiterleitungen} & Hierhin gehen alle Fragen, die der Server nicht selbst beantwortet, meist an den Router oder den Anbieter. Ab 2003 je Domäne eine eigene Liste (bedingte Weiterleitung). \\\addlinespace
-\ui{Alterung/Aufräumvorgang für alle Zonen festlegen...} & löscht Einträge, die Computer selbst angelegt und lange nicht erneuert haben \\\addlinespace
-\ui{Serverdatendateien aktualisieren} & schreibt alle Zonen sofort auf die Festplatte \\\addlinespace
-\ui{Cache löschen} & vergisst gemerkte Antworten. Nötig, wenn ein fremder Name eine neue Adresse hat und der Server noch die alte nennt. \\\addlinespace
-\ui{Serverdatendatei aktualisieren} & schreibt eine Zone aus dem Arbeitsspeicher in ihre Datei, bevor Sie diese kopieren; nicht bei AD-Zonen \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{An einer Zone}} \\
-\ui{Eigenschaften} & Art, Datei, Zeitwerte; bei AD-Zonen die Replikation: Domäne oder Gesamtstruktur. \ui{Alterung...} für nur diese Zone. \\\addlinespace
-\ui{Neu laden} & liest eine Dateizone neu ein, nach Änderungen von Hand \\\addlinespace
-\ui{Übertragung vom Master} & holt eine sekundäre Zone sofort neu \\\addlinespace
-\ui{Löschen} & entfernt Zone oder Eintrag. Die Zone der Domäne selbst und \prog{\_msdcs} sind geschützt. \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Menü Ansicht}} \\
-\ui{Filter...} & zeigt nur Namen mit einem bestimmten Anfang oder Bestandteil \\
-\end{longtab}
-Vor jeder Übernahme prüft \prog{named-checkconf} die Konfiguration. Lehnt es sie ab, bleibt der alte Stand.
+\subsection*{Eine Kopie von einem anderen Server: Übertragung vom Master}
+Beispiel: Ein Zulieferer hat einen DNS-Server mit der Adresse \prog{192.168.1.50}. Seine Namen sollen auch gehen, wenn die Leitung zu ihm ausfällt.
+\begin{enumerate}
+\item Der andere Server muss die Übertragung an Ihren erlauben. Das stellt dessen Betreuer ein.
+\item \textbf{Rechtsklick} auf \ui{Forward-Lookupzonen}\then \ui{Neue Zone...}, \ui{Sekundär (Standard)}, \ui{Zonenname} \prog{zulieferer.example}.
+\item Unter \ui{IP-Adressen der Masterserver} \prog{192.168.1.50} eintragen, \ui{Hinzufügen}, \ui{Fertig stellen}.
+\shot[0.50]{dn-sek}{Von diesem Server kommt die Kopie}
+\item Die Zone anklicken. Rechts stehen die Einträge des anderen Servers. Ändern können Sie sie nur dort.
+\item Hat er gerade etwas geändert und Sie wollen nicht warten: \textbf{Rechtsklick} auf die Zone\then \ui{Übertragung vom Master}, danach \ui{Aktualisieren}.
+\end{enumerate}
+Bleibt die Zone leer, erlaubt der andere Server die Übertragung nicht, oder Port 53 (TCP) ist gesperrt.
+
+\subsection*{Zonen in Dateien: Serverdatendatei aktualisieren, Neu laden}
+Nur für \ui{Primär (Standard)}. Bei Zonen aus Active Directory fehlen die Befehle, weil es keine Datei gibt.
+\begin{enumerate}
+\item \textbf{Vor dem Kopieren der Datei:} \textbf{Rechtsklick} auf die Zone\then \ui{Serverdatendatei aktualisieren}. Der Server schreibt, was er noch im Speicher hat. Die Datei liegt unter \file{/etc/bind/}, etwa \file{db.testlabor.example}.
+\item \textbf{Nach dem Ändern der Datei von Hand:} zuerst darin die \emph{Seriennummer} um eins erhöhen, dann \textbf{Rechtsklick}\then \ui{Neu laden}.
+\shot[0.82]{dn-datei}{Zwei zusätzliche Befehle oben}
+\end{enumerate}
+
+\subsection*{Eigenschaften einer Zone, Alterung...}
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf die Zone\then \ui{Eigenschaften}. Zu sehen sind Art, Seriennummer und Zeiten. Die üblichen Werte sind eingestellt, es gibt hier nichts zu tun.
+\shot[0.48]{dn-zoneeig}{Die Zeiten stehen in Sekunden}
+\item \ui{Alterung...} schaltet das Aufräumen nur für diese Zone ein, siehe unten.
+\end{enumerate}
+
+\subsection*{Eine Zone löschen}
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf die Zone\then \ui{Löschen}, \ui{Ja}. Alle Einträge darin sind weg, bei einer Dateizone auch die Datei. \ui{firma.example} und \prog{\_msdcs} lehnt das Programm ab.
+\end{enumerate}
+
+\subsection*{Teil 3 -- Der Server}
+\shot[0.82]{dn-srvmenue}{Rechtsklick auf srv1}
+\subsection*{Eigenschaften: Weiterleitungen}
+Was der Server nicht selbst weiß, fragt er hier nach, meist beim Router.
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf \ui{srv1}\then \ui{Eigenschaften}. Die Adresse des Routers eintippen, \ui{Hinzufügen}, \ui{OK}.
+\shot[0.45]{dn-srveig}{Weiterleitungen des Servers}
+\item \ui{Nach oben} und \ui{Nach unten} legen fest, wer zuerst gefragt wird.
+\item \ui{Keine Rekursion für diese Domäne verwenden}: Antwortet die Weiterleitung nicht, gibt der Server auf. Ohne den Haken fragt er die Server im Internet selbst. Lassen Sie ihn leer.
+\end{enumerate}
+\textbf{Testen:} \prog{nslookup debian.org} an einem Client.
+
+\textbf{Nur für eine Domäne woanders fragen} (ab \prog{tools=srv03}), etwa bei einer zweiten Firma im VPN:
+\begin{enumerate}
+\item Im selben Fenster \ui{Neu...}, \prog{zulieferer.example}, \ui{OK}.
+\item Die neue Zeile ist markiert. Darunter die Adresse von \emph{deren} DNS-Server eintippen, \ui{Hinzufügen}, \ui{OK}.
+\shot[0.45]{dn-bedingt}{Fragen nach zulieferer.example gehen an 192.168.1.50}
+\end{enumerate}
+
+\subsection*{Cache löschen}
+Der Server merkt sich Antworten aus dem Internet. Ist eine fremde Website umgezogen und Ihr Server nennt noch die alte Adresse:
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf \ui{srv1}\then \ui{Cache löschen}. Unten steht \emph{Der Cache wurde gelöscht}.
+\item Am Client zusätzlich \prog{ipconfig /flushdns}.
+\end{enumerate}
+
+\subsection*{Alterung/Aufräumvorgang für alle Zonen festlegen...}\label{sec:dnsalterung}
+Windows-Computer tragen sich selbst ins DNS ein. Verschrottet jemand ein Notebook, bleibt sein Name sonst für immer stehen. Die Alterung entfernt solche Leichen. Ihre von Hand angelegten Einträge rührt sie nicht an.
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf \ui{srv1}\then \ui{Alterung/Aufräumvorgang für alle Zonen festlegen...}
+\item \ui{Veraltete Ressourceneinträge aufräumen} anhaken. Beide Zeiten bei 7~Tagen lassen, \ui{OK}.
+\shot[0.50]{dn-alter}{Nach 14 Tagen ohne Lebenszeichen gilt ein Eintrag als veraltet}
+\item Fragt das Programm, ob der Aufräumvorgang in Samba eingeschaltet werden soll: \ui{Ja}.
+\item Wirksam wird es, wenn der Domänencontroller neu startet: abends den Server neu starten, oder \menuweg{Computerverwaltung}, \ui{Dienste}, \ui{samba-ad-dc}, \ui{Neu starten}.
+\end{enumerate}
+Beide Zeiten zusammen müssen länger sein als die Leasedauer im DHCP. Sonst verschwinden Computer, die noch da sind.
+
+\subsection*{Serverdatendateien aktualisieren}
+\begin{enumerate}
+\item \textbf{Rechtsklick} auf \ui{srv1}\then \ui{Serverdatendateien aktualisieren}. Dasselbe wie an einer Zone, für alle Dateizonen auf einmal, etwa vor einer Sicherung von \file{/etc/bind}.
+\end{enumerate}
+Vor jeder Übernahme prüft das Programm die Konfiguration mit \prog{named-checkconf}. Lehnt es sie ab, bleibt der alte Stand.
 
 \subsection*{Client anbinden}
 Der Client muss \emph{diesen} Server fragen. Die Adresse bekommt er über DHCP (Option 006, nächster Abschnitt). Von Hand unter Windows: \ui{Einstellungen\then Netzwerk und Internet\then Hardwareeigenschaften\then DNS-Serverzuweisung\then Bearbeiten}. Unter Linux steht der Server in \file{/etc/resolv.conf} oder im NetworkManager.
@@ -98,7 +242,17 @@ Es antwortet ein anderer Server & Am Client ist der Router als DNS-Server einget
 Interne Namen gehen, Internet nicht & Weiterleitung prüfen. \\
 \end{longtab}
 
-\input{felder/dns-de}
+\subsection*{Vier Fehler, die jeder einmal macht}
+\begin{longtab}{L{62mm}L{86mm}}{\textbf{Fehler} & \textbf{Folge}}
+MX zeigt auf eine IP-Adresse oder einen Alias & Manche Mailserver nehmen das nicht an. MX zeigt immer auf einen Namen mit A-Eintrag. \\\addlinespace
+Alias mit weiteren Einträgen unter demselben Namen & verboten. Deshalb kann \prog{firma.example} selbst kein Alias sein. \\\addlinespace
+Zieladresse ohne Punkt am Ende, in Dateien von Hand & \prog{srv2.firma.example} wird zu \prog{srv2.firma.example.firma.example} \\\addlinespace
+Adresse geändert, alte Antwort bleibt & Client: \prog{ipconfig /flushdns}. Server: \ui{Cache löschen}. Sonst TTL abwarten. \\
+\end{longtab}
+
+\subsection*{Innen und außen derselbe Name}
+Ihre Website läuft bei einem Anbieter unter \prog{www.firma.example}. Im Haus ist Ihr eigener Server für \prog{firma.example} zuständig und kennt \prog{www} nicht: Alle Welt sieht die Seite, nur Sie nicht. Legen Sie intern einen Host \prog{www} mit der \emph{öffentlichen} Adresse an. Ändert der Anbieter sie, müssen Sie nachziehen. Mit \prog{ad.firma.example} als Domäne gäbe es das Problem nicht.
+
 
 % ---------------------------------------------------------------------
 \section{DHCP (dhcpmgr)}\label{sec:dhcp}
