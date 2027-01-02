@@ -524,7 +524,7 @@ Abgeschnitten wird das \emph{Ende} der Platte. Verkleinern Sie deshalb immer zue
 \textbf{Teil 1: Platz am Ende schaffen, im Gast}
 \begin{enumerate}
 \item Windows: \ui{Start\then Ausführen}, \prog{diskmgmt.msc}. Rechtsklick auf das letzte Volume der Platte, \ui{Volume verkleinern...}, den Betrag in MB eintragen, hier \prog{4096}, \ui{Verkleinern}.
-\item ice2k: \menuweg{Computerverwaltung}, links \ui{Datenträgerverwaltung}, Rechtsklick auf die letzte Partition, \ui{Partition verkleinern...} Das Startlaufwerk und XFS gehen so nicht; starten Sie den Computer dafür von einer GParted-CD.
+\item ice2k: \menuweg{Computerverwaltung}, links \ui{Datenträgerverwaltung}, die letzte Partition aushängen und mit \ui{Partition verkleinern...} kürzen (Schritt für Schritt in Abschnitt~\ref{sec:diskmgmt}). Das Startlaufwerk und XFS gehen so nicht; starten Sie den Computer dafür von einer GParted-CD.
 \item Ganz rechts in der Zeile der Platte steht jetzt nicht zugeordneter Platz. Liegt dahinter noch eine Partition, etwa Auslagerung oder Wiederherstellung, muss auch sie weiter nach vorn oder weg.
 \item Den Gast herunterfahren.
 \end{enumerate}

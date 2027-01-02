@@ -129,71 +129,261 @@ Der Zweig \ui{Dateiservercluster} ist in Abschnitt~\ref{sec:smbcluster} beschrie
 \begin{firma}{die Datenplatte ist voll}
 Fatmas Zeichnungen füllen die Platte. Der Server ist ein virtueller Computer, Sie vergrößern seine Festplatte im Hyper-V-Manager. Danach zeigt die Datenträgerverwaltung hinter dem Volume \ui{Nicht zugeordnet}. Rechtsklick auf das Volume, \ui{Partition erweitern...}, fertig, im laufenden Betrieb.
 \end{firma}
-Oben steht die Liste der Volumes, unten jede Festplatte als Balken. Rechtsklick zeigt, was an der Stelle möglich ist.
-\begin{longtab}{L{44mm}L{104mm}}{\textbf{Begriff} & \textbf{Bedeutung}}
-Basisdatenträger & Platte mit Partitionen, der einfache Fall \\
-Dynamischer Datenträger & Platte unter LVM. Volumes dürfen über mehrere Platten gehen und sich im Betrieb ändern. \\
-Einfach, übergreifend & Volume auf einer oder mehreren Platten hintereinander \\
-Stripeset & schneller, aber fällt eine Platte aus, ist alles weg \\
-Gespiegelt (RAID 1) & alles doppelt, übersteht den Ausfall einer Platte \\
-RAID-5 & mindestens drei Platten, übersteht den Ausfall einer \\
-\end{longtab}
-An die Stelle von Laufwerkbuchstaben tritt der Ordner, unter dem das Laufwerk eingehängt wird, etwa \file{/srv/daten}. Er kommt in \file{/etc/fstab}.
 
-\subsection*{Neue Festplatte einrichten}
+\subsection*{Öffnen und zurechtfinden}
 \begin{enumerate}
-\item \ui{Vorgang\then Festplatten neu einlesen}. Die neue Platte erscheint unten.
-\item Rechtsklick auf die Platte\then \ui{Signatur schreiben}. \textbf{Das löscht ihren Inhalt.}
-\item Rechtsklick auf \ui{Nicht zugeordnet}\then \ui{Partition erstellen...}: Größe, Ordner, Dateisystem. \emph{ext4} ist die sichere Wahl, \emph{btrfs} brauchen Sie für Schattenkopien.
-\item \textbf{Testen:} \prog{df -h /srv/daten} zeigt Größe und Platz. Einmal neu starten und noch einmal prüfen.
+\item \menuweg{Computerverwaltung} (\prog{compmgmt}).
+\item Links \ui{Computerverwaltung (Lokal)\then Datenspeicher\then Datenträgerverwaltung} anklicken. Ohne Umweg geht es mit \ui{Start\then Ausführen}, \prog{diskmgmt}.
+\end{enumerate}
+\shot[0.95]{dk-haupt}{Oben die Liste der Volumes, unten jede Festplatte als Zeile}
+Unten hat jede Festplatte eine Zeile: links ein \textbf{grauer Block} mit Nummer, Art und Größe, rechts daneben der \textbf{Balken} mit ihren Partitionen. Der Rechtsklick zeigt jeweils andere Befehle:
+\begin{longtab}{L{50mm}L{98mm}}{\textbf{Rechtsklick auf} & \textbf{Befehle}}
+den grauen Block & für die ganze Festplatte: Signatur, leeren, umwandeln \\\addlinespace
+einen Abschnitt im Balken & für diese Partition: formatieren, erweitern, löschen \\\addlinespace
+\ui{Nicht zugeordnet} (schwarz) & neue Partition oder neuen Datenträger anlegen \\\addlinespace
+\ui{Freier Speicherplatz} (hellgrün) & Platz in einer erweiterten Partition: logisches Laufwerk anlegen \\
+\end{longtab}
+Unter den Zeilen erklärt eine Legende die Farben. Ein \textbf{Doppelklick} auf einen Abschnitt öffnet seine Eigenschaften.
+
+Bevor etwas geschieht, zeigt das Programm die Linux-Befehle, die es ausführen wird. \ui{Ja} führt sie aus, \ui{Nein} ist vorgewählt und ändert nichts. Die Platte heißt dort wie unter Linux, etwa \prog{/dev/sdb}, ihre erste Partition \prog{/dev/sdb1}.
+
+An die Stelle von Laufwerkbuchstaben tritt der Ordner, unter dem ein Volume erscheint, etwa \file{/srv/daten}. Der Eintrag dafür kommt in \file{/etc/fstab}, gilt also auch nach dem Neustart.
+
+\subsection*{Festplatten neu einlesen}
+Nach dem Einbauen oder Vergrößern einer Platte, falls sie noch nicht zu sehen ist:
+\begin{enumerate}
+\item Rechtsklick irgendwo im unteren Teil, \ui{Festplatten neu einlesen}.
 \end{enumerate}
 
-\subsection*{Alle Befehle}
-\begin{longtab}{L{62mm}L{86mm}}{\textbf{Befehl} & \textbf{Wirkung}}
-\multicolumn{2}{@{}l}{\textbf{Partitionen}} \\
-\ui{Partition erstellen...}, \ui{Logisches Laufwerk erstellen...} & neuer Abschnitt. Logische Laufwerke gibt es nur bei alten Platten (MBR). \\
-\ui{Formatieren...} & Dateisystem neu anlegen, \textbf{löscht alles} \\
-\ui{Partition erweitern...}, \ui{Partition verkleinern...} & Größe ändern; Verkleinern geht nicht bei XFS \\
-\ui{Laufwerkbuchstaben und -pfad ändern...} & anderer Ordner \\
-\ui{Partition als aktiv markieren} & Startpartition bei MBR-Platten \\
-\ui{Partition löschen...} & \textbf{löscht alles} \\
-\ui{Komprimierung...} & nur bei btrfs: wie stark neue Dateien verkleinert werden, sofort und dauerhaft (Abschnitt~\ref{sec:vorversionen}) \\
-\ui{Festplatte leeren...} & Rechtsklick auf den grauen Block links: entfernt alle Partitionen und die Partitionstabelle. Nicht möglich, solange etwas davon eingehängt ist. \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Dynamische Datenträger}} \\
-\ui{In dynamische Festplatte umwandeln...} & Platte unter LVM stellen; zurück geht es nur mit leerer Platte \\
-\ui{Datenträger erstellen...}, \ui{Datenträger erweitern...} & Volume der oben genannten Arten anlegen oder vergrößern \\
-\ui{Spiegelung hinzufügen...}, \ui{entfernen...}, \ui{aufteilen...} & zweite Kopie anlegen, wegwerfen oder zu einem eigenen Volume machen \\
-\ui{Spiegelung erneut synchronisieren...}, \ui{Parität erneut erzeugen} & nach einem Fehler abgleichen \\
-\ui{Logisches Laufwerk erweitern...}, \ui{verkleinern...}, \ui{löschen...} & dasselbe für Laufwerke in einer erweiterten Partition \\
-\ui{Erweiterte Partition löschen...} & erst möglich, wenn kein Laufwerk mehr darin liegt \\
-\ui{In eine Basisfestplatte zurückkonvertieren} & nur bei leeren dynamischen Festplatten \\
-\ui{Datenträger reparieren...} & ausgefallene Platte durch eine neue ersetzen \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Eigenschaften eines Volumes}} \\
-Register \ui{Allgemein}, \ui{Tools}, \ui{Hardware} & Belegung, \ui{Jetzt prüfen...} (Dateisystem), Gerät \\
-Register \ui{Schattenkopien} & wie in der Computerverwaltung (Abschnitt~\ref{sec:schattenkopien}) \\\addlinespace
-\multicolumn{2}{@{}l}{\textbf{Menü Vorgang, wenn nichts markiert ist}} \\
-\ui{iSCSI-Initiator...}, \ui{MPIO...}, \ui{SAN-Datenträger...}, \ui{NVMe over Fabrics...} & Speicher aus dem Netz, siehe unten \\
-\ui{Speicherreplikat...} & Spiegel auf einem zweiten Server (Abschnitt~\ref{sec:replikat}) \\
-\end{longtab}
-\begin{achtung}
-Vor jeder Änderung zeigt das Programm die Befehle, die es ausführen wird. Lesen Sie diese Vorschau. Gelöschte oder formatierte Datenträger lassen sich nicht wiederherstellen. Die LVM-Befehle sind noch nicht auf echter Hardware erprobt.
-\end{achtung}
-
-\subsection*{iSCSI-Initiator}
-\shot[0.55]{iscsi}{Eigenschaften von iSCSI-Initiator}
-Öffnen Sie \ui{Vorgang\then iSCSI-Initiator...}, ohne dass ein Datenträger markiert ist. Das Fenster entspricht dem von Windows Server 2008 R2.
+\subsection*{Teil 1 -- Basisfestplatten: Partitionen}
+\subsection*{Eine neue Festplatte einrichten}\label{sec:neueplatte}
+Beispiel: Der Server hat eine zweite, leere Festplatte bekommen. Sie soll unter \file{/srv/daten} erscheinen.
 \begin{enumerate}
-\item Geben Sie den Initiatornamen aus dem Register \ui{Konfiguration} auf dem Speicher frei.
-\item Unter \ui{Ziele} die Adresse des Speichers eintragen und \ui{Schnell verbinden...}. Bietet er mehrere Ziele an, wählen Sie eines aus und klicken auf \ui{Verbinden}.
-\item CHAP, einen bestimmten Adapter oder ein bestimmtes Portal stellen Sie beim Verbinden unter \ui{Erweitert...} ein. \ui{Multipfad aktivieren} verbindet über alle Portale.
+\item \textbf{Signatur schreiben:} Unten den \textbf{grauen Block} der neuen Platte mit der rechten Maustaste anklicken, \ui{Signatur schreiben}. \ui{GPT} lassen, \ui{OK}, dann \ui{Ja}. \ui{MBR} brauchen Sie nur für sehr alte Computer.
+\shot[0.50]{dk-signatur}{GPT ist für alle neuen Platten richtig}
+\item \textbf{Partition anlegen:} Im Balken rechts daneben auf \ui{Nicht zugeordnet} rechtsklicken, \ui{Partition erstellen...} Der Assistent öffnet sich, \ui{Weiter}.
+\item Partitionstyp: \ui{Primäre Partition}, \ui{Weiter}. Bei GPT gibt es nichts anderes.
+\shot[0.58]{dk-neu3}{Typ der Partition}
+\item Größe in MB: Vorgeschlagen ist die ganze Platte. \ui{Weiter}. 1~GB sind 1024~MB.
+\shot[0.58]{dk-neu4}{Wie groß?}
+\item \ui{Diesen Datenträger in einem leeren Ordner bereitstellen}: \file{/srv/daten} eintragen, \ui{Weiter}. Den Ordner legt das Programm selbst an.
+\shot[0.58]{dk-neu5}{Unter diesem Ordner erscheint die Platte}
+\item \ui{Zu verwendendes Dateisystem} wählen (Tabelle unten), bei \ui{Datenträgerbezeichnung} einen Namen, etwa \prog{Daten}. \ui{Weiter}.
+\shot[0.58]{dk-neu6}{Dateisystem und Name}
+\item Zusammenfassung prüfen, \ui{Fertig stellen}, dann bei den Befehlen \ui{Ja}.
+\shot[0.58]{dk-neu7}{Alles auf einen Blick}
 \end{enumerate}
-Ziele unter \ui{Bevorzugte Ziele} verbindet der Server nach jedem Neustart wieder. Einträge in \file{/etc/fstab} brauchen dafür die Option \prog{\_netdev}. \ui{Trennen} geht erst, wenn nichts mehr vom Ziel verwendet wird.
+\textbf{Testen:} In der Liste oben steht \ui{Daten (/srv/daten)} mit \ui{Fehlerfrei}. Im Terminal zeigt \prog{df -h /srv/daten} Größe und freien Platz. Einmal neu starten und noch einmal nachsehen.
+\begin{longtab}{L{24mm}L{124mm}}{\textbf{Dateisystem} & \textbf{Wann?}}
+\ui{ext4} & die sichere Wahl, wenn Sie keinen besonderen Wunsch haben \\\addlinespace
+\ui{btrfs} & für Freigaben mit Vorgängerversionen und Schattenkopien (Abschnitt~\ref{sec:vorversionen}). Kann Dateien komprimieren und lässt sich im Betrieb verkleinern. \\\addlinespace
+\ui{xfs} & sehr große Dateien. Lässt sich nicht verkleinern. \\\addlinespace
+\ui{vfat}, \ui{ntfs} & USB-Platten, die auch an Windows sollen. Nicht für Freigaben. \\\addlinespace
+\ui{swap} & Auslagerungsspeicher \\
+\end{longtab}
+Die Liste zeigt nur, was auf dem Server installiert ist. Fehlt \ui{btrfs} oder \ui{xfs}: \prog{sudo apt install btrfs-progs xfsprogs}.
 
-\subsection*{MPIO, SAN-Datenträger und NVMe over Fabrics}
-\ui{MPIO...} zeigt Geräte mit mehreren Pfaden und den Zustand jedes Pfads; eingerichtet wird das in \file{/etc/multipath.conf}. \ui{SAN-Datenträger...} listet alles, was über Fibre Channel, iSCSI oder NVMe angeschlossen ist. \ui{NVMe over Fabrics...} sucht und verbindet Subsysteme über TCP oder RDMA, ohne Anmeldung und Verschlüsselung und nur bis zum nächsten Neustart.
+\subsection*{Eine Partition bearbeiten}
+\shot[0.90]{dk-menue}{Rechtsklick auf eine Partition}
+
+\subsection*{Laufwerkbuchstaben und -pfad ändern...}\label{sec:pfadaendern}
+\begin{enumerate}
+\item Rechtsklick auf die Partition, \ui{Laufwerkbuchstaben und -pfad ändern...}
+\item \textbf{Anderer Ordner:} den neuen Pfad eintragen, \ui{OK}, \ui{Ja}.
+\item \textbf{Aushängen}, etwa vor dem Verkleinern: \ui{Keinen Laufwerkbuchstaben oder -pfad zuweisen}, \ui{OK}, \ui{Ja}. Die Daten bleiben auf der Partition, sind aber nicht mehr zu erreichen.
+\shot[0.52]{dk-pfad}{Der Ordner ersetzt den Laufwerkbuchstaben}
+\end{enumerate}
+Meldet der Server, die Platte sei in Gebrauch, hat noch jemand eine Datei darauf offen. Bei Freigaben hilft es, Samba kurz anzuhalten: \menuweg{Computerverwaltung}, \ui{Dienste}, \ui{smbd} oder \ui{samba-ad-dc}, \ui{Beenden}. Zeigt eine Freigabe auf den alten Ordner, ändern Sie danach auch die Freigabe.
+
+\subsection*{Partition erweitern...}
+\begin{enumerate}
+\item Direkt \emph{hinter} der Partition muss \ui{Nicht zugeordnet} stehen. Bei einem virtuellen Server vergrößern Sie zuerst seine Festplatte (Abschnitt~\ref{sec:vmplatten}) und lesen die Festplatten neu ein.
+\item Rechtsklick auf die Partition, \ui{Partition erweitern...} Vorgeschlagen ist der ganze freie Platz. \ui{Erweitern}, \ui{Ja}.
+\shot[0.42]{dk-groesser}{Angaben in MB}
+\end{enumerate}
+\textbf{Testen:} Der Abschnitt im Balken ist gewachsen, \prog{df -h} zeigt mehr Platz. Das geht im Betrieb. Liegt eine andere Partition dazwischen, lehnt das Programm ab.
+
+\subsection*{Partition verkleinern...}
+\begin{enumerate}
+\item Eine Sicherung machen. Reißt der Strom mittendrin ab, können Daten verloren gehen.
+\item Die Partition aushängen, wie oben beschrieben. Nur btrfs bleibt dabei eingehängt.
+\item Rechtsklick, \ui{Partition verkleinern...}, den Betrag eintragen, um den sie \emph{schrumpfen} soll, \ui{Verkleinern}, \ui{Ja}.
+\shot[0.42]{dk-kleiner}{Oben steht, wie viel höchstens frei wird}
+\item Den Ordner wieder zuweisen: \ui{Laufwerkbuchstaben und -pfad ändern...}
+\end{enumerate}
+\textbf{Testen:} Hinter der Partition steht jetzt \ui{Nicht zugeordnet}.
+\shot[0.90]{dk-geteilt}{Der frei gewordene Platz liegt hinter der Partition}
+Die Systempartition lässt sich so nicht verkleinern, weil sie immer eingehängt ist. Starten Sie den Server dafür von einer GParted-CD. XFS kann überhaupt nicht schrumpfen.
+
+\subsection*{Formatieren...}
+\begin{enumerate}
+\item Rechtsklick auf die Partition, \ui{Formatieren...} Name und Dateisystem wählen, \ui{OK}.
+\item Die Warnung nennt die Partition. Stimmt sie, \ui{Ja}. \textbf{Alle Daten darauf sind weg.}
+\shot[0.46]{dk-format}{Leert die Partition und legt das Dateisystem neu an}
+\end{enumerate}
+Ohne den Haken bei \ui{QuickFormat} prüft das Programm dabei die ganze Platte auf Fehler. Das dauert Stunden und lohnt sich nur bei einer verdächtigen Festplatte.
+
+\subsection*{Komprimierung...}
+Der Befehl erscheint nur bei btrfs. Schritt für Schritt steht er in Abschnitt~\ref{sec:vorversionen} unter \glqq Komprimierung später ändern oder nachrüsten\grqq.
+
+\subsection*{Partition löschen...}
+\begin{enumerate}
+\item Rechtsklick auf die Partition, \ui{Partition löschen...}, den Namen in der Warnung prüfen, \ui{Ja}. Der Platz wird \ui{Nicht zugeordnet}, der Eintrag in \file{/etc/fstab} verschwindet.
+\end{enumerate}
+
+\subsection*{Eigenschaften}
+\begin{enumerate}
+\item Rechtsklick auf die Partition, \ui{Eigenschaften}.
+\item Register \ui{Allgemein}: Name, belegter und freier Platz. Den Namen können Sie hier ändern.
+\shot[0.50]{dk-eig}{Wie voll ist die Platte?}
+\item Register \ui{Tools}: \ui{Jetzt prüfen...} sucht Fehler im Dateisystem. Ist die Partition eingehängt, prüft es nur. Zum Reparieren hängen Sie sie vorher aus.
+\item Register \ui{Hardware}: Modell der Festplatte. \ui{Schattenkopien} gibt es ab 2003 (Abschnitt~\ref{sec:schattenkopien}).
+\end{enumerate}
+
+\subsection*{Festplatte leeren...}
+\begin{enumerate}
+\item Alle Partitionen der Platte aushängen.
+\item Rechtsklick auf den \textbf{grauen Block} der Platte, \ui{Festplatte leeren...} Die Liste der Partitionen prüfen, die verloren gehen, \ui{Ja}.
+\end{enumerate}
+Danach ist die Platte wie neu, ohne Signatur. Mit Bild in Abschnitt~\ref{sec:vorversionen}.
+
+\subsection*{Alte MBR-Platten: erweiterte Partition und logische Laufwerke}
+Eine MBR-Platte fasst nur vier Partitionen. Für mehr macht man eine davon zur erweiterten Partition und legt \emph{in ihr} logische Laufwerke an. Bei GPT brauchen Sie das nicht.
+\begin{enumerate}
+\item Rechtsklick auf \ui{Nicht zugeordnet}, \ui{Partition erstellen...}, \ui{Weiter}, \ui{Erweiterte Partition}, \ui{Weiter}, Größe, \ui{Weiter}, \ui{Fertig stellen}, \ui{Ja}. Im Balken erscheint ein grüner Rahmen.
+\item Rechtsklick auf \ui{Freier Speicherplatz} in diesem Rahmen, \ui{Logisches Laufwerk erstellen...} Weiter wie bei jeder Partition.
+\shot[0.58]{dk-log2}{Innerhalb der erweiterten Partition geht nur das logische Laufwerk}
+\item Rechtsklick auf ein logisches Laufwerk: \ui{Logisches Laufwerk erweitern...}, \ui{Logisches Laufwerk verkleinern...} und \ui{Logisches Laufwerk löschen...} arbeiten wie bei Partitionen.
+\shot[0.90]{dk-log}{Ein logisches Laufwerk mit btrfs im grünen Rahmen}
+\item \ui{Erweiterte Partition löschen...} erscheint beim Rechtsklick auf \ui{Freier Speicherplatz}, sobald kein logisches Laufwerk mehr darin liegt.
+\end{enumerate}
+\ui{Partition als aktiv markieren} sagt einem alten BIOS, von welcher primären Partition es starten soll. Falsch gesetzt, startet der Server nicht mehr. Ändern Sie es nur, wenn eine Anleitung es verlangt.
+
+\subsection*{Teil 2 -- Dynamische Festplatten: über mehrere Platten, gespiegelt}
+Dynamische Festplatten gehören zusammen in eine \emph{Volumegruppe} von LVM. Ein Datenträger darf dann über mehrere Platten gehen oder doppelt vorhanden sein.
+\begin{longtab}{L{46mm}L{28mm}L{70mm}}{\textbf{Art} & \textbf{Platten} & \textbf{Was geschieht, wenn eine ausfällt?}}
+\ui{Einfacher Datenträger} & eine & Daten weg \\\addlinespace
+\ui{Übergreifender Datenträger} & ab zwei & Daten weg. Dafür addiert sich der Platz. \\\addlinespace
+\ui{Stripesetdatenträger} & ab zwei & Daten weg. Dafür schneller. \\\addlinespace
+\ui{Gespiegelter Datenträger} & genau zwei & läuft weiter. Kostet den halben Platz. \\\addlinespace
+\ui{RAID-5-Datenträger} & ab drei & läuft weiter. Kostet den Platz einer Platte. \\
+\end{longtab}
+Für Dateien im Büro nehmen Sie \ui{Gespiegelter Datenträger}. In einem virtuellen Server brauchen Sie nichts davon: Dort spiegelt der Server darunter.
+
+\subsection*{In dynamische Festplatte umwandeln...}
+\begin{enumerate}
+\item Die Platte muss leer sein. Ist sie es nicht, zuerst \ui{Festplatte leeren...}
+\item Rechtsklick auf den \textbf{grauen Block}, \ui{In dynamische Festplatte umwandeln...}
+\item Bei der ersten Platte \ui{Neue Volumegruppe} und einen Namen, etwa \prog{daten}. Bei jeder weiteren \ui{Vorhandene Volumegruppe} und denselben Namen. \ui{OK}, \ui{Ja}.
+\shot[0.55]{dk-dyn}{Platten, die zusammenarbeiten sollen, gehören in dieselbe Volumegruppe}
+\end{enumerate}
+\textbf{Testen:} Im grauen Block steht \ui{Dynamisch}.
+
+\subsection*{Datenträger erstellen..., Beispiel: ein Spiegel}
+\begin{enumerate}
+\item Zwei Platten wie oben in dieselbe Volumegruppe umwandeln.
+\item Rechtsklick auf \ui{Nicht zugeordnet} einer der beiden, \ui{Datenträger erstellen...}, \ui{Weiter}.
+\item \ui{Gespiegelter Datenträger}, \ui{Weiter}.
+\shot[0.60]{dk-vol2}{Darunter steht, was die gewählte Art bedeutet}
+\item Links die zweite Platte anklicken, \ui{Hinzufügen >>}. Die Größe gilt je Platte, hier \prog{4096}~MB. Beim Spiegel ist das auch die nutzbare Größe. Als Namen etwa \prog{projekte}. \ui{Weiter}.
+\shot[0.60]{dk-vol3}{Beide Platten stehen rechts}
+\item Ordner prüfen, \ui{Weiter}, Dateisystem wählen, \ui{Weiter}, \ui{Fertig stellen}, \ui{Ja}.
+\end{enumerate}
+\textbf{Testen:} Der Datenträger steht auf beiden Platten im Balken, in der Liste oben unter \ui{Fehlertoleranz} \ui{Ja}.
+
+\subsection*{Datenträger erweitern...}
+\begin{enumerate}
+\item Rechtsklick auf einen einfachen oder übergreifenden Datenträger, \ui{Datenträger erweitern...}
+\item Links die Platte anklicken, die Platz hergibt, \ui{Hinzufügen >>}. Darunter eintragen, wie viel MB dazukommen. \ui{OK}, \ui{Ja}. Das Dateisystem wächst mit, im Betrieb.
+\shot[0.58]{dk-verw}{Die Platte darf auch eine andere sein als bisher}
+\end{enumerate}
+Ist kein Platz mehr da: eine neue Platte einbauen, in dieselbe Volumegruppe umwandeln, dann erweitern. Gespiegelte, Stripeset- und RAID-5-Datenträger erweitert das Programm nicht.
+
+\subsection*{Spiegelung hinzufügen..., entfernen..., aufteilen...}
+\begin{enumerate}
+\item \textbf{Nachträglich spiegeln:} Rechtsklick auf einen einfachen Datenträger, \ui{Spiegelung hinzufügen...}, die andere Platte anklicken, \ui{Spiegelung hinzufügen}, \ui{Ja}. Das Abgleichen läuft im Hintergrund, Sie können weiterarbeiten.
+\shot[0.58]{dk-sphinzu}{Wohin kommt die zweite Kopie?}
+\item \textbf{Spiegel auflösen:} Rechtsklick, \ui{Spiegelung entfernen...}, die Platte anklicken, deren Kopie \emph{weg} soll, \ui{Spiegelung entfernen}, \ui{Ja}. Die andere Kopie bleibt mit allen Daten.
+\item \textbf{Zwei eigene Datenträger daraus machen:} Rechtsklick, \ui{Spiegelung aufteilen...}, einen Namen für die zweite Kopie, \ui{OK}, \ui{Ja}. Beide enthalten denselben Stand und laufen ab jetzt auseinander.
+\shot[0.50]{dk-teil}{Aus der zweiten Kopie wird ein einfacher Datenträger}
+\end{enumerate}
+\shot[0.90]{dk-spieg}{Rechtsklick auf einen gespiegelten Datenträger}
+
+\subsection*{Eine gespiegelte Platte ist kaputt: Datenträger reparieren...}
+\begin{enumerate}
+\item In der Liste steht \ui{Fehlerhafte Redundanz}. Die Daten sind noch da, aber nur einmal. Jetzt eine Sicherung machen.
+\item Server herunterfahren, neue Platte einbauen, einschalten.
+\item Die neue Platte in dieselbe Volumegruppe umwandeln (siehe oben).
+\item Rechtsklick auf den Datenträger, \ui{Datenträger reparieren...}, die neue Platte anklicken, \ui{OK}, \ui{Ja}.
+\end{enumerate}
+\textbf{Testen:} Nach dem Abgleich steht wieder \ui{Fehlerfrei}. Meldet das Programm \ui{Es ist keine geeignete Festplatte vorhanden}, fehlt Schritt~3, oder die neue Platte ist zu klein.
+
+\ui{Spiegelung erneut synchronisieren...} gleicht beide Kopien neu ab, wenn beide Platten noch da sind, etwa nach einem Stromausfall. Bei RAID-5 heißt derselbe Befehl \ui{Parität erneut erzeugen}.
+
+\subsection*{Datenträger löschen..., In eine Basisfestplatte zurückkonvertieren}
+\begin{enumerate}
+\item Den Datenträger aushängen (\ui{Laufwerkbuchstaben und -pfad ändern...}).
+\item Rechtsklick, \ui{Datenträger löschen...}, den Namen prüfen, \ui{Ja}. \textbf{Die Daten sind weg.}
+\item Liegt auf der Platte nichts mehr: Rechtsklick auf den grauen Block, \ui{In eine Basisfestplatte zurückkonvertieren}, \ui{Ja}. Danach beginnen Sie wieder mit \ui{Signatur schreiben}.
+\end{enumerate}
 \begin{achtung}
-Datenträger aus dem SAN lassen sich in der Datenträgerverwaltung nicht partitionieren oder formatieren, weil andere Server sie ebenfalls verwenden können. Verbinden Sie nur, was für diesen Server freigegeben ist. Mit echten Zielen ist dieser Teil noch nicht getestet.
+Das Anlegen, Spiegeln und Reparieren dynamischer Datenträger ist noch nicht auf echter Hardware erprobt; geprüft sind Anzeige, Fenster und die erzeugten Befehle. Partitionen anlegen, verkleinern und erweitern ist mit ext4 wirklich ausgeführt worden.
 \end{achtung}
+
+\subsection*{Teil 3 -- Speicher aus dem Netz}
+Diese Befehle stehen im Menü \ui{Vorgang}.
+\shot[0.90]{dk-vorgang}{Menü Vorgang}
+
+\subsection*{iSCSI-Initiator...}
+Bindet eine LUN eines Speichers über das normale Netzwerk an.
+\begin{enumerate}
+\item \ui{Vorgang\then iSCSI-Initiator...}, Register \ui{Konfiguration}: den Initiatornamen ablesen und auf dem Speicher für diesen Server freigeben.
+\item Register \ui{Ziele}: bei \ui{Ziel} die IP-Adresse des Speichers eintragen, \ui{Schnell verbinden...} Bietet er mehrere Ziele an, eines anklicken, \ui{Verbinden}.
+\shot[0.55]{iscsi}{Das Ziel ist verbunden}
+\item Verlangt der Speicher ein Kennwort (CHAP): das Ziel unter \ui{Erkannte Ziele} anklicken, \ui{Verbinden}, \ui{Erweitert...}, \ui{CHAP-Anmeldung} ausfüllen. \ui{Multipfad aktivieren} verbindet über alle Wege zum Speicher.
+\item Unter \ui{Bevorzugte Ziele} steht, was der Server nach jedem Neustart wieder verbindet.
+\item \ui{Trennen} geht erst, wenn nichts mehr vom Ziel verwendet wird.
+\end{enumerate}
+\textbf{Testen:} \ui{Vorgang\then SAN-Datenträger...} führt die LUN auf. Einträge in \file{/etc/fstab} brauchen für iSCSI die Option \prog{\_netdev}.
+
+\subsection*{MPIO...}
+Führen zwei Kabel zum Speicher, zeigt dieses Fenster jeden Weg und ob er lebt.
+\begin{enumerate}
+\item \prog{sudo apt install multipath-tools}, dann \file{/etc/multipath.conf} nach den Angaben des Speicherherstellers ausfüllen.
+\item \ui{Vorgang\then MPIO...}, oben das Gerät anklicken. Darunter stehen die Richtlinie und alle Pfade.
+\end{enumerate}
+\textbf{Testen:} Ein Kabel ziehen. Ein Pfad fällt aus, der Zugriff läuft weiter.
+
+\subsection*{SAN-Datenträger...}
+\begin{enumerate}
+\item \ui{Vorgang\then SAN-Datenträger...} listet alles, was über Fibre Channel, iSCSI oder NVMe angeschlossen ist.
+\end{enumerate}
+Partitionieren und formatieren können Sie SAN-Datenträger hier absichtlich nicht, weil andere Server sie ebenfalls benutzen können.
+
+\subsection*{NVMe over Fabrics...}
+\begin{enumerate}
+\item \ui{Vorgang\then NVMe over Fabrics...} Fehlt das Paket, \ui{nvme-cli installieren...}
+\item Den \ui{Host-NQN} unten ablesen und auf dem Speicher freigeben.
+\shot[0.60]{dk-nvme}{Unten der Name dieses Servers für die Freigabe}
+\item Register \ui{Verbinden}: \ui{IP-Adresse} des Speichers, \ui{Port} 4420, \ui{Transport}, \ui{Suchen}. Das gefundene Subsystem anklicken, \ui{Verbinden...}
+\end{enumerate}
+Die Verbindung hält nur bis zum nächsten Neustart und kennt weder Anmeldung noch Verschlüsselung. Benutzen Sie dafür ein eigenes Netz.
+
+\subsection*{Speicherreplikat... (ab srv16)}
+Spiegelt ein Volume laufend auf einen zweiten Server, siehe Abschnitt~\ref{sec:replikat}.
+\begin{achtung}
+Mit echten iSCSI-, Fibre-Channel- und NVMe-Speichern ist dieser Teil noch nicht getestet. Verbinden Sie nur, was für diesen Server freigegeben ist.
+\end{achtung}
+
+\subsection*{Wenn etwas nicht geht}
+\begin{longtab}{L{70mm}L{78mm}}{\textbf{Meldung} & \textbf{Lösung}}
+\ui{Die Partition ist unter ... eingehängt} & zuerst aushängen: \ui{Laufwerkbuchstaben und -pfad ändern...}, \ui{Keinen ... zuweisen} \\\addlinespace
+\ui{Direkt hinter der Partition ist kein nicht zugeordneter Speicherplatz} & die Partition dahinter steht im Weg. Platz davor nützt nichts. \\\addlinespace
+\ui{Der Datenträger hat keine Partitionstabelle} & \ui{Signatur schreiben} fehlt noch \\\addlinespace
+\ui{Der Datenträger enthält bereits Partitionen oder Daten} & richtige Platte? Dann \ui{Festplatte leeren...} \\\addlinespace
+\ui{Kein Zugriff auf den Datenträger} & leeres CD-Laufwerk, oder das Programm läuft ohne Verwaltungsrechte \\\addlinespace
+Server startet nach Ausbau einer Platte sehr langsam & Einträge in \file{/etc/fstab} prüfen. Dieses Programm schreibt sie mit \prog{nofail}, von Hand geschriebene brauchen das auch. \\
+\end{longtab}
 
 % ---------------------------------------------------------------------
 \section{Ressourcen-Manager für Dateiserver (fsrm)}\label{sec:fsrm}
