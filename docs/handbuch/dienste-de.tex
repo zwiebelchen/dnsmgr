@@ -11,7 +11,7 @@ Die Beispiele richten den Drucker auf \prog{srv1} ein. Haben Sie einen eigenen D
 \section{Schritt 1: dem Drucker einen Namen im Netz geben}
 \begin{enumerate}
 \item Am Gerät selbst eine feste IP-Adresse einstellen, hier \prog{192.168.1.30}. Das geht am Bedienfeld unter \emph{Netzwerk} oder \emph{TCP/IP}, oder Sie reservieren sie im \prog{dhcpmgr}.
-\item Auf \prog{srv1} \menuweg{DNS} öffnen (\prog{dnsmgr}). Links \ui{DNS\then SRV1\then Forward-Lookupzonen}, \textbf{Rechtsklick} auf \ui{firma.example}\then \ui{Neuer Host...}
+\item Auf \prog{srv1} \menuweg{DNS} öffnen (\prog{dnsmgr}). Links \ui{DNS\then srv1\then Forward-Lookupzonen}, \textbf{Rechtsklick} auf \ui{firma.example}\then \ui{Neuer Host...}
 \item \ui{Name}: \prog{drucker1}. \ui{IP-Adresse}: \prog{192}\,.\,\prog{168}\,.\,\prog{1}\,.\,\prog{30}. \ui{Host hinzufügen}, dann \ui{Fertig stellen}.
 \end{enumerate}
 \textbf{Testen:} Im Terminal \prog{ping drucker1.firma.example}. Kommt keine Antwort, stimmt die Adresse nicht, oder das Gerät schläft. Erst weitermachen, wenn es antwortet.
@@ -67,7 +67,7 @@ Ohne Einstellung dürfen alle. Beispiel: Nur der Vertrieb soll auf den teuren Fa
 \shot[0.60]{pr-sicher}{Nur der Vertrieb darf drucken}
 \item Für sich selbst dasselbe mit Ihrem Anmeldenamen ohne \prog{@}. Sonst scheitert auch Ihre Testseite. \ui{OK}.
 \end{enumerate}
-\textbf{Testen:} Als Clara (Vertrieb) drucken: Es kommt ein Blatt. Als Gerd (Werkstatt) drucken: Es kommt nichts. \textbf{Windows zeigt Gerd dabei keinen Fehler}, der Auftrag verschwindet einfach. Denken Sie daran, wenn jemand meldet, sein Ausdruck sei weg.
+\textbf{Testen:} Als Clara (Vertrieb) drucken: Es kommt ein Blatt. Als Georg (Werkstatt) drucken: Es kommt nichts. \textbf{Windows zeigt Georg dabei keinen Fehler}, der Auftrag verschwindet einfach. Denken Sie daran, wenn jemand meldet, sein Ausdruck sei weg.
 
 Neue Mitglieder der Gruppe müssen sich einmal ab- und wieder anmelden.
 
